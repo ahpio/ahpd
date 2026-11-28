@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { armReap, TEST_RUN } from './test-reap.ts';
 
 /*
  * One temporary folder per test run, removed when the run ends.
@@ -68,7 +70,19 @@ export default function setup(): () => void {
    * reads it.
    */
   process.env.AHPD_TEST_WORK = join(run, 'work');
+  /*
+   * And a name of the run's own, which every process it starts inherits and
+   * every container and volume ahpd makes under it is labelled with, so the
+   * run stops and removes what it started and nothing else - `test-reap.ts`.
+   * Armed now, so a run stopped by a signal, which calls no teardown, is
+   * cleaned up on its way out too.
+   */
+  const name = randomUUID();
+  process.env[TEST_RUN] = name;
+  const reap = armReap(name);
   return () => {
+    // The run's processes first, so none of them still holds a file in the folder.
+    reap();
     /*
      * The run's folder goes, and a folder Windows will not let go of is said,
      * not thrown. Every test has passed or failed by now, and a file a process

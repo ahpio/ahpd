@@ -1,6 +1,6 @@
 ---
 title: A run stops what it started
-status: todo
+status: done
 depends: [task-01-a-run-has-an-id-and-labels.md]
 layer: "tools"
 refs:
@@ -34,4 +34,13 @@ The teardown stops the run's processes and removes its labelled Docker objects, 
 - `check` and `check-windows` pass.
 
 ## Resume
+
+Done 2026-11-28.
+`tools/test-reap.ts` finds the run's processes by `AHPD_TEST_RUN` in `/proc` on Linux, `ps -E` on macOS, and the PEB environment block through PowerShell on Windows.
+It stops a process group whose leader carries the id on Linux and macOS, never the runner's own group, and uses `taskkill /T /F` on Windows.
+It then removes the labelled containers, their own `ahpd-git-<name>` volumes, and the labelled volumes.
+The teardown leaves the runner's own workers, which close after it.
+A run stopped by a signal runs the same cleanup in the `exit` handler, because vitest answers `SIGINT` and `SIGTERM` with `process.exit()`.
+Each failure is one `test-reap:` line.
+`tools/test-reap.test.ts` has three cases; the `SIGINT` case is skipped on Windows, which cannot send a `SIGINT` to another process.
 

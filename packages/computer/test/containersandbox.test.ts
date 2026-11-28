@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { devContainer } from '../src/devcontainer.js';
 import { isSandboxSupported, prepareSandboxOverride } from '../src/containersandbox.js';
 import { sandboxRunArgs, sandboxSecurityOptions } from '../src/sandbox.js';
+import { testRunFlags } from '../src/testrun.js';
 import { closeAll, keepingPort } from './support/closing.js';
 import type { ContainerSink } from '../../sdk/src/types/containers.js';
 import { PROCESS_CASE_MS } from '../../../tools/wait.ts';
@@ -214,5 +215,5 @@ it.skipIf(!posix)('puts the sandbox options in an environment configuration and 
   expect(made.sandboxSupported).toBe(true);
   expect(where.sandboxes).toEqual([true]);
   const config = JSON.parse(readFileSync(join(root, 'environments', 'env-1', 'devcontainer.json'), 'utf8')) as { runArgs: string[] };
-  expect(config.runArgs).toEqual(sandboxRunArgs);
+  expect(config.runArgs).toEqual([...sandboxRunArgs, ...testRunFlags()]);
 });
