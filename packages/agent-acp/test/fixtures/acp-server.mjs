@@ -211,6 +211,12 @@
  * writes its pid into that file, which is how a test reads what a close left
  * running.
  *
+ * `--own-after=<ms>` makes it an agent that starts work of its own, as one
+ * whose schedule fired does: that long after `session/new` has answered, and
+ * with no prompt, it says a message and runs a tool call to its end. It is the
+ * one case this server waits on a timer for, because nothing a client sends is
+ * what starts it.
+ *
  * `--replay` makes `session/load` replay two earlier turns before it answers,
  * the way a server reads a conversation back: each turn's `user_message_chunk`
  * and then what the agent said for it.
@@ -1897,6 +1903,14 @@ const onLine = (line) => {
       respond(message.id, process.argv.includes('--legacy')
         ? { sessionId: id, modes: modes(), models: listed() }
         : { sessionId: id, modes: modes(), configOptions: configOptions() });
+      const own = process.argv.find((one) => one.startsWith('--own-after='));
+      if (own !== undefined) {
+        setTimeout(() => {
+          notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'on my own' } });
+          notify({ sessionUpdate: 'tool_call', toolCallId: 'own-1', title: 'Check the schedule', kind: 'read', status: 'in_progress' });
+          notify({ sessionUpdate: 'tool_call_update', toolCallId: 'own-1', status: 'completed' });
+        }, Number(own.slice('--own-after='.length)));
+      }
       return;
     }
 

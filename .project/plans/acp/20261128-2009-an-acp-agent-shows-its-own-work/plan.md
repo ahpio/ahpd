@@ -38,7 +38,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-update-outside-a-turn-opens-one](task-01-an-update-outside-a-turn-opens-one.md) | todo | - |
+| [01 - an-update-outside-a-turn-opens-one](task-01-an-update-outside-a-turn-opens-one.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -46,8 +46,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-update-outside-a-turn-opens-one.md](task-01-an-update-outside-a-turn-opens-one.md).
+- **Done so far:** task 01, on 2026-11-28. [implemented.md](implemented.md) holds the checks.
+- **Next action:** the PR, and Softov's review.
 - **Open questions:** none.
 - **Watch out for:** the quiet and stop plans arm clocks in the same files. An own turn has no prompt, so only its quiet clock runs.
 

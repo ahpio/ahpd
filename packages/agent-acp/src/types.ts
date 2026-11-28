@@ -281,6 +281,12 @@ export interface AcpOptions {
    */
   stopGraceMs?: number;
   /**
+   * How long, in milliseconds, a turn the agent opened of its own, with an
+   * update no prompt asked for, runs on with no word from the server before it
+   * ends as complete; 30000 by default. Zero is no limit.
+   */
+  ownTurnQuietMs?: number;
+  /**
    * Where a session says what it left out or had to invent.
    *
    * A server left out of its MCP list, and a `tools/call` the agent reported no
