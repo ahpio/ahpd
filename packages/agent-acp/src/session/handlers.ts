@@ -26,7 +26,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { hostPathOf, str, withSkillArgumentHintMeta } from '@ahpd/sdk';
 import type { Bag, BackgroundTask, OpenTerminal, PendingConfirmation, PermissionKind, Session } from '@ahpd/sdk';
-import { callPartOf, confirmationOptions, contentOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
+import { callPartOf, confirmationOptions, contentOf, glossOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
 import type { AcpTurn, PermissionAnswer } from '../types.js';
 import { messageIdOf } from '../transcript.js';
 import { bag } from './common.js';
@@ -662,7 +662,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const call = existing === undefined ? {
       toolCallId,
       toolName: tool?.name ?? request.toolCall.name ?? request.toolCall.title ?? toolCallId,
-      displayName: request.toolCall.title ?? request.toolCall.name ?? toolCallId,
+      displayName: glossOf(request.toolCall.title ?? request.toolCall.name ?? toolCallId),
       ...(request.toolCall.rawInput === undefined ? {} : { toolInput: JSON.stringify(request.toolCall.rawInput) }),
     } as Bag : bag(bag(existing).toolCall);
     // The arguments are on the question as well as on the row: a server sends
@@ -672,8 +672,11 @@ export function createHandlers(ctx: SessionContext): Handlers {
       call.toolInput = JSON.stringify(request.toolCall.rawInput);
     }
     call.status = 'pending-confirmation';
-    call.invocationMessage = request.toolCall.title ?? call.toolName;
-    call.confirmationTitle = request.toolCall.title ?? call.displayName;
+    // The running line is the call's short name, as the mapping draws it, and
+    // the question is the whole title, which is what the person allows.
+    const title = request.toolCall.title ?? undefined;
+    call.invocationMessage = title === undefined ? call.toolName : glossOf(title);
+    call.confirmationTitle = title ?? call.displayName;
     if (offered.length > 0) call.options = offered;
     delete call.confirmed;
     if (existing === undefined && ctx.mapping !== undefined) {

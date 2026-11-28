@@ -35,4 +35,5 @@ A tool call's name, running line and done line are the title's first line, at mo
 - `glossOf` in `mapping.ts` sets `displayName` in `callOf`, so the start, the ready and the completion carry the short name.
 - The call's input is the agent's `rawInput`, unchanged, so the whole command stays in it.
 - The release note step was skipped: the release notes stay as they are on this branch.
-- `session/handlers.ts` still names a call a permission request opens by its whole title; this task did not change it.
+- `session/handlers.ts` uses `glossOf` for the name and the running line of a call the agent asks permission for.
+- The question keeps the whole title as its `confirmationTitle`, so the person who allows the call reads the whole command.
