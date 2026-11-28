@@ -41,4 +41,5 @@ An update that arrives outside every turn opens a turn of the agent's own, which
 
 Built on 2026-11-28.
 The own turn opens in `sessionUpdate`, and `openOwnTurn` in `turn.ts` builds it with the same `startTurn` and `mappingFor` a prompted turn uses.
+The sdk host's `dispatch` ends a turn the backend started itself before a person's turn starts, so it stays in the history.
 An ACP v2 `state_update` cannot reach `heard`: the SDK's v1 schema refuses it, so no code handles `idle`.

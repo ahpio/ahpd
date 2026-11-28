@@ -33,6 +33,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | The turn ends after `ownTurnQuietMs` with no update, or when the next prompt starts | Softov, 2026-11-28, chose "Quiet ends it" | 01 |
 | `ownTurnQuietMs` is 30000 by default | (defaulted: the order of a pause between two tool calls) | 01 |
 | An ACP v2 `state_update` with `idle` ends it at once | Softov, 2026-11-28, chose "Quiet ends it" | 01 |
+| A person's turn that starts during a turn the backend started itself ends that turn as complete first, in the host, and it stays in the chat's history | Softov, 2026-11-28, chose "End it, keep it in the chat" | 01 |
 
 ## Tasks
 

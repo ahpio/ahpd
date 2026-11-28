@@ -260,14 +260,11 @@ export function createTurn(ctx: SessionContext): Turn {
     if (ctx.disposed) return Promise.resolve();
     /*
      * A turn of the agent's own ends before the prompt goes, rather than
-     * holding it until the server goes quiet. The host has said the client's
-     * start already, which took its place in every client's state, so it ends
-     * in no history, as a turn a later one replaced does.
+     * holding it until the server goes quiet. It goes into the history above
+     * the prompt's turn, as the host ended it in every client's state before
+     * it said the client's start.
      */
-    if (own !== undefined) {
-      ctx.replaced.add(own.turnId);
-      endTurn(own.turnId, 'complete');
-    }
+    if (own !== undefined) endTurn(own.turnId, 'complete');
     const shown = ctx.pendingTurns.at(-1)?.turnId ?? (ctx.cancelRequested || ctx.active === undefined ? undefined : String(ctx.active.id));
     if (shown !== undefined) ctx.replaced.add(shown);
     /*

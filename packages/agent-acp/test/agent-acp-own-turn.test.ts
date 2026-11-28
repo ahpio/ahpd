@@ -98,9 +98,8 @@ it('ends a turn of the agent\'s own before a prompt starts, rather than queueing
   expect(ownEnd).toBeGreaterThanOrEqual(0);
   await until(actions, (one) => one.type === 'chat/turnComplete' && one.turnId === 't1');
 
-  // The host's start of the prompt took its place in every client's state, so
-  // it is in no history; the record keeps it.
-  expect((session.chatState().turns as Bag[]).map((one) => one.id)).toEqual(['t1']);
+  // In the history above the prompt's turn, and in the record.
+  expect((session.chatState().turns as Bag[]).map((one) => one.id)).toEqual([turnId, 't1']);
   const record = watchedSession('acp-own', String(session.agentId()));
   expect(record?.turns.map((one) => [one.turnId, one.message.origin?.kind])).toEqual([[turnId, 'agent'], ['t1', undefined]]);
 });

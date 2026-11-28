@@ -1041,6 +1041,22 @@ export function createHost(options: HostOptions): Host {
       if (held?.kind === 'chat' && ((held.state.activeTurn as Record<string, unknown> | undefined)?.id === action.turnId
         || turns.some((turn) => turn.id === action.turnId))) return;
     }
+    /*
+     * A start while a turn the backend opened itself runs ends that turn as
+     * complete first, as its backend would have, so it goes into the chat's
+     * history above the turn that starts: the protocol's reducer replaces the
+     * active turn with the one a start names, and the agent's own work would
+     * be in no history at all. The backend's own end of it is then stale. A
+     * turn a client or this host started is replaced, as the protocol says.
+     */
+    if (action.type === 'chat/turnStarted') {
+      const chat = states.get(channel);
+      const running = chat?.kind === 'chat' ? chat.state.activeTurn as Record<string, unknown> | undefined : undefined;
+      if (running !== undefined && running.id !== action.turnId && ctx.ownTurns.get(channel) === running.id) {
+        const ran = Date.now() - Date.parse(String(running.startedAt));
+        dispatch(channel, { type: 'chat/turnComplete', turnId: running.id, duration: Number.isFinite(ran) ? Math.max(0, ran) : 0 });
+      }
+    }
     const held = states.get(channel);
     const active = held?.kind === 'chat' ? (held.state.activeTurn as Record<string, unknown> | undefined)?.id : undefined;
     const ends = action.type === 'chat/turnComplete' || action.type === 'chat/turnCancelled' || action.type === 'chat/error';
@@ -1054,6 +1070,7 @@ export function createHost(options: HostOptions): Host {
       asks.clearTurn(channel, String(action.turnId ?? ''));
       // And a resumed turn is over, its time with it.
       ctx.resumedTurns.delete(`${channel}\n${String(action.turnId ?? '')}`);
+      if (ctx.ownTurns.get(channel) === action.turnId) ctx.ownTurns.delete(channel);
     }
     /*
      * A backend's removal of an entry the session no longer holds is not said
@@ -1704,7 +1721,7 @@ export function createHost(options: HostOptions): Host {
     ],
     replayable, releaseActiveClientForSession, attachWatch, projectActionForClient, claims, agents, first: options.agents[0], connections, clientsChanged, relays: new Map(), diskUsage: { scans: new Map(), slot: slotted(2), kept: new Map(), queues: new Map() }, holders, sessions, byChat, subagents, owners, names,
     leadOf, wheres, worktrees, worktreeOf, githubFacts, kept, offered, decided, about, terminals,
-    madeFrom, chatInteractivity, chatTools, chatWorkspaceMoves, origins, births, moves, listedMeta, browsable, broadcast, presence, beside, marks, lives, lifeOf, restarting, relaunches: new Map(), chatRelaunches: new Map(), baselineCheckpoints: new Map(), resumedTurns: new Map(), cancelledTurns: new Map(), learned, starting,
+    madeFrom, chatInteractivity, chatTools, chatWorkspaceMoves, origins, births, moves, listedMeta, browsable, broadcast, presence, beside, marks, lives, lifeOf, restarting, relaunches: new Map(), chatRelaunches: new Map(), baselineCheckpoints: new Map(), resumedTurns: new Map(), ownTurns: new Map(), cancelledTurns: new Map(), learned, starting,
     logs, detached, refuse,
     serverSeq: 0,
     closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
