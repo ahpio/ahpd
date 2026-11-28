@@ -1,0 +1,37 @@
+---
+title: A run stops what it started
+status: todo
+depends: [task-01-a-run-has-an-id-and-labels.md]
+layer: "tools"
+refs:
+  - "[code://tools/test-tmpdir.ts](../../../../tools/test-tmpdir.ts) - the teardown"
+---
+
+## Objective
+
+The teardown stops the run's processes and removes its labelled Docker objects, on every platform and on a signal.
+
+## Files
+
+- `UPDATE: tools/test-tmpdir.ts` - the teardown stops processes and removes containers and volumes.
+- `CREATE: tools/test-reap.ts` - finds the run's processes on each platform and stops them.
+- `CREATE: tools/test-reap.test.ts` - a detached grandchild, a container and a volume, on success and on SIGINT.
+- `DELETE: .project/problems/a-git-fetch-case-leaves-its-machine-in-docker.md` - this plan ends it.
+
+## Steps
+
+1. Find the run's processes by `AHPD_TEST_RUN` in their environment on Linux, macOS and Windows.
+2. Stop them by process group on Linux and macOS, and with `taskkill /T` on Windows.
+3. Remove containers and volumes with the run label, with `docker rm -f` and `docker volume rm`.
+4. Run the teardown on SIGINT and SIGTERM too.
+5. Write one line for each thing the teardown cannot stop or remove.
+6. Write the tests, and delete the problem file.
+
+## Validation
+
+- `tools/test-reap.test.ts`: nothing of the run stays after success and after SIGINT.
+- The full suite leaves no `ahpd-gitfetch-*` container behind.
+- `check` and `check-windows` pass.
+
+## Resume
+

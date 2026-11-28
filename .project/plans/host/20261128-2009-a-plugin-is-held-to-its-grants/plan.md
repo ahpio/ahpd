@@ -1,0 +1,57 @@
+---
+title: A plugin is held to its grants
+domain: host
+status: planned
+priority: high
+created: 2026-11-28
+revalidated: 2026-11-28
+refs:
+  - git://877b89012 - the last commit that holds the brief `a-plugin-connection-is-held-to-its-grants.md`
+  - "[code://packages/sdk/src/host/admission.ts#L365](../../../../packages/sdk/src/host/admission.ts#L365) - `admit`, which returns before any check on a host with no users directory"
+  - "[code://packages/sdk/src/host/actions.ts#L163](../../../../packages/sdk/src/host/actions.ts#L163) - the action gate, which checks only where there are users"
+  - "[code://packages/sdk/src/host/chatactions.ts#L2026](../../../../packages/sdk/src/host/chatactions.ts#L2026) - a config write check that trusts every connection with no users"
+  - "[code://packages/sdk/src/host/chatactions.ts#L2324](../../../../packages/sdk/src/host/chatactions.ts#L2324) - a second config write check that trusts every connection with no users"
+  - "[code://packages/sdk/src/plugins/plugins.ts#L1459-L1479](../../../../packages/sdk/src/plugins/plugins.ts#L1459-L1479) - the plugin's own principal, whose `can` answers from its entry's grants"
+---
+
+## Goal
+
+A plugin's own connection can do only what its entry's `grants` say, on every host.
+Today a host with no users directory checks nothing, so a plugin there reaches every method the host serves.
+A person and the root connection on such a host stay trusted as today.
+
+## Reconnaissance
+
+The files read and the patterns to reuse are the `refs` in the frontmatter, each with its note.
+The facts were checked at `877b89012` and are in the brief at the `git://` ref.
+
+## Answers
+
+| What | Source | Task |
+| --- | --- | --- |
+| A connection whose principal has `plugin` is checked against its grants with or without a users directory | Softov, 2026-11-28, asked for briefs 1 to 13 "fresh here" | 01 |
+| A host with no users directory still trusts its root connection and every connection that is not a plugin | [code://docs/sdk/USERS.md](../../../../docs/sdk/USERS.md) - "a daemon with no `users` key behaves exactly as it did" | 01 |
+| A refusal on a host with no users directory names the grant and asks for no sign-in | (defaulted: there are no users to sign in to) | 01 |
+
+## Tasks
+
+| Task | Status | Depends on |
+| --- | --- | --- |
+| [01 - a-plugin-connection-is-checked](task-01-a-plugin-connection-is-checked.md) | todo | - |
+
+## Risks and tradeoffs
+
+- A plugin that worked on a one-person host with no grants listed stops working. - The release note says to list its grants.
+
+## Resume state
+
+- **Done so far:** nothing.
+- **Next action:** [task-01-a-plugin-connection-is-checked.md](task-01-a-plugin-connection-is-checked.md).
+- **Open questions:** none.
+- **Watch out for:** a plugin's session requests go through `starts.can`, which already asks the same principal; do not add a second check there.
+
+## Final verification checklist
+
+- [ ] A plugin connection is refused a method its grants do not hold, on a host with no users directory.
+- [ ] The root connection and a person's connection are not affected.
+- [ ] The sdk suite passes, and `check-windows` passes.
