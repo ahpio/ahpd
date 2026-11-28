@@ -32,7 +32,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-message-in-flight-does-not-count](task-01-the-message-in-flight-does-not-count.md) | todo | - |
+| [01 - the-message-in-flight-does-not-count](task-01-the-message-in-flight-does-not-count.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -40,8 +40,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-message-in-flight-does-not-count.md](task-01-the-message-in-flight-does-not-count.md).
+- **Done so far:** task 01 is built, see [implemented.md](implemented.md).
+- **Next action:** review.
 - **Open questions:** none.
 - **Watch out for:** the in-process pair has no `buffered`; leave it unbounded as today.
 

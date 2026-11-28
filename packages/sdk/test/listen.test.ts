@@ -483,6 +483,51 @@ it('goes on serving the client that reads, past the one it closed', async () => 
   }
 });
 
+/*
+ * A frame larger than the limit is a client reading something large, not a
+ * client that stopped: a session's snapshot can weigh more than the queue a
+ * client is allowed, and closing on the frame after it would leave that client
+ * reconnecting into the same snapshot for ever.
+ */
+it('keeps a client that reads one frame larger than the limit, and the frame after it', async () => {
+  const said: string[] = [];
+  let handOver = (_peer: Peer): void => undefined;
+  const handed = new Promise<Peer>((resolve) => { handOver = resolve; });
+  running = await listen(
+    { port: 0, clientQueueBytes: () => LIMIT, log: (line) => { said.push(line); } },
+    (peer) => { handOver(peer); return nothing(); },
+  );
+  const reader = new WebSocket(`ws://127.0.0.1:${running.port}`);
+  const taken: Record<string, unknown>[] = [];
+  const both = new Promise<void>((resolve) => {
+    reader.on('message', (raw) => {
+      taken.push(JSON.parse(String(raw)) as Record<string, unknown>);
+      if (taken.length === 2) resolve();
+    });
+  });
+  await new Promise((opened) => { reader.on('open', opened); });
+  const peer = await handed;
+  try {
+    /*
+     * Large enough that the kernel cannot take it all at once: the socket
+     * keeps more than the limit of it, which is what the frame after it is
+     * weighed against, and what closed this client before.
+     */
+    peer.notify('snapshot', { frame: 'x'.repeat(16 * LIMIT) });
+    expect(peer.buffered?.() ?? 0).toBeGreaterThan(LIMIT);
+    // Written in the same turn, so the large frame is still in the queue when
+    // this one is weighed against the limit.
+    peer.notify('ping', {});
+    await both;
+    expect(taken.map((message) => message.method)).toEqual(['snapshot', 'ping']);
+    expect(said).toEqual([]);
+    expect(reader.readyState).toBe(WebSocket.OPEN);
+  }
+  finally {
+    reader.close();
+  }
+});
+
 /** One request over a WebSocket, and the answer that carries its id. */
 const asked = (socket: WebSocket, id: number, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> =>
   new Promise((resolve) => {
