@@ -198,6 +198,21 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     minimum: 0,
     description: 'How long, in milliseconds, a session waits for the server to answer session/close before the connection goes. Defaults to 1000.',
   },
+  openingQuietMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, the server may say nothing while it opens a session and before a prompt\'s first output, before the turn fails. Every message restarts the wait. Defaults to 60000; 0 is no limit.',
+  },
+  promptQuietMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, a prompt that has answered may then say nothing before the turn fails. Defaults to 600000; 0 is no limit.',
+  },
+  toolQuietMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, the server may say nothing while one of its tool calls is open, before the turn fails. Defaults to 900000; 0 is no limit.',
+  },
 };
 
 /**
@@ -421,8 +436,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const unreported = config['unreportedClientCalls'];
   const unreportedClientCalls = unreported === 'row' || unreported === 'error' ? unreported : undefined;
   // The record's bounds, each a whole number at or above its field's minimum.
-  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs', number>> =
-    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs'] as const)
+  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs', number>> =
+    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs'] as const)
       .flatMap((key) => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];

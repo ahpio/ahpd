@@ -85,6 +85,9 @@ The shipped rows are `codex`, `gemini`, `copilot`, `opencode`, `kilo`, `goose`, 
 | `stderrBytes` | `8192` | How much of the server's stderr, in bytes, a failure carries, as VS Code keeps the last 8192 of a helper's stderr |
 | `killGraceMs` | `5000` | How long, in milliseconds, the server's process group has between SIGTERM and SIGKILL, VS Code's grace for ending a process tree |
 | `closeGraceMs` | `1000` | How long, in milliseconds, a session waits for the server to answer `session/close` before the connection goes |
+| `openingQuietMs` | `60000` | How long, in milliseconds, the server may say nothing while it opens a session, and before a prompt's first output, before the turn fails by name. Every message from the server starts the wait again. `0` is no limit |
+| `promptQuietMs` | `600000` | How long, in milliseconds, a prompt that has answered may then say nothing before the turn fails. `0` is no limit |
+| `toolQuietMs` | `900000` | How long, in milliseconds, the server may say nothing while one of its tool calls is open. A permission or a question a person has to answer holds every bound. `0` is no limit |
 
 `base`, `command`, `args`, `cwd`, `machine` and `install` are host-only: a team's or a person's record that sets one is refused, because a command is where a program would come from. The engine's key variables are the vendors' own - `AMP_API_KEY`, `CLINE_API_KEY`, `CODEX_API_KEY`, `COPILOT_GITHUB_TOKEN`, `CURSOR_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOSE_PROVIDER__API_KEY`, `KILO_API_KEY`, `OMP_AUTH_BROKER_TOKEN`, `OPENAI_API_KEY` and `WINDSURF_API_KEY` - so any owner may set them in `env`; every other `env` variable is the host's alone, because a free environment can run a program.
 

@@ -1806,6 +1806,19 @@ const onLine = (line) => {
     return;
   }
 
+  /*
+   * `--silent=<method>`: the method is taken and never answered, and nothing
+   * else is said for it, as a server that hangs on it does. `--silent-after=<n>`
+   * with `session/prompt` first says one chunk, then hangs.
+   */
+  const silent = process.argv.find((one) => one.startsWith('--silent='))?.slice('--silent='.length);
+  if (silent !== undefined && message.method === silent) {
+    if (silent === 'session/prompt' && process.argv.includes('--silent-after-chunk')) {
+      notify({ sessionId: message.params?.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'thinking' } } });
+    }
+    return;
+  }
+
   switch (message.method) {
     case 'initialize':
       respond(message.id, {

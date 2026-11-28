@@ -257,6 +257,25 @@ export interface AcpOptions {
    */
   closeGraceMs?: number;
   /**
+   * How long, in milliseconds, the server may say nothing while it opens a
+   * session (`initialize`, `session/new`, `session/load`, `session/resume`,
+   * `session/fork`) and before a prompt's first output; 60000 by default.
+   * Every message from the server starts the wait again. Zero is no limit.
+   */
+  openingQuietMs?: number;
+  /**
+   * How long, in milliseconds, a prompt that has answered may then say
+   * nothing; 600000 by default, because a model that reasons is quiet for
+   * minutes. Zero is no limit.
+   */
+  promptQuietMs?: number;
+  /**
+   * How long, in milliseconds, the server may say nothing while one of its
+   * tool calls is open; 900000 by default, because a build it runs is quiet
+   * too. Zero is no limit.
+   */
+  toolQuietMs?: number;
+  /**
    * Where a session says what it left out or had to invent.
    *
    * A server left out of its MCP list, and a `tools/call` the agent reported no
@@ -392,6 +411,12 @@ export interface AcpConnection {
    * the pipe.
    */
   stderrTail(): Promise<string>;
+  /**
+   * When the server last wrote anything on stdout, in milliseconds since the
+   * epoch: an answer, an update or a request of its own. What a wait on a
+   * silent server is measured from.
+   */
+  heardAt(): number;
   /**
    * The handshake, which is where the server says what it can do.
    *
