@@ -130,7 +130,7 @@ The same store is served as the `usage:` scheme, so a client reads it through th
 
 `httpApi` serves the same commands the terminal renders, under `/api`. `true` puts it on the host's own listener; an object with a `port` gives it a listener of its own, and its `host` binds that listener - decision [The HTTP API is off by default, and on the daemon's own port under /api unless httpApi.port is set](../server/REMOTE.md#http-api), and httpApi.host binds the API's own listener. A host with neither a connection token nor a user directory refuses to start with it on, because there would be nothing to hold a request against.
 
-`mcpServers` is the host's own MCP servers, by the name a person gave each, and every session is offered them whatever agent it runs. An entry is one of the two shapes VS Code uses: a `stdio` server needs a `command`, and an `http` one a `url`:
+`mcpServers` is the host's own MCP servers, by the name a person gave each, and every session is offered them whatever agent it runs, unless the agent's record names the ones it is offered ([TOOLS.md](TOOLS.md#mcp-servers)). An entry is one of the two shapes VS Code uses: a `stdio` server needs a `command`, and an `http` one a `url`:
 
 ```json
 "mcpServers": {
@@ -139,7 +139,7 @@ The same store is served as the `usage:` scheme, so a client reads it through th
 }
 ```
 
-An entry that is neither shape, or that is missing the one its own `type` needs, is one warning in the log and is left out: one server nobody can reach is a gap in one agent's reach, where a wrong `port` is a daemon that would not run at all. A value in `env` or in `headers` is a credential, so each answers `<set>` here and over the API alike.
+An entry that is neither shape, or that is missing the one its own `type` needs, is one warning in the log and is left out: one server nobody can reach is a gap in one agent's reach, where a wrong `port` is a daemon that would not run at all. A value in `env` or in `headers` is a credential, so each answers `<set>` here and over the API alike. A header may be `{ "$secret": "<scope>:<name>" }` instead, read from the vault when a session opens.
 
 `plugins` names what is loaded at startup: a package, a path, or a package installed in the configuration directory. Naming one runs its code in this process with this process's permissions, which is why installing a plugin is the trust decision. A plugin is loaded once and its options make its variants, so an entry may be an object naming one with its `options` and `enabled` - [PLUGINS.md](../plugins/PLUGINS.md).
 

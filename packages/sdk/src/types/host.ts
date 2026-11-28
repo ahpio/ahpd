@@ -4,7 +4,7 @@ import type { ServedList } from './lists.js';
 import type { AnnotationsAction, AnnotationsState, ProjectInfo, ToolDefinition, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { LogLevel } from '../log.js';
 import type { OnWire } from './wire.js';
-import type { Agent, BoundTool, McpServer, ToolEffects } from './agent.js';
+import type { Agent, BoundTool, ConfiguredMcpServer, ToolEffects } from './agent.js';
 import type { ToolsServers } from '../tools/server.js';
 import type { HostHandlers } from './events.js';
 import type { ResourceProvider, ResourceStore } from './resources.js';
@@ -783,10 +783,25 @@ export interface HostOptions {
    * setting. Each session is handed these merged with the servers its own
    * enabled client plugins contribute, a client plugin winning a name clash.
    *
+   * A header of an `http` server may be `{ "$secret": "<name>" }`, read from
+   * `vault` when each session opens, for that session's work: a name of a
+   * scope the session may not read, or one the vault does not hold, fails the
+   * session, naming the server, the header and the secret.
+   *
    * Left out, no session is offered one, and a backend that speaks ACP opens
    * with an empty list rather than a list nobody configured.
    */
-  mcpServers?: Record<string, McpServer>;
+  mcpServers?: Record<string, ConfiguredMcpServer>;
+  /**
+   * The names of `mcpServers` the sessions of the agent with this id are
+   * offered, read as each session starts.
+   *
+   * `undefined` offers every one, which is what an agent whose record lists
+   * none and an agent that is not a record get; an empty list offers none. A
+   * name `mcpServers` does not hold fails the session, naming the agent and
+   * the server. The servers of a session's client plugins are not narrowed.
+   */
+  agentMcpServers?(id: string): readonly string[] | undefined;
   /**
    * Where a client's plugins are copied to, so a backend here can open them.
    *

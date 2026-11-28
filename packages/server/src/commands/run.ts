@@ -1505,6 +1505,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * session without a restart.
      */
     get mcpServers() { return mcpServers; },
+    // Which of those an agent record's sessions are offered, where it names
+    // them, read as each session starts.
+    agentMcpServers: (id) => agentLists.mcpServersOf(id),
     /*
      * Where a plugin a client announces is copied, so a backend can open it.
      *

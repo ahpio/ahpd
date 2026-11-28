@@ -14,6 +14,7 @@ import { nestedAgent } from '../sessions/nested.js';
 import type { NestedAsked } from '../sessions/nested.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
 import { meter } from '../usage/meter.js';
+import { rootServersFor } from './rootservers.js';
 import { linkIn } from '../automations/calllinks.js';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../tools/clientcalls.js';
 import { asSentAttachment } from './chatattachment.js';
@@ -1196,6 +1197,41 @@ export function createSpawn(ctx: HostContext): Spawn {
         }),
       })
       : agent;
+    /*
+     * Whether this session runs with nothing to call.
+     *
+     * A session opened for its words alone - a commit message, a pull request
+     * title - is one question answered by one model, and a tool call in the
+     * middle of it would be that model reading and writing the very tree the
+     * operation is about to commit. The host's own tools are left out by
+     * `boundTools`, which answers none for a URI in here, and the four fields
+     * below are the other ways a backend is handed something callable. It is
+     * asked before any of them, and it decides nothing else about the session.
+     */
+    const bare = ctx.bareSessions.has(uri);
+    /*
+     * The host's own MCP servers as this session takes them, read before
+     * anything of the session is kept, so a record that names a server the host
+     * does not hold, or a header whose secret cannot be read, fails the start
+     * and leaves nothing behind.
+     *
+     * The record narrows the host's map before any backend sees it, so every
+     * backend gets the same narrowing. Its client plugins' servers are not
+     * narrowed: a client chose those. A header's secret is read for this
+     * session's work, its owner and the team it is charged to.
+     */
+    const whose = kept.owner(idOf(uri));
+    const team = charged.get(uri)?.scope?.team;
+    const rootServers = bare ? {} : await rootServersFor({
+      servers: options.mcpServers,
+      agent: agent.provider,
+      named: options.agentMcpServers?.(agent.provider),
+      vault: options.vault,
+      work: {
+        ...(whose === undefined ? {} : { owner: whose }),
+        ...(team === undefined ? {} : { team }),
+      },
+    });
     if (ctx.closed) throw new RpcError(INTERNAL_ERROR, CLOSING);
     if (resuming?.resume !== undefined) restoredSessions.add(uri);
     /*
@@ -1240,18 +1276,6 @@ export function createSpawn(ctx: HostContext): Spawn {
       scope: () => charged.get(uri)?.scope,
     });
     /*
-     * Whether this session runs with nothing to call.
-     *
-     * A session opened for its words alone - a commit message, a pull request
-     * title - is one question answered by one model, and a tool call in the
-     * middle of it would be that model reading and writing the very tree the
-     * operation is about to commit. The host's own tools are left out by
-     * `boundTools`, which answers none for a URI in here, and the four fields
-     * below are the other ways a backend is handed something callable. It is
-     * asked before any of them, and it decides nothing else about the session.
-     */
-    const bare = ctx.bareSessions.has(uri);
-    /*
      * The MCP servers this session's agent is offered, read when the session
      * starts rather than held, so a daemon that edits the key while it runs
      * changes what the next session is given.
@@ -1260,7 +1284,7 @@ export function createSpawn(ctx: HostContext): Spawn {
      * reach every backend through here, including the ones that cannot load a
      * plugin at all.
      */
-    const servers = bare ? {} : ctx.mcpFor(uri);
+    const servers = bare ? {} : ctx.mcpFor(uri, rootServers);
     /*
      * The client plugin copies this chat's agent is handed, and a note of
      * which they were.
