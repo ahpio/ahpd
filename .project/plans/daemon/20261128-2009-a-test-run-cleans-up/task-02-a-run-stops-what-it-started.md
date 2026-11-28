@@ -36,11 +36,15 @@ The teardown stops the run's processes and removes its labelled Docker objects, 
 ## Resume
 
 Done 2026-11-28.
-`tools/test-reap.ts` finds the run's processes by `AHPD_TEST_RUN` in `/proc` on Linux, `ps -E` on macOS, and the PEB environment block through PowerShell on Windows.
-It stops a process group whose leader carries the id on Linux and macOS, never the runner's own group, and uses `taskkill /T /F` on Windows.
+`tools/test-reap.ts` finds the run's processes by `AHPD_TEST_RUN` in `/proc` on Linux and in `ps -E` on macOS.
+It stops a process group whose leader carries the id, never the runner's own group.
+On Windows it reads no environment, by Softov's choice of "Tree kill only".
+It stops each tree under the runner with `taskkill /T /F`, from a CIM list of parents and start times.
 It then removes the labelled containers, their own `ahpd-git-<name>` volumes, and the labelled volumes.
 The teardown leaves the runner's own workers, which close after it.
 A run stopped by a signal runs the same cleanup in the `exit` handler, because vitest answers `SIGINT` and `SIGTERM` with `process.exit()`.
 Each failure is one `test-reap:` line.
-`tools/test-reap.test.ts` has three cases; the `SIGINT` case is skipped on Windows, which cannot send a `SIGINT` to another process.
+`tools/test-reap.test.ts` has four cases.
+The case of a process whose parent has exited is skipped on Windows, where no tree holds it.
+The `SIGINT` case is skipped on Windows, which cannot send a `SIGINT` to another process.
 

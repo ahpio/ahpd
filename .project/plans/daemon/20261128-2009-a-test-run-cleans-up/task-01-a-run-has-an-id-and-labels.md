@@ -34,7 +34,8 @@ Done 2026-11-28.
 `tools/test-tmpdir.ts` sets `AHPD_TEST_RUN` to a new UUID before any worker starts.
 `packages/computer/src/testrun.ts` holds the label `ahpd.test-run` and reads the variable.
 While the variable is set, every container and volume the computer provider makes carries the label.
-That covers machines, part volumes and their fill helpers, and state volumes and their seed helpers.
+That covers machines, the part fill and probe helpers, and state volumes and their seed helpers.
+A part volume carries no run label, because it is a cache that every run on the same Docker shares by name.
 It also covers environment volumes and containers, dev container `runArgs` and Compose labels, and the template helper.
 A machine's git volume is made by Docker from its `-v`, so it carries no label; task 02 removes it with its labelled container.
 `computer-git-fetch.test.ts` reads the label on a real machine; six scripted-Docker tests now expect the label beside the labels they already checked.

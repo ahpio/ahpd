@@ -2165,7 +2165,9 @@ export function dockerRuntime(options: DockerOptions): ComputerRuntime {
         if (filled) return volume;
         await must(['volume', 'rm', volume]);
       }
-      await must(['volume', 'create', '--label', `${PART_VOLUME_LABEL}=${part.tag}`, ...testRunFlags(), volume]);
+      // Never the test run's label: a part volume is a cache every run on this
+      // Docker shares by name, and one run's teardown would take it from another.
+      await must(['volume', 'create', '--label', `${PART_VOLUME_LABEL}=${part.tag}`, volume]);
       const filling = helper();
       try {
         await must(['create', '--name', filling, ...testRunFlags(), '-v', `${volume}:${at}`, part.tag, 'x']);

@@ -7,7 +7,6 @@ import { markerText, readParts, requestedVolume } from '../src/parts.js';
 import { dockerRuntime } from '../src/runtime.js';
 import type { DockerOptions } from '../src/runtime.js';
 import type { MadePart } from '../src/parts.js';
-import { testRunLabels } from '../src/testrun.js';
 import { PROCESS_CASE_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -206,7 +205,7 @@ it('writes the time a machine used a part volume into its marker, and again once
     await make(docker, 'one');
     const first = marker();
     expect(first).toBe(markerText(CODEX.tag, Date.now()));
-    expect(held(path).volumes?.['ahpd-part-codex-2.1.1']?.labels).toEqual({ 'ahpd.part': CODEX.tag, ...testRunLabels() });
+    expect(held(path).volumes?.['ahpd-part-codex-2.1.1']?.labels).toEqual({ 'ahpd.part': CODEX.tag });
 
     // Within the hour a machine made with it writes nothing.
     vi.setSystemTime(Date.now() + 59 * 60 * 1000);

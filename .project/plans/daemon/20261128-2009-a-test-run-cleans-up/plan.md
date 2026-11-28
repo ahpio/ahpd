@@ -31,6 +31,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | Every container and volume a test makes carries the label `ahpd.test-run=<id>` | Softov, 2026-11-28 | 01 |
 | At the end, the run stops its processes and removes its labelled containers and volumes | Softov, 2026-11-28 | 02 |
 | Linux, macOS and Windows | Softov, 2026-11-28, chose "Linux, macOS and Windows" | 02 |
+| On Windows, the run stops the runner's own process tree with `taskkill /T /F` and reads no other process's environment | Softov, 2026-11-28, chose "Tree kill only" | 02 |
 | A run that cannot stop or remove something says so in one line and does not fail | (defaulted: cleanup must not turn a green run red) | 02 |
 | The problem file is deleted in the plan's last commit | (defaulted: do-spec, a problem goes once a plan covers it) | 02 |
 

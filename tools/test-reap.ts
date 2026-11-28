@@ -7,7 +7,8 @@ import { TEST_RUN_LABEL } from '../packages/computer/src/testrun.ts';
  * What a test run started, stopped when the run ends.
  *
  * A run names itself in `AHPD_TEST_RUN`, and every process it starts inherits
- * the name, a detached one and one whose parent has exited among them. Every
+ * the name, a detached one and one whose parent has exited among them; Windows
+ * cannot read it, and stops the runner's own tree instead. Every
  * container and volume ahpd makes while the name is set carries the label
  * `ahpd.test-run=<name>` - `packages/computer/src/testrun.ts`. So what the run
  * left is found by its own name and nothing else: another run on the same
@@ -103,110 +104,68 @@ const onMac = (run: string): { carriers: Carrier[]; group: number } => {
   return { carriers, group };
 };
 
-/*
- * On Windows: every process whose environment block holds the run's name.
- *
- * Windows has no `/proc` and no `ps -E`, and no command prints another
- * process's environment. It is in the process's own memory: the PEB names the
- * process parameters (at 0x20 on x64), and those name the environment block
- * (at 0x80) and its size (at 0x3F0). Each process of this user is opened for
- * reading, its block read and split, and the pid printed with its parent's. A
- * 32-bit process keeps another layout and is passed over, as is one that
- * cannot be opened.
- */
-const WINDOWS_FIND = `
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-
-public static class AhpdTestRun {
-  [StructLayout(LayoutKind.Sequential)]
-  struct Basic {
-    public IntPtr ExitStatus;
-    public IntPtr PebBaseAddress;
-    public IntPtr AffinityMask;
-    public IntPtr BasePriority;
-    public IntPtr UniqueProcessId;
-    public IntPtr InheritedFromUniqueProcessId;
-  }
-
-  [DllImport("ntdll.dll")]
-  static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref Basic info, int size, out int returned);
-  [DllImport("kernel32.dll")]
-  static extern IntPtr OpenProcess(int access, bool inherit, int pid);
-  [DllImport("kernel32.dll")]
-  static extern bool CloseHandle(IntPtr handle);
-  [DllImport("kernel32.dll")]
-  static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] buffer, IntPtr size, out IntPtr read);
-  [DllImport("kernel32.dll")]
-  static extern bool IsWow64Process(IntPtr process, out bool wow);
-
-  static long Word(IntPtr process, long address) {
-    byte[] bytes = new byte[8];
-    IntPtr read;
-    if (!ReadProcessMemory(process, new IntPtr(address), bytes, new IntPtr(8), out read)) return 0;
-    return BitConverter.ToInt64(bytes, 0);
-  }
-
-  public static string[] Find(string wanted) {
-    List<string> found = new List<string>();
-    foreach (Process one in Process.GetProcesses()) {
-      // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
-      IntPtr process = OpenProcess(0x0410, false, one.Id);
-      if (process == IntPtr.Zero) continue;
-      try {
-        bool wow;
-        if (IsWow64Process(process, out wow) && wow) continue;
-        Basic basic = new Basic();
-        int returned;
-        if (NtQueryInformationProcess(process, 0, ref basic, Marshal.SizeOf(basic), out returned) != 0) continue;
-        long parameters = Word(process, basic.PebBaseAddress.ToInt64() + 0x20);
-        if (parameters == 0) continue;
-        long environment = Word(process, parameters + 0x80);
-        long size = Word(process, parameters + 0x3F0);
-        if (environment == 0 || size <= 0 || size > 0x1000000) continue;
-        byte[] block = new byte[size];
-        IntPtr read;
-        if (!ReadProcessMemory(process, new IntPtr(environment), block, new IntPtr(size), out read)) continue;
-        foreach (string entry in Encoding.Unicode.GetString(block, 0, (int)read.ToInt64()).Split('\\0')) {
-          if (entry.Equals(wanted, StringComparison.OrdinalIgnoreCase)) {
-            found.Add(one.Id.ToString() + " " + basic.InheritedFromUniqueProcessId.ToInt64().ToString());
-            break;
-          }
-        }
-      }
-      finally { CloseHandle(process); }
-    }
-    return found.ToArray();
-  }
+/** A process on Windows: its pid, its parent's, and when it started, in file time. */
+interface Listed {
+  pid: number;
+  ppid: number;
+  started: bigint;
 }
-`;
 
-/** On Windows: the processes whose environment block holds the run's name, through PowerShell. */
-const onWindows = (run: string): { carriers: Carrier[] } => {
-  const script = [
-    `Add-Type -TypeDefinition @'\n${WINDOWS_FIND}\n'@`,
-    `[AhpdTestRun]::Find('${TEST_RUN}=${run}') | ForEach-Object { $_ }`,
-  ].join('\n');
+/** On Windows: every process with its parent and its start, from CIM. */
+const listedOnWindows = (): Listed[] => {
+  const script = "Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CreationDate } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }";
   const listed = command('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
   ]);
   if (listed.status !== 0) throw new Error(`powershell: ${failure(listed)}`);
-  const carriers = listed.stdout.split(/\r?\n/u).flatMap((line) => {
-    const row = /^(\d+) (\d+)$/u.exec(line.trim());
-    return row === null ? [] : [{ pid: Number(row[1]), ppid: Number(row[2]) }];
+  return listed.stdout.split(/\r?\n/u).flatMap((line) => {
+    const row = /^(\d+) (\d+) (\d+)$/u.exec(line.trim());
+    return row === null ? [] : [{ pid: Number(row[1]), ppid: Number(row[2]), started: BigInt(row[3] ?? '0') }];
   });
-  return { carriers };
+};
+
+/**
+ * On Windows: the roots of the trees to stop under this process.
+ *
+ * Windows has no way to read another process's environment, so what is
+ * stopped there is this process's own tree and not the run's name: each child,
+ * or with `spare`, each child of a child of `spare`. A child is one that names
+ * its parent and started after it, since Windows gives a dead parent's pid to
+ * the next process. A process whose parent has already exited names no live
+ * parent, so it is not found.
+ */
+const rootsOnWindows = (spare?: number): number[] => {
+  const listed = listedOnWindows();
+  const started = new Map(listed.map((one) => [one.pid, one.started]));
+  const childrenOf = (pid: number): number[] => listed
+    .filter((one) => one.ppid === pid && one.pid !== pid && one.started >= (started.get(pid) ?? 0n))
+    .map((one) => one.pid);
+  return spare === undefined ? childrenOf(process.pid) : childrenOf(spare).flatMap(childrenOf);
+};
+
+/** On Windows: stop each tree under this process with `taskkill /T`, until none is left or `GONE_MS` has passed. */
+const stopTreeOnWindows = (run: string, { spare, say }: Required<Pick<ReapOptions, 'say'>> & ReapOptions): void => {
+  const end = Date.now() + GONE_MS;
+  const refused = new Map<number, string>();
+  for (;;) {
+    const left = rootsOnWindows(spare);
+    if (left.length === 0 || Date.now() > end) {
+      for (const pid of left) say(`test-reap: process ${String(pid)} of run ${run} was left running: ${refused.get(pid) ?? 'it did not stop'}`);
+      return;
+    }
+    for (const pid of left) {
+      const ran = command('taskkill', ['/T', '/F', '/PID', String(pid)]);
+      if (ran.status !== 0 && alive(pid)) refused.set(pid, failure(ran));
+    }
+    pause(100);
+  }
 };
 
 /** The processes carrying the run's name on this platform, and this process's group where it has one. */
 const carriersOf = (run: string): { carriers: Carrier[]; group?: number } => {
   if (process.platform === 'linux') return onLinux(run);
   if (process.platform === 'darwin') return onMac(run);
-  if (process.platform === 'win32') return onWindows(run);
   throw new Error(`no way to read another process's environment on ${process.platform}`);
 };
 
@@ -228,16 +187,20 @@ export interface ReapOptions {
 }
 
 /**
- * Stop every process carrying the run's name, on Linux and macOS by its group
- * and on Windows by its tree.
+ * Stop every process carrying the run's name, by its group, on Linux and
+ * macOS; on Windows, the trees under this process.
  *
  * A group is stopped whole where its leader carries the name, which takes the
  * processes in it that dropped the name from their environment; never this
  * process's own group, which holds the runner and whatever started it. Any
- * other carrier is stopped alone. On Windows `taskkill /T` takes the carrier's
- * whole tree. This process and the children of `spare` are left.
+ * other carrier is stopped alone. This process and the children of `spare` are
+ * left.
  */
 const stopProcesses = (run: string, { spare, say }: Required<Pick<ReapOptions, 'say'>> & ReapOptions): void => {
+  if (process.platform === 'win32') {
+    stopTreeOnWindows(run, { ...(spare === undefined ? {} : { spare }), say });
+    return;
+  }
   const end = Date.now() + GONE_MS;
   const refused = new Map<number, string>();
   for (;;) {
@@ -249,11 +212,6 @@ const stopProcesses = (run: string, { spare, say }: Required<Pick<ReapOptions, '
     }
     const pids = new Set(left.map((one) => one.pid));
     for (const one of left) {
-      if (process.platform === 'win32') {
-        const ran = command('taskkill', ['/T', '/F', '/PID', String(one.pid)]);
-        if (ran.status !== 0 && alive(one.pid)) refused.set(one.pid, failure(ran));
-        continue;
-      }
       const whole = one.pgid !== undefined && one.pgid > 1 && one.pgid !== group && pids.has(one.pgid);
       try { process.kill(whole ? -(one.pgid as number) : one.pid, 'SIGKILL'); }
       catch (error) {

@@ -14,7 +14,7 @@ import { GIT_VOLUME, reap, TEST_RUN } from './test-reap.ts';
  * what is stopped and removed here is only what these cases made.
  */
 
-/** Generous: a fresh runner pulls the image first, and Windows starts PowerShell. */
+/** Generous: a fresh runner pulls the image first, and Windows starts PowerShell to list its processes. */
 const CASE_MS = 120_000;
 
 /** What `docker version` names as the engine's system, or nothing where Docker does not answer. */
@@ -89,21 +89,48 @@ it('names a machine\'s git volume as the computer does', () => {
   expect(GIT_VOLUME).toBe(MACHINE_GIT_VOLUME);
 });
 
-it('stops a detached process whose parent has exited and removes the run\'s Docker objects, and nothing of another run', async () => {
+/** A script that starts a node of its own, prints its pid and keeps running. */
+const PARENT = [
+  "const { spawn } = require('node:child_process');",
+  "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });",
+  'console.log(child.pid);',
+  'setInterval(() => {}, 1000);',
+].join('\n');
+
+/** A process of run `run` under this one, and the pid of its own child. */
+const treeOf = async (run: string): Promise<{ parent: number; child: number }> => {
+  const parent = spawn(process.execPath, ['-e', PARENT], { env: envOf(run), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const child = await new Promise<number>((done) => { parent.stdout.once('data', (chunk: Buffer) => { done(Number(chunk.toString().trim())); }); });
+  return { parent: parent.pid ?? 0, child };
+};
+
+/** Stop `pid` if it is still there, for a case's own cleanup. */
+const end = (pid: number): void => {
+  try { process.kill(pid, 'SIGKILL'); }
+  catch { /* gone already */ }
+};
+
+/*
+ * The cleanup at a run's end: a process the run started, its child, and the
+ * run's Docker objects go, and another run's stay. Linux and macOS find the
+ * processes by the run's name, and Windows by this process's own tree; the
+ * other run's process is outside both, its parent having exited.
+ */
+it('stops the run\'s processes and removes its Docker objects, and nothing of another run', async () => {
   const run = randomUUID();
   const other = randomUUID();
   const said: string[] = [];
-  const orphan = orphanOf(run);
+  const mine = await treeOf(run);
   const theirs = orphanOf(other);
   try {
     const made = dockerOf(run);
     const kept = dockerOf(other);
-    expect(alive(orphan)).toBe(true);
+    expect(alive(mine.parent) && alive(mine.child)).toBe(true);
     reap(run, { say: (line) => { said.push(line); } });
     expect(said).toEqual([]);
-    expect(await gone(orphan)).toBe(true);
+    expect(await gone(mine.parent)).toBe(true);
+    expect(await gone(mine.child)).toBe(true);
     expect(leftOf(run)).toEqual([]);
-    // Another run's process and Docker objects carry another name, and stay.
     expect(alive(theirs)).toBe(true);
     expect(leftOf(other).sort()).toEqual([...kept.containers, ...kept.volumes].sort());
     expect(made.volumes.length).toBe(engine === undefined ? 0 : engine === 'linux' ? 2 : 1);
@@ -111,9 +138,26 @@ it('stops a detached process whose parent has exited and removes the run\'s Dock
   finally {
     reap(run, { say: () => {} });
     reap(other, { say: () => {} });
+    for (const pid of [mine.parent, mine.child, theirs]) end(pid);
   }
-  expect(await gone(theirs)).toBe(true);
   expect(leftOf(other)).toEqual([]);
+}, CASE_MS);
+
+/*
+ * A process whose parent has exited, found by the run's name. Windows cannot
+ * read another process's environment, and such a process is in no tree there.
+ */
+it.skipIf(process.platform === 'win32')('stops a detached process of the run whose parent has exited', async () => {
+  const run = randomUUID();
+  const orphan = orphanOf(run);
+  try {
+    expect(alive(orphan)).toBe(true);
+    const said: string[] = [];
+    reap(run, { say: (line) => { said.push(line); } });
+    expect(said).toEqual([]);
+    expect(await gone(orphan)).toBe(true);
+  }
+  finally { end(orphan); }
 }, CASE_MS);
 
 /*
