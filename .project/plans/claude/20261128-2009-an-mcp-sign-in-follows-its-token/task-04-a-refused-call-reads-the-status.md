@@ -1,6 +1,6 @@
 ---
 title: A refused call reads the status
-status: todo
+status: done
 depends: [task-03-an-expired-token-shows-on-the-server.md]
 layer: "agent-claude"
 refs:
@@ -35,4 +35,13 @@ A server the CLI moved to `needs-auth` then reads `authRequired`, and the sessio
 
 ## Resume
 
-Not built: the plan is wrong about the code, see the plan Resume state.
+`results` in `stream.ts` asks `refreshMcp` once per message with a failed MCP tool result.
+An MCP tool call is one held in `onServer`, which a call of an `mcp__<server>__` tool is.
+A server the CLI moved to `needs-auth` then reads `authRequired`.
+The calls of that server that still run move to `auth-required` through the existing `onServer` path.
+Steps 2 and 3 are dropped.
+AHP 1.1.0 `McpServerAuthRequiredState` asks for `InputNeeded` only for a server that backs a running tool call.
+The host raises that as `toolAuthentication` from the chat state, and the refused call is already complete, so no new entry is right.
+The validation that the session needs input is dropped with them.
+`docs/sdk/AUTHENTICATION.md` has the section on renewal, expiry and a refused call; the release note is the lead's.
+The test is the refused-call case in `agent-claude-mcp-sign-in.test.ts`.

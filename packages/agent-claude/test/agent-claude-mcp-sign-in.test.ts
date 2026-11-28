@@ -24,6 +24,14 @@ const sdk = vi.hoisted(() => ({
   declared: [] as Record<string, Record<string, unknown>>[],
   /** Each server the session asked to reconnect, in order. */
   reconnected: [] as string[],
+  /** The frames the CLI answers the first prompt with. */
+  frames: [] as Record<string, unknown>[],
+  /** What the stream waits on after its frames, so a test can keep it open. */
+  hold: Promise.resolve() as Promise<void>,
+  /** Frames queued after the stream was held, which it reads on waking. */
+  pushed: [] as Record<string, unknown>[],
+  /** How many times the session read the servers' status. */
+  statusReads: 0,
 }));
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('../../sdk/test/support/warmed.js')).warmed({
@@ -35,6 +43,9 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('../../sdk/t
     return {
       async *[Symbol.asyncIterator]() {
         await prompt[Symbol.asyncIterator]().next();
+        for (const frame of sdk.frames) yield frame;
+        await sdk.hold;
+        while (sdk.pushed.length > 0) yield sdk.pushed.shift() as Record<string, unknown>;
         await closed;
       },
       interrupt: async () => {},
@@ -50,7 +61,10 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('../../sdk/t
         sdk.declared.push(structuredClone(servers));
       },
       initializationResult: async () => ({}),
-      mcpServerStatus: async () => sdk.mcp,
+      mcpServerStatus: async () => {
+        sdk.statusReads += 1;
+        return sdk.mcp;
+      },
       reloadSkills: async () => ({ skills: [] }),
       reloadPlugins: async () => ({ plugins: [] }),
       supportedModels: async () => [],
@@ -83,6 +97,10 @@ beforeEach(() => {
   sdk.reconnect = async () => {};
   sdk.declared = [];
   sdk.reconnected = [];
+  sdk.frames = [];
+  sdk.hold = Promise.resolve();
+  sdk.pushed = [];
+  sdk.statusReads = 0;
 });
 
 const settle = async (times = 30): Promise<void> => {
@@ -164,5 +182,42 @@ it('draws an expired token as the server asking again, until a token signs it in
   await expect(session.authenticated?.(RESOURCE, 'again', SERVER)).resolves.toBe(true);
   expect(header()).toBe('Bearer again');
   expect(stateOf(session)).toEqual({ kind: 'ready' });
+  await session.close();
+});
+
+/** A call of the server's tool, as the CLI streams it. */
+const called = (id: string, name: string): Record<string, unknown> => ({
+  type: 'assistant', parent_tool_use_id: null, uuid: `a-${id}`,
+  message: { id: `msg-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+});
+
+/** A call's result, failed or not. */
+const answered = (id: string, failed: boolean): Record<string, unknown> => ({
+  type: 'user', parent_tool_use_id: null, uuid: `u-${id}`,
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: failed ? '401 Unauthorized' : 'ok', ...(failed ? { is_error: true } : {}) }] },
+});
+
+it('reads the server status again after a call of its tool fails, and draws the sign-in the CLI now asks for', async () => {
+  sdk.mcp = [{ name: 'docs', status: 'connected' }];
+  let release = (): void => {};
+  sdk.hold = new Promise<void>((resolve) => { release = resolve; });
+  sdk.frames = [called('toolu_bash', 'Bash'), called('toolu_docs', 'mcp__docs__search')];
+  const { session, sent } = await signingIn();
+  expect(stateOf(session)).toEqual({ kind: 'ready' });
+  const before = sdk.statusReads;
+
+  // A failed call of a tool that is no server's reads nothing again.
+  sdk.pushed.push(answered('toolu_bash', true));
+  // The CLI's refusal of the server's token, which moves the server itself.
+  sdk.pushed.push(answered('toolu_docs', true));
+  sdk.mcp = [{ name: 'docs', status: 'needs-auth' }];
+  release();
+  await settle();
+
+  expect(sdk.statusReads).toBe(before + 1);
+  expect(stateOf(session)).toMatchObject({ kind: 'authRequired', reason: 'required', resource: { resource: RESOURCE } });
+  expect(sent.find((one) => one.type === 'session/mcpServerStateChanged' && one.id === SERVER)?.state)
+    .toMatchObject({ kind: 'authRequired' });
+  expect(session.awaiting?.()).toEqual([RESOURCE]);
   await session.close();
 });
