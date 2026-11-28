@@ -33,7 +33,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-host-tool-call-runs-out](task-01-a-host-tool-call-runs-out.md) | todo | - |
+| [01 - a-host-tool-call-runs-out](task-01-a-host-tool-call-runs-out.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -41,12 +41,12 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-host-tool-call-runs-out.md](task-01-a-host-tool-call-runs-out.md).
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** review the branch, then add the release note at merge.
 - **Open questions:** none.
 - **Watch out for:** the late result of a tool that ran out is dropped; do not write it after the error answer.
 
 ## Final verification checklist
 
-- [ ] A hung host tool call ends with `isError`.
+- [x] A hung host tool call ends with `isError`.
 - [ ] The sdk suite passes, and `check-windows` passes.
