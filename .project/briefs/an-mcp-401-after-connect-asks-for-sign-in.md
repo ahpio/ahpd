@@ -17,7 +17,7 @@ An MCP server that refuses a request with 401 after it connected makes ahpd ask 
 Today ahpd learns that a server needs a sign-in only when the CLI says so at connect. A server that lets the connection through with no token and refuses every tool call reads `ready`, and every call fails with no sign-in offered.
 The goal: a 401 on any request of a server puts it in `authRequired`, and the session asks for input.
 The server's entry needs no flag for it.
-Softov, 2026-11-28: "on the 401 we need a better review before implementing it". This brief is that review, and ends with the check that comes before a plan.
+Softov, 2026-11-28: "on the 401 we need a better review before implementing it". This brief is that review, with the check by hand that it asked for.
 
 ## What others do
 
@@ -35,7 +35,15 @@ Read from the strings of the CLI that `@anthropic-ai/claude-agent-sdk@0.3.325` b
 - A step of the CLI's state moves a `connected` server to `needs-auth`.
 - A server whose tool listing got 401 at connect is marked `needs-auth` (`discoveryAuthFailure`).
 
-So the CLI may already report `needs-auth` after the first refused tool call. Which event moves the server is not known.
+Checked with a run on 2026-11-28: the same CLI on Haiku, against a local MCP server.
+The server answered `initialize` and `tools/list` with no token, and `tools/call` with 401 and a `WWW-Authenticate` header.
+
+| The server's authorization server | What the CLI did after the refused `tools/call` | `mcpServerStatus()` after it |
+| --- | --- | --- |
+| Its metadata answers | Read the protected resource and the authorization server metadata. Told the model "needs you to sign in again". | `needs-auth`, right after the tool result, and still 3 s after the turn |
+| Its metadata answers 404 | Read the metadata, then reconnected the server and called the tool once more. Told the model "session expired". | `pending`, then `connected` |
+
+So the CLI moves a server to `needs-auth` itself when the server can be signed in to. A server with no authorization server stays `connected`, and there is nothing a client could sign in with.
 
 ## What ahpd has today
 
@@ -51,19 +59,7 @@ No open PR on ahpio/ahpd and no other session's worktree changes `packages/agent
 
 ## The change
 
-The change depends on the check in *Open points*. Two shapes are possible:
-
-- **The CLI moves the server.** agent-claude reads the server status again after a tool result that failed with an auth error.
-  The server then reads `authRequired` with the CLI's reason. The session raises `InputNeeded` for it, as AHP says.
-- **The CLI does not move the server.** agent-claude reads the auth error from the tool result, and moves the server to `authRequired` itself.
-  The reason is `expired` when the server had a token, and `required` when it had none.
-
-In both, a token the client then sends is applied as a first sign-in, and the `InputNeeded` for that server goes away.
-
-## Open points
-
-- **The check before a plan**, as Softov chose a review first.
-  Run a real CLI on Haiku against a local MCP server that answers `initialize` with 200.
-  The server answers `tools/call` with 401 and a `WWW-Authenticate` header.
-  Ask the model to call the tool once, then read `mcpServerStatus()`.
-  Pass: the server reads `needs-auth`, which picks the first shape. Fail: it reads `connected`, which picks the second.
+- agent-claude reads the server status again after a tool result of an MCP tool that failed. (The check of 2026-11-28 picked this shape: the CLI moves the server itself.)
+- The server then reads `authRequired` with the CLI's reason, as at connect, and the session raises `InputNeeded` for it, as AHP says.
+- A token the client then sends is applied as a first sign-in, and the `InputNeeded` for that server goes away.
+- A server with no authorization server is left as the CLI reports it. (defaulted: there is nothing to sign in with, and the CLI reconnects it.)
