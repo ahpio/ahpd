@@ -38,7 +38,7 @@ import type { Vault } from './vault.js';
 import type { Peer, Request } from './rpc.js';
 import type { ManagedSettingsPermissions } from './permissions.js';
 import type { SessionSandboxPolicy } from './sandbox.js';
-import type { Opened } from './listen.js';
+import type { Opened, Silent } from './listen.js';
 import type { Summary } from './catalog.js';
 import type { Bag } from './common.js';
 import type { SessionConfigAnswerer } from './completions.js';
@@ -965,6 +965,14 @@ export interface HostOptions {
    * `byUrl`. `branch` asks `PullRequests.forBranch` for the session's branch.
    */
   pullRequestLookup?: 'url' | 'branch';
+  /**
+   * What becomes of a client that stays silent after a ping.
+   *
+   * `close`, which is the default, closes it, as VS Code's host does. `keep`
+   * keeps it: the host goes on pinging it and says once per connection that
+   * it was kept. A socket that closes on its own is closed under either.
+   */
+  silentClients?: 'close' | 'keep';
   /**
    * How long a call a client runs may wait before the host calls it failed.
    *
@@ -2354,6 +2362,8 @@ export interface Host {
     handle(request: Request): Promise<unknown>;
     /** Drop this client's subscriptions and state. */
     close(): void;
+    /** What becomes of this client when it stays silent after a ping, by `silentClients`. */
+    silent: Silent;
     /**
      * The names of the handlers this connection is served from.
      *

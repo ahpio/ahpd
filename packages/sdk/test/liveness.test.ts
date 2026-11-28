@@ -62,6 +62,41 @@ describe('a client the host watches', () => {
   });
 });
 
+describe('a client silent after a ping, by silentClients', () => {
+  it('closes it under close, as VS Code does', () => {
+    const one = socket();
+    const said: string[] = [];
+    const alive = watchClient(one.peer, one.wire, { loadEstimator: calm }, { clients: () => 'close', log: (line) => { said.push(line); } });
+    alive.heard('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}');
+    vi.advanceTimersByTime(CLIENT_PING_INTERVAL + CLIENT_LIVENESS_TIMEOUT);
+    expect(one.closed()).toBe(true);
+    expect(said).toEqual([]);
+  });
+
+  it('keeps it under keep, goes on pinging it, and says so once', () => {
+    const one = socket();
+    const said: string[] = [];
+    const alive = watchClient(one.peer, one.wire, { loadEstimator: calm }, { clients: () => 'keep', log: (line) => { said.push(line); } });
+    alive.heard('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}');
+    vi.advanceTimersByTime(3 * (CLIENT_PING_INTERVAL + CLIENT_LIVENESS_TIMEOUT));
+    expect(one.closed()).toBe(false);
+    expect(one.pinged).toHaveLength(3);
+    expect(said).toEqual(['silent for 30 s after a ping; kept, as silentClients is keep']);
+  });
+
+  it('reads the value at each timeout, so a change to close closes a kept client', () => {
+    const one = socket();
+    let value: 'close' | 'keep' = 'keep';
+    const alive = watchClient(one.peer, one.wire, { loadEstimator: calm }, { clients: () => value, log: () => {} });
+    alive.heard('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}');
+    vi.advanceTimersByTime(CLIENT_PING_INTERVAL + CLIENT_LIVENESS_TIMEOUT);
+    expect(one.closed()).toBe(false);
+    value = 'close';
+    vi.advanceTimersByTime(CLIENT_PING_INTERVAL + CLIENT_LIVENESS_TIMEOUT);
+    expect(one.closed()).toBe(true);
+  });
+});
+
 describe('a host under load', () => {
   it('defers the close while busy, then gives the client a fresh window', () => {
     let busy = true;

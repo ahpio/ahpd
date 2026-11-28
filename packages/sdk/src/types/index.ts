@@ -29,7 +29,7 @@ export type {
 } from './events.js';
 export type { Page } from './paging.js';
 export type {
-  Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,
+  Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,
 } from './listen.js';
 export type { Account, Offered } from './probe.js';
 export type { Agent, ImportedConversation, Listed, Start, BoundTool, ToolCallFacts, Endpoint, ToolEffects, RestoredSubagent, SessionAt, SessionMachine, SessionPlace, McpServer, StdioMcpServer, HttpMcpServer, ToolResultResource, PendingConfirmation, SchemaPolicy } from './agent.js';

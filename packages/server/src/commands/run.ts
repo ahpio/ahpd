@@ -1550,6 +1550,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     agentOrchestrationLimitsScope: options.agentOrchestrationLimitsScope,
     archiveDirtyWorktree: options.archiveDirtyWorktree,
     pullRequestLookup: options.pullRequestLookup,
+    silentClients: options.silentClients,
     // What a session on a joined node does when that node's join restarts.
     nodeRestart: options.nodeRestart,
     /*

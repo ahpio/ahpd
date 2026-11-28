@@ -118,6 +118,8 @@ export interface Options {
   nodeRestart: 'end' | 'reconnect';
   /** How the merged sessions pass learns the state of a pull request. */
   pullRequestLookup: 'url' | 'branch';
+  /** What becomes of a client that stays silent after a ping. */
+  silentClients: 'close' | 'keep';
   /** How the zsh folder shell integration points zsh at is taken when it is there already. */
   zshFolder: 'owned' | 'asFound';
   /** How a plugin whose entry points outside its own package is taken. */
@@ -748,6 +750,11 @@ export const serverFields = {
     type: 'string',
     enum: ['url', 'branch'],
     description: 'How merged sessions learn the state of a pull request: url asks for each pull request by its page, branch asks for the pull requests of the session\'s branch.',
+  },
+  silentClients: {
+    type: 'string',
+    enum: ['close', 'keep'],
+    description: 'What becomes of a client that stays silent for 20 s after a ping: close, the default, closes it, as VS Code does; keep keeps it, goes on pinging it and logs once per connection that it was kept.',
   },
   zshFolder: {
     type: 'string',
@@ -1559,6 +1566,7 @@ const noCwd = input['noCwd'] === true;
     archiveDirtyWorktree: given('archiveDirtyWorktree') ?? 'keep',
     nodeRestart: given('nodeRestart') ?? 'end',
     pullRequestLookup: given('pullRequestLookup') ?? 'url',
+    silentClients: given('silentClients') ?? 'close',
     zshFolder: given('zshFolder') ?? 'owned',
     pluginEntryOutside: given('pluginEntryOutside') ?? 'refuse',
     rootConfigWrite: given('rootConfigWrite') ?? 'merged',

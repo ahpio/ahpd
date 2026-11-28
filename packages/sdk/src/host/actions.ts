@@ -638,6 +638,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And how the merged sessions pass looks a pull request up, read at its next pass.
         const lookup = theirs['pullRequestLookup'];
         if (lookup === 'url' || lookup === 'branch') ctx.pullRequestLookup = lookup;
+        // And what becomes of a client silent after a ping, read at its next timeout.
+        const silent = theirs['silentClients'];
+        if (silent === 'close' || silent === 'keep') ctx.silentClients = silent;
       });
     }
     /*
