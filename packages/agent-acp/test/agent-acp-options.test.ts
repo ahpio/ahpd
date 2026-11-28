@@ -85,6 +85,7 @@ it('lists its options and a record\'s fields by purpose', async () => {
     'openingQuietMs',
     'promptQuietMs',
     'toolQuietMs',
+    'stopGraceMs',
   ]);
 });
 

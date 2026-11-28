@@ -18,8 +18,14 @@ export const PROMPT_QUIET_MS = 600_000;
 /** The bound while one of the server's tool calls is open. */
 export const TOOL_QUIET_MS = 900_000;
 
+/** How long a stopped prompt waits for its server's answer before the turn ends here. */
+export const STOP_GRACE_MS = 10_000;
+
+/** The failure a stopped prompt's grace ends with, which ends the turn as cancelled. */
+export class StopGraceEnded extends Error {}
+
 /** What a look at a wait answers: look again after `again` ms, or fail with `fail`. */
-export type Look = { again: number } | { fail: string };
+export type Look = { again: number } | { fail: string | Error };
 
 /** How a bound reads in a sentence. */
 const seconds = (ms: number): string => (ms < 1_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`);
@@ -38,7 +44,7 @@ export const watched = <T>(call: Promise<T>, look: () => Look): Promise<T> => ne
     const said = look();
     if ('fail' in said) {
       done = true;
-      reject(new Error(said.fail));
+      reject(typeof said.fail === 'string' ? new Error(said.fail) : said.fail);
       return;
     }
     timer = setTimeout(check, Math.max(said.again, 25));

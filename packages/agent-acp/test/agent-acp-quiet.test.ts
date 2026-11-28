@@ -96,3 +96,18 @@ it('waits for ever where a bound is zero', async () => {
   session.sendMessage('t1', 'hello');
   expect(await failure(actions, 800)).toBeUndefined();
 });
+
+it('ends a stopped turn as cancelled after the grace, when the server never answers the stop', async () => {
+  const { session, actions } = await start(backend(['--silent=session/prompt'], { openingQuietMs: 0, stopGraceMs: 300 }), 'stop-grace');
+  session.sendMessage('t1', 'hello');
+  // The prompt is out once the server took the session, which is what the stop is about.
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+  const stopped = Date.now();
+  void session.abort();
+  const end = Date.now() + 5_000;
+  while (Date.now() < end && !actions.some((one) => one.type === 'chat/turnCancelled')) await new Promise((resolve) => { setTimeout(resolve, 10); });
+
+  expect(actions.some((one) => one.type === 'chat/turnCancelled')).toBe(true);
+  expect(actions.some((one) => one.type === 'chat/error')).toBe(false);
+  expect(Date.now() - stopped).toBeGreaterThanOrEqual(250);
+});
