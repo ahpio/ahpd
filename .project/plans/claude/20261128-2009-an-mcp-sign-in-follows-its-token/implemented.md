@@ -2,7 +2,7 @@
 title: An MCP sign-in follows its token - implemented
 date: 2026-11-28
 refs:
-  - git://ff44af322 - tasks 01 to 03; the commit that holds this file adds task 04
+  - git://ce2b63dff - the last code commit, tasks 01 to 04
   - "[code://packages/agent-claude/src/session/servers.ts](../../../../packages/agent-claude/src/session/servers.ts)"
   - "[code://packages/agent-claude/src/session/customizations.ts](../../../../packages/agent-claude/src/session/customizations.ts)"
   - "[code://packages/sdk/src/host/handshake.ts](../../../../packages/sdk/src/host/handshake.ts)"
