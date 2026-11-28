@@ -236,7 +236,7 @@ describe('the mcpServers field of an agent record', () => {
       refold: async (agents) => new Set(agents.map((one) => one.provider)),
       endSessionsOf: async () => {},
     });
-    const put = (params: Record<string, unknown>) => lists.methods['x-ahpd/agents/put']?.handle(params, undefined);
+    const put = (params: Record<string, unknown>) => lists.methods['x-ahpd/agents/put']?.handle(params, undefined, 'test');
     return { collection, lists, put };
   };
 
