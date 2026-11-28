@@ -1,6 +1,6 @@
 ---
 title: A failed reconnect keeps the wait
-status: todo
+status: done
 depends: []
 layer: "agent-claude"
 refs:
@@ -28,3 +28,6 @@ A server stays in `wanted` until its reconnect succeeds, and a failure is logged
 
 ## Resume
 
+`authenticated` drops a server from `wanted` only after `reconnectMcpServer` resolves.
+A failed reconnect logs the server name and the error at `warn`, and answers false.
+`agent-claude-mcp-sign-in.test.ts` covers a reconnect that throws and a second token after it.

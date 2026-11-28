@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ROOT } from '../src/host.js';
-import { claude, createHost, hello, machine, peer, resetSdk, sdk, sendAnswered, sessionQueries, settle } from './support/host.js';
+import { actions, claude, createHost, hello, machine, peer, resetSdk, sdk, sendAnswered, sessionQueries, settle } from './support/host.js';
 import type { Fake } from './support/claude-sdk.js';
 import { WORK } from './support/work.js';
 import { uriOf } from '../src/resources/fileuri.js';
@@ -59,7 +59,7 @@ const serverId = (name: string): string => `claude-internal:/mcp/${name}#mcp=${n
  *
  * A skill too, so each session publishes a customization that is not a server.
  */
-const twoSessions = async () => {
+const twoSessions = async (agent = claude({ paths: [DIR] })) => {
   sdk.init = { commands: [{ name: 'review', description: 'A review pass' }] };
   sdk.skills.push({ name: 'review', description: 'A review pass' });
   sdk.mcp = [
@@ -67,7 +67,7 @@ const twoSessions = async () => {
     { name: 'tickets', status: 'needs-auth' },
     { name: 'keys', status: 'needs-auth' },
   ];
-  const host = createHost({ path: DIR, agents: [claude({ paths: [DIR] })], ...machine() });
+  const host = createHost({ path: DIR, agents: [agent], ...machine() });
   const wire = peer();
   const client = host.accept(wire);
   await client.handle(hello(['0.9.0']));
@@ -118,6 +118,28 @@ it('gives a targeted token to that server in that session alone', async () => {
   expect(header(one, 'desk')).toBeUndefined();
   expect(header(one, 'tickets')).toBeUndefined();
   expect(sdk.mcpReconnected).toEqual(['tickets']);
+});
+
+it('gives a renewal to a server that has already signed in', async () => {
+  const { client, two } = await twoSessions();
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'tickets-first', target: at(TWO, serverId('tickets')) },
+  });
+  await settle(8);
+  // Connected on the first token, so the server waits for nothing.
+  sdk.mcp = [
+    { name: 'desk', status: 'needs-auth' },
+    { name: 'tickets', status: 'connected' },
+    { name: 'keys', status: 'needs-auth' },
+  ];
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'tickets-renewed', target: at(TWO, serverId('tickets')) },
+  });
+  await settle(8);
+  expect(header(two, 'tickets')).toBe('Bearer tickets-renewed');
+  expect(header(two, 'desk')).toBeUndefined();
 });
 
 /*
@@ -205,8 +227,43 @@ it('withdraws a targeted token and keeps the one pushed for the resource', async
   expect(spent()).toBe('sk-agent');
 });
 
-it('says a targeted token ran out on the session of its server', async () => {
-  const { client, wire } = await twoSessions();
+/** The Claude agent with its sessions' `expired` taken away, as a backend that has none. */
+const withoutExpiry = () => {
+  const inner = claude({ paths: [DIR] });
+  return {
+    ...inner,
+    create: (start: Parameters<typeof inner.create>[0]) => Object.assign(inner.create(start), { expired: undefined }),
+  };
+};
+
+/** The `auth/required` notifications with reason `expired` a client was sent. */
+const expiredNotes = (wire: ReturnType<typeof peer>) => wire.notes.filter((one) => one.method === 'auth/required'
+  && (one.params as { reason?: unknown }).reason === 'expired');
+
+it('draws an expired targeted token on its server, and sends the client no auth/required', async () => {
+  const { client, wire, two } = await twoSessions();
+  vi.useFakeTimers();
+  try {
+    await client.handle({
+      method: 'authenticate',
+      params: { channel: ROOT, resource: DESK, token: 'tickets-short', expiresIn: 60, target: at(TWO, serverId('tickets')) },
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(header(two, 'tickets')).toBe('Bearer tickets-short');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(expiredNotes(wire)).toEqual([]);
+    expect(header(two, 'tickets')).toBeUndefined();
+    const states = actions(wire, TWO).map((one) => one.action)
+      .filter((action) => action.type === 'session/mcpServerStateChanged' && action.id === serverId('tickets'));
+    expect(states.at(-1)?.state).toMatchObject({ kind: 'authRequired', reason: 'expired', resource: { resource: DESK } });
+  }
+  finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says a targeted token ran out on the session of its server where the backend takes no expiry', async () => {
+  const { client, wire } = await twoSessions(withoutExpiry());
   vi.useFakeTimers();
   try {
     await client.handle({
@@ -214,13 +271,30 @@ it('says a targeted token ran out on the session of its server', async () => {
       params: { channel: ROOT, resource: DESK, token: 'tickets-short', expiresIn: 60, target: at(TWO, serverId('tickets')) },
     });
     await vi.advanceTimersByTimeAsync(60_000);
-    const expired = wire.notes.filter((one) => one.method === 'auth/required'
-      && (one.params as { reason?: unknown }).reason === 'expired');
     // On the session that server belongs to, which is where its requirement is drawn.
-    expect(expired).toEqual([{
+    expect(expiredNotes(wire)).toEqual([{
       method: 'auth/required',
       params: { channel: TWO, resource: { resource: DESK }, reason: 'expired' },
     }]);
+  }
+  finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says a targeted token ran out where the backend answers that the server is not its own', async () => {
+  const { client, wire } = await twoSessions();
+  vi.useFakeTimers();
+  try {
+    // A resource the server does not publish, so its backend takes no expiry for it.
+    await client.handle({
+      method: 'authenticate',
+      params: { channel: ROOT, resource: ANTHROPIC, token: 'sk-short', expiresIn: 60, target: at(TWO, serverId('tickets')) },
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(expiredNotes(wire).map((one) => one.params)).toEqual([
+      expect.objectContaining({ channel: TWO, resource: expect.objectContaining({ resource: ANTHROPIC }), reason: 'expired' }),
+    ]);
   }
   finally {
     vi.useRealTimers();

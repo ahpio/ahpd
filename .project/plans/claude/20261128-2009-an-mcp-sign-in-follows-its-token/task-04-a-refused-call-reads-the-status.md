@@ -35,3 +35,4 @@ A server the CLI moved to `needs-auth` then reads `authRequired`, and the sessio
 
 ## Resume
 
+Not built: the plan is wrong about the code, see the plan Resume state.
