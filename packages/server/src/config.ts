@@ -386,6 +386,15 @@ export interface Config {
    */
   silentClients?: 'close' | 'keep';
   /**
+   * What turning an agent off does to the sessions running on it.
+   *
+   * `sleep`, the default, puts each one to sleep at once and stops a running
+   * turn. `finish` lets a running turn finish, and the session then takes no
+   * new message. Either way a session resumes its conversation when the agent
+   * is on again.
+   */
+  agentOffSessions?: 'sleep' | 'finish';
+  /**
    * How the folder shell integration points zsh at is taken when it is there
    * already: `<tmp>/<user>-ahpd-zsh`, a name known in advance in a folder
    * every user can write.

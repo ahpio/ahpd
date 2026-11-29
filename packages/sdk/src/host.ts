@@ -1148,7 +1148,7 @@ export function createHost(options: HostOptions): Host {
       if (meta === undefined) delete action._meta;
       else action._meta = meta;
     }
-    ctx.stirred(channel, action);
+    ctx.stirred(channel, action, origin);
     if (deltas.push(channel, action, origin)) {
       // A streamed delta is an action of the turn, which hands the chat's pending steering on.
       if (states.get(channel)?.kind === 'chat') ctx.observed(channel, action, origin);
@@ -1756,6 +1756,8 @@ export function createHost(options: HostOptions): Host {
   // What becomes of a client silent after a ping, from the host's own option:
   // set here because `accept` is where it is read.
   ctx.silentClients = options.silentClients ?? 'close';
+  // And what an agent turned off does to its sessions, read at each one.
+  ctx.agentOffSessions = options.agentOffSessions ?? 'sleep';
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
@@ -2278,6 +2280,36 @@ export function createHost(options: HostOptions): Host {
         // worse said than silently kept.
         try { await removeSession(uri); }
         catch (error) { log.error(`ending ${uri} for ${provider} failed: ${reason(error)}`); }
+      }
+    },
+    agentTurnedOff: async (agent) => {
+      const provider = typeof agent === 'string' ? agent : agent.provider;
+      const finish = ctx.agentOffSessions === 'finish';
+      /*
+       * Every session with a chat on it, as `endSessionsOf` picks them, put to
+       * sleep together. Under `finish`, a session with a running turn sleeps
+       * once its turns have ended. A session that refuses is said by the
+       * sleep, and one whose sleep fails is said here: it runs on.
+       */
+      const sleeping: Promise<unknown>[] = [];
+      for (const [uri, held] of [...sessions]) {
+        const onIt = held.agent.provider === provider
+          || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
+        if (!onIt) continue;
+        sleeping.push((finish ? ctx.sleepAfterTurn(uri) : ctx.sleep(uri, 'agentOff')).catch((error: unknown) => {
+          log.error(`${uri} did not sleep for its agent turned off: ${reason(error)}`);
+        }));
+      }
+      await Promise.all(sleeping);
+    },
+    agentTurnedOn: async (agent) => {
+      const provider = typeof agent === 'string' ? agent : agent.provider;
+      // Every session with a chat on it, as `agentTurnedOff` picks them, kept
+      // awake where a disable left it to sleep after its turns.
+      for (const [uri, held] of sessions) {
+        const onIt = held.agent.provider === provider
+          || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
+        if (onIt) ctx.cancelSleepAfterTurn(uri);
       }
     },
     connections: () => connections.size,

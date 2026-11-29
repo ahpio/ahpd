@@ -17,6 +17,7 @@ import type { ConnectorRef } from '../src/types/connectors.js';
 import type { HostOptions, Users } from '../src/types/index.js';
 import type { PluginView, ViewHandle } from '../src/types/plugin.js';
 import type { RecordCollection } from '../src/types/records.js';
+import type { Session } from '../src/types/session.js';
 import type { Vault } from '../src/types/vault.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { WAIT_MS } from '../../../tools/wait.ts';
@@ -182,8 +183,19 @@ const probed: string[] = [];
  * `probe` is built only for the `prober` engine: the host asks a fresh agent what
  * it offers, and an answer moves the root list a second time, so a case about
  * one `root/agentsChanged` is served an engine that answers nothing.
+ *
+ * `slow` is the `slow` engine's: one echo for every record it opens, which
+ * keeps each conversation across a record turned off and on as a backend's own
+ * transcripts are kept, and paced so that a turn is still running when a case
+ * acts on it. Each `close` of a session is kept in `closes`, with its reason.
  */
-const engineOf = (name: string, opened: Opened[], probing: boolean, handles: Map<string, ViewHandle>): Engine => ({
+const engineOf = (
+  name: string,
+  opened: Opened[],
+  probing: boolean,
+  handles: Map<string, ViewHandle>,
+  slow?: { echo: Agent; closes: string[] },
+): Engine => ({
   name,
   title: 'Checker',
   description: 'Answers what it is told.',
@@ -194,12 +206,17 @@ const engineOf = (name: string, opened: Opened[], probing: boolean, handles: Map
   open: (record: AgentView, view?: ViewHandle): Agent => {
     opened.push(record);
     if (view !== undefined) handles.set(record.id, view);
-    const base = echo({ path: home, pace: 0 });
+    const base = { ...(slow?.echo ?? echo({ path: home, pace: 0 })) };
     // The echo backend has a probe of its own, and a probe that answers moves
     // the root list again: an engine that says nothing offers none.
     delete base.probe;
     return {
       ...base,
+      create: (start) => {
+        const kept = (session: Session): Session => ({ ...session, close: (why) => { slow?.closes.push(String(why)); return session.close(why); } });
+        const made = base.create(start);
+        return made instanceof Promise ? made.then(kept) : kept(made);
+      },
       provider: record.id,
       displayName: record.name,
       schema: () => SCHEMA,
@@ -236,12 +253,19 @@ const misnamed = (opened: Opened[], handles: Map<string, ViewHandle>): ServedEng
  * `fold` is called with each agent list before the host takes it, so a case
  * can ask something of the host while a fold is in flight.
  */
-async function served(options: { register?: boolean; fold?: (agents: Agent[]) => Promise<void>; connectors?: readonly ConnectorRef[] } = {}) {
+async function served(options: {
+  register?: boolean;
+  fold?: (agents: Agent[]) => Promise<void>;
+  connectors?: readonly ConnectorRef[];
+  agentOffSessions?: HostOptions['agentOffSessions'];
+} = {}) {
   const register = options.register ?? true;
   const collection: RecordCollection = await memoryRecords().collection('agents', { format: 'json' });
   const opened: Opened[] = [];
   const problems: string[] = [];
   const ended: string[] = [];
+  /** Each close of a session of the `slow` engine, by its reason. */
+  const closes: string[] = [];
   const vault = made();
   /** The view handle each opening was handed, by agent id. */
   const handles = new Map<string, ViewHandle>();
@@ -257,6 +281,7 @@ async function served(options: { register?: boolean; fold?: (agents: Agent[]) =>
         },
         misnamed: misnamed(opened, handles),
         linked: { ...engineOf('linked', opened, false, handles), schema: LINKED, by: 'test' },
+        slow: { ...engineOf('slow', opened, false, handles, { echo: echo({ path: home, pace: 200 }), closes }), by: 'test' },
       }
     : {};
   // What serves an id the records do not hold: the daemon's own backend, and
@@ -279,6 +304,7 @@ async function served(options: { register?: boolean; fold?: (agents: Agent[]) =>
     // Whose each record is, as the daemon hands it over: the list a caller is
     // sent holds the agents it may use, so `cy` reads the one it owns.
     agentOwners: () => lists.owners(),
+    ...(options.agentOffSessions === undefined ? {} : { agentOffSessions: options.agentOffSessions }),
   });
   const lists = agentsChannel({
     collection,
@@ -296,6 +322,8 @@ async function served(options: { register?: boolean; fold?: (agents: Agent[]) =>
       ended.push(id);
       await host?.endSessionsOf(id);
     },
+    turnedOff: async (id) => { await host?.agentTurnedOff(id); },
+    turnedOn: async (id) => { await host?.agentTurnedOn(id); },
     holderOf: (id) => holders.get(id),
     ...(options.connectors === undefined ? {} : { connectors: () => options.connectors as readonly ConnectorRef[] }),
     onProblem: (line) => { problems.push(line); },
@@ -312,7 +340,7 @@ async function served(options: { register?: boolean; fold?: (agents: Agent[]) =>
   });
   host = createHost(hostOptions([]));
   await lists.openAll();
-  return { host, users, collection, lists, engines, opened, ended, problems, handles, vault, close: async () => { await host?.close(); } };
+  return { host, users, collection, lists, engines, opened, ended, closes, problems, handles, vault, close: async () => { await host?.close(); } };
 }
 
 /** A client signed in as `id`, whose channel actions are kept. */
@@ -912,6 +940,98 @@ it('turns an agent off: the row is disabled and the fold no longer gets it', asy
   expect((await cy.rows())['mine']).toMatchObject({ state: 'disabled', mode: 'disabled' });
   // A record that is off is not built, so nothing is asked of its engine.
   expect(opened).toHaveLength(1);
+  await close();
+});
+
+/**
+ * A session on `mine`, a record of the `slow` engine that `cy` puts, started,
+ * read and written through the host's own root connection, which its work is
+ * charged to, with one turn running in its chat.
+ */
+const running = async (host: Host, cy: Awaited<ReturnType<typeof as>>) => {
+  await cy.call('x-ahpd/agents/put', {
+    id: 'mine', engine: 'slow', owner: 'user:cy', name: 'Mine', config: { target: 'a' },
+  });
+  const uri = 'ahp-session:/on-mine';
+  const root = host.accept({ send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {} }, undefined, true);
+  await root.handle({ method: 'initialize', params: { clientId: 'root', protocolVersions: ['0.9.0'] } });
+  await root.handle({ method: 'createSession', params: { channel: uri, provider: 'mine' } });
+  const opened = await root.handle({ method: 'subscribe', params: { channel: uri } }) as { snapshot: { state: { defaultChat: string } } };
+  const chat = opened.snapshot.state.defaultChat;
+  /** The chat's state as the host holds it now. */
+  const state = async (): Promise<Bag> =>
+    ((await root.handle({ method: 'subscribe', params: { channel: chat } })) as { snapshot: { state: Bag } }).snapshot.state;
+  /** A turn started in the chat, as a client starts one. */
+  const say = async (turnId: string, text: string, clientSeq: number): Promise<void> => {
+    await root.handle({
+      method: 'dispatchAction',
+      params: { channel: chat, clientSeq, action: { type: 'chat/turnStarted', turnId, startedAt: new Date().toISOString(), message: { text, origin: { kind: 'user' } } } },
+    });
+  };
+  /** Wait until the chat's state holds `check`. */
+  const reads = async (check: (held: Bag) => boolean): Promise<Bag> => {
+    const end = Date.now() + WAIT_MS;
+    while (Date.now() < end) {
+      const held = await state();
+      if (check(held)) return held;
+      await new Promise((done) => { setTimeout(done, 5); });
+    }
+    throw new Error(`still waiting after ${WAIT_MS} ms: ${JSON.stringify(await state())}`);
+  };
+  await say('first', 'one two three four five six seven eight', 1);
+  await reads((held) => held['activeTurn'] !== undefined && held['activeTurn'] !== null);
+  expect((await state())['activeTurn']).toMatchObject({ id: 'first' });
+  return { say, reads };
+};
+
+it('puts the sessions of an agent turned off to sleep, its running turn stopped, and resumes them once it is on', async () => {
+  const { host, users, closes, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const { say, reads } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  // Asleep at once, though a client watches it: its agent stopped, not disposed,
+  // and the turn ended in the state every client holds.
+  expect(closes).toEqual(['stopping']);
+  const stopped = await reads((held) => held['activeTurn'] === undefined || held['activeTurn'] === null);
+  expect((stopped['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'cancelled']]);
+
+  // On again, a message wakes it into the same conversation.
+  await cy.call('x-ahpd/agents/enable', { id: 'mine' });
+  await say('second', 'hi', 2);
+  const back = await reads((held) => (held['turns'] as Bag[]).length === 2);
+  expect((back['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'cancelled'], ['second', 'complete']]);
+  await close();
+});
+
+it('lets a running turn of an agent turned off finish, and then puts its session to sleep, under agentOffSessions finish', async () => {
+  const { host, users, closes, close } = await served({ agentOffSessions: 'finish' });
+  const cy = await as(host, users, 'cy');
+  const { reads } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  // Awake while its turn runs, though its agent is off.
+  expect(closes).toEqual([]);
+  const done = await reads((held) => (held['turns'] as Bag[]).length === 1);
+  expect((done['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'complete']]);
+  // And asleep once the turn is done, its agent stopped and not disposed.
+  await until(() => closes.length > 0);
+  expect(closes).toEqual(['stopping']);
+  await close();
+});
+
+it('keeps a session awake after its turn when its agent is turned on again before the turn ends, under agentOffSessions finish', async () => {
+  const { host, users, closes, close } = await served({ agentOffSessions: 'finish' });
+  const cy = await as(host, users, 'cy');
+  const { reads } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  expect(await cy.call('x-ahpd/agents/enable', { id: 'mine' })).toMatchObject({ result: { mode: 'enabled' } });
+  const done = await reads((held) => (held['turns'] as Bag[]).length === 1);
+  expect((done['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'complete']]);
+  // The sleep the disable asked for is dropped, so the turn's end sleeps nothing.
+  await new Promise((done) => { setTimeout(done, 100); });
+  expect(closes).toEqual([]);
   await close();
 });
 

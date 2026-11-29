@@ -66,10 +66,10 @@ const keySchema = (root: RootConfigPort, key: string): Record<string, unknown> =
   ((root.schema() as { properties: Record<string, { properties: Record<string, unknown> }> }).properties[key] ?? { properties: {} }).properties;
 
 describe('the daemon keys root config carries', () => {
-  it('are the twenty-three of them, and none of the others', () => {
+  it('are the twenty-five of them, and none of the others', () => {
     const { schema } = port();
     const properties = (schema() as { properties: Record<string, unknown> }).properties;
-    expect(Object.keys(properties)).toEqual(['paths', 'port', 'host', 'httpApi', 'modelApi', 'routes', 'modelGateway', 'updateCheck', 'advancedTools', 'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel', 'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack', 'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree', 'pullRequestLookup', 'silentClients', 'wire', 'mcpServers']);
+    expect(Object.keys(properties)).toEqual(['paths', 'port', 'host', 'httpApi', 'modelApi', 'routes', 'modelGateway', 'updateCheck', 'advancedTools', 'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel', 'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack', 'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree', 'pullRequestLookup', 'silentClients', 'agentOffSessions', 'wire', 'mcpServers']);
     for (const key of ['stdio', 'configFile', 'connectionToken', 'connectionTokenFile', 'requireIssuer', 'issuer', 'resource', 'users', 'automations', 'sessions']) {
       expect(Object.keys(properties)).not.toContain(key);
     }
@@ -109,6 +109,7 @@ describe('the schema a client reads', () => {
     expect(written['archiveDirtyWorktree']).toMatchObject({ type: 'string', enum: ['keep', 'commit'] });
     expect(written['pullRequestLookup']).toMatchObject({ type: 'string', enum: ['url', 'branch'] });
     expect(written['silentClients']).toMatchObject({ type: 'string', enum: ['close', 'keep'] });
+    expect(written['agentOffSessions']).toMatchObject({ type: 'string', enum: ['sleep', 'finish'] });
     expect(written['wire']).toMatchObject({ type: 'string', title: 'Wire capture' });
     expect(written['mcpServers']).toMatchObject({ type: 'object', title: 'MCP servers' });
   });
@@ -346,7 +347,7 @@ describe('the keys that apply while this daemon runs', () => {
     expect(await port().write({ host: '127.0.0.2' })).toEqual({ restartNeeded: true });
   });
 
-  it('answers no restart for the tool keys, closedChats, archiveDirtyWorktree, pullRequestLookup and silentClients, which apply here', async () => {
+  it('answers no restart for the tool keys, closedChats, archiveDirtyWorktree, pullRequestLookup, silentClients and agentOffSessions, which apply here', async () => {
     expect(await port().write({ advancedTools: true })).toEqual({ restartNeeded: false });
     expect(await port().write({ sessionTools: false })).toEqual({ restartNeeded: false });
     expect(await port().write({ sessionToolsProviders: ['claude'] })).toEqual({ restartNeeded: false });
@@ -354,6 +355,7 @@ describe('the keys that apply while this daemon runs', () => {
     expect(await port().write({ archiveDirtyWorktree: 'commit' })).toEqual({ restartNeeded: false });
     expect(await port().write({ pullRequestLookup: 'branch' })).toEqual({ restartNeeded: false });
     expect(await port().write({ silentClients: 'keep' })).toEqual({ restartNeeded: false });
+    expect(await port().write({ agentOffSessions: 'finish' })).toEqual({ restartNeeded: false });
   });
 });
 

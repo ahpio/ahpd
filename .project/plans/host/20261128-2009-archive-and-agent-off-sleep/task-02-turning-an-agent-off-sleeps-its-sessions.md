@@ -1,6 +1,6 @@
 ---
 title: Turning an agent off sleeps its sessions
-status: todo
+status: done
 depends: [task-01-an-archive-stops-a-chat-that-never-spoke.md]
 layer: "sdk, server"
 refs:
@@ -35,3 +35,9 @@ A disable sleeps every session of the agent by default, or lets them finish with
 
 ## Resume
 
+Built and validated.
+The root config key `agentOffSessions` takes `sleep`, the default, or `finish`, and a push applies at the next disable.
+The agents channel tells the host of an agent turned off before the fold.
+The host's `agentTurnedOff` sleeps each session on it with the `agentOff` reason.
+That sleep stops a running turn and ignores a watching client.
+The release note was not written, by the coordinator's instruction.

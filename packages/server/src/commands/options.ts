@@ -120,6 +120,8 @@ export interface Options {
   pullRequestLookup: 'url' | 'branch';
   /** What becomes of a client that stays silent after a ping. */
   silentClients: 'close' | 'keep';
+  /** What turning an agent off does to the sessions running on it. */
+  agentOffSessions: 'sleep' | 'finish';
   /** How the zsh folder shell integration points zsh at is taken when it is there already. */
   zshFolder: 'owned' | 'asFound';
   /** How a plugin whose entry points outside its own package is taken. */
@@ -790,6 +792,11 @@ export const serverFields = {
     type: 'string',
     enum: ['close', 'keep'],
     description: 'What becomes of a client that stays silent for 20 s after a ping: close, the default, closes it, as VS Code does; keep keeps it, goes on pinging it and logs once per connection that it was kept.',
+  },
+  agentOffSessions: {
+    type: 'string',
+    enum: ['sleep', 'finish'],
+    description: 'What turning an agent off does to its running sessions: sleep, the default, puts each to sleep at once and stops a running turn; finish lets a running turn finish. Either way a session resumes its conversation when the agent is on again.',
   },
   zshFolder: {
     type: 'string',
@@ -1609,6 +1616,7 @@ const noCwd = input['noCwd'] === true;
     nodeRestart: given('nodeRestart') ?? 'end',
     pullRequestLookup: given('pullRequestLookup') ?? 'url',
     silentClients: given('silentClients') ?? 'close',
+    agentOffSessions: given('agentOffSessions') ?? 'sleep',
     zshFolder: given('zshFolder') ?? 'owned',
     pluginEntryOutside: given('pluginEntryOutside') ?? 'refuse',
     rootConfigWrite: given('rootConfigWrite') ?? 'merged',

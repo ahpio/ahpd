@@ -46,7 +46,9 @@
  * builds the backend again, asks its probe and answers the row with its alerts.
  * `x-ahpd/agents/disable` takes `{ id }` and writes `mode: disabled`, so the
  * record is no longer opened, its sessions are kept, and the row reads
- * `disabled`; `x-ahpd/agents/enable` writes `mode: enabled` and opens it again.
+ * `disabled`; the host's `agentOffSessions` says whether its running sessions
+ * sleep at once or finish what they run. `x-ahpd/agents/enable` writes
+ * `mode: enabled` and opens it again.
  * `x-ahpd/agents/pause` writes `mode: paused`: the record stays open and its
  * sessions and alerts are kept, and the host starts nothing new on it. All
  * three answer the row.
@@ -147,6 +149,18 @@ export interface AgentsChannelOptions {
   refold(agents: Agent[]): Promise<ReadonlySet<string>>;
   /** End every session running on one agent, before its record is removed. */
   endSessionsOf(id: string): Promise<void>;
+  /**
+   * Told of one agent turned off, before the fold that drops it: the host does
+   * with its running sessions what its `agentOffSessions` says. Absent on an
+   * embedder that lets them finish.
+   */
+  turnedOff?(id: string): Promise<void>;
+  /**
+   * Told of one agent turned on again, after the fold that opens it: the host
+   * keeps awake the sessions a disable had left to sleep after their turns.
+   * Absent on an embedder that defers no sleep.
+   */
+  turnedOn?(id: string): Promise<void>;
   /**
    * What already serves an agent id this store does not hold, if anything.
    *
@@ -649,6 +663,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    */
   const sync = async (): Promise<Agent[]> => {
     const before = new Map(open);
+    // The ids that were off before this read, so one opened again is seen.
+    const wasOff = disabledIds;
     const records = await stored();
     const engines = options.engines();
     const agents: Agent[] = [];
@@ -741,13 +757,33 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
      */
     for (const [id, was] of before) {
       if (open.get(id) === was) continue;
-      // A record turned off or paused leaves the open list, and keeps its
-      // sessions: the host holds their backend until the last one ends.
-      if (disabledIds.has(id) || pausedIds.has(id)) continue;
+      /*
+       * A record turned off or paused leaves the open list, and keeps its
+       * sessions: the host holds their backend until the last one ends. One
+       * turned off has the host told first, which may put them to sleep.
+       */
+      if (disabledIds.has(id)) {
+        try {
+          await options.turnedOff?.(id);
+        } catch (error) {
+          problem(`${id}'s sessions could not be put to sleep: ${reason(error)}`);
+        }
+        continue;
+      }
+      if (pausedIds.has(id)) continue;
       try {
         await options.endSessionsOf(id);
       } catch (error) {
         problem(`${id}'s sessions could not be ended: ${reason(error)}`);
+      }
+    }
+    // A record that was off and is open again has the host told.
+    for (const id of wasOff) {
+      if (!open.has(id)) continue;
+      try {
+        await options.turnedOn?.(id);
+      } catch (error) {
+        problem(`${id}'s sessions could not be kept awake: ${reason(error)}`);
       }
     }
     return agents;
@@ -1232,7 +1268,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * Put one record in one mode, once its turn comes.
    *
    * A record that is off is not opened, so turning one off leaves the backend a
-   * running session holds alone and ends nothing; turning it on or paused opens
+   * running session holds to the host, which sleeps the session or lets it
+   * finish, and ends nothing; turning it on or paused opens
    * it again, or keeps it open. The record keeps every other field it held. The
    * answer is the record's row.
    */
