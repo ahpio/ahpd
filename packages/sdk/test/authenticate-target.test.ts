@@ -227,6 +227,35 @@ it('withdraws a targeted token and keeps the one pushed for the resource', async
   expect(spent()).toBe('sk-agent');
 });
 
+it('hands a targeted token\'s expiresIn to its session, which a nested session hands on', async () => {
+  const heard: unknown[][] = [];
+  const inner = claude({ paths: [DIR] });
+  const recording = {
+    ...inner,
+    create: (start: Parameters<typeof inner.create>[0]) => {
+      const made = inner.create(start);
+      const own = made.authenticated?.bind(made);
+      return Object.assign(made, {
+        authenticated: async (...args: [string, string, string?, number?]) => { heard.push(args); return await own?.(...args) ?? false; },
+      });
+    },
+  };
+  const { client } = await twoSessions(recording);
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'tickets-short', expiresIn: 60, target: at(TWO, serverId('tickets')) },
+  });
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'tickets-long', target: at(TWO, serverId('tickets')) },
+  });
+  await settle(8);
+  expect(heard).toEqual([
+    [DESK, 'tickets-short', serverId('tickets'), 60],
+    [DESK, 'tickets-long', serverId('tickets'), undefined],
+  ]);
+});
+
 /** The Claude agent with its sessions' `expired` taken away, as a backend that has none. */
 const withoutExpiry = () => {
   const inner = claude({ paths: [DIR] });
