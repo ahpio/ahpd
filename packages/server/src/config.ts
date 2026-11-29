@@ -379,6 +379,13 @@ export interface Config {
    */
   pullRequestLookup?: 'url' | 'branch';
   /**
+   * What becomes of a client that stays silent after a ping.
+   *
+   * `close`, the default, closes it, as VS Code's host does. `keep` keeps it,
+   * goes on pinging it and logs once per connection that it was kept.
+   */
+  silentClients?: 'close' | 'keep';
+  /**
    * How the folder shell integration points zsh at is taken when it is there
    * already: `<tmp>/<user>-ahpd-zsh`, a name known in advance in a folder
    * every user can write.

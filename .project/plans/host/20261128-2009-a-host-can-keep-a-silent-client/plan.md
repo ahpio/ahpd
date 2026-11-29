@@ -32,7 +32,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-setting-keeps-a-silent-client](task-01-a-setting-keeps-a-silent-client.md) | todo | - |
+| [01 - a-setting-keeps-a-silent-client](task-01-a-setting-keeps-a-silent-client.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -40,8 +40,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-setting-keeps-a-silent-client.md](task-01-a-setting-keeps-a-silent-client.md).
+- **Done so far:** task 01 is built, see [implemented.md](implemented.md).
+- **Next action:** review of the build, and the `check-windows` run on its PR.
 - **Open questions:** none.
 - **Watch out for:** a key read at each timeout picks up a config change without a restart.
 
