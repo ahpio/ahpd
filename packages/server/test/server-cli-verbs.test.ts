@@ -290,6 +290,33 @@ describe('plugin', () => {
   }, 20000);
 
   // The stand-in npm is a shell script, which Windows does not run.
+  it.skipIf(!posix)('puts back a version the loader would refuse, and stops with the reason', async () => {
+    const dir = join(home, 'ahpd');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'some-plugin': '^1.0.0' } }));
+    mkdirSync(join(dir, 'node_modules', 'some-plugin'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'some-plugin', 'package.json'), JSON.stringify({
+      name: 'some-plugin', version: '1.0.0', ahpd: { entry: './index.mjs' },
+    }));
+    put({ plugins: ['some-plugin'] });
+    const log = join(home, 'npm.log');
+    const said = await cli(['plugin', 'update', 'all'], {
+      env: {
+        ...fakeNpm(0),
+        FAKE_NPM_LANDS: 'some-plugin 1.1.0',
+        FAKE_NPM_LOG: log,
+        FAKE_NPM_AHPD: JSON.stringify({ entry: './index.mjs', grants: 'session:read' }),
+      },
+    });
+    expect(said.code).toBe(2);
+    expect(said.stderr).toContain('is not a list of grants');
+    expect(said.stderr).toContain('The version it moved from was put back.');
+    // The put-back names the version that worked, and that is what is on disk.
+    const starts = readFileSync(log, 'utf8').split('\n').filter((line) => line.startsWith('start install'));
+    expect(starts.at(-1)).toContain('some-plugin@1.0.0');
+    expect(JSON.parse(readFileSync(join(dir, 'node_modules', 'some-plugin', 'package.json'), 'utf8')).version).toBe('1.0.0');
+  }, 20000);
+
+  // The stand-in npm is a shell script, which Windows does not run.
   it.skipIf(!posix)('asks for a restart when an update moved only the sdk', async () => {
     // Every update installs the daemon's own sdk beside the plugins, so a
     // daemon upgraded before its plugins moves the sdk on a call that moves no

@@ -1,6 +1,6 @@
 ---
 title: A landed version that cannot load goes back
-status: todo
+status: implemented
 depends: []
 layer: "server"
 refs:
@@ -40,3 +40,13 @@ A landed version that the loader would refuse goes back to the version it moved 
 - The server suite passes through the test queue.
 
 ## Resume
+
+Implemented on 2026-11-29, from beorn's `86b6953a3`.
+
+- `updatePlugins` reads each package npm moved once, when its version differs from the one before the call. It uses `manifestIn` and `manifestGrants`, and treats an unreadable `package.json`, no `ahpd` field, or a refused `grants`/`callerGrants` list as a version that cannot load.
+- A version that cannot load goes back through `putBack`, the same install-or-uninstall path the marketplace list already used. The answer names the reason and says the version was put back. A call that moved nothing reads no manifest, and a package npm left at the version it was reads none either.
+- A put-back that fails is kept out of the `moved` list on the thrown error. The caller does not reload a package it could not restore. That is how a refusal reads: the reason is in the error message, and `moved` carries only the reloadable packages. `Moved` itself gained no field.
+- Taken from beorn: the read after each move, the restore of the old version, and his cases. Left out: his ticket numbers and `@cto` mentions.
+- The fixture `npm-fake/npm` now lands an exact version when an update names one last, so a put-back can be seen. The real install path is unchanged.
+- Tests: `plugin-install.test.ts` 102 passed, `plugins-channel.test.ts` 58 passed, `server-update.test.ts` 25 passed, and `server-cli-verbs.test.ts` 27 passed. The server suite passed 2050 tests, with 2 skipped.
+- On the old code the new refusal cases in all four files fail. The two guards in `plugin-install.test.ts` pass on the old code too. They assert that a package npm left where it was is not read, and the old code never reads anything.

@@ -1040,11 +1040,55 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
   let reason: Ran | undefined;
   /** What a list refused after npm ran, one sentence for each package put back. */
   const differed: string[] = [];
+  /** The packages a put-back could not restore: what is on disk is the version npm left, not the one that worked. */
+  const unput = new Set<string>();
+  /** Put the version npm moved from back, or take a fresh install out. */
+  const putBack = async (name: string, before: string | undefined): Promise<Ran> => before === undefined
+    ? options.run('npm', ['uninstall', '--prefix', root, '--legacy-peer-deps', '--', name])
+    : options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), `${name}@${before}`]);
   for (const [at, one] of kept.entries()) {
     options.say(`Updating ${one.target} with npm.`);
     const done = await options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), one.target]);
     if (done.code === 0) {
       const name = packageOf(one.name);
+      /*
+       * A call that moved nothing landed the version that was already there -
+       * including no version at all where none was installed - so there is no
+       * new manifest to hold to anything. What a list names is not what npm
+       * installed, so that check below still runs.
+       */
+      const to = installedVersion(root, name);
+      const stayed = to === from[at];
+      /*
+       * What the version npm landed says about itself, read the way install and
+       * the loader read it: a package with no `ahpd` field, or with a grants
+       * list the loader would refuse, is one the loader refuses at the next
+       * start. The version the package moved from goes back here for the same
+       * reason a list that refuses a version puts it back - an update that
+       * lands something that cannot load is not an update.
+       */
+      // A manifest that cannot be read is the same answer as one that is not
+      // there: the loader would refuse the package, so it does not stay.
+      const why = stayed ? undefined : ((): string | undefined => {
+        let landed: Record<string, unknown> | undefined;
+        try {
+          landed = manifestIn(root, name);
+        }
+        catch (error) {
+          return `its package.json could not be read (${error instanceof Error ? error.message : String(error)}).`;
+        }
+        if (landed === undefined || !('ahpd' in landed)) return 'it is not an ahpd plugin: its package.json has no "ahpd" field.';
+        const read = manifestGrants(landed, join(root, 'node_modules', name, 'package.json'));
+        return 'problem' in read ? read.problem : undefined;
+      })();
+      if (why !== undefined) {
+        const back = await putBack(name, from[at]);
+        if (back.code !== 0) unput.add(name);
+        differed.push(back.code === 0
+          ? `${name}: ${why} The version it moved from was put back.`
+          : `${name}: ${why} npm could not put ${name} back as it was.`);
+        continue;
+      }
       const differs = one.listed === undefined ? undefined : listedMismatch(root, name, one.listed);
       if (differs === undefined) {
         if (one.listed !== undefined) recordInstalled(options.configDir, name, { marketplace: one.listed.listing.marketplace, source: one.listed.listing.plugin.source });
@@ -1052,10 +1096,8 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
       }
       // The version the package moved from goes back, so a list that refuses
       // a version leaves the plugin as it was and not uninstalled.
-      const before = from[at];
-      const back = before === undefined
-        ? await options.run('npm', ['uninstall', '--prefix', root, '--legacy-peer-deps', '--', name])
-        : await options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), `${name}@${before}`]);
+      const back = await putBack(name, from[at]);
+      if (back.code !== 0) unput.add(name);
       differed.push(back.code === 0 ? differs : `${differs} npm could not put ${name} back as it was.`);
       continue;
     }
@@ -1075,11 +1117,19 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
     moved.push({ name: SDK, ...(sdkFrom === undefined ? {} : { from: sdkFrom }), ...(sdkTo === undefined ? {} : { to: sdkTo }) });
     options.say(`${SDK}: ${sdkFrom ?? 'not installed'} to ${sdkTo ?? 'not installed'}`);
   }
+  /*
+   * A refusal does not undo the packages already moved, and they are on disk
+   * and not running. What a caller can import again rides on the error, so a
+   * command can say what moved before it stops. A package a put-back could not
+   * restore is left out: what is on disk there is the version the loader
+   * refuses, and importing it would ask a daemon to run what it just said no to.
+   */
+  const reloadable = moved.filter((one) => !unput.has(one.name));
   // "Nothing to update." is left unsaid when npm refused some, because the
   // refusal that follows says why nothing did.
   if (moved.length === 0 && reason === undefined && differed.length === 0) options.say('Nothing to update.');
-  if (reason !== undefined) throw Object.assign(npmFailed(`npm could not update ${refused.join(', ')}`, reason), { moved });
-  if (differed.length > 0) throw Object.assign(new Error(differed.join(' ')), { moved });
+  if (reason !== undefined) throw Object.assign(npmFailed(`npm could not update ${refused.join(', ')}`, reason), { moved: reloadable });
+  if (differed.length > 0) throw Object.assign(new Error(differed.join(' ')), { moved: reloadable });
   return moved;
 }
 

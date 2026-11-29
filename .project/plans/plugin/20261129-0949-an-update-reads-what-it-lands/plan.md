@@ -49,7 +49,7 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-landed-version-that-cannot-load-goes-back](task-01-a-landed-version-that-cannot-load-goes-back.md) | todo | - |
+| [01 - a-landed-version-that-cannot-load-goes-back](task-01-a-landed-version-that-cannot-load-goes-back.md) | implemented | - |
 | [02 - an-update-asks-for-the-new-grants](task-02-an-update-asks-for-the-new-grants.md) | todo | 01 |
 
 ## Risks and tradeoffs
@@ -59,8 +59,8 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-landed-version-that-cannot-load-goes-back.md](task-01-a-landed-version-that-cannot-load-goes-back.md), on Softov's word to build.
+- **Done so far:** [task-01-a-landed-version-that-cannot-load-goes-back.md](task-01-a-landed-version-that-cannot-load-goes-back.md), implemented on 2026-11-29.
+- **Next action:** [task-02-an-update-asks-for-the-new-grants.md](task-02-an-update-asks-for-the-new-grants.md).
 - **Open questions:** none.
 - **Watch out for:** the served update (`x-ahpd-plugins/update`) and `ahpd plugin update` both call `updatePlugins`; change it once, and test both doors.
 
