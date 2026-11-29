@@ -33,7 +33,8 @@ It touches nothing that another run or a person made.
   The runner's own group is never stopped whole, and any other process is stopped alone.
 - The runner itself is never stopped; the teardown also leaves the runner's direct children, which are vitest's workers and close after it.
 - Docker objects go after the processes: the labelled containers, then the labelled volumes and each container's own `ahpd-git-<name>` volume.
-- After each kill it waits up to 5 s for the stopped processes to go before it looks again, because `taskkill` answers before the process has exited.
+- After each kill it waits up to 5 s for the stopped processes to go, and only then looks again.
+  `taskkill` answers before the process has exited.
 - Each thing that cannot be stopped or removed is one `test-reap:` line, and nothing throws.
 - A part volume carries no run label, because it is a cache that every run on the same Docker shares by name.
   A run that removed one it made could take it from another run's machine between that run's check and its `docker run`.
