@@ -1,7 +1,7 @@
 ---
 title: A stopped ACP turn ends
 domain: acp
-status: planned
+status: active
 priority: high
 created: 2026-11-28
 revalidated: 2026-11-28
@@ -35,7 +35,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-stop-ends-after-its-grace](task-01-a-stop-ends-after-its-grace.md) | todo | - |
+| [01 - a-stop-ends-after-its-grace](task-01-a-stop-ends-after-its-grace.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -43,8 +43,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-stop-ends-after-its-grace.md](task-01-a-stop-ends-after-its-grace.md).
+- **Done so far:** task 01, on 2026-11-28. [implemented.md](implemented.md) holds the checks.
+- **Next action:** the PR, and Softov's review.
 - **Open questions:** none.
 - **Watch out for:** the quiet plan arms clocks in the same files; cancel every clock when the stop ends the turn.
 

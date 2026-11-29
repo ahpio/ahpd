@@ -276,6 +276,11 @@ export interface AcpOptions {
    */
   toolQuietMs?: number;
   /**
+   * How long, in milliseconds, a stopped prompt waits for the server's answer
+   * before the turn ends as cancelled here; 10000 by default.
+   */
+  stopGraceMs?: number;
+  /**
    * Where a session says what it left out or had to invent.
    *
    * A server left out of its MCP list, and a `tools/call` the agent reported no
@@ -412,9 +417,10 @@ export interface AcpConnection {
    */
   stderrTail(): Promise<string>;
   /**
-   * When the server last wrote anything on stdout, in milliseconds since the
-   * epoch: an answer, an update or a request of its own. What a wait on a
-   * silent server is measured from.
+   * When the server last wrote anything on stdout, on the `performance.now()`
+   * clock: an answer, an update or a request of its own. What a wait on a
+   * silent server is measured from, finer than a millisecond, so an answer in
+   * the same millisecond as the prompt still comes after it.
    */
   heardAt(): number;
   /**

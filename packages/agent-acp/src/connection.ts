@@ -295,8 +295,8 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
    * When the server last wrote on stdout. A second listener sees the same
    * chunks the stream below reads, so nothing is taken from it.
    */
-  let heardAt = Date.now();
-  child.stdout.on('data', () => { heardAt = Date.now(); });
+  let heardAt = performance.now();
+  child.stdout.on('data', () => { heardAt = performance.now(); });
 
   const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
 
