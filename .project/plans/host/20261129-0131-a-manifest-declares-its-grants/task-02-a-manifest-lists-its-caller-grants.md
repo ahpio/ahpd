@@ -1,6 +1,6 @@
 ---
 title: A manifest lists its caller grants
-status: todo
+status: done
 depends: [task-01-the-own-grants-are-asked-at-install.md]
 layer: "sdk, server"
 refs:
@@ -51,3 +51,13 @@ A manifest with the field that misses a grant its registrations need does not lo
 - The sdk and server suites pass through the test queue.
 
 ## Resume
+
+Built on 2026-11-29. The reader takes `callerGrants`, the fold advertises the declared grants, and the load refuses `PLUGIN_GRANTS_UNDECLARED`, as in git://33683afcd. The install prints `Roles that use <name> must hold <grants>`, and the JSON answer has `declaredCallerGrants`. The push, bot, computer and tasks manifests declare beorn's lists. Each list matches what its plugin registers. bot's `bot:chat` is not in its list: `registerGrants` adds it, and no channel or method asks for it.
+
+The refusal is in `loadOne` in `packages/server/src/plugins.ts`, where git://33683afcd has it, and not in the fold: the fold cannot drop one plugin. A refused plugin is closed with `abandon`, so its connections and closers end. The install cases are in `plugin-install.test.ts`, beside the install's own fake npm.
+
+A plugin file inside a package takes that package's manifest by `nearestManifest`, and the loader is unchanged. The fixture `slow.mjs` sat in the computer package, so it took computer's `callerGrants` and the fold reported them. Softov chose to move it to `packages/computer/test/fixtures/slow/` with its own `plugin.json`. The case names that `plugin.json`, because the loader reads a `plugin.json` beside a file only when the file is in no plugin package. The operation fixture in `plugin-live.test.ts` declares `svc:restart` in its `plugin.json`, because its case expects no problem lines.
+
+`answers nothing to bring back where the machine has committed nothing` in `computer-git-fetch.test.ts` failed once and passed on the next run. It reads every `ahpd-bringback-` folder in the system temp folder, and other computer test files make those folders at the same time. This task does not change it.
+
+Each new case in `plugin-grants.test.ts`, and each new or changed case in `plugin-install.test.ts` and `plugin-contracts.test.ts`, fails with the task's source reverted.

@@ -679,7 +679,7 @@ describe('a request signs in', () => {
     expect((JSON.parse(readFileSync(config, 'utf8')) as { plugins: unknown[] }).plugins).toContain('left-pad');
     expect(await answered.json()).toEqual({
       plugins: ['left-pad'],
-      grants: { asked: { 'left-pad': ['session:read'] }, consented: false, granted: false },
+      grants: { asked: { 'left-pad': ['session:read'] }, declaredCallerGrants: {}, consented: false, granted: false },
     });
   }, 30000);
 

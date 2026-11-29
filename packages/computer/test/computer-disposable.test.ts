@@ -1106,7 +1106,7 @@ it('adopts its own leftover whatever else is still loading', async () => {
   const { options: loaded, problems } = await loadPlugins(
     [
       { name: SOURCE, options: options(state, { profiles: { claude: { title: 'Claude', disposable: true } } }) },
-      { name: './packages/computer/test/fixtures/slow.mjs' },
+      { name: './packages/computer/test/fixtures/slow/plugin.json' },
     ],
     { base: base([], { sessions: store }), configDir: stateDir(), cwd: REPO, log: (line) => { lines.push(line); } },
   );

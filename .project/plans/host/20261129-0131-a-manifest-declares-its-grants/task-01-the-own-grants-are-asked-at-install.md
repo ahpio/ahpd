@@ -30,6 +30,7 @@ An entry with no `grants`, on a host with no users, still gets the manifest's li
 - `UPDATE: docs/plugins/PLUGINS.md:1247` - the plugin connection section names `grants`.
 - `UPDATE: docs/plugins/PLUGINS.md:1641` - the manifest row `grants`, and one sentence on how it differs from the root's `ahpd.grants`.
 - `UPDATE: docs/updates/v0_16.md` - the rc.2 Security line names `ahpd.grants` and the install's question.
+- `UPDATE: docs/server/PLUGINS.md` - the `--grant` row in the CLI table, beside `--no-enable`.
 
 ## Steps
 

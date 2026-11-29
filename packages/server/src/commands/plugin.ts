@@ -283,7 +283,7 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
         else context.write(`${line}\n`);
       };
       /** What an install asked for and whether it was granted, for the payload. */
-      let reported: { asked: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean } | undefined;
+      let reported: { asked: ReadonlyMap<string, string[]>; declaredCallerGrants: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean } | undefined;
       try {
         if (sub === 'install') {
           await installPlugins(names, {
@@ -322,7 +322,12 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
         plugins: names,
         ...(restart ? { restart: true } : {}),
         ...(reported === undefined ? {} : {
-          grants: { asked: Object.fromEntries(reported.asked), consented: reported.consented, granted: reported.granted },
+          grants: {
+            asked: Object.fromEntries(reported.asked),
+            declaredCallerGrants: Object.fromEntries(reported.declaredCallerGrants),
+            consented: reported.consented,
+            granted: reported.granted,
+          },
         }),
       }, '');
     }),

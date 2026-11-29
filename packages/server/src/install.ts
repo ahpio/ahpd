@@ -539,16 +539,19 @@ export interface InstallOptions {
   /** A terminal to ask for consent on; absent on a pipe and served, where nobody is there to answer. */
   confirm?: ((question: string) => Promise<boolean>) | undefined;
   /**
-   * What each manifest asked for and whether it was granted, for a caller that
-   * answers in JSON.
+   * What each manifest asked for, what a role must hold to use it, and whether
+   * it was granted, for a caller that answers in JSON.
    *
    * `asked` is every grant the manifests asked their entries for, not only the
    * ones an entry lacked, so a caller reading the answer can tell a package
    * that asked for nothing from one whose entry already held everything.
    * `consented` says a person said `--grant` or yes, which an entry that
-   * already held everything has no other way to show.
+   * already held everything has no other way to show. `declaredCallerGrants`
+   * is the manifest's own list: what load draws into the role catalogue is
+   * what the plugin registers for it, so a word nothing registers is reported
+   * there and is not a promise this command keeps.
    */
-  report?: ((facts: { asked: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean }) => void) | undefined;
+  report?: ((facts: { asked: ReadonlyMap<string, string[]>; declaredCallerGrants: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean }) => void) | undefined;
 }
 
 /** One source as npm is given it, with the listed version it was chosen as, when a list chose it. */
@@ -780,6 +783,8 @@ export async function installPlugins(names: readonly string[], options: InstallO
   const packages: string[] = [];
   /** The grants each installed package's manifest asks for, in the order they were read. */
   const requests = new Map<string, string[]>();
+  /** The grants each manifest says a caller must hold, in the order they were read. */
+  const callersAsked = new Map<string, string[]>();
   for (const [at, name] of installed.entries()) {
     if (name === undefined) {
       // npm succeeded and wrote no dependency to name the source by, so there
@@ -823,6 +828,7 @@ export async function installPlugins(names: readonly string[], options: InstallO
     }
     if (listed !== undefined) recordInstalled(options.configDir, name, { marketplace: listed.listing.marketplace, source: listed.listing.plugin.source });
     if (asks.grants !== undefined && asks.grants.length > 0) requests.set(name, asks.grants);
+    if (asks.callerGrants !== undefined && asks.callerGrants.length > 0) callersAsked.set(name, asks.callerGrants);
     packages.push(name);
   }
   options.say(`Installed ${wanted.join(', ')} into ${root}.`);
@@ -836,11 +842,12 @@ export async function installPlugins(names: readonly string[], options: InstallO
    * rather than reading an end or a daemon's keyboard as an answer nobody gave.
    */
   for (const [name, grants] of requests) options.say(`${name} asks for ${grants.join(', ')}.`);
+  for (const [name, grants] of callersAsked) options.say(`Roles that use ${name} must hold ${grants.join(', ')}.`);
   if (!options.enable) {
     options.say(requests.size === 0
       ? '--no-enable, so the configuration was not changed.'
       : '--no-enable, so the configuration was not changed and nothing was granted.');
-    options.report?.({ asked: requests, consented: options.grant === true, granted: false });
+    options.report?.({ asked: requests, declaredCallerGrants: callersAsked, consented: options.grant === true, granted: false });
     return packages;
   }
   /*
@@ -879,7 +886,7 @@ export async function installPlugins(names: readonly string[], options: InstallO
     }
   }
   if (requests.size === 0 && options.grant === true) options.say('No manifest asks its entry for a grant, so --grant wrote nothing.');
-  options.report?.({ asked: requests, consented: consent, granted });
+  options.report?.({ asked: requests, declaredCallerGrants: callersAsked, consented: consent, granted });
   return packages;
 }
 

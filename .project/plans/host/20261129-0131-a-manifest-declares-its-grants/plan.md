@@ -65,7 +65,7 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - the-own-grants-are-asked-at-install](task-01-the-own-grants-are-asked-at-install.md) | done | - |
-| [02 - a-manifest-lists-its-caller-grants](task-02-a-manifest-lists-its-caller-grants.md) | todo | 01 |
+| [02 - a-manifest-lists-its-caller-grants](task-02-a-manifest-lists-its-caller-grants.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -74,8 +74,8 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** task 01. The manifest field is `grants`, and `ahpd plugin install` asks before it writes it.
-- **Next action:** [task-02-a-manifest-lists-its-caller-grants.md](task-02-a-manifest-lists-its-caller-grants.md).
+- **Done so far:** tasks 01 and 02. See [implemented.md](implemented.md).
+- **Next action:** Softov reviews the branch.
 - **Open questions:** none.
 - **Watch out for:** `contracts.grants` in a manifest, such as bot's `["bot"]`, is a list of subjects a plugin may register, not of operations. It is a different field and stays.
 

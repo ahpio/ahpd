@@ -1320,17 +1320,20 @@ it('asks nothing and grants nothing when --no-enable writes no entry', async () 
 
 it('answers a JSON caller what the manifest asked, not only what an entry lacked', async () => {
   // `--no-enable` wrote no entry, so nothing was missing from one; a caller
-  // still has to be told what the manifest asked.
+  // still has to be told what the manifest asked and what a role would need.
   const { runner } = fake({}, {}, {
-    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:read'] } } },
+    manifests: {
+      '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:read'], callerGrants: ['probe:list'] } },
+    },
   });
-  const reports: { asked: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean }[] = [];
+  const reports: { asked: ReadonlyMap<string, string[]>; declaredCallerGrants: ReadonlyMap<string, string[]>; consented: boolean; granted: boolean }[] = [];
   await installPlugins(['@ahpd/probe-grants'], {
     configDir, configFile, sdk: '9.9.9', enable: false, run: runner, fetch: aPlugin, say,
     report: (facts) => reports.push(facts),
   });
   expect(reports).toHaveLength(1);
   expect([...(reports[0]?.asked.get('@ahpd/probe-grants') ?? [])]).toEqual(['probe:read']);
+  expect([...(reports[0]?.declaredCallerGrants.get('@ahpd/probe-grants') ?? [])]).toEqual(['probe:list']);
   expect(reports[0]?.consented).toBe(false);
   expect(reports[0]?.granted).toBe(false);
 });
@@ -1425,4 +1428,34 @@ it('uninstalls a package whose grants are not a list of grants', async () => {
   })).rejects.toThrow('is not a list of grants');
   expect(calls.some((one) => one.argv[0] === 'uninstall' && one.argv.includes('@ahpd/probe-grants'))).toBe(true);
   expect(existsSync(configFile)).toBe(false);
+});
+
+it('says what a plugin asks of the roles that use it', async () => {
+  const { runner } = fake({}, {}, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', callerGrants: ['probe:read', 'probe:write'] } } },
+  });
+  const lines: string[] = [];
+  await installPlugins(['@ahpd/probe-grants'], {
+    configDir, configFile, sdk: '9.9.9', enable: true, run: runner, fetch: aPlugin, say: (line) => lines.push(line),
+  });
+  expect(lines.join('\n')).toContain('Roles that use @ahpd/probe-grants must hold probe:read, probe:write.');
+  // The caller list is the surface's, not the entry's: nothing is granted.
+  expect(read().plugins).toEqual(['@ahpd/probe-grants']);
+});
+
+it('uninstalls a package whose callerGrants are not a list of grants', async () => {
+  const { runner, calls } = fake({}, {}, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', callerGrants: 'probe:read' } } },
+  });
+  await expect(installPlugins(['@ahpd/probe-grants'], {
+    configDir, configFile, sdk: '9.9.9', enable: true, run: runner, fetch: aPlugin, say,
+  })).rejects.toThrow('is not a list of grants');
+  expect(calls.some((one) => one.argv[0] === 'uninstall' && one.argv.includes('@ahpd/probe-grants'))).toBe(true);
+});
+
+it('uninstalls a package whose grants carry a wildcard', async () => {
+  const { runner } = fake({}, {}, { manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:*'] } } } });
+  await expect(installPlugins(['@ahpd/probe-grants'], {
+    configDir, configFile, sdk: '9.9.9', enable: true, run: runner, fetch: aPlugin, say,
+  })).rejects.toThrow('which is a wildcard');
 });

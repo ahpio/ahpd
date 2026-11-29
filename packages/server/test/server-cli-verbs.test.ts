@@ -337,7 +337,7 @@ describe('plugin', () => {
     expect(said.code).toBe(0);
     expect(JSON.parse(said.stdout) as unknown).toMatchObject({
       plugins: ['some-plugin'],
-      grants: { asked: { 'some-plugin': ['session:read'] }, consented: false, granted: false },
+      grants: { asked: { 'some-plugin': ['session:read'] }, declaredCallerGrants: {}, consented: false, granted: false },
     });
     expect(said.stderr).toContain('some-plugin asks for session:read.');
     expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ plugins: ['some-plugin'] });
