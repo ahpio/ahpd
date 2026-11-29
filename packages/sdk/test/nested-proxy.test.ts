@@ -295,6 +295,7 @@ interface Told {
   confirmed: { id: string; approved: boolean; option?: string }[];
   answered: { id: string; accepted: boolean; answers: Bag }[];
   signedIn: { resource: string; token: string; server?: string }[];
+  expired: { resource: string; server: string }[];
   backgrounded: string[];
   order: string[];
 }
@@ -302,13 +303,15 @@ interface Told {
 /**
  * An inner backend whose turn does what the case scripts, and which keeps
  * what it was told: the confirmations, the answers, the sign-ins and its close.
- * It publishes the customizations a case gives it, such as its MCP servers.
+ * It publishes the customizations a case gives it, such as its MCP servers. A
+ * server a token names is drawn `ready`, and one whose token runs out is drawn
+ * `authRequired` with reason `expired`, as a Claude session draws them.
  */
 const scriptedAgent = (
   onBegin: (session: Start, turnId: string, text: string) => void,
   extra: { models?: { id: string; name: string }[]; awaiting?: string[]; customizations?: Bag[] } = {},
 ): { agent: Agent; told: Told } => {
-  const told: Told = { confirmed: [], answered: [], signedIn: [], backgrounded: [], order: [] };
+  const told: Told = { confirmed: [], answered: [], signedIn: [], expired: [], backgrounded: [], order: [] };
   const agent = {
     provider: PROVIDER,
     displayName: 'Cofold',
@@ -354,6 +357,12 @@ const scriptedAgent = (
         awaiting: () => extra.awaiting,
         authenticated: async (resource: string, token: string, server?: string) => {
           told.signedIn.push({ resource, token, ...(server === undefined ? {} : { server }) });
+          if (server !== undefined) session.emit('session', { type: 'session/mcpServerStateChanged', id: server, state: { kind: 'ready' } });
+          return true;
+        },
+        expired: async (resource: string, server: string) => {
+          told.expired.push({ resource, server });
+          session.emit('session', { type: 'session/mcpServerStateChanged', id: server, state: { kind: 'authRequired', reason: 'expired', resource: { resource } } });
           return true;
         },
       }),
@@ -634,6 +643,72 @@ it('a sign-in aimed at one server reaches that server inside, and no other', asy
   expect(await session.authenticated?.(resource, 'token-2', 'mcp:other')).toBe(true);
   // The host inside was told which server: the token is that one's alone.
   expect(told.signedIn).toEqual([{ resource, token: 'token-2', server: 'mcp:other' }]);
+  session.close();
+});
+
+/** An inner session with one MCP server that waits for a sign-in, and the proxy over it. */
+const oneServer = (resource: string) => {
+  const waiting = { kind: 'authRequired', reason: 'required', resource: { resource } };
+  const { agent, told } = scriptedAgent((session) => {
+    session.emit('session', { type: 'session/mcpServerStateChanged', id: 'mcp:example', state: waiting });
+  }, {
+    awaiting: [],
+    customizations: [{ type: 'mcpServer', id: 'mcp:example', name: 'example', state: waiting }],
+  });
+  const inner = innerHost(agent);
+  const { seen, emit } = recorder();
+  const session = nestedAgent(agent, { plugins: PLUGINS, start: async () => inner.proc, timeoutMs: 500 }).create(start(emit));
+  /** The last state the clients out here were told the server has. */
+  const state = (): Bag | undefined => seen
+    .filter(({ action }) => action.type === 'session/mcpServerStateChanged' && action.id === 'mcp:example')
+    .at(-1)?.action.state as Bag | undefined;
+  return { told, session, state };
+};
+
+it('a renewal reaches a server inside that has already signed in', async () => {
+  const resource = 'https://mcp.example/';
+  const { told, session, state } = oneServer(resource);
+  session.sendMessage('t1', 'use the server');
+  await until(() => (session.awaiting?.() ?? []).length > 0);
+  expect(await session.authenticated?.(resource, 'token-1', 'mcp:example')).toBe(true);
+  // Signed in, so the server inside waits for nothing.
+  await until(() => state()?.kind === 'ready');
+  expect(session.awaiting?.()).toEqual([]);
+  expect(await session.authenticated?.(resource, 'token-2', 'mcp:example')).toBe(true);
+  expect(told.signedIn).toEqual([
+    { resource, token: 'token-1', server: 'mcp:example' },
+    { resource, token: 'token-2', server: 'mcp:example' },
+  ]);
+  session.close();
+});
+
+it('a token that runs out is run out by the host inside, whose server says it expired', async () => {
+  const resource = 'https://mcp.example/';
+  const { told, session, state } = oneServer(resource);
+  session.sendMessage('t1', 'use the server');
+  await until(() => (session.awaiting?.() ?? []).length > 0);
+  // One second, the shortest `expiresIn` the protocol allows.
+  expect(await session.authenticated?.(resource, 'token-1', 'mcp:example', 1)).toBe(true);
+  await until(() => state()?.kind === 'ready');
+  // The host inside keeps the clock and asks its backend when it runs out.
+  await until(() => told.expired.length > 0, 400);
+  expect(told.expired).toEqual([{ resource, server: 'mcp:example' }]);
+  await until(() => state()?.kind === 'authRequired');
+  expect(state()).toMatchObject({ kind: 'authRequired', reason: 'expired', resource: { resource } });
+  // So the host out here is told the expiry is taken, once.
+  expect(await session.expired?.(resource, 'mcp:example')).toBe(true);
+  expect(await session.expired?.(resource, 'mcp:example')).toBe(false);
+  session.close();
+});
+
+it('a token handed inside with no expiry takes no expiry, so the host out here says auth/required', async () => {
+  const resource = 'https://mcp.example/';
+  const { session } = oneServer(resource);
+  session.sendMessage('t1', 'use the server');
+  await until(() => (session.awaiting?.() ?? []).length > 0);
+  expect(await session.authenticated?.(resource, 'token-1', 'mcp:example')).toBe(true);
+  expect(typeof session.expired).toBe('function');
+  expect(await session.expired?.(resource, 'mcp:example')).toBe(false);
   session.close();
 });
 

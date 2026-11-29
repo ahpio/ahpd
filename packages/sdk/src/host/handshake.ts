@@ -1090,7 +1090,7 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
        * that were waiting for it, and a targeted one names its server to
        * each chat so no server beside it takes the token.
        */
-      for (const chat of waiting) void chat.authenticated?.(resource, token, target?.customizationId);
+      for (const chat of waiting) void chat.authenticated?.(resource, token, target?.customizationId, expiresIn as number | undefined);
       forgetExpiry(key);
       connection.tokens.set(key, {
         token,

@@ -944,10 +944,14 @@ export interface Session {
    * takes it as the renewal of its token. With no `server`, the backend gives
    * it to a server waiting for the resource.
    *
+   * `expiresIn` is the client's `expiresIn`, in seconds, when it sent one. The
+   * host keeps the clock and calls `expired` when it runs out; a session that
+   * hands the token on to another host hands the seconds on with it.
+   *
    * Optional: a backend that cannot re-declare a server leaves it out, and the
    * host then advertises no resource for one to be signed into.
    */
-  authenticated?(resource: string, token: string, server?: string): Promise<boolean>;
+  authenticated?(resource: string, token: string, server?: string, expiresIn?: number): Promise<boolean>;
 
   /**
    * A token a client aimed at one of this session's MCP servers has run out.

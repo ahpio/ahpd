@@ -491,6 +491,15 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L729-L736
    */
   const serversAwaiting = new Map<string, string>();
+  /**
+   * The MCP server tokens handed to the host inside with an `expiresIn`, as
+   * `<server> <resource>`.
+   *
+   * The host inside keeps the same clock on each and asks its own backend when
+   * it runs out, so its server is drawn `expired` there and that state comes
+   * out here. A host inside started again holds none of them.
+   */
+  const expiring = new Set<string>();
   /** A server's state as its sign-in: the resource it waits for, or nothing. */
   const signInOf = (state: unknown): string | undefined => {
     const held = (typeof state === 'object' && state !== null ? state : {}) as Bag;
@@ -1275,6 +1284,7 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
     );
     const held = new AhpClient(transport, { requestTimeoutMs: timeoutMs });
     client = held;
+    expiring.clear();
     /*
      * The host inside may ask its client for what it serves; this host
      * publishes nothing to it, and says so rather than leaving the request
@@ -1756,11 +1766,16 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
      * One aimed at a server goes in aimed at the same server, which the
      * session inside publishes under the same id, so the host there gives it
      * to that server alone. The resource then stays awaited, because another
-     * server inside may still wait for it.
+     * server inside may still wait for it. A server named here need not wait:
+     * a token for one already signed in is its renewal, and the host inside
+     * refuses a server its session does not publish.
+     *
+     * `expiresIn` goes in with the token, so the host inside runs out the
+     * token on the same clock as the host out here.
      */
-    authenticated: async (resource: string, token: string, server?: string): Promise<boolean> => {
-      if (client === undefined || !ready || closed || ended !== undefined
-        || (!awaited.has(resource) && ![...serversAwaiting.values()].includes(resource))) return false;
+    authenticated: async (resource: string, token: string, server?: string, expiresIn?: number): Promise<boolean> => {
+      if (client === undefined || !ready || closed || ended !== undefined) return false;
+      if (server === undefined && !awaited.has(resource) && ![...serversAwaiting.values()].includes(resource)) return false;
       try {
         /*
          * Through a widened `request`, because the client is typed over the
@@ -1772,8 +1787,11 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
           resource,
           token,
           ...(server === undefined ? {} : { target: { kind: 'mcpServer', session: innerSession, customizationId: server } }),
+          ...(expiresIn === undefined ? {} : { expiresIn }),
         });
         if (server === undefined) awaited.delete(resource);
+        else if (expiresIn === undefined) expiring.delete(`${server} ${resource}`);
+        else expiring.add(`${server} ${resource}`);
         return true;
       }
       catch (error) {
@@ -1781,6 +1799,18 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
         return false;
       }
     },
+    /*
+     * A token aimed at one of the inner session's servers has run out.
+     *
+     * Taken when the token went in with its `expiresIn`: the host inside then
+     * runs it out itself and asks its own backend, which draws the server
+     * `authRequired` with reason `expired`, and that state reaches the clients
+     * out here as the session's own. A token handed in with no expiry, or to a
+     * host inside that has since gone, is not taken, and the host out here
+     * says `auth/required`.
+     */
+    expired: async (resource: string, server: string): Promise<boolean> =>
+      expiring.delete(`${server} ${resource}`) && !closed && ended === undefined,
     ended: () => ended,
     settings: (): Record<string, unknown> => ({
       ...innerConfig(start.settings ?? {}),
