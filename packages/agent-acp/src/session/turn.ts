@@ -4,6 +4,7 @@ import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection } from '../types.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
+import { OPENING_QUIET_MS, PROMPT_QUIET_MS, TOOL_QUIET_MS, silence, watched } from './quiet.js';
 
 /**
  * What each stop reason that is not an answer says, by name: the model ran out
@@ -41,6 +42,22 @@ export interface Turn {
 
 export function createTurn(ctx: SessionContext): Turn {
   const { emit, start, inside, turns } = ctx;
+
+  /**
+   * The silence bound on a prompt sent at `sentAt`.
+   *
+   * Until the server says anything, a prompt has the opening's bound: no
+   * output by then is a turn that never started. After it, the prompt's
+   * longer bound. While one of its tool calls is open, the tool's bound, and
+   * the call is what the reason names. A person the server waits on holds it.
+   */
+  const promptLook = (connection: AcpConnection, sentAt: number) => silence(connection, sentAt, () => {
+    const open = [...(ctx.mapping?.calls.values() ?? [])].find((call) => call.status !== 'completed' && call.status !== 'failed');
+    if (open !== undefined) return { ms: ctx.options.toolQuietMs ?? TOOL_QUIET_MS, what: `${ctx.provider}: the tool call "${open.displayName}"` };
+    return connection.heardAt() > sentAt
+      ? { ms: ctx.options.promptQuietMs ?? PROMPT_QUIET_MS, what: `${ctx.provider}: the prompt` }
+      : { ms: ctx.options.openingQuietMs ?? OPENING_QUIET_MS, what: `${ctx.provider}: the prompt` };
+  }, () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
 
   /**
    * The first message titles a session nobody has named, and replaces a title
@@ -478,7 +495,7 @@ export function createTurn(ctx: SessionContext): Turn {
         return;
       }
       ctx.mapping.prompted = true;
-      const response = await held.connection.prompt(held.sessionId, blocks);
+      const response = await watched(held.connection.prompt(held.sessionId, blocks), promptLook(held.connection, Date.now()));
       // The parts the host was still keeping are the turn's, said before it ends.
       await ctx.keeping;
       told = true;

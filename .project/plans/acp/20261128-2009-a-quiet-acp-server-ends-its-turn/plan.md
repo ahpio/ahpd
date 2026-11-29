@@ -1,7 +1,7 @@
 ---
 title: A quiet ACP server ends its turn
 domain: acp
-status: planned
+status: active
 priority: high
 created: 2026-11-28
 revalidated: 2026-11-28
@@ -42,9 +42,9 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-opening-call-has-a-silence-bound](task-01-an-opening-call-has-a-silence-bound.md) | todo | - |
-| [02 - a-prompt-has-a-silence-bound](task-02-a-prompt-has-a-silence-bound.md) | todo | 01 |
-| [03 - a-turn-runs-only-once-prompted](task-03-a-turn-runs-only-once-prompted.md) | todo | 02 |
+| [01 - an-opening-call-has-a-silence-bound](task-01-an-opening-call-has-a-silence-bound.md) | done | - |
+| [02 - a-prompt-has-a-silence-bound](task-02-a-prompt-has-a-silence-bound.md) | done | 01 |
+| [03 - a-turn-runs-only-once-prompted](task-03-a-turn-runs-only-once-prompted.md) | dropped | 02 |
 
 ## Risks and tradeoffs
 
@@ -52,8 +52,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-opening-call-has-a-silence-bound.md](task-01-an-opening-call-has-a-silence-bound.md).
+- **Done so far:** tasks 01 and 02 on 2026-11-28, and task 03 dropped. [implemented.md](implemented.md) holds the checks.
+- **Next action:** the PR, and Softov's review.
 - **Open questions:** none.
 - **Watch out for:** a load replays a conversation through `session/update`; those updates restart the clock, so the replay is not cut.
 

@@ -1,6 +1,6 @@
 ---
 title: A turn runs only once it is prompted
-status: todo
+status: dropped
 depends: [task-02-a-prompt-has-a-silence-bound.md]
 layer: "agent-acp"
 refs:
@@ -29,4 +29,6 @@ A turn is the chat's running turn only once its prompt is sent, so a server that
 - The agent-acp suite passes.
 
 ## Resume
+
+Dropped on 2026-11-28. Task 01 bounds the opening, so a server that never comes up fails the turn, and `endTurn` clears `ctx.active`. Moving `ctx.active` would change every reader of it.
 

@@ -1,6 +1,6 @@
 ---
 title: An opening call has a silence bound
-status: todo
+status: done
 depends: []
 layer: "agent-acp"
 refs:
@@ -34,4 +34,6 @@ refs:
 - The agent-acp suite passes.
 
 ## Resume
+
+Built on 2026-11-28. `quiet.ts` holds the clock, and `connection.ts` says when the server last wrote on stdout.
 
