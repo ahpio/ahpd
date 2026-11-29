@@ -1,6 +1,6 @@
 ---
 title: Every test script calls the launcher
-status: todo
+status: done
 depends: [task-01-a-launcher-runs-vitest-and-reaps-after-it.md]
 layer: "tools, packages, ci"
 refs:
@@ -48,3 +48,14 @@ Every suite passes with the run's private `HOME`.
 - `check` and `check-windows` pass.
 
 ## Resume
+
+Done 2026-11-29.
+`test`, `test:unit` and `test:processes` in the root `package.json` call `node tools/test-run.mjs`, after `node tools/schema.mjs` as before.
+The `test` script of each of the 13 packages calls the launcher, and `packages/sdk` still runs `node tools/schema.mjs` first.
+The CI computer shards on Windows call `node tools/test-run.mjs packages/computer/`.
+`rg "vitest run" package.json packages/*/package.json .github/workflows` finds nothing.
+DEVELOPER.md says what the launcher gives a run, under the table of checks.
+Every package's suite and `tools/` passed through the test queue.
+`pnpm test` in `packages/agent-claude` and `packages/agent-pi` passed through the launcher, with the private `HOME`.
+The 33 other test files that read `HOME`, `homedir()` or an XDG folder also passed through the launcher.
+No test failed on the private `HOME`, so no test changed.
