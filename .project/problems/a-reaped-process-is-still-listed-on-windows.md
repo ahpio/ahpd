@@ -17,12 +17,22 @@ The case `stops the run's processes and removes its Docker objects, and nothing 
 The cleanup said one line: `test-reap: process 1192 of run <run> was left running: it did not stop`.
 The case took 14391 ms.
 #526 changes only the sdk's permission rules, and `check` on Linux passed on the same commit.
+One rerun of the job, check run 141340375436, failed the same way: process 7408, and the case took 16188 ms.
+
+| Run | Shard | Case time | Result |
+| --- | --- | --- | --- |
+| main, run 46256845042 | 4/4 | 5205 ms | pass |
+| #527, run 46258902646 | 4/4 | 5198 ms | pass |
+| #526, run 46258899608 | 3/4 | 14391 ms | fail |
+| #526, rerun | 3/4 | 16188 ms | fail |
+
+#526 adds a test file, and the sequencer then puts `tools/test-reap.test.ts` in shard 3/4.
 
 ## Cause
 
 Not known.
 The line says `taskkill /T /F` did not refuse the root, and the root was still in the process list when `GONE_MS`, 5 s, had passed.
-No other run of this case has shown the line since #523 merged.
+A passing run takes about 5.2 s, close to `GONE_MS`, so the case has little margin on a Windows runner.
 
 ## Impact
 
