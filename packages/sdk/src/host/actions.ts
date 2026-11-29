@@ -9,7 +9,7 @@ import { idOf, Status } from '../sessions/catalog.js';
 import { disableConditionsProblem } from '../automations/automations.js';
 import { localPath } from '../resources/fileuri.js';
 import { reason } from '../utils/values.js';
-import { computerNeeds, dispatchNeeds, ownAgentExcused, pushedPermissionsNeed, unchecked, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
+import { computerNeeds, dispatchNeeds, heldToGrants, ownAgentExcused, pushedPermissionsNeed, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
 import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, isRootChannel, ROOT, schemeOf, spaceOf, toolCallOfSubagentChat, WORKER_ACTIONS } from './channels.js';
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
@@ -160,7 +160,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
       no(`${type} is a chat's action, and ${asked} is not a chat`);
       return;
     }
-    if (!unchecked(options.users, connection)) {
+    if (heldToGrants(connection, options.users !== undefined)) {
       /*
        * What the action is, what the channel is spelt as and what it
        * resolves to, both because the handler below acts on the resolved

@@ -51,7 +51,7 @@
   },
   "scripts": {
     "prepack": "tsc -p .",
-    "test": "cd ../.. && node tools/schema.mjs && vitest run packages/sdk/test"
+    "test": "cd ../.. && node tools/schema.mjs && node tools/test-run.mjs packages/sdk/test"
   },
   "dependencies": {
     "@microsoft/agent-host-protocol": "^1.1.0"

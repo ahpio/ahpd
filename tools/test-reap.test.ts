@@ -23,6 +23,15 @@ const engine = ((): string | undefined => {
   catch { return undefined; }
 })();
 
+/**
+ * What a reap said, less the lines that say Docker could not be listed where
+ * Docker does not answer: a run on such a machine made nothing in Docker, and
+ * the reaper says the listing failed rather than say nothing, as a cleanup
+ * failure is one line and never a red run.
+ */
+const spoken = (said: string[]): string[] =>
+  (engine === undefined ? said.filter((line) => !/^test-reap: the (containers|volumes) of run \S+ could not be listed: /u.test(line)) : said);
+
 /** A small image with `true` in it, for a container that is made and never started. */
 const IMAGE = 'debian:bookworm-slim';
 
@@ -127,7 +136,7 @@ it('stops the run\'s processes and removes its Docker objects, and nothing of an
     const kept = dockerOf(other);
     expect(alive(mine.parent) && alive(mine.child)).toBe(true);
     reap(run, { say: (line) => { said.push(line); } });
-    expect(said).toEqual([]);
+    expect(spoken(said)).toEqual([]);
     expect(await gone(mine.parent)).toBe(true);
     expect(await gone(mine.child)).toBe(true);
     expect(leftOf(run)).toEqual([]);
@@ -154,7 +163,7 @@ it.skipIf(process.platform === 'win32')('stops a detached process of the run who
     expect(alive(orphan)).toBe(true);
     const said: string[] = [];
     reap(run, { say: (line) => { said.push(line); } });
-    expect(said).toEqual([]);
+    expect(spoken(said)).toEqual([]);
     expect(await gone(orphan)).toBe(true);
   }
   finally { end(orphan); }
@@ -197,7 +206,7 @@ it.skipIf(process.platform === 'win32')('cleans up after a run stopped by SIGINT
     const exited = new Promise<number | null>((done) => { runner.once('exit', (code) => { done(code); }); });
     runner.kill('SIGINT');
     expect(await exited).toBe(130);
-    expect(err).toBe('');
+    expect(spoken(err.split(/\r?\n/u).filter((line) => line !== ''))).toEqual([]);
     expect(await gone(orphan)).toBe(true);
     expect(leftOf(run)).toEqual([]);
     expect(made.volumes.length).toBe(engine === undefined ? 0 : engine === 'linux' ? 2 : 1);
