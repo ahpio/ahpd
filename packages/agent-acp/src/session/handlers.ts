@@ -41,6 +41,7 @@ export interface Handlers {
   heardElicitationComplete(notification: CompleteElicitationNotification): void;
   answerElicitation(requestId: string, accepted: boolean, answers: Bag, response?: 'accept' | 'decline' | 'cancel'): boolean;
   settleElicitations(): void;
+  settleHolds(): void;
   readTextFile(request: ReadTextFileRequest): Promise<ReadTextFileResponse>;
   writeTextFile(request: WriteTextFileRequest): Promise<WriteTextFileResponse>;
   createTerminal(request: CreateTerminalRequest): Promise<CreateTerminalResponse>;
@@ -87,7 +88,7 @@ const PERMISSION_KINDS: Readonly<Partial<Record<ToolKind, PermissionKind>>> = {
 };
 
 export function createHandlers(ctx: SessionContext): Handlers {
-  const { emit, provider, start, cwd, seeds, replay, permissions, terminals, elicitations } = ctx;
+  const { emit, provider, start, cwd, replay, permissions, terminals, elicitations } = ctx;
 
   /**
    * One command the server offers, as the skill a client draws.
@@ -260,7 +261,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     }
     if (update.sessionUpdate === 'available_commands_update') {
       ctx.commands = commandsIn(update.availableCommands.map(commandLeaf));
-      emit('session', { type: 'session/customizationsChanged', customizations: [...seeds, ...ctx.commands] });
+      emit('session', { type: 'session/customizationsChanged', customizations: ctx.published() });
       return;
     }
 
@@ -959,6 +960,22 @@ export function createHandlers(ctx: SessionContext): Handlers {
   };
 
   /**
+   * Every held pass-through call nobody will sign in for now, ended with no
+   * token.
+   *
+   * A hold is a request the agent is blocked on, the same as a permission or a
+   * question, so a stopped turn and a closed session end it too. With no token
+   * the pass-through answers the 401 the upstream refused the request with,
+   * which is what the agent would have got had the request not been held. The
+   * answering is the pass-through's; this only ends the wait, and empties the
+   * map the session's status reads as input needed.
+   */
+  const settleHolds = (): void => {
+    for (const waiters of [...ctx.holdWaiters.values()]) for (const wake of [...waiters]) wake(undefined);
+    ctx.holdWaiters.clear();
+  };
+
+  /**
    * Every permission nobody will answer now, settled `cancelled`.
    *
    * The protocol asks a client that stops a turn to answer what its server is
@@ -1059,6 +1076,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     answerElicitation,
     settlePermissions,
     settleElicitations,
+    settleHolds,
     confirm,
   };
 }
