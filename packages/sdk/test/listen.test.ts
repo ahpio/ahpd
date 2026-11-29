@@ -489,7 +489,8 @@ it('goes on serving the client that reads, past the one it closed', async () => 
  * client is allowed, and closing on the frame after it would leave that client
  * reconnecting into the same snapshot for ever.
  */
-it('keeps a client that reads one frame larger than the limit, and the frame after it', async () => {
+// Windows' loopback takes a 16 MB frame whole, so the socket never holds what this case needs to hold.
+it.skipIf(process.platform === 'win32')('keeps a client that reads one frame larger than the limit, and the frame after it', async () => {
   const said: string[] = [];
   let handOver = (_peer: Peer): void => undefined;
   const handed = new Promise<Peer>((resolve) => { handOver = resolve; });
