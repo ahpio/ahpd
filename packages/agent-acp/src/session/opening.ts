@@ -55,6 +55,7 @@ const LIVE_KEYS = [
   'cutTurns', 'stderrTail', 'portFailures', 'modesFrom', 'unreportedClientCalls', 'findFreshMs',
   'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs',
   'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs',
+  'toolRequestBoundMs', 'toolRequestBounds',
 ] as const;
 
 /** What a spawned server is built from, as one string to compare an edit by. */
@@ -505,6 +506,8 @@ export function createOpening(ctx: SessionContext): Opening {
         ...(options.exitGraceMs === undefined ? {} : { exitGraceMs: options.exitGraceMs }),
         ...(options.stderrBytes === undefined ? {} : { stderrBytes: options.stderrBytes }),
         ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+        ...(options.toolRequestBoundMs === undefined ? {} : { toolRequestBoundMs: options.toolRequestBoundMs }),
+        ...(options.toolRequestBounds === undefined ? {} : { toolRequestBounds: options.toolRequestBounds }),
       });
       ctx.live = connection;
       made = connection;

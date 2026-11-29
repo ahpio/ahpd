@@ -25,6 +25,12 @@
  * - text containing `term` opens a terminal, waits for it, reads it, releases it;
  * - text containing `ask` asks for permission on a destructive call and reports
  *   which option came back, the call failing where the answer allowed nothing;
+ * - text containing `owed` asks for permission on a call and waits for the
+ *   answer for as long as the client takes, then reports the call failed or
+ *   completed and says `owed=<option|cancelled|error message>`, so a request
+ *   the client answered with an error is read back as the server got it;
+ *   `owedwithdraw` takes the request back with `$/cancel_request` once the
+ *   test writes `<ACP_LOG>.go`, and waits for its answer the same way;
  * - text containing `scriptgate` asks for permission on a command titled with
  *   the whole shell script, as codex-acp titles `exec_command`, after
  *   announcing the call; `bare` asks without announcing it first;
@@ -821,7 +827,7 @@ const promptScript = async (id, params) => {
   }
   const reaches = [
     'read', 'write', 'term', 'ask', 'hold', 'jump', 'paint', 'away', 'plan', 'name', 'shift', 'reauth', 'mrep=', 'mreq=',
-    'execrun', 'elicitform', 'elicitother', 'eliciturl', 'elicitcancel', 'elicitunknown',
+    'execrun', 'elicitform', 'elicitother', 'eliciturl', 'elicitcancel', 'elicitunknown', 'owed',
   ].some((one) => text.includes(one));
   if (!reaches) for (const update of scriptFor(text)) notify(update);
   if (text.includes('chatter')) {
@@ -1054,6 +1060,46 @@ const promptScript = async (id, params) => {
       content: [{ type: 'content', content: { type: 'text', text: `answer=${chosen}` } }],
     });
     notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `perm=${chosen}` } });
+  }
+
+  if (text.includes('owed')) {
+    /*
+     * A permission this server waits on, and what came back for it.
+     *
+     * An error is an answer here, not a failed prompt: the agent goes on from
+     * it, which is what a request the client gave up on is for.
+     */
+    const toolCall = {
+      toolCallId: 'call-owed',
+      title: 'Remove a file',
+      name: 'remove_file',
+      kind: 'delete',
+      status: 'in_progress',
+      rawInput: { path: `${cwd}/gone.txt` },
+    };
+    notify({ sessionUpdate: 'tool_call', ...toolCall });
+    const question = askNamed('session/request_permission', { sessionId: session, toolCall, options: PERMISSION });
+    if (text.includes('withdraw')) {
+      const drawn = setInterval(() => {
+        if (LOG === undefined || !existsSync(`${LOG}.go`)) return;
+        clearInterval(drawn);
+        withdraw(question.id);
+      }, 5);
+    }
+    let chosen;
+    try {
+      const answer = await question.answered;
+      chosen = answer?.outcome?.outcome === 'selected' ? String(answer.outcome.optionId) : 'cancelled';
+    }
+    catch (why) {
+      chosen = why instanceof Error ? why.message : String(why);
+    }
+    notify({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call-owed',
+      status: chosen.startsWith('yes-') ? 'completed' : 'failed',
+    });
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `owed=${chosen}` } });
   }
 
   if (text.includes('scriptgate')) {

@@ -12,7 +12,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import { PROTOCOL_VERSION, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
+import { PROTOCOL_VERSION, RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import type {
   AuthenticateRequest,
   AuthenticateResponse,
@@ -89,6 +89,18 @@ const STDERR_BYTES = 8 * 1024;
  * ever, which is what the SIGKILL is for.
  */
 const KILL_GRACE_MS = 5000;
+
+/**
+ * How long a request the server sends this client may stay unanswered before
+ * the request itself is answered with an error, unless a per-method bound or
+ * the record's `toolRequestBoundMs` says otherwise.
+ *
+ * Zero, no bound: a permission nobody decides waits for as long as the server
+ * does. A record that sets one turns a wedged request into one tool's failure,
+ * which the agent goes on from, rather than a turn held until a person comes
+ * back.
+ */
+const TOOL_REQUEST_BOUND_MS = 0;
 
 /**
  * Windows, which has no process group to signal and no SIGTERM to send: a
@@ -210,6 +222,8 @@ const exited = (command: string, code: number | null, signal: NodeJS.Signals | n
 export function connectAcp(options: AcpConnectionOptions): AcpConnection {
   const exitGraceMs = options.exitGraceMs ?? EXIT_GRACE_MS;
   const stderrBytes = options.stderrBytes ?? STDERR_BYTES;
+  const toolRequestBoundMs = options.toolRequestBoundMs ?? TOOL_REQUEST_BOUND_MS;
+  const toolRequestBounds = options.toolRequestBounds ?? {};
   // A second early, as a process's own start time is read back to the
   // millisecond and the two clocks need not agree on the last one.
   const spawnedAt = Date.now() - 1000;
@@ -352,11 +366,54 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
      */
     handlers.update(context.params.sessionId, context.params.update);
   });
+  /**
+   * One request the server sent this client, raced against its bound.
+   *
+   * The bound is armed where the request opens and cleared by its answer. At
+   * the bound the request is answered with an error naming the method and the
+   * wait, and the agent goes on from it: nothing here ends the turn. The error
+   * is the SDK's `RequestError`, because a plain Error reaches the server as
+   * -32603 "Internal error" and the method with it is lost.
+   *
+   * The handler is handed one signal, aborted by the server's own
+   * `$/cancel_request` or by the bound, so a question shown to a person is
+   * taken off the chat either way. A bound of 0 is no bound.
+   */
+  const owed = <T>(method: string, withdrawn: AbortSignal, answer: (signal: AbortSignal) => T | Promise<T>): Promise<T> => {
+    const bound = toolRequestBounds[method] ?? toolRequestBoundMs;
+    if (!(bound > 0)) return Promise.resolve(answer(withdrawn));
+    const openedAt = Date.now();
+    const expiry = new AbortController();
+    let expire!: (why: Error) => void;
+    // Read only through the race below; caught here so a handler that answers
+    // after the bound is not an unhandled rejection on a daemon nobody watches.
+    const expired = new Promise<never>((_settle, no) => { expire = no; });
+    expired.catch(() => {});
+    const timer = setTimeout(() => {
+      const waited = Date.now() - openedAt;
+      options.log?.(`${options.command}: tool request ${method} got no reply in ${waited} ms, so that error is its answer`, 'warn');
+      const why = new RequestError(-32603, `tool request ${method} got no reply in ${waited} ms`, { method, waitedMs: waited });
+      // The error first, so the race has settled before the abort lets the
+      // handler answer the request its own way.
+      expire(why);
+      expiry.abort(why);
+    }, bound);
+    timer.unref();
+    let result: T | Promise<T>;
+    try {
+      result = answer(AbortSignal.any([withdrawn, expiry.signal]));
+    }
+    catch (why) {
+      clearTimeout(timer);
+      return Promise.reject(why);
+    }
+    return Promise.race([Promise.resolve(result), expired]).finally(() => { clearTimeout(timer); });
+  };
   /*
    * A person's answer, or the protocol's refusal.
    */
   app.onRequest(methods.client.session.requestPermission, async (context): Promise<RequestPermissionResponse> => {
-    const answer = await handlers.permission?.(context.params);
+    const answer = await owed(methods.client.session.requestPermission, context.signal, (signal) => handlers.permission?.(context.params, signal));
     if (answer === undefined || answer === 'cancelled') return REFUSED;
     return { outcome: { outcome: 'selected', optionId: answer.optionId } };
   });
@@ -370,21 +427,23 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
    * The request's own signal goes with the question, because a server that no
    * longer wants an answer says so with `$/cancel_request` and the SDK has
    * already read it: the signal is aborted, and the handler is what takes the
-   * question off the chat before the server's own waiting ends.
+   * question off the chat before the server's own waiting ends. The bound
+   * aborts the same signal.
    */
   if (elicitation !== undefined) {
-    app.onRequest(methods.client.elicitation.create, (context): Promise<CreateElicitationResponse> => elicitation(context.params, context.signal));
+    app.onRequest(methods.client.elicitation.create, (context): Promise<CreateElicitationResponse> =>
+      owed(methods.client.elicitation.create, context.signal, (signal) => elicitation(context.params, signal)));
   }
   if (elicitationComplete !== undefined) {
     app.onNotification(methods.client.elicitation.complete, (context) => elicitationComplete(context.params));
   }
-  if (readTextFile !== undefined) app.onRequest(methods.client.fs.readTextFile, (context) => readTextFile(context.params));
-  if (writeTextFile !== undefined) app.onRequest(methods.client.fs.writeTextFile, (context) => writeTextFile(context.params));
-  if (createTerminal !== undefined) app.onRequest(methods.client.terminal.create, (context) => createTerminal(context.params));
-  if (terminalOutput !== undefined) app.onRequest(methods.client.terminal.output, (context) => terminalOutput(context.params));
-  if (waitForTerminalExit !== undefined) app.onRequest(methods.client.terminal.waitForExit, (context) => waitForTerminalExit(context.params));
-  if (killTerminal !== undefined) app.onRequest(methods.client.terminal.kill, (context) => killTerminal(context.params));
-  if (releaseTerminal !== undefined) app.onRequest(methods.client.terminal.release, (context) => releaseTerminal(context.params));
+  if (readTextFile !== undefined) app.onRequest(methods.client.fs.readTextFile, (context) => owed(methods.client.fs.readTextFile, context.signal, () => readTextFile(context.params)));
+  if (writeTextFile !== undefined) app.onRequest(methods.client.fs.writeTextFile, (context) => owed(methods.client.fs.writeTextFile, context.signal, () => writeTextFile(context.params)));
+  if (createTerminal !== undefined) app.onRequest(methods.client.terminal.create, (context) => owed(methods.client.terminal.create, context.signal, () => createTerminal(context.params)));
+  if (terminalOutput !== undefined) app.onRequest(methods.client.terminal.output, (context) => owed(methods.client.terminal.output, context.signal, () => terminalOutput(context.params)));
+  if (waitForTerminalExit !== undefined) app.onRequest(methods.client.terminal.waitForExit, (context) => owed(methods.client.terminal.waitForExit, context.signal, () => waitForTerminalExit(context.params)));
+  if (killTerminal !== undefined) app.onRequest(methods.client.terminal.kill, (context) => owed(methods.client.terminal.kill, context.signal, () => killTerminal(context.params)));
+  if (releaseTerminal !== undefined) app.onRequest(methods.client.terminal.release, (context) => owed(methods.client.terminal.release, context.signal, () => releaseTerminal(context.params)));
 
   /*
    * The account the server is signed in as, which a harness that signs in out

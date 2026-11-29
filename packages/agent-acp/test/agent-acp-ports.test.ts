@@ -1163,7 +1163,7 @@ it('carries a page rather than a form, and the server\'s own completion ends it'
     .toBe(true);
 });
 
-it('answers a question the server withdrew with cancel, and says nothing to the chat', async () => {
+it('answers a question the server withdrew with cancel, and takes it off the chat', async () => {
   const { client, peer: p, uri, chatUri, log } = await talking();
   begin(client, chatUri, 't1', 'elicitwithdraw please');
   await until(() => types(p, chatUri).includes('chat/inputRequested'));
@@ -1179,9 +1179,13 @@ it('answers a question the server withdrew with cancel, and says nothing to the 
    */
   await until(() => readFileSync(log, 'utf8').includes('"action":"cancel"'));
   expect(readFileSync(log, 'utf8')).toContain('"action":"cancel"');
-  // The chat is told nothing in nobody's name, as the reference host tells it
-  // nothing: the question stays in its turn until the turn ends.
-  expect(actions(p, chatUri).some((e) => e.action.type === 'chat/inputCompleted')).toBe(false);
+  // The chat is told the question is over, as the host ends a prompt of its
+  // own nobody waits on: a question with no request behind it cannot be
+  // answered, and the session's entry for it goes with it.
+  await until(() => actions(p, chatUri).some((e) => e.action.type === 'chat/inputCompleted'));
+  expect(actions(p, chatUri).filter((e) => e.action.type === 'chat/inputCompleted').map((e) => e.action))
+    .toEqual([{ type: 'chat/inputCompleted', requestId: 'call-withdrawn:elicitation', response: 'cancel' }]);
+  await until(() => actions(p, uri).some((e) => e.action.type === 'session/inputNeededRemoved'));
 
   // The turn is stopped, because the fixture holds its prompt until a cancel
   // ends it, the way a server whose question was taken back is still working.
@@ -1190,8 +1194,6 @@ it('answers a question the server withdrew with cancel, and says nothing to the 
     params: { channel: chatUri, action: { type: 'chat/turnCancelled', turnId: 't1', duration: 0 } },
   });
   await until(() => readFileSync(log, 'utf8').includes('"method":"session/cancel"'));
-  // And the session's entry for the question goes with the turn.
-  await until(() => actions(p, uri).some((e) => e.action.type === 'session/inputNeededRemoved'));
   expect(types(p, uri).at(-1)).not.toBe('session/inputNeededSet');
 });
 

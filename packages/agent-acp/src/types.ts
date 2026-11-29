@@ -287,6 +287,19 @@ export interface AcpOptions {
    */
   ownTurnQuietMs?: number;
   /**
+   * How long, in milliseconds, a request the server sends this client may stay
+   * unanswered before that request is answered with an error of its own, and
+   * the agent goes on from it; 0 by default, which is no bound. A permission
+   * or a question shown to a person is taken off the chat when it expires.
+   */
+  toolRequestBoundMs?: number;
+  /**
+   * Per-method bounds for the requests the server sends this client, keyed by
+   * protocol method (`session/request_permission`, `terminal/wait_for_exit`,
+   * ...), each overriding `toolRequestBoundMs` for that method alone.
+   */
+  toolRequestBounds?: Record<string, number>;
+  /**
    * Where a session says what it left out or had to invent.
    *
    * A server left out of its MCP list, and a `tools/call` the agent reported no
@@ -363,8 +376,12 @@ export interface AcpHandlers {
    *
    * Absent means nobody is asked and every request is cancelled, which is the
    * honest answer rather than one that allows silently.
+   *
+   * `signal` is aborted when the server withdraws the request with
+   * `$/cancel_request` or when the request reaches its bound: the question is
+   * taken off the chat as refused by the host, and answered `cancelled`.
    */
-  permission?(request: RequestPermissionRequest): Promise<PermissionAnswer>;
+  permission?(request: RequestPermissionRequest, signal?: AbortSignal): Promise<PermissionAnswer>;
   /**
    * A question the server is waiting on a person for.
    *
@@ -374,7 +391,9 @@ export interface AcpHandlers {
    *
    * `signal` is the request's own, which the protocol aborts on a
    * `$/cancel_request` naming it: the server has withdrawn the question, and
-   * what it is answered is the cancel the protocol asks for.
+   * what it is answered is the cancel the protocol asks for. It is aborted as
+   * well when the request reaches its bound. Either way the question is taken
+   * off the chat.
    */
   elicitation?(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse>;
   /**
@@ -405,10 +424,14 @@ export interface AcpConnectionOptions {
   handlers: AcpHandlers;
   /** Where each line the server writes on stderr goes. */
   log?: (line: string, level?: LogLevel) => void;
-  /** The record's `exitGraceMs`, `stderrBytes` and `killGraceMs`. */
+  /** The record's `exitGraceMs`, `stderrBytes`, `killGraceMs`, `toolRequestBoundMs` and `toolRequestBounds`. */
   exitGraceMs?: number;
   stderrBytes?: number;
   killGraceMs?: number;
+  /** How long a request the server sends this client may stay unanswered before it is answered with an error; 0, no bound, by default. */
+  toolRequestBoundMs?: number;
+  /** Per-method bounds for the requests the server sends this client, each overriding `toolRequestBoundMs` for that method alone. */
+  toolRequestBounds?: Record<string, number>;
 }
 
 /** One open ACP connection over a server's stdio. */

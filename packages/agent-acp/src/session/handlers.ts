@@ -36,7 +36,7 @@ import type { HeldTerminal, SessionContext } from './context.js';
 /** Everything the server sends this session: its updates, its requests and the answers to them. */
 export interface Handlers {
   sessionUpdate(sessionId: string, update: SessionUpdate): void;
-  requestPermission(request: RequestPermissionRequest): Promise<PermissionAnswer>;
+  requestPermission(request: RequestPermissionRequest, signal?: AbortSignal): Promise<PermissionAnswer>;
   askElicitation(request: CreateElicitationRequest, signal?: AbortSignal): Promise<CreateElicitationResponse>;
   heardElicitationComplete(notification: CompleteElicitationNotification): void;
   answerElicitation(requestId: string, accepted: boolean, answers: Bag, response?: 'accept' | 'decline' | 'cancel'): boolean;
@@ -59,6 +59,13 @@ export interface Handlers {
   settlePermissions(): void;
   confirm: Session['confirm'];
 }
+
+/**
+ * The `_meta` key a confirmation names who decided it under, as VS Code's
+ * agent host reads it.
+ * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/meta/vscode/agentPermissionResponseMeta.ts#L6-L29
+ */
+const DECISION_SOURCE = 'agentHost.permissionDecisionSource';
 
 /**
  * What each kind of call an ACP server asks about does, in VS Code's
@@ -604,11 +611,19 @@ export function createHandlers(ctx: SessionContext): Handlers {
    * where it offered no once option of that kind, selecting an `always` being
    * a decision the person did not make; a mode switch's button the person
    * picked is sent as itself. ACP's `requestPermission`.
+   *
+   * `signal` is aborted when the server withdraws the request with
+   * `$/cancel_request` or when the request reaches the record's bound. The
+   * question is then taken off the chat as refused by the host: a
+   * `chat/toolCallConfirmed` that denies the call with `host_policy` as its
+   * decision source, and the server is answered `cancelled`. A signal that
+   * arrived already aborted is settled without drawing anything.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agent.ts#L1499-L1541
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeInteractiveTools.ts#L32-L47
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/copilot/copilotAgentSession.ts#L8640
    */
-  const requestPermission = async (request: RequestPermissionRequest): Promise<PermissionAnswer> => {
+  const requestPermission = async (request: RequestPermissionRequest, signal?: AbortSignal): Promise<PermissionAnswer> => {
+    if (signal?.aborted === true) return 'cancelled';
     const option = (kind: PermissionOptionKind): string | undefined =>
       request.options.find((one) => one.kind === kind)?.optionId;
     const allow = option('allow_once');
@@ -737,6 +752,27 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const held = permissions.get(toolCallId);
     if (held !== undefined) held.entry = entry;
     emit('session', { type: 'session/inputNeededSet', request: entry });
+    /*
+     * The question the server takes back, or that reached its bound.
+     *
+     * Nothing happens if the question is no longer open: a person's answer or
+     * a stop has already ended it. Otherwise the chat is told the host refused
+     * the call, which takes the question and the session's entry down, and the
+     * call moves as a host refusal moves it. The server is answered
+     * `cancelled` rather than the reject option, because nobody said no: the
+     * request stopped being asked.
+     */
+    signal?.addEventListener('abort', () => {
+      if (held === undefined || permissions.get(toolCallId) !== held) return;
+      emit('chat', {
+        type: 'chat/toolCallConfirmed', turnId, toolCallId, approved: false, reason: 'denied',
+        _meta: { [DECISION_SOURCE]: 'host_policy' },
+      });
+      // Settled first, so the refusal below moves the call and its answer is
+      // the one already given.
+      held.settle('cancelled');
+      confirm(toolCallId, false, undefined, 'host_policy');
+    }, { once: true });
     return answered;
   };
 
@@ -830,20 +866,21 @@ export function createHandlers(ctx: SessionContext): Handlers {
     emit('chat', { type: 'chat/inputRequested', request: asking });
     emit('session', { type: 'session/inputNeededSet', request: entry });
     /*
-     * The question the server takes back.
+     * The question the server takes back, or that reached its bound.
      *
      * Nothing happens if the question is no longer open: a person's answer, a
      * stop, or the server's own completion has already ended it, and a second
      * ending would be a second settle of a promise already settled. The chat
-     * is told nothing: no client sent a completion, and the reference host says
-     * none in nobody's name, so the question stays in its turn until a client
-     * answers it or the turn ends.
-     * https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/types/channels-chat/reducer.ts#L172-L239
+     * is told the question is over with a `chat/inputCompleted` of `cancel`,
+     * as the host ends a prompt of its own nobody waits on, which takes the
+     * question and the session's entry down: a question with no request behind
+     * it cannot be answered.
      */
     signal?.addEventListener('abort', () => {
       const open = elicitations.get(id);
       if (open === undefined) return;
       elicitations.delete(id);
+      emit('chat', { type: 'chat/inputCompleted', requestId: id, response: 'cancel' });
       open.settle({ action: 'cancel' });
     }, { once: true });
     return answered;

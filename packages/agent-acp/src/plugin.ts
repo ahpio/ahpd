@@ -18,7 +18,7 @@
  */
 
 import type { Engine, AgentView, Plugin, PluginHost, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
-import { bag, fromEnvRef, secretRef } from '@ahpd/sdk';
+import { bag, fromEnvRef, isRecord, secretRef } from '@ahpd/sdk';
 import { acpAgent } from './agent.js';
 import { KEY_VARIABLES, presets as shipped, templates } from './presets.js';
 import type { AcpMachine, AcpOptions } from './types.js';
@@ -222,6 +222,16 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     type: 'integer',
     minimum: 0,
     description: 'How long, in milliseconds, a turn the agent started on its own runs on with no word from the server before it ends. Defaults to 30000; 0 is no limit.',
+  },
+  toolRequestBoundMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, a request the server sends, such as a permission, may stay unanswered before it is answered with an error and the agent goes on. A question shown to a person is taken off the chat. Defaults to 0, no limit.',
+  },
+  toolRequestBounds: {
+    type: 'object',
+    additionalProperties: { type: 'integer', minimum: 0 },
+    description: 'A bound in milliseconds per protocol method, such as session/request_permission, each overriding toolRequestBoundMs for that method alone; 0 is no limit.',
   },
 };
 
@@ -446,12 +456,17 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const unreported = config['unreportedClientCalls'];
   const unreportedClientCalls = unreported === 'row' || unreported === 'error' ? unreported : undefined;
   // The record's bounds, each a whole number at or above its field's minimum.
-  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs', number>> =
-    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs'] as const)
+  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs' | 'toolRequestBoundMs', number>> =
+    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs', 'toolRequestBoundMs'] as const)
       .flatMap((key) => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];
       }));
+  // The record's per-method bounds, each a whole number at or above zero.
+  const perMethod = isRecord(config['toolRequestBounds'])
+    ? Object.fromEntries(Object.entries(config['toolRequestBounds'])
+      .filter((one): one is [string, number] => typeof one[1] === 'number' && Number.isInteger(one[1]) && one[1] >= 0))
+    : undefined;
   const machine = machineUnder(row?.machine, config['machine'] === undefined ? undefined : machineOf(config['machine'], record.id));
   // A machine also has the block's variables, so a row's variable written
   // there signs a session in that machine in. Only the name is looked for.
@@ -479,6 +494,7 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(modesFrom === undefined ? {} : { modesFrom }),
     ...(unreportedClientCalls === undefined ? {} : { unreportedClientCalls }),
     ...bounds,
+    ...(perMethod === undefined ? {} : { toolRequestBounds: perMethod }),
     // The row's known modes, copied so each agent holds a list of its own.
     ...(row?.modes === undefined ? {} : { modes: row.modes.map((one) => ({ ...one })) }),
     ...(machine === undefined ? {} : { machine }),
