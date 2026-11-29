@@ -17,7 +17,7 @@ import { API_PREFIX } from '../http.js';
 import {
   NpmFailure, installPlugins, oneAtATime, pluginEntry, removePlugins, run as runProgram, setPluginEnabled, setPluginOption, specsIn, updatePlugins,
 } from '../install.js';
-import type { Moved } from '../install.js';
+import type { Moved, UpdateReport } from '../install.js';
 import { describePlugin, sourceOf, optionsSchemaOf, pluginIdOf, pluginIdsOf, pluginLine } from '../plugins.js';
 import { availablePlugins, configuredMarketplaces } from '../pluginlist.js';
 import type { Available, InstalledRow } from '../pluginlist.js';
@@ -343,6 +343,7 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
     resource: { kind: 'plugin', key: 'name' },
     input: {
       name: { type: 'array', items: { type: 'string' }, description: 'all, or a package name. One or more.' },
+      grant: pluginWriteFields.grant,
     },
     scopes: ['config:write'],
     // An update runs code in this process as an install does, so over HTTP it
@@ -360,10 +361,22 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
         stop('Say which plugins to update: ahpd plugin update all, or ahpd plugin update <name>...');
       }
       let moved: Moved[] = [];
+      /** What the moved manifests asked their entries for and whether it was granted, for the payload. */
+      let reported: UpdateReport | undefined;
       try {
         moved = await updatePlugins(asked.length === 1 && asked[0] === 'all' ? 'all' : asked, {
           configDir: configDir(), sdk: sdkVersion(), run: runProgram, fetch, say,
+          configFile: served === undefined ? configPath() : served.configFile,
           marketplaces: served === undefined ? configuredMarketplaces() : served.options.pluginMarketplaces,
+          grant: context.flag('grant'),
+          report: (facts) => { reported = facts; },
+          /*
+           * A pipe, a payload and a daemon serving a request have nobody to
+           * ask: the update prints the list and the command that would write
+           * it, rather than reading an end, a JSON stream or the daemon's own
+           * keyboard as an answer.
+           */
+          ...(!payload && served === undefined && answering(here) ? { confirm: (question: string) => confirm(question, false) } : {}),
         });
       }
       catch (error) {
@@ -375,7 +388,18 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
        * reading it would find nothing to do.
        */
       const restart = moved.length > 0 ? await saidToReload(say, moved.map((one) => one.name)) : false;
-      return output({ plugins: moved, ...(restart ? { restart: true } : {}) }, '');
+      return output({
+        plugins: moved,
+        ...(restart ? { restart: true } : {}),
+        ...(reported === undefined ? {} : {
+          grants: {
+            asked: Object.fromEntries(reported.asked),
+            unused: Object.fromEntries(reported.unused),
+            consented: reported.consented,
+            granted: reported.granted,
+          },
+        }),
+      }, '');
     }),
   });
 

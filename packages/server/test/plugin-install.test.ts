@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { posix } from '../../../tools/posix.ts';
 import { fittingVersion, installPlugins, isPackageName, launch, packageOf, pinned, removePlugins, run as realRun, updatePlugins } from '../src/install.js';
-import type { Ran, Runner } from '../src/install.js';
+import type { Ran, Runner, UpdateReport } from '../src/install.js';
 import { registry } from '../src/update.js';
 import type { Fetch } from '../src/update.js';
 import { readInstalled, recordInstalled, refreshMarketplace } from '../src/pluginlist.js';
@@ -906,6 +906,103 @@ it('holds a package npm left where it was to the integrity its list names', asyn
     configDir, sdk: '0.15.0', run: runner, fetch: aPlugin, say, marketplaces: [OURS],
   })).rejects.toThrow(`@ahpd/agent-acp 0.13.0 is not the one ${OURS} lists`);
   expect(calls.map((one) => one.argv.at(-1))).toEqual(['@ahpd/agent-acp@0.13.0', '@ahpd/agent-acp@0.13.0']);
+});
+
+it('names the grant a new version asks and writes it on --grant', async () => {
+  // A grant the entry already holds is not asked for again; only the one the
+  // new version asks and the entry lacks is said and written.
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  write({ plugins: [{ source: '@ahpd/probe-grants', grants: ['probe:read'] }] });
+  said.length = 0;
+  let reported: UpdateReport | undefined;
+  const { runner } = fake({}, { '@ahpd/probe-grants': '0.2.0' }, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:read', 'probe:run'] } } },
+  });
+  await updatePlugins('all', {
+    configDir, configFile, sdk: '0.8.0', run: runner, say, grant: true,
+    report: (facts) => { reported = facts; },
+    fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  });
+  expect(said).toContain('@ahpd/probe-grants now asks for probe:run.');
+  expect(said).toContain(`Granted @ahpd/probe-grants probe:run in ${configFile}.`);
+  expect(read().plugins).toEqual([{ source: '@ahpd/probe-grants', grants: ['probe:read', 'probe:run'] }]);
+  expect(reported?.asked.get('@ahpd/probe-grants')).toEqual(['probe:run']);
+  expect(reported?.consented).toBe(true);
+  expect(reported?.granted).toBe(true);
+});
+
+it('asks a terminal for the grant a new version asks, and writes it on a yes', async () => {
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  write({ plugins: [{ source: '@ahpd/probe-grants', grants: ['probe:read'] }] });
+  said.length = 0;
+  const questions: string[] = [];
+  const { runner } = fake({}, { '@ahpd/probe-grants': '0.2.0' }, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:read', 'probe:run'] } } },
+  });
+  await updatePlugins('all', {
+    configDir, configFile, sdk: '0.8.0', run: runner, say,
+    confirm: async (question) => { questions.push(question); return true; },
+    fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  });
+  expect(questions).toEqual(['Grant @ahpd/probe-grants: probe:run?']);
+  expect(read().plugins).toEqual([{ source: '@ahpd/probe-grants', grants: ['probe:read', 'probe:run'] }]);
+});
+
+it('writes nothing on a no, and names a grant the new version no longer asks', async () => {
+  // A grant is a decision a person made: an update says the entry holds one
+  // its manifest no longer asks for, and removes none of them.
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  write({ plugins: [{ source: '@ahpd/probe-grants', grants: ['probe:read', 'probe:write'] }] });
+  said.length = 0;
+  let reported: UpdateReport | undefined;
+  const { runner } = fake({}, { '@ahpd/probe-grants': '0.2.0' }, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:read', 'probe:run'] } } },
+  });
+  await updatePlugins('all', {
+    configDir, configFile, sdk: '0.8.0', run: runner, say,
+    confirm: async () => false,
+    report: (facts) => { reported = facts; },
+    fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  });
+  expect(said).toContain('@ahpd/probe-grants now asks for probe:run.');
+  expect(said).toContain('@ahpd/probe-grants no longer asks for probe:write.');
+  expect(said.join('\n')).toContain('nothing was granted (probe:run)');
+  expect(read().plugins).toEqual([{ source: '@ahpd/probe-grants', grants: ['probe:read', 'probe:write'] }]);
+  expect(reported?.unused.get('@ahpd/probe-grants')).toEqual(['probe:write']);
+  expect(reported?.consented).toBe(false);
+  expect(reported?.granted).toBe(false);
+});
+
+it('asks nothing when the entry already holds every grant the new version asks', async () => {
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  write({ plugins: [{ source: '@ahpd/probe-grants', grants: ['probe:*'] }] });
+  said.length = 0;
+  let asked = false;
+  const { runner } = fake({}, { '@ahpd/probe-grants': '0.2.0' }, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: ['probe:run'] } } },
+  });
+  await updatePlugins('all', {
+    configDir, configFile, sdk: '0.8.0', run: runner, say,
+    confirm: async () => { asked = true; return true; },
+    fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  });
+  expect(asked).toBe(false);
+  expect(said.join('\n')).not.toContain('now asks for');
+  expect(read().plugins).toEqual([{ source: '@ahpd/probe-grants', grants: ['probe:*'] }]);
+});
+
+it('says once that the configuration could not be read, and keeps what moved', async () => {
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(configFile, '{ not json');
+  said.length = 0;
+  const { runner } = fake({}, { '@ahpd/probe-grants': '0.2.0' });
+  const moved = await updatePlugins('all', {
+    configDir, configFile, sdk: '0.8.0', run: runner, say,
+    fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  });
+  expect(moved).toEqual([{ name: '@ahpd/probe-grants', from: '0.1.0', to: '0.2.0' }]);
+  expect(said.filter((line) => line.includes('could not be read to compare their grants'))).toHaveLength(1);
 });
 
 it('reports an sdk the update moved while no plugin did', async () => {

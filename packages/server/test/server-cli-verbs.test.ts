@@ -343,6 +343,34 @@ describe('plugin', () => {
   }, 20000);
 
   // The stand-in npm is a shell script, which Windows does not run.
+  it.skipIf(!posix)('a --json update names the grant a new version asks and writes none', async () => {
+    const dir = join(home, 'ahpd');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'some-plugin': '^1.0.0' } }));
+    mkdirSync(join(dir, 'node_modules', 'some-plugin'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'some-plugin', 'package.json'), JSON.stringify({
+      name: 'some-plugin', version: '1.0.0', ahpd: { entry: './index.mjs' },
+    }));
+    const configPath = join(dir, 'config.json');
+    writeFileSync(configPath, JSON.stringify({ plugins: [{ source: 'some-plugin', grants: ['session:read'] }] }));
+    const said = await cli(['plugin', 'update', 'all', '--json'], {
+      env: {
+        ...fakeNpm(0),
+        FAKE_NPM_LANDS: 'some-plugin 1.1.0',
+        FAKE_NPM_AHPD: JSON.stringify({ entry: './index.mjs', grants: ['session:read', 'session:write'] }),
+      },
+    });
+    expect(said.code).toBe(0);
+    // Nobody to ask on a JSON stream: the grant is named, and the command that
+    // would write it is said rather than an end being read as a yes.
+    expect(said.stderr).toContain('some-plugin now asks for session:write.');
+    expect(JSON.parse(said.stdout) as unknown).toMatchObject({
+      plugins: [{ name: 'some-plugin', from: '1.0.0', to: '1.1.0' }],
+      grants: { asked: { 'some-plugin': ['session:write'] }, unused: {}, consented: false, granted: false },
+    });
+    expect(JSON.parse(readFileSync(configPath, 'utf8')).plugins).toEqual([{ source: 'some-plugin', grants: ['session:read'] }]);
+  }, 20000);
+
+  // The stand-in npm is a shell script, which Windows does not run.
   it.skipIf(!posix)('install --json writes only JSON', async () => {
     const said = await cli(
       ['plugin', 'install', 'some-plugin', '--no-enable', '--json', '--config-file', config],
