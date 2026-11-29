@@ -9,7 +9,7 @@ import { idOf, Status } from '../sessions/catalog.js';
 import { disableConditionsProblem } from '../automations/automations.js';
 import { localPath } from '../resources/fileuri.js';
 import { reason } from '../utils/values.js';
-import { computerNeeds, dispatchNeeds, ownAgentExcused, pushedPermissionsNeed, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
+import { computerNeeds, dispatchNeeds, ownAgentExcused, pushedPermissionsNeed, unchecked, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
 import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, isRootChannel, ROOT, schemeOf, spaceOf, toolCallOfSubagentChat, WORKER_ACTIONS } from './channels.js';
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
@@ -160,7 +160,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
       no(`${type} is a chat's action, and ${asked} is not a chat`);
       return;
     }
-    if (options.users !== undefined && connection.root !== true) {
+    if (!unchecked(options.users, connection)) {
       /*
        * What the action is, what the channel is spelt as and what it
        * resolves to, both because the handler below acts on the resolved
@@ -638,6 +638,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And how the merged sessions pass looks a pull request up, read at its next pass.
         const lookup = theirs['pullRequestLookup'];
         if (lookup === 'url' || lookup === 'branch') ctx.pullRequestLookup = lookup;
+        // And what becomes of a client silent after a ping, read at its next timeout.
+        const silent = theirs['silentClients'];
+        if (silent === 'close' || silent === 'keep') ctx.silentClients = silent;
       });
     }
     /*

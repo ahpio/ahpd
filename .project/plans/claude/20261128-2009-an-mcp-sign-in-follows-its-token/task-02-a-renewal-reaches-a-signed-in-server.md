@@ -1,6 +1,6 @@
 ---
 title: A renewal reaches a signed-in server
-status: todo
+status: done
 depends: [task-01-a-failed-reconnect-keeps-the-wait.md]
 layer: "sdk, agent-claude"
 refs:
@@ -34,3 +34,8 @@ A targeted token reaches its session's chats whether the server waits or not, an
 
 ## Resume
 
+`handshake.ts` gives a targeted token to every chat of its session, and keeps the `awaiting()` filter for a token with no target.
+`servers.ts` keeps a `signedIn` map; `authenticated` reads `wanted`, then `signedIn` for a named server.
+`discover` moves a signed-in server that reports `needs-auth` back to `wanted` with its metadata, without a new fetch.
+A server the CLI no longer reports leaves both maps.
+Tests: the renewal cases in `authenticate-target.test.ts` and `agent-claude-mcp-sign-in.test.ts`.

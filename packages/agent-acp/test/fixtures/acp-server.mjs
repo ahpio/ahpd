@@ -25,6 +25,9 @@
  * - text containing `term` opens a terminal, waits for it, reads it, releases it;
  * - text containing `ask` asks for permission on a destructive call and reports
  *   which option came back, the call failing where the answer allowed nothing;
+ * - text containing `scriptgate` asks for permission on a command titled with
+ *   the whole shell script, as codex-acp titles `exec_command`, after
+ *   announcing the call; `bare` asks without announcing it first;
  * - text containing `elicitform` asks the client for a form on a call it is
  *   making, with one field of each shape the protocol names, and says what the
  *   answer carried back as `elicit=<action>|branch=…|force=…|retries=…|mode=…|tags=…`;
@@ -171,7 +174,9 @@
  * advertises neither, which is what a prompt and a session have to survive.
  *
  * `session/list` answers the sessions of the folder it is asked about, as ACP's
- * `cwd` filter does, and every session it holds when asked about none.
+ * `cwd` filter does, and every session it holds when asked about none. When
+ * `ACP_LISTED` holds a JSON list of sessions, those are the sessions it holds,
+ * so a case can put them in folders of its own.
  * `--pages` makes it answer in two pages, the first with a `nextCursor`, which
  * is what a server whose catalogue does not fit in one answer looks like.
  * `--cursors=cycle` hands back two cursors in turn for ever and
@@ -364,8 +369,8 @@ const listed = () => ({
   ],
 });
 
-/** The sessions `session/list` reports, one titled and one not. */
-const LISTED = [
+/** The sessions `session/list` reports, one titled and one not, or the ones `ACP_LISTED` names. */
+const LISTED = process.env.ACP_LISTED !== undefined ? JSON.parse(process.env.ACP_LISTED) : [
   { sessionId: 'listed-1', cwd: '/tmp/one', title: 'One', updatedAt: '2026-01-01T00:00:00.000Z' },
   { sessionId: 'listed-2', cwd: '/tmp/two', additionalDirectories: ['/tmp/two-b'] },
 ];
@@ -1043,6 +1048,26 @@ const promptScript = async (id, params) => {
       content: [{ type: 'content', content: { type: 'text', text: `answer=${chosen}` } }],
     });
     notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `perm=${chosen}` } });
+  }
+
+  if (text.includes('scriptgate')) {
+    /*
+     * A command titled with its whole script, the way codex-acp titles an
+     * `exec_command`, and the script again in its raw input.
+     */
+    const script = 'cd packages/agent-acp\npnpm -s typecheck\nnode --test';
+    const toolCall = {
+      toolCallId: 'call-script',
+      title: script,
+      kind: 'execute',
+      status: 'in_progress',
+      rawInput: { command: script, cwd },
+    };
+    if (!text.includes('bare')) notify({ sessionUpdate: 'tool_call', ...toolCall });
+    const answer = await ask('session/request_permission', { sessionId: session, toolCall, options: PERMISSION });
+    const chosen = answer?.outcome?.outcome === 'selected' ? String(answer.outcome.optionId) : 'cancelled';
+    notify({ sessionUpdate: 'tool_call_update', toolCallId: 'call-script', status: 'completed' });
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `script=${chosen}` } });
   }
 
   if (text.includes('execrun')) {
@@ -1803,6 +1828,19 @@ const onLine = (line) => {
     waiting.delete(message.id);
     if (message.error !== undefined) held.reject(new Error(String(message.error.message ?? 'the request failed')));
     else held.resolve(message.result);
+    return;
+  }
+
+  /*
+   * `--silent=<method>`: the method is taken and never answered, and nothing
+   * else is said for it, as a server that hangs on it does. `--silent-after=<n>`
+   * with `session/prompt` first says one chunk, then hangs.
+   */
+  const silent = process.argv.find((one) => one.startsWith('--silent='))?.slice('--silent='.length);
+  if (silent !== undefined && message.method === silent) {
+    if (silent === 'session/prompt' && process.argv.includes('--silent-after-chunk')) {
+      notify({ sessionId: message.params?.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'thinking' } } });
+    }
     return;
   }
 

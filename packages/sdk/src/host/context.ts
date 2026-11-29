@@ -451,6 +451,12 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * session's branch. A daemon key that takes hold while the daemon runs.
    */
   pullRequestLookup: 'url' | 'branch';
+  /**
+   * What becomes of a client that stays silent after a ping: `close`, as VS
+   * Code's host does, or `keep`. A daemon key that takes hold while the daemon
+   * runs, read at each timeout.
+   */
+  silentClients: 'close' | 'keep';
   /** Every tool the host was given, before the permission was applied. */
   contributed: readonly HostTool[];
   /**

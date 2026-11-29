@@ -7,6 +7,7 @@ import { connectAcp } from '../connection.js';
 import { HOST_TOOLS } from '../mapping.js';
 import type { AcpConnection, AcpOptions } from '../types.js';
 import { messageOf } from './common.js';
+import { OPENING_QUIET_MS, silence, watched } from './quiet.js';
 import type { SessionContext } from './context.js';
 import type { LogLevel } from '@ahpd/sdk';
 
@@ -53,6 +54,7 @@ const LIVE_KEYS = [
   'authenticate', 'authenticateInMachine', 'hostTools', 'honoursTrust', 'toolsChanged', 'machine', 'variant',
   'cutTurns', 'stderrTail', 'portFailures', 'modesFrom', 'unreportedClientCalls', 'findFreshMs',
   'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs',
+  'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs',
 ] as const;
 
 /** What a spawned server is built from, as one string to compare an edit by. */
@@ -249,6 +251,20 @@ const AUTH_REQUIRED = RequestError.authRequired().code;
 
 export function createOpening(ctx: SessionContext): Opening {
   const { options, provider, start, cwd, replay } = ctx;
+
+  /**
+   * One opening call, failed by name when the server says nothing for longer
+   * than `openingQuietMs`.
+   *
+   * A person the server waits on, a permission or a question, holds the wait:
+   * nobody but that person can end it.
+   */
+  const quietly = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => watched(call, silence(
+    connection,
+    performance.now(),
+    () => ({ ms: options.openingQuietMs ?? OPENING_QUIET_MS, what: `${provider}: ${what}` }),
+    () => ctx.permissions.size > 0 || ctx.elicitations.size > 0,
+  ));
 
   /**
    * The host's own tools, as the one HTTP server this session hands its agent.
@@ -499,7 +515,7 @@ export function createOpening(ctx: SessionContext): Opening {
         ctx.live = undefined;
         ctx.opening = undefined;
       });
-      const initializeResponse = await connection.initialize();
+      const initializeResponse = await quietly('initialize', connection.initialize(), connection);
       const { agentCapabilities } = initializeResponse;
       ctx.closes = advertised(agentCapabilities?.sessionCapabilities?.close);
       ctx.loads = agentCapabilities?.loadSession === true;
@@ -574,12 +590,12 @@ export function createOpening(ctx: SessionContext): Opening {
         if (String(last?.id ?? '') !== start.forkAt) {
           throw new Error(`${provider}: "${start.forkAt}" is not the last turn of "${start.resume}", and a fork copies the whole conversation rather than part of it`);
         }
-        const copied = await connection.forkSession({
+        const copied = await quietly('session/fork', connection.forkSession({
           sessionId: start.resume,
           cwd: told,
           mcpServers: servers,
           ...extra,
-        });
+        }), connection);
         ctx.acpSessionId = copied.sessionId;
         ctx.learnModes(copied.modes);
         ctx.learnConfigOptions(copied.configOptions);
@@ -614,8 +630,8 @@ export function createOpening(ctx: SessionContext): Opening {
           ...extra,
         };
         const taken = taking
-          ? await connection.resumeSession(request)
-          : await connection.loadSession(request);
+          ? await quietly('session/resume', connection.resumeSession(request), connection)
+          : await quietly('session/load', connection.loadSession(request), connection);
         ctx.acpSessionId = reopen;
         ctx.learnModes(taken.modes);
         ctx.learnConfigOptions(taken.configOptions);
@@ -623,11 +639,11 @@ export function createOpening(ctx: SessionContext): Opening {
         await ctx.sendAsked({ connection, sessionId: reopen }, values);
       }
       else {
-        const created = await connection.newSession({
+        const created = await quietly('session/new', connection.newSession({
           cwd: told,
           mcpServers: servers,
           ...extra,
-        });
+        }), connection);
         ctx.acpSessionId = created.sessionId;
         ctx.learnModes(created.modes);
         ctx.learnConfigOptions(created.configOptions);

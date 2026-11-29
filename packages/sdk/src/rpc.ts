@@ -150,20 +150,58 @@ export function createPeer(wire: Wire, bounding?: Bounding): Peer {
   }>();
   let bound = bounding;
 
+  /*
+   * What each frame still in the socket weighs in bytes, oldest first, and
+   * what they weigh together.
+   *
+   * Kept because the socket reports only its total, and the total cannot say
+   * which frame the client is reading: one snapshot larger than the limit is
+   * a client taking a large frame, not a client that stopped. Only a wire
+   * that reports a total keeps these, because only it is ever read against
+   * one.
+   */
+  const sizes: number[] = [];
+  let sized = 0;
+
+  /**
+   * The frames the socket has handed over, let go of: a frame is gone once
+   * the frames after it account for everything the socket still holds.
+   * `held` is what the socket holds now.
+   */
+  const drained = (held: number): void => {
+    while (sizes.length > 0 && sized - (sizes[0] ?? 0) >= held) sized -= sizes.shift() ?? 0;
+  };
+
+  /** One frame written to the socket, weighed in the bytes it goes out as. */
+  const wrote = (text: string): void => {
+    const held = wire.buffered?.();
+    if (held === undefined) return;
+    drained(held);
+    const size = Buffer.byteLength(text, 'utf8');
+    sizes.push(size);
+    sized += size;
+  };
+
   /**
    * Whether this client is already holding more than it may.
    *
    * The wire's own number rather than a count kept here, because it is what
    * the socket has not handed over yet: a frame the client read is a client
-   * keeping up, whatever this host has sent it.
+   * keeping up, whatever this host has sent it. Less the oldest frame still
+   * in the socket, which is the one the client is reading: what counts is
+   * what waits behind it, so a single frame larger than the limit is sent
+   * whole and a client that stops reading after it is closed on the next.
    *
    * False for a wire that cannot say - the in-process pair - and for a peer
    * nobody bounded: a connection with no queue behind it cannot fall behind.
    */
   const behind = (): number | undefined => {
     if (bound === undefined) return undefined;
-    const queued = wire.buffered?.();
-    return queued !== undefined && queued > bound.limit() ? queued : undefined;
+    const held = wire.buffered?.();
+    if (held === undefined) return undefined;
+    drained(held);
+    const queued = held - (sizes[0] ?? 0);
+    return queued > bound.limit() ? queued : undefined;
   };
 
   const peer: Peer = {
@@ -182,7 +220,9 @@ export function createPeer(wire: Wire, bounding?: Bounding): Peer {
         peer.close();
         return;
       }
-      wire.send(JSON.stringify(message));
+      const text = JSON.stringify(message);
+      wrote(text);
+      wire.send(text);
     },
     notify: (method, params) => {
       peer.send({ jsonrpc: '2.0', method, params });
@@ -191,6 +231,7 @@ export function createPeer(wire: Wire, bounding?: Bounding): Peer {
     // frame: it was written by the host on the other end of a relayed one.
     raw: (text) => {
       if (!wire.isOpen()) return;
+      wrote(text);
       wire.send(text);
     },
     request: (method, params, timeoutMs = ANSWER_TIMEOUT) => new Promise((resolve, reject) => {

@@ -1,6 +1,6 @@
 ---
 title: A listing asks for the record's folder
-status: todo
+status: done
 depends: []
 layer: "agent-acp"
 refs:
@@ -34,3 +34,8 @@ A record's listing names its folder, and `find` lists a session's recorded folde
 
 ## Resume
 
+- `catalogueOf` asks this host's server for the record's folder when the folder is absolute, and a machine's server for every session.
+- `find` takes the folder the host recorded, and lists it on the same server when the record's own listing does not hold the session.
+- The listings of one recorded folder are shared the same way as the record's own find listing.
+- The fixture takes its sessions from `ACP_LISTED`, so a case puts them in folders of its own.
+- The release note was not written: the coordinator said to skip it.

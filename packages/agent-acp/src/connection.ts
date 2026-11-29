@@ -291,6 +291,13 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
   });
   child.on('exit', (code, signal) => { die(exited(options.command, code, signal)); });
 
+  /*
+   * When the server last wrote on stdout. A second listener sees the same
+   * chunks the stream below reads, so nothing is taken from it.
+   */
+  let heardAt = performance.now();
+  child.stdout.on('data', () => { heardAt = performance.now(); });
+
   const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
 
   const handlers = options.handlers;
@@ -488,6 +495,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
 
   return {
     stderrTail,
+    heardAt: () => heardAt,
     initialize: (): Promise<InitializeResponse> => {
       if (initializeResponse !== undefined) return Promise.resolve(initializeResponse);
       const greeting: InitializeRequest = {

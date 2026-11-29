@@ -9,6 +9,7 @@ import { AUTOMATIONS_TEMPLATE, ownerUriOf, ROOT, spaceOf } from './channels.js';
 import { BANG } from './common.js';
 import type { Bag } from '../types/common.js';
 import type { ConnectionContext, HostContext } from './context.js';
+import type { Held } from './state.js';
 
 /**
  * The ways in, and the credential a resource is lent under.
@@ -74,6 +75,12 @@ const mcpServerIn = (customizations: unknown[], id: string): Bag | undefined => 
   }
   return undefined;
 };
+
+/**
+ * The sessions whose chats took no expired MCP token, each logged once
+ * whichever connection's token ran out on it.
+ */
+const expiryUntaken = new WeakSet<Held>();
 
 /**
  * How long a client with no connection open keeps its record: ten of the
@@ -216,13 +223,35 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
     expiring.delete(key);
     connection.tokens.delete(key);
     log(`${connection.clientId || 'a client'}'s token for ${held.resource}${held.target === undefined ? '' : ` at ${held.target.customizationId}`} expired`);
-    connection.peer.notify('auth/required', {
-      // An MCP server's requirement is drawn on its session, and a token
-      // aimed at one names that session itself.
-      channel: held.target === undefined ? authRequiredChannel(held.resource, connection) : held.target.session,
-      resource: metadataFor(held.resource),
-      reason: 'expired',
+    void expiredOnServer(held.resource, held.target).then((taken) => {
+      if (taken) return;
+      connection.peer.notify('auth/required', {
+        // An MCP server's requirement is drawn on its session, and a token
+        // aimed at one names that session itself.
+        channel: held.target === undefined ? authRequiredChannel(held.resource, connection) : held.target.session,
+        resource: metadataFor(held.resource),
+        reason: 'expired',
+      });
     });
+  };
+  /**
+   * Whether a chat of a targeted token's session took its expiry: a backend
+   * that answers true draws its server `authRequired` with reason `expired`
+   * itself. A token with no target, a session gone and a chat that throws
+   * take nothing, and a session whose chats take nothing is logged once.
+   */
+  const expiredOnServer = async (resource: string, target: Target | undefined): Promise<boolean> => {
+    if (target === undefined) return false;
+    const held = sessions.get(target.session);
+    if (held === undefined) return false;
+    const answers = await Promise.all([...held.chats.values()]
+      .map((chat) => chat.expired?.(resource, target.customizationId).catch(() => false) ?? Promise.resolve(false)));
+    if (answers.includes(true)) return true;
+    if (!expiryUntaken.has(held)) {
+      expiryUntaken.add(held);
+      log(`${target.session} takes no expired MCP token, so its client is told with auth/required`);
+    }
+    return false;
   };
   /**
    * Stop watching a token's clock: it was replaced, revoked, or the client left.
@@ -905,16 +934,20 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
        * rather than on the agent, and is just as much a resource this host
        * named - the protocol's rule is that a client's `resource` matches
        * one the server advertised, and both of these are. A target has
-       * already named its server, and its session's chats are the ones told.
+       * already named its server, and every chat of its session is told,
+       * whether or not the server waits: a token for a server already signed
+       * in is its renewal, and the backend decides whether the server is one
+       * of its own.
        *
-       * Only the sessions this connection watches: a token is spent on the
+       * With no target, only the sessions this connection watches, and only
+       * their chats that wait for the resource: a token is spent on the
        * sessions its client asks for and nowhere else, and these are the
        * ones whose servers' `authRequired` state it reads.
        */
-      const waiting = (target === undefined
+      const waiting = target === undefined
         ? [...sessions].filter(([uri]) => subscribedAs(connection, uri) !== undefined).flatMap(([, held]) => [...held.chats.values()])
-        : [...(sessions.get(target.session)?.chats.values() ?? [])])
-        .filter((chat) => chat.awaiting?.().includes(resource) === true);
+          .filter((chat) => chat.awaiting?.().includes(resource) === true)
+        : [...(sessions.get(target.session)?.chats.values() ?? [])];
       if (target === undefined && waiting.length === 0 && !advertised().has(resource)) {
         throw new RpcError(INVALID_PARAMS, `${resource || 'That'} is not a resource this host advertises`);
       }

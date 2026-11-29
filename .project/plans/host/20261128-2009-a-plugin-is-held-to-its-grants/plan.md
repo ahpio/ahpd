@@ -1,7 +1,7 @@
 ---
 title: A plugin is held to its grants
 domain: host
-status: planned
+status: active
 priority: high
 created: 2026-11-28
 revalidated: 2026-11-28
@@ -32,21 +32,24 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | A connection whose principal has `plugin` is checked against its grants with or without a users directory | Softov, 2026-11-28, asked for briefs 1 to 13 "fresh here" | 01 |
 | A host with no users directory still trusts its root connection and every connection that is not a plugin | [code://docs/sdk/USERS.md](../../../../docs/sdk/USERS.md) - "a daemon with no `users` key behaves exactly as it did" | 01 |
 | A refusal on a host with no users directory names the grant and asks for no sign-in | (defaulted: there are no users to sign in to) | 01 |
+| On a host with no users directory, an entry with no `grants` gets the grants its manifest declares in `ahpd.needs`; an entry with `grants` is held to its own list | Softov, 2026-11-28, chose "Manifest asks, entry narrows" | 01 |
+| push declares `session:list`, and webhook declares `session:create`, `session:state`, `chat:create`, `chat:turns` and `chat:send` | [code://packages/sdk/src/host/gate.ts](../../../../packages/sdk/src/host/gate.ts) - the grants their calls need | 01 |
+| tunnel-devtunnel, agent-claude and bot declare nothing | (defaulted: their connector calls excuse the adapter's own plugin, and bot works on its own agent's sessions) | 01 |
 
 ## Tasks
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-plugin-connection-is-checked](task-01-a-plugin-connection-is-checked.md) | todo | - |
+| [01 - a-plugin-connection-is-checked](task-01-a-plugin-connection-is-checked.md) | done | - |
 
 ## Risks and tradeoffs
 
-- A plugin that worked on a one-person host with no grants listed stops working. - The release note says to list its grants.
+- A plugin from elsewhere that connects and declares no `needs` stops working on a one-person host. - The release note says what to add.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-plugin-connection-is-checked.md](task-01-a-plugin-connection-is-checked.md).
+- **Done so far:** task 01, on 2026-11-28. [implemented.md](implemented.md) holds the checks.
+- **Next action:** the PR, and Softov's review.
 - **Open questions:** none.
 - **Watch out for:** a plugin's session requests go through `starts.can`, which already asks the same principal; do not add a second check there.
 

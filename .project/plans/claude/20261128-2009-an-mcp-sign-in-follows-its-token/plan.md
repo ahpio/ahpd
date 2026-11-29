@@ -41,10 +41,10 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-failed-reconnect-keeps-the-wait](task-01-a-failed-reconnect-keeps-the-wait.md) | todo | - |
-| [02 - a-renewal-reaches-a-signed-in-server](task-02-a-renewal-reaches-a-signed-in-server.md) | todo | 01 |
-| [03 - an-expired-token-shows-on-the-server](task-03-an-expired-token-shows-on-the-server.md) | todo | 02 |
-| [04 - a-refused-call-reads-the-status](task-04-a-refused-call-reads-the-status.md) | todo | 03 |
+| [01 - a-failed-reconnect-keeps-the-wait](task-01-a-failed-reconnect-keeps-the-wait.md) | done | - |
+| [02 - a-renewal-reaches-a-signed-in-server](task-02-a-renewal-reaches-a-signed-in-server.md) | done | 01 |
+| [03 - an-expired-token-shows-on-the-server](task-03-an-expired-token-shows-on-the-server.md) | done | 02 |
+| [04 - a-refused-call-reads-the-status](task-04-a-refused-call-reads-the-status.md) | done | 03 |
 
 ## Risks and tradeoffs
 
@@ -52,15 +52,15 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-failed-reconnect-keeps-the-wait.md](task-01-a-failed-reconnect-keeps-the-wait.md).
+- **Done so far:** tasks 01 to 04; see [implemented.md](implemented.md).
+- **Next action:** the lead's review.
 - **Open questions:** none.
-- **Watch out for:** tasks 02 and 03 change both packages; run the sdk and agent-claude suites, and the computer suite, which a host change gates.
+- **Watch out for:** task 04 drops steps 2 and 3; see its Resume.
 
 ## Final verification checklist
 
-- [ ] A failed reconnect keeps the server waiting.
-- [ ] A renewal reaches a signed-in server.
-- [ ] An expired token shows `expired` on its server.
-- [ ] A refused call shows `authRequired` and the session needs input.
-- [ ] The sdk and agent-claude suites pass, and `check-windows` passes.
+- [x] A failed reconnect keeps the server waiting.
+- [x] A renewal reaches a signed-in server.
+- [x] An expired token shows `expired` on its server.
+- [x] A refused call shows `authRequired`; the session needs input only for calls of that server that still run.
+- [ ] The sdk and agent-claude suites pass, and `check-windows` passes. The suites pass locally; `check-windows` runs in CI.

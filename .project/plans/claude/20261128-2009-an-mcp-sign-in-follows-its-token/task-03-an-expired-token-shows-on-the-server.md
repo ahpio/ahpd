@@ -1,6 +1,6 @@
 ---
 title: An expired token shows on the server
-status: todo
+status: done
 depends: [task-02-a-renewal-reaches-a-signed-in-server.md]
 layer: "sdk, agent-claude"
 refs:
@@ -37,3 +37,12 @@ An expired targeted token leaves the CLI, and the server reads `authRequired` wi
 
 ## Resume
 
+`Session.expired(resource, server)` is optional in `types/session.ts`.
+`expireToken` asks each chat of the target session.
+It sends `auth/required` only when no chat answers true.
+A session whose chats take nothing is logged once, through a module `WeakSet` of sessions.
+agent-claude `expired` removes the `Authorization` header, calls `setMcpServers`, moves the server back to `wanted` and marks it in `lapsed`.
+`customizationsOf` takes `lapsed`, and draws such a server `authRequired` with reason `expired`.
+This holds while the CLI reports the server `connected`, `pending` or `needs-auth`, and a new token clears it.
+The old sdk expiry test now covers a backend with no `expired`.
+Two new cases cover a backend that takes the expiry and one that answers false.

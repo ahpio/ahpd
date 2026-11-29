@@ -1,6 +1,6 @@
 ---
 title: A setting keeps a silent client
-status: todo
+status: done
 depends: []
 layer: "sdk, server"
 refs:
@@ -35,3 +35,7 @@ With `silentClients: "keep"`, a client that does not answer the ping stays conne
 
 ## Resume
 
+Built and validated.
+The key passes from `config.json` through `HostOptions.silentClients` to the host, and a push applies at the next timeout.
+The monitor is built in `listen.ts`, not `host.ts`, so the host hands its reader to the listener on the connection it returns from `accept`.
+The release note was not written, by the coordinator's instruction.

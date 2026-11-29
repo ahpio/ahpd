@@ -528,6 +528,17 @@ export const DECLARED: Record<string, string | undefined> = {
   fetchAutomationRuns: AUTOMATIONS,
 };
 /**
+ * Whether a connection passes the gates with no check.
+ *
+ * The host's own root connection always does. On a host with no users
+ * directory every other connection does too, as `docs/sdk/USERS.md` says,
+ * except a plugin's own: its entry's `grants` are what it may do, and a
+ * one-person host is no reason to let it do more.
+ */
+export const unchecked = (users: unknown, connection: { root?: boolean; principal?: Principal | undefined }): boolean =>
+  connection.root === true || (users === undefined && connection.principal?.plugin === undefined);
+
+/**
  * Whether a plugin's connection is excused `grant` on the session `channel` is
  * in, because that session is of an agent the plugin registered.
  *

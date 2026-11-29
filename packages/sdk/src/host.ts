@@ -1736,6 +1736,9 @@ export function createHost(options: HostOptions): Host {
     asks,
     letStateGo,
   } as HostContext;
+  // What becomes of a client silent after a ping, from the host's own option:
+  // set here because `accept` is where it is read.
+  ctx.silentClients = options.silentClients ?? 'close';
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
@@ -2587,6 +2590,16 @@ export function createHost(options: HostOptions): Host {
          * that every one is classified in `GATE`.
          */
         methods: Object.keys(handlers),
+        /*
+         * What becomes of this client when it stays silent after a ping, asked
+         * by the listener at each timeout, so a value pushed while the host
+         * runs applies to the next one. The line is named for the connection,
+         * as the queue limit's is.
+         */
+        silent: {
+          clients: () => ctx.silentClients,
+          log: (line) => { ctx.log(`${connection.clientId || 'a client'}: ${line}`); },
+        },
         async handle(request) {
           /*
            * A request that throws is a refusal, counted on the connection for

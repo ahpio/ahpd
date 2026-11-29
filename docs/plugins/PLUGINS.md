@@ -1244,7 +1244,7 @@ host.on('listening', async () => {
 });
 ```
 
-The connection is served as the principal `plugin:<name>`, and it may do what its configuration entry's `grants` say and nothing else.
+The connection is served as the principal `plugin:<name>`, and it may do what its configuration entry's `grants` say and nothing else. On a host with no users directory, an entry that names no `grants` gets what the manifest's `needs` asks, so declare there the grants your connection needs. An entry that names `grants` is held to its own list on any host.
 On a host with no user directory nothing is gated, as for any other connection.
 A session of an agent your plugin registered is your plugin's own, so its `session:` and `chat:` grants are not asked there: the bot plugin reads and writes its talks with no grant. A session of any other agent needs the grant, and so does a machine, a file or a terminal.
 What the host says reaches the plugin through `onMessage`, and what the plugin asks for settles a promise, so the connection is used exactly as a client's socket is.
@@ -1638,6 +1638,7 @@ holds both names.
 | `categories` | The groups a client files the plugin under, such as `agent` or `connector` |
 | `links` | Where a person reads more, each a `{ "title", "url" }` |
 | `contracts` | The names each kind of registration may use. See [the contracts](#the-contracts) |
+| `needs` | The grants the plugin's own connection needs, each `<subject>:<operation>`. On a host with no users directory, an entry with no `grants` gets these. See [A plugin is a client of its own host](#a-plugin-is-a-client-of-its-own-host) |
 | `icons` | What a client draws beside the plugin's name and each adapter's title. See [icons](#icons) |
 | `optionsSchema` | A JSON Schema for the options `apply` receives: its `properties` are the option keys, and its `required` list is what the configuration must set before the plugin is `ready`. The daemon reads it with no import, so a plugin switched off is still listed with the form a client draws and its values are still checked. See [Declaring the options](#declaring-the-options) |
 | `peerDependencies["@ahpd/sdk"]` | The compatibility range, checked against the `@ahpd/sdk` the daemon ships **before** the module is imported. It states the oldest sdk the plugin needs. A first-party plugin names the sdk of its release up to the next minor, such as `>=0.15.0-rc.4 <0.16.0-0` |
@@ -2137,7 +2138,7 @@ Six commands serve an agent:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
-| `x-ahpd/agents/put` | `agent:put`, and the owner's | Makes or changes `{ id, engine, owner, name, description?, icon?, model?, config }`, checks `config` against the engine's schema, moves each secret to the vault, writes the record, calls the engine's `open` and folds the new agent list into the running host. Answers the row |
+| `x-ahpd/agents/put` | `agent:put`, and the owner's | Makes or changes `{ id, engine, owner, name, description?, icon?, model?, mcpServers?, config }`, checks `config` against the engine's schema, moves each secret to the vault, writes the record, calls the engine's `open` and folds the new agent list into the running host. `mcpServers` is the list of the host's own [MCP servers](../sdk/TOOLS.md#mcp-servers) its sessions are offered. Answers the row |
 | `x-ahpd/agents/remove` | `agent:remove`, and the owner's | Ends the sessions that run on `{ id }`, takes its secrets out of the vault and takes the record out |
 | `x-ahpd/agents/check` | `agent:put`, and the owner's | Builds `{ id }` again, asks its probe and answers the row with its alerts. A probe that has not answered in 10 seconds is `unreachable`. A record that is off is refused |
 | `x-ahpd/agents/disable` | `agent:put`, and the owner's | Writes `mode: disabled` on `{ id }`, folds the new list and answers the row. The record is not opened, and its sessions are kept |

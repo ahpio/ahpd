@@ -1,7 +1,7 @@
 import { createPeer, receive } from './rpc.js';
 import { watchClient } from './liveness.js';
 import type {
-  Admission, Bounds, Connected, Door, DoorOptions, Listener, ListenOptions, NodeRequestListener, OnConnect, Opened, Raw, RequestHandler, RequestsListener, RequestsOptions, Runtime, StdioOptions, Tap,
+  Admission, Bounds, Connected, Door, DoorOptions, Listener, ListenOptions, NodeRequestListener, OnConnect, Opened, Raw, RequestHandler, RequestsListener, RequestsOptions, Runtime, Silent, StdioOptions, Tap,
 } from './types/listen.js';
 import type { Principal } from './types/users.js';
 import type { Bounding, Peer } from './types/rpc.js';
@@ -52,6 +52,9 @@ const take = (held: Connected | Raw, peer: Peer, text: string): void => {
   if ('raw' in held) held.raw(text);
   else receive(text, peer, (request) => held.handle(request));
 };
+
+/** What the host said becomes of a silent client: a raw connection says nothing, and is closed. */
+const silentOf = (held: Connected | Raw): Silent | undefined => ('raw' in held ? undefined : held.silent);
 
 /** Where a connection came in, what it is and which node it is, as the connection handler is told it. */
 const openedOf = (seen: {
@@ -333,19 +336,20 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
             principal?: Principal; root?: boolean; node?: string; url?: string; address?: string; forwardedFor?: string;
             userAgent?: string; origin?: string;
           } | undefined;
+          const connected = onConnect(peer, arrival?.principal, arrival?.root, openedOf({
+            url: arrival?.url,
+            node: arrival?.node,
+            socket: number,
+            address: arrival?.address,
+            forwardedFor: arrival?.forwardedFor,
+            userAgent: arrival?.userAgent,
+            origin: arrival?.origin,
+          }));
           bound.set(ws, {
             peer,
-            connected: onConnect(peer, arrival?.principal, arrival?.root, openedOf({
-              url: arrival?.url,
-              node: arrival?.node,
-              socket: number,
-              address: arrival?.address,
-              forwardedFor: arrival?.forwardedFor,
-              userAgent: arrival?.userAgent,
-              origin: arrival?.origin,
-            })),
+            connected,
             seen,
-            alive: watchClient(peer, { close: () => ws.close(), isOpen: () => ws.readyState === 1 }),
+            alive: watchClient(peer, { close: () => ws.close(), isOpen: () => ws.readyState === 1 }, {}, silentOf(connected)),
           });
         },
         message(ws: BunSocket, raw: string | Uint8Array) {
@@ -422,13 +426,14 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
         }, bounding);
         // Closed over rather than carried on the socket: this handler already
         // has the answer the upgrade was decided on.
+        const connected = onConnect(peer, identity.principal, identity.root, openedOf({
+          url: request.url, node: identity.node, socket: number, address, forwardedFor, userAgent, origin,
+        }));
         held = {
           peer,
-          connected: onConnect(peer, identity.principal, identity.root, openedOf({
-            url: request.url, node: identity.node, socket: number, address, forwardedFor, userAgent, origin,
-          })),
+          connected,
           seen,
-          alive: watchClient(peer, { close: () => socket.close(), isOpen: () => socket.readyState === 1 }),
+          alive: watchClient(peer, { close: () => socket.close(), isOpen: () => socket.readyState === 1 }, {}, silentOf(connected)),
         };
       };
       socket.onmessage = (event) => {
@@ -536,7 +541,7 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
       origin: request.headers.origin,
     }));
     decided.delete(request);
-    const alive = watchClient(peer, { close: () => socket.close(), isOpen: () => socket.readyState === 1 });
+    const alive = watchClient(peer, { close: () => socket.close(), isOpen: () => socket.readyState === 1 }, {}, silentOf(connected));
     socket.on('message', (raw) => {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8');
       seen.in(text);

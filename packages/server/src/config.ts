@@ -6,7 +6,7 @@ import { isIPv6 } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { resolveConfig, type ResolvedConfig } from '@cofold/config';
-import { isManagedDomainBoundaryRule, isShellName, issuerKind, managedRuleOf, reason, type Icon, type IssuerVerify, type ManagedSettingsPermissions, type McpServer, type PluginContracts, type PluginLink, type PluginSpec, type SessionSandboxPolicy, type ShellEnv } from '@ahpd/sdk';
+import { isManagedDomainBoundaryRule, isShellName, issuerKind, managedRuleOf, reason, type Icon, type IssuerVerify, type ManagedSettingsPermissions, type ConfiguredMcpServer, type PluginContracts, type PluginLink, type PluginSpec, type SessionSandboxPolicy, type ShellEnv } from '@ahpd/sdk';
 import type { ProxySetting } from './proxy/providers.js';
 
 /**
@@ -379,6 +379,13 @@ export interface Config {
    */
   pullRequestLookup?: 'url' | 'branch';
   /**
+   * What becomes of a client that stays silent after a ping.
+   *
+   * `close`, the default, closes it, as VS Code's host does. `keep` keeps it,
+   * goes on pinging it and logs once per connection that it was kept.
+   */
+  silentClients?: 'close' | 'keep';
+  /**
    * How the folder shell integration points zsh at is taken when it is there
    * already: `<tmp>/<user>-ahpd-zsh`, a name known in advance in a folder
    * every user can write.
@@ -627,7 +634,7 @@ export interface Config {
    * gap in one agent's reach where a wrong `port` is a daemon that would not
    * run at all.
    */
-  mcpServers?: Record<string, McpServer>;
+  mcpServers?: Record<string, ConfiguredMcpServer>;
   /**
    * The plugins to load, in the order they apply.
    *

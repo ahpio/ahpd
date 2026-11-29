@@ -1,6 +1,6 @@
 ---
 title: A plugin connection is checked on every host
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -21,6 +21,13 @@ That holds whether the host has users or not.
 - `CREATE: packages/sdk/test/plugin-grants-no-users.test.ts` - a plugin with one grant on a host with no users, at each of the four gates.
 - `UPDATE: docs/sdk/USERS.md` - the one-person section says a plugin is still held to its grants.
 - `UPDATE: docs/updates/v0_16.md` - one line in the rc.2 section, under the heading of its area.
+- `UPDATE: packages/sdk/src/host/gate.ts` - `unchecked`, the one rule the four gates share.
+- `UPDATE: packages/server/src/plugins.ts` - the loader reads `ahpd.needs` and hands it to an entry with no `grants` on a host with no users.
+- `UPDATE: packages/push/package.json` - `ahpd.needs`.
+- `UPDATE: packages/webhook/package.json` - `ahpd.needs`.
+- `UPDATE: packages/server/test/fixtures/plugin-connect/package.json` - `ahpd.needs` for the fixture plugin.
+- `UPDATE: packages/server/test/plugin-connect.test.ts` - an entry's own list wins over the manifest's needs.
+- `UPDATE: docs/plugins/PLUGINS.md` - the `needs` field and the connection's grants.
 
 ## Steps
 
@@ -38,4 +45,6 @@ That holds whether the host has users or not.
 - The sdk suite passes. Users tests such as `users-gate-commands.test.ts` keep passing.
 
 ## Resume
+
+Built on 2026-11-28. Holding every plugin to its entry alone broke four in-tree plugins on a one-person host. Softov chose that the manifest asks and the entry narrows.
 

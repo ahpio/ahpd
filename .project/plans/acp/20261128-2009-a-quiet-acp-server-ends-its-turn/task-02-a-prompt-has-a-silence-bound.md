@@ -1,6 +1,6 @@
 ---
 title: A prompt has a silence bound
-status: todo
+status: done
 depends: [task-01-an-opening-call-has-a-silence-bound.md]
 layer: "agent-acp"
 refs:
@@ -39,4 +39,6 @@ An open tool call or a wait on a person does not count as silence.
 - The agent-acp suite passes.
 
 ## Resume
+
+Built on 2026-11-28. An open tool call holds the prompt clock, and the server's silence then runs against `toolQuietMs`.
 

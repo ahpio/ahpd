@@ -4,6 +4,8 @@ import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection } from '../types.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
+import { OPENING_QUIET_MS, PROMPT_QUIET_MS, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
+import type { Look } from './quiet.js';
 
 /**
  * What each stop reason that is not an answer says, by name: the model ran out
@@ -41,6 +43,43 @@ export interface Turn {
 
 export function createTurn(ctx: SessionContext): Turn {
   const { emit, start, inside, turns } = ctx;
+
+  /**
+   * The silence bound on a prompt sent at `sentAt`.
+   *
+   * Until the server says anything, a prompt has the opening's bound: no
+   * output by then is a turn that never started. After it, the prompt's
+   * longer bound. While one of its tool calls is open, the tool's bound, and
+   * the call is what the reason names. A person the server waits on holds it.
+   */
+  const promptLook = (connection: AcpConnection, sentAt: number) => silence(connection, sentAt, () => {
+    const open = [...(ctx.mapping?.calls.values() ?? [])].find((call) => call.status !== 'completed' && call.status !== 'failed');
+    if (open !== undefined) return { ms: ctx.options.toolQuietMs ?? TOOL_QUIET_MS, what: `${ctx.provider}: the tool call "${open.displayName}"` };
+    return connection.heardAt() > sentAt
+      ? { ms: ctx.options.promptQuietMs ?? PROMPT_QUIET_MS, what: `${ctx.provider}: the prompt` }
+      : { ms: ctx.options.openingQuietMs ?? OPENING_QUIET_MS, what: `${ctx.provider}: the prompt` };
+  }, () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+
+  /**
+   * A prompt's look, with the stop's grace on top.
+   *
+   * ACP ends a stopped turn with the server's answer to the prompt, and a
+   * server that never answers leaves it open. Once a person stops the turn,
+   * the server has `stopGraceMs` to answer, and the turn then ends here as
+   * cancelled. Looked at at least every second, so a stop is seen soon.
+   */
+  const stoppable = (inner: () => Look): (() => Look) => {
+    let stoppedAt: number | undefined;
+    return () => {
+      if (ctx.cancelRequested) {
+        stoppedAt ??= Date.now();
+        const left = stoppedAt + (ctx.options.stopGraceMs ?? STOP_GRACE_MS) - Date.now();
+        return left <= 0 ? { fail: new StopGraceEnded(`${ctx.provider}: the server did not answer the stop`) } : { again: Math.min(left, 1_000) };
+      }
+      const said = inner();
+      return 'fail' in said ? said : { again: Math.min(said.again, 1_000) };
+    };
+  };
 
   /**
    * The first message titles a session nobody has named, and replaces a title
@@ -478,7 +517,7 @@ export function createTurn(ctx: SessionContext): Turn {
         return;
       }
       ctx.mapping.prompted = true;
-      const response = await held.connection.prompt(held.sessionId, blocks);
+      const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, performance.now())));
       // The parts the host was still keeping are the turn's, said before it ends.
       await ctx.keeping;
       told = true;
@@ -492,6 +531,11 @@ export function createTurn(ctx: SessionContext): Turn {
       ctx.opening = undefined;
       ctx.live = undefined;
       connection?.close();
+      // A stop the server never answered ends the turn as the stop asked.
+      if (why instanceof StopGraceEnded) {
+        endTurn(turnId, 'cancelled');
+        return;
+      }
       /*
        * A server that wants to be signed in says so with its own error, and
        * the turn ends as that rather than as a failure nobody can act on: the

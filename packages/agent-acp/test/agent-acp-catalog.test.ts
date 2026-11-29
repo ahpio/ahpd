@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { uriOf } from '@ahpd/sdk';
-import type { Agent, Bag, Emit, McpServer, MessageAttachment, Session, Start } from '@ahpd/sdk';
+import type { Agent, Bag, ComputerPort, Emit, McpServer, MessageAttachment, Session, Start } from '@ahpd/sdk';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { loadPlugins } from '../../server/src/plugins.js';
 import { echo } from '../../../examples/echo/agent.js';
@@ -950,15 +950,102 @@ it('lists every page of a catalogue the server did not fit into one answer', asy
   expect(requests(log).filter((one) => one.method === 'session/list')).toHaveLength(2);
 });
 
-/*
- * Every session the server holds, asked for with no folder named, as VS Code's
- * Codex agent lists every thread: a server asked about one folder answers that
- * folder's sessions alone.
- * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/codex/codexThreadList.ts#L34-L40
- */
-it('lists every session the server holds, whatever folder the server runs in', async () => {
-  const agent = acpAgent({ command: process.execPath, args: [FIXTURE], cwd: scratch(), provider: 'acp-every' });
-  expect((await agent.list?.())?.map((one) => one.id)).toEqual(['listed-1', 'listed-2']);
+describe('the folder a record lists', () => {
+  /**
+   * One store shared by every record of a case: three sessions, one in each of
+   * two records' folders and one in a worktree neither record names.
+   */
+  const store = (): { a: string; b: string; tree: string; listed: string } => {
+    const root = scratch();
+    const [a, b, tree] = ['a', 'b', 'tree'].map((name) => {
+      const path = join(root, name);
+      mkdirSync(path);
+      return path;
+    }) as [string, string, string];
+    const listed = JSON.stringify([
+      { sessionId: 'in-a', cwd: a, title: 'A' },
+      { sessionId: 'in-b', cwd: b, title: 'B' },
+      { sessionId: 'in-tree', cwd: tree, title: 'Tree' },
+    ]);
+    return { a, b, tree, listed };
+  };
+
+  /** One record on the shared store, with its own folder and request log. */
+  const record = (listed: string, provider: string, cwd?: string): { agent: Agent; log: string } => {
+    const log = join(scratch(), 'requests.jsonl');
+    return {
+      agent: acpAgent({
+        command: process.execPath,
+        args: [FIXTURE],
+        env: { ACP_LOG: log, ACP_LISTED: listed },
+        provider,
+        ...(cwd === undefined ? {} : { cwd }),
+      }),
+      log,
+    };
+  };
+
+  /** The folder each `session/list` asked for, absent where it named none. */
+  const askedFolders = (log: string): unknown[] => requests(log)
+    .filter((one) => one.method === 'session/list')
+    .map((one) => one.params?.cwd);
+
+  /*
+   * Two records on one account, two Codex records on one Codex home, each
+   * list their own folder's threads, so a thread goes to the record it ran
+   * under rather than to whichever listed it first.
+   */
+  it('lists each record\'s own folder on a store two records share', async () => {
+    const { a, b, listed } = store();
+    const first = record(listed, 'acp-folder-a', a);
+    const second = record(listed, 'acp-folder-b', b);
+
+    expect((await first.agent.list?.())?.map((one) => one.id)).toEqual(['in-a']);
+    expect((await second.agent.list?.())?.map((one) => one.id)).toEqual(['in-b']);
+    expect(askedFolders(first.log)).toEqual([a]);
+    expect(askedFolders(second.log)).toEqual([b]);
+  });
+
+  /*
+   * A session the host recorded in a worktree is in neither record's listing,
+   * and is found by listing the folder it was recorded in, on the same server.
+   */
+  it('finds a session recorded in another folder by listing that folder', async () => {
+    const { a, tree, listed } = store();
+    const { agent, log } = record(listed, 'acp-folder-tree', a);
+
+    expect(await agent.find?.('in-tree')).toBeUndefined();
+    const found = await agent.find?.('in-tree', { workingDirectory: tree });
+    expect(found).toMatchObject({ id: 'in-tree', title: 'Tree', workingDirectories: [uriOf(tree)] });
+    expect(askedFolders(log)).toEqual([a, tree]);
+    // A session the record's own listing holds lists no other folder.
+    expect((await agent.find?.('in-a', { workingDirectory: tree }))?.id).toBe('in-a');
+    expect(askedFolders(log)).toEqual([a, tree]);
+  });
+
+  it('lists every session for a record with no folder or a relative one, and lists no recorded folder', async () => {
+    const { tree, listed } = store();
+    const none = record(listed, 'acp-folder-none');
+    const relative = record(listed, 'acp-folder-relative', '.');
+
+    for (const one of [none, relative]) {
+      expect((await one.agent.list?.())?.map((row) => row.id)).toEqual(['in-a', 'in-b', 'in-tree']);
+      expect(await one.agent.find?.('nobody', { workingDirectory: tree })).toBeUndefined();
+      expect(askedFolders(one.log)).toEqual([undefined, undefined]);
+    }
+  });
+
+  it('lists a server in a machine with no folder, whatever folder the record names', async () => {
+    const { a, listed } = store();
+    const { agent } = record(listed, 'acp-folder-machine', a);
+    const machineLog = join(scratch(), 'machine.jsonl');
+    const computers: ComputerPort = {
+      how: async () => ({ command: process.execPath, args: [FIXTURE], env: { ACP_LOG: machineLog, ACP_LISTED: listed } }),
+    };
+
+    expect((await agent.list?.([{ id: 'box', computers }], false))?.map((one) => one.id)).toEqual(['in-a', 'in-b', 'in-tree']);
+    expect(askedFolders(machineLog)).toEqual([undefined]);
+  });
 });
 
 /*

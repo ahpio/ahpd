@@ -377,8 +377,13 @@ export interface Tooling {
    * it again. Read before a turn, which is the only moment a restart is safe.
    */
   pluginsMoved(uri: string, chatUri: string): boolean;
-  /** The MCP servers this session is offered, read now rather than held. */
-  mcpFor(uri: string): Record<string, McpServer>;
+  /**
+   * The MCP servers this session is offered, read now rather than held.
+   *
+   * `root` is the host's own servers as this session takes them: narrowed by
+   * its agent's record, and each header's secret read.
+   */
+  mcpFor(uri: string, root: Record<string, McpServer>): Record<string, McpServer>;
   /**
    * The servers of this session's client plugins that a client switched off.
    *
@@ -2963,8 +2968,11 @@ export function createTooling(ctx: HostContext): Tooling {
    * what keeps it from being declared to the agent at all. A copy this host
    * did not read contributes every server in its `.mcp.json`: nothing was
    * decided about a plugin whose parts nobody parsed.
+   *
+   * `root` is the host's map as the session's agent takes it, which its record
+   * may narrow; the client plugins' servers are merged over it whatever it is.
    */
-  const mcpFor = (uri: string): Record<string, McpServer> => frozenCopy(heldCopies(uri)
+  const mcpFor = (uri: string, root: Record<string, McpServer>): Record<string, McpServer> => frozenCopy(heldCopies(uri)
     .reduce<Record<string, McpServer>>((all, one) => {
       const held = new Set((one.children ?? [])
         .flatMap((part, at) => (part.type === 'mcpServer' && partOff(uri, one, at) ? [str(part.name) ?? ''] : [])));
@@ -2972,7 +2980,7 @@ export function createTooling(ctx: HostContext): Tooling {
         if (!held.has(name)) all[name] = server;
       }
       return all;
-    }, { ...options.mcpServers }));
+    }, { ...root }));
 
   /**
    * The endpoints opened for a session, by the session that opened them.

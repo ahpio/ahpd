@@ -719,6 +719,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     origin: () => (options.stdio || boundPort === 0 ? undefined : `http://${urlHost(boundHost)}:${boundPort}`),
     name: 'ahpd',
     version: version(),
+    // A host tool's call has the bound a client's has, the server's ten minutes unless the operator said.
+    ...(options.clientToolTimeoutMs === undefined ? {} : { timeoutMs: options.clientToolTimeoutMs }),
+    onProblem: (message) => { stamp(message, 'warn'); },
   });
   /*
    * The model API, under `/v1` and at the root paths, only while `modelApi` is
@@ -768,6 +771,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     tools: (caller) => host.sessionlessTools(caller),
     otherwise: api,
     version: version(),
+    ...(options.clientToolTimeoutMs === undefined ? {} : { timeoutMs: options.clientToolTimeoutMs }),
+    onProblem: (message) => { stamp(message, 'warn'); },
   });
   /*
    * What one listener serves over HTTP: the model API when it is there, in
@@ -1505,6 +1510,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * session without a restart.
      */
     get mcpServers() { return mcpServers; },
+    // Which of those an agent record's sessions are offered, where it names
+    // them, read as each session starts.
+    agentMcpServers: (id) => agentLists.mcpServersOf(id),
     /*
      * Where a plugin a client announces is copied, so a backend can open it.
      *
@@ -1550,6 +1558,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     agentOrchestrationLimitsScope: options.agentOrchestrationLimitsScope,
     archiveDirtyWorktree: options.archiveDirtyWorktree,
     pullRequestLookup: options.pullRequestLookup,
+    silentClients: options.silentClients,
     // What a session on a joined node does when that node's join restarts.
     nodeRestart: options.nodeRestart,
     /*
