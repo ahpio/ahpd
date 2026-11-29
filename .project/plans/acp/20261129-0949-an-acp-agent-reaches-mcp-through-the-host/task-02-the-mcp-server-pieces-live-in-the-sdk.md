@@ -1,6 +1,6 @@
 ---
 title: The MCP server pieces live in the sdk
-status: todo
+status: implemented
 depends: []
 layer: "sdk, agent-claude"
 refs:
@@ -37,3 +37,9 @@ refs:
 - The sdk and agent-claude suites pass through the test queue.
 
 ## Resume
+
+Implemented. `packages/sdk/src/tools/mcpserver.ts` holds `protectedResource` and `mcpServerCustomization`, and `packages/sdk/src/index.ts` exports both. `mcpServerIdOf` stays private: the plan names one builder, and nothing outside the builder needs the id expression. `packages/agent-claude/src/mcp.ts` re-exports `protectedResource` from the sdk, so its callers are unchanged, and `packages/agent-claude/src/session/customizations.ts` calls the shared builder with the same `enablement` and `state` it built inline before.
+
+From beorn's commits. `0dd84de8d`'s builder keeps `type`, `id`, `name` and `uri` first, then `extra`, then `state`; the test checks that key order, which is agent-claude's published shape. `46fa719e9`'s `protectedResource` gained the `resource_metadata` URL a server names, asked first only where it is https or loopback http, and never through a redirect; the named URL is accepted when its `resource` is the server's URL or its origin. The test is ahpd's own: the six id cases, the four states, the key order, and three named-metadata cases against a loopback server.
+
+Checks. `mcp-server-customization.test.ts` passes 11 tests, and fails to collect without `mcpserver.ts` (the old code has no module to import). The agent-claude suite passes 76 files and 755 tests unchanged. The sdk suite passes 301 files, 5507 tests and 6 skipped, with the session's own `AHPD_SHELL_AUTH_*`, `SUDO_ASKPASS`, `SSH_ASKPASS` and `GIT_ASKPASS` unset; with them set, five shell-authentication cases inherit this session's helper and fail, which is not this change. `pnpm -s typecheck` passes.
