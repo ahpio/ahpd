@@ -33,7 +33,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-listing-asks-for-the-records-folder](task-01-a-listing-asks-for-the-records-folder.md) | todo | - |
+| [01 - a-listing-asks-for-the-records-folder](task-01-a-listing-asks-for-the-records-folder.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -41,8 +41,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-listing-asks-for-the-records-folder.md](task-01-a-listing-asks-for-the-records-folder.md).
+- **Done so far:** task 01 is built, see [implemented.md](implemented.md).
+- **Next action:** review the branch, and write the release note in `docs/updates/v0_16.md`.
 - **Open questions:** none.
 - **Watch out for:** a server that ignores `cwd` lists everything as before; the change only narrows.
 

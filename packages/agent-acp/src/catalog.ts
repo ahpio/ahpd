@@ -16,6 +16,7 @@
 
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, SessionInfo, SessionUpdate } from '@agentclientprotocol/sdk';
+import { isAbsolute } from 'node:path';
 import { bag, uriOf } from '@ahpd/sdk';
 import type { Bag, Listed, SessionMachine } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
@@ -104,6 +105,17 @@ const firstWordOn = (said: WeakMap<AcpOptions, Set<string>>, options: AcpOptions
 const keyOf = (provider: string, id: string): string => `${provider}\n${id}`;
 
 /**
+ * The folder a record's listing on this host asks for, or nothing for every
+ * session the server holds.
+ *
+ * The record's own folder where it is an absolute path, because ACP's `cwd`
+ * filter takes nothing else, and a record with no folder or a relative one
+ * lists everything as it always did.
+ */
+const ownFolder = (options: AcpOptions): string | undefined =>
+  options.cwd !== undefined && isAbsolute(options.cwd) ? options.cwd : undefined;
+
+/**
  * The JSON-RPC code the protocol's own `RequestError.resourceNotFound` carries.
  *
  * Which is how a server says a session is not there. Spelled here rather than
@@ -164,6 +176,40 @@ interface Finds {
 
 /** The rows the last find of a provider read, by the options that read them. */
 const finds = new WeakMap<AcpOptions, Finds>();
+
+/** The rows the last find of a recorded folder read, by the options and the folder. */
+const foundIn = new WeakMap<AcpOptions, Map<string, Finds>>();
+
+/**
+ * The rows `known` holds, or the ones `read` reads, shared with the finds
+ * asking at the same time.
+ *
+ * A find asking while a read is out joins it, and one asking inside
+ * `FIND_FRESH` of the last answer is answered from it. `keep` is told the new
+ * record before the read settles, so a find asking meanwhile joins it.
+ */
+const sharedRead = (
+  options: AcpOptions,
+  known: Finds | undefined,
+  keep: (held: Finds) => void,
+  read: () => Promise<Listed[]>,
+): Promise<Listed[]> => {
+  if (known !== undefined) {
+    if (known.running !== undefined) return known.running;
+    if (Date.now() - known.at < (options.findFreshMs ?? FIND_FRESH)) return Promise.resolve(known.rows);
+  }
+  const held: Finds = { running: undefined, at: 0, rows: [] };
+  const running = read().then((rows) => {
+    held.rows = rows;
+    held.at = Date.now();
+    return rows;
+  });
+  held.running = running;
+  keep(held);
+  const settle = (): void => { if (held.running === running) held.running = undefined; };
+  void running.then(settle, settle);
+  return running;
+};
 
 /** One row for a session this process watched, in the contract's spelling. */
 const listedOf = (session: WatchedSession): Listed => ({
@@ -463,6 +509,7 @@ async function deleteThrough(connection: AcpConnection, options: AcpOptions, pro
  */
 const forgotten = (options: AcpOptions, provider: string, id: string): void => {
   finds.delete(options);
+  foundIn.delete(options);
   watched.delete(keyOf(provider, id));
   placeOf.delete(keyOf(provider, id));
   machineOf.delete(keyOf(provider, id));
@@ -617,9 +664,16 @@ const idleClose = (options: AcpOptions, held: Listing): void => {
  * once when the server behind it dies.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/codex/codexAgent.ts#L2521-L2550
  *
- * Every session the server holds is asked for, with no folder named, as VS
- * Code's Codex agent lists every thread it holds: a conversation this host ran
- * in another folder is one of this agent's sessions all the same.
+ * A record whose folder is an absolute path asks this host's server for that
+ * folder's sessions alone, through ACP's `cwd` filter: two records that share
+ * one account, two Codex records on one Codex home, each list the threads of
+ * their own folder rather than every thread of the account, and a thread goes
+ * to the record it ran under. A record with no folder, or a relative one,
+ * which ACP's filter does not take, asks for every session the server holds,
+ * as VS Code's Codex agent lists every thread it holds, and so does a server
+ * in a machine, whose folders are not this host's. A session the host
+ * recorded in another folder, a worktree, is found by `findListed`, which
+ * lists that folder.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/codex/codexThreadList.ts#L34-L40
  *
  * The pages are followed to the end, because `session/list` is paged and a
@@ -717,7 +771,7 @@ export async function catalogueOf(
   if (onHost && !failedOnHost.has(options)) {
     const held = listingFor(options);
     try {
-      const read = await listedBy(options, provider, held.connection);
+      const read = await listedBy(options, provider, held.connection, undefined, ownFolder(options));
       if (read !== undefined) {
         listed = true;
         for (const row of read) if (!rows.has(row.id)) rows.set(row.id, row);
@@ -751,12 +805,16 @@ export async function catalogueOf(
  * `machine` is where the server ran, when it ran in one: every session it
  * lists is remembered as that machine's, so a replay reaches the store that
  * holds the conversation rather than this host's store, which never did.
+ *
+ * `cwd` is the folder whose sessions are asked for, on every page, and absent
+ * asks for every session the server holds.
  */
 const listedBy = async (
   options: AcpOptions,
   provider: string,
   connection: AcpConnection,
   machine?: SessionMachine,
+  cwd?: string,
 ): Promise<Listed[] | undefined> => {
   const handshake = await connection.initialize();
   /*
@@ -771,7 +829,10 @@ const listedBy = async (
   const pagesMost = options.sessionListMaxPages ?? SESSION_LIST_MAX_PAGES;
   let cursor: string | undefined;
   for (let pages = 1; ; pages += 1) {
-    const page = await connection.listSessions(cursor === undefined ? {} : { cursor });
+    const page = await connection.listSessions({
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(cursor === undefined ? {} : { cursor }),
+    });
     sessions.push(...page.sessions);
     const nextCursor = page.nextCursor ?? undefined;
     if (nextCursor === undefined) break;
@@ -809,24 +870,40 @@ export const machineFor = (provider: string, id: string): SessionMachine | undef
  * answer is kept the same way a listing's rows are: the command behind it is
  * not spawned again for that window.
  */
-const rowsForFind = (options: AcpOptions, provider: string): Promise<Listed[]> => {
-  const known = finds.get(options);
-  if (known !== undefined) {
-    if (known.running !== undefined) return known.running;
-    if (Date.now() - known.at < (options.findFreshMs ?? FIND_FRESH)) return Promise.resolve(known.rows);
-  }
-  const held: Finds = { running: undefined, at: 0, rows: [] };
-  const where = locations.get(options);
-  const running = catalogueOf(options, provider, where?.machines, where?.host).catch(() => watchedRows(provider)).then((rows) => {
-    held.rows = rows;
-    held.at = Date.now();
-    return rows;
+const rowsForFind = (options: AcpOptions, provider: string): Promise<Listed[]> => sharedRead(
+  options,
+  finds.get(options),
+  (held) => { finds.set(options, held); },
+  () => {
+    const where = locations.get(options);
+    return catalogueOf(options, provider, where?.machines, where?.host).catch(() => watchedRows(provider));
+  },
+);
+
+/**
+ * The rows this host's server lists for one recorded folder, shared with the
+ * finds asking about the same folder as `rowsForFind` shares its own.
+ *
+ * A listing that fails is logged and answers nothing: the record's own listing
+ * already answered the watched rows, so there is nothing else to offer.
+ */
+const rowsInFolder = (options: AcpOptions, provider: string, folder: string): Promise<Listed[]> => {
+  const held = foundIn.get(options) ?? new Map<string, Finds>();
+  foundIn.set(options, held);
+  return sharedRead(options, held.get(folder), (one) => { held.set(folder, one); }, async () => {
+    const listing = listingFor(options);
+    try {
+      return (await listedBy(options, provider, listing.connection, undefined, folder)) ?? [];
+    }
+    catch (error) {
+      dropListing(options, listing);
+      options.log?.(`${provider}: session/list of ${folder} failed: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      return [];
+    }
+    finally {
+      idleClose(options, listing);
+    }
   });
-  held.running = running;
-  finds.set(options, held);
-  const settle = (): void => { if (held.running === running) held.running = undefined; };
-  void running.then(settle, settle);
-  return running;
 };
 
 /**
@@ -839,6 +916,13 @@ const rowsForFind = (options: AcpOptions, provider: string): Promise<Listed[]> =
  * listing rather than every agent the host has, which is what a missing id
  * costs here.
  *
+ * `recorded` is the folder the host recorded the session in. A record whose
+ * listing asks for its own folder does not list a session that ran in another
+ * one, a worktree, so a row its listing lacks is looked for in the recorded
+ * folder, on the same server on this host. A recorded folder that is the
+ * record's own, or not an absolute path, is not listed again, and nor is one
+ * where the record lists every session or does not list this host at all.
+ *
  * The row is the row `catalogueOf` answers, and nothing else, because that is
  * the row `list` answers: a find that preferred the record of a session this
  * process is watching would answer a title or a time the listing does not have,
@@ -846,8 +930,13 @@ const rowsForFind = (options: AcpOptions, provider: string): Promise<Listed[]> =
  * not. A server that does not list at all is answered from the watched records
  * by `catalogueOf` itself, and a listing that failed by `rowsForFind`.
  */
-export async function findListed(options: AcpOptions, provider: string, id: string): Promise<Listed | undefined> {
-  return (await rowsForFind(options, provider)).find((row) => row.id === id);
+export async function findListed(options: AcpOptions, provider: string, id: string, recorded?: string): Promise<Listed | undefined> {
+  const listed = (await rowsForFind(options, provider)).find((row) => row.id === id);
+  if (listed !== undefined) return listed;
+  const own = ownFolder(options);
+  if (own === undefined || recorded === undefined || !isAbsolute(recorded) || recorded === own) return undefined;
+  if (!(locations.get(options)?.host ?? true) || failedOnHost.has(options)) return undefined;
+  return (await rowsInFolder(options, provider, recorded)).find((row) => row.id === id);
 }
 
 /**

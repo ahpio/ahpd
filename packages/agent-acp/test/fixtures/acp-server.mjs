@@ -174,7 +174,9 @@
  * advertises neither, which is what a prompt and a session have to survive.
  *
  * `session/list` answers the sessions of the folder it is asked about, as ACP's
- * `cwd` filter does, and every session it holds when asked about none.
+ * `cwd` filter does, and every session it holds when asked about none. When
+ * `ACP_LISTED` holds a JSON list of sessions, those are the sessions it holds,
+ * so a case can put them in folders of its own.
  * `--pages` makes it answer in two pages, the first with a `nextCursor`, which
  * is what a server whose catalogue does not fit in one answer looks like.
  * `--cursors=cycle` hands back two cursors in turn for ever and
@@ -367,8 +369,8 @@ const listed = () => ({
   ],
 });
 
-/** The sessions `session/list` reports, one titled and one not. */
-const LISTED = [
+/** The sessions `session/list` reports, one titled and one not, or the ones `ACP_LISTED` names. */
+const LISTED = process.env.ACP_LISTED !== undefined ? JSON.parse(process.env.ACP_LISTED) : [
   { sessionId: 'listed-1', cwd: '/tmp/one', title: 'One', updatedAt: '2026-01-01T00:00:00.000Z' },
   { sessionId: 'listed-2', cwd: '/tmp/two', additionalDirectories: ['/tmp/two-b'] },
 ];
