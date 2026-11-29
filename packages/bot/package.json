@@ -53,7 +53,7 @@
   },
   "scripts": {
     "prepack": "tsc -p .",
-    "test": "cd ../.. && vitest run packages/bot/test"
+    "test": "cd ../.. && node tools/test-run.mjs packages/bot/test"
   },
   "peerDependencies": {
     "@ahpd/sdk": ">=0.16.0-rc.1 <0.17.0-0",
