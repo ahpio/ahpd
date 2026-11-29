@@ -69,7 +69,8 @@ export interface Bound {
 }
 
 /**
- * The look for a wait on `connection` that began at `since`.
+ * The look for a wait on `connection` that began at `since`, on the
+ * `performance.now()` clock `heardAt` uses.
  *
  * `bound` is asked at each look, because a prompt's bound grows at its first
  * output and a tool call changes what it is. `held` holds the wait while it
@@ -78,7 +79,7 @@ export interface Bound {
 export const silence = (connection: Pick<AcpConnection, 'heardAt'>, since: number, bound: () => Bound, held: () => boolean = () => false): (() => Look) => {
   let from = since;
   return () => {
-    const now = Date.now();
+    const now = performance.now();
     if (held()) {
       from = now;
       return { again: 1_000 };

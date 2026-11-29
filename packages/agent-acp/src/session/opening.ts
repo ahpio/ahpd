@@ -261,7 +261,7 @@ export function createOpening(ctx: SessionContext): Opening {
    */
   const quietly = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => watched(call, silence(
     connection,
-    Date.now(),
+    performance.now(),
     () => ({ ms: options.openingQuietMs ?? OPENING_QUIET_MS, what: `${provider}: ${what}` }),
     () => ctx.permissions.size > 0 || ctx.elicitations.size > 0,
   ));

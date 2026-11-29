@@ -81,13 +81,14 @@ it('fails a prompt that says nothing at the opening bound', async () => {
   expect(await failure(actions, 5_000)).toContain('acp: the prompt had no word from the server');
 });
 
-it('gives a prompt that has answered the longer bound', async () => {
-  const { session, actions } = await start(backend(['--silent=session/prompt', '--silent-after-chunk'], { openingQuietMs: 300, promptQuietMs: 1_500 }), 'quiet-answered');
+it('gives a prompt that has answered the longer bound', { timeout: 20_000 }, async () => {
+  // Wide margins, so a slow runner that is late with the first chunk does not read as silence.
+  const { session, actions } = await start(backend(['--silent=session/prompt', '--silent-after-chunk'], { openingQuietMs: 1_000, promptQuietMs: 4_000 }), 'quiet-answered');
   const sent = Date.now();
   session.sendMessage('t1', 'hello');
-  expect(await failure(actions, 900)).toBeUndefined();
-  expect(await failure(actions, 5_000)).toContain('acp: the prompt had no word from the server');
-  expect(Date.now() - sent).toBeGreaterThanOrEqual(1_400);
+  expect(await failure(actions, 2_500)).toBeUndefined();
+  expect(await failure(actions, 10_000)).toContain('acp: the prompt had no word from the server');
+  expect(Date.now() - sent).toBeGreaterThanOrEqual(3_900);
 });
 
 it('waits for ever where a bound is zero', async () => {

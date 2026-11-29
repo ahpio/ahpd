@@ -597,7 +597,7 @@ export function createTurn(ctx: SessionContext): Turn {
         return;
       }
       ctx.mapping.prompted = true;
-      const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, Date.now())));
+      const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, performance.now())));
       // The parts the host was still keeping are the turn's, said before it ends.
       await ctx.keeping;
       told = true;
