@@ -4,9 +4,20 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.15.0` is tagged on `3bf557618` (#394) on 2026-11-20, and npm serves the 13 packages at `latest: 0.15.0`. ahpw `v0.9.0` is on `latest` beside it. Nothing is left for 0.15.0. Status at 2026-11-20.
+`v0.16.0-rc.2` is tagged on `1e7de111f` (#525) on 2026-11-29, and npm serves the 13 packages at `next: 0.16.0-rc.2`. Status at 2026-11-29.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
+
+## Before 0.16.0
+
+1. Softov runs his daemon on `0.16.0-rc.2` for a working day, as for 0.15.0. Pass: he says the day covers the release. Fail: a problem he names, which gets a problem file and a fix before the bump.
+2. The bump to `0.16.0`, as `0414968d7` did for 0.15.0: every package, the sdk peer `>=0.16.0 <0.17.0-0`, the compose file and DOCKER.md on `0.16`, the docs index on `0.16.0`, and a dated `## 0.16.0` section in the notes. A dry run of `release.yml` passes on its branch.
+3. The tag `v0.16.0`, on Softov's word, then his approval of the 13 packages. Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.16.0`.
+4. ahpw moves to the 0.16 sdk in another session.
+
+## Done for 0.16
+
+- **0.16.0-rc.2.** #525 merged on 2026-11-29; dry run 46233549655 passed `parts`, `release` and `image`. Release run 46236471479 passed the same three, and Softov approved the 13 packages. [The ahpd part check](the-ahpd-part-of-a-release.md) passed all three steps on rc.2.
 
 ## Done
 
