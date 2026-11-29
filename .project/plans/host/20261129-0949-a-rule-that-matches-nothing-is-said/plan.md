@@ -41,7 +41,7 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-rule-that-matches-nothing-is-logged](task-01-a-rule-that-matches-nothing-is-logged.md) | todo | - |
+| [01 - a-rule-that-matches-nothing-is-logged](task-01-a-rule-that-matches-nothing-is-logged.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -49,8 +49,8 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-rule-that-matches-nothing-is-logged.md](task-01-a-rule-that-matches-nothing-is-logged.md), on Softov's word to build.
+- **Done so far:** task 01, every step, and its tests. The task is `implemented`.
+- **Next action:** review and merge; no task is open.
 - **Open questions:** none.
 - **Watch out for:** the matcher is VS Code's; do not change what a rule matches.
 
