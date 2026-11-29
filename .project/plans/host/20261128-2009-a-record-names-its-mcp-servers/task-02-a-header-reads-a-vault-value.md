@@ -1,6 +1,6 @@
 ---
 title: A header reads a vault value
-status: todo
+status: done
 depends: [task-01-a-record-narrows-the-root-servers.md]
 layer: "sdk, server"
 refs:
@@ -35,3 +35,8 @@ Its value never reaches a file or a log.
 
 ## Resume
 
+- Built: `mcpServerSchema` and `mcpServers` in `packages/server/src/commands/options.ts` take a header `{ "$secret": "<name>" }`.
+- Built: `mcpServers` leaves out a server with a header that is neither text nor a reference with a secret name.
+- Built: `rootServersFor` reads each reference with `resolved` from `packages/sdk/src/channels/owners.ts`, the reader of an agent record's `env`, after the scope rule `mayRead` from `packages/sdk/src/access/vault.ts`.
+- Verified: `packages/sdk/test/record-mcp-servers.test.ts` covers a header read from the vault, a missing secret and another person's secret; `packages/server/test/config-maps.test.ts` covers the schema check.
+- Skipped: the release note in `docs/updates/v0_16.md`, which the lead adds at merge.

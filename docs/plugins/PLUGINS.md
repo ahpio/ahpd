@@ -2137,7 +2137,7 @@ Six commands serve an agent:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
-| `x-ahpd/agents/put` | `agent:put`, and the owner's | Makes or changes `{ id, engine, owner, name, description?, icon?, model?, config }`, checks `config` against the engine's schema, moves each secret to the vault, writes the record, calls the engine's `open` and folds the new agent list into the running host. Answers the row |
+| `x-ahpd/agents/put` | `agent:put`, and the owner's | Makes or changes `{ id, engine, owner, name, description?, icon?, model?, mcpServers?, config }`, checks `config` against the engine's schema, moves each secret to the vault, writes the record, calls the engine's `open` and folds the new agent list into the running host. `mcpServers` is the list of the host's own [MCP servers](../sdk/TOOLS.md#mcp-servers) its sessions are offered. Answers the row |
 | `x-ahpd/agents/remove` | `agent:remove`, and the owner's | Ends the sessions that run on `{ id }`, takes its secrets out of the vault and takes the record out |
 | `x-ahpd/agents/check` | `agent:put`, and the owner's | Builds `{ id }` again, asks its probe and answers the row with its alerts. A probe that has not answered in 10 seconds is `unreachable`. A record that is off is refused |
 | `x-ahpd/agents/disable` | `agent:put`, and the owner's | Writes `mode: disabled` on `{ id }`, folds the new list and answers the row. The record is not opened, and its sessions are kept |

@@ -18,6 +18,7 @@ import type { MachineNeed } from './machine.js';
 import type { ShellEnv } from '../machines/shellenv.js';
 import type { SessionConfigAnswerer } from './completions.js';
 import type { ManagedSettingsPermissions, PermissionKind } from './permissions.js';
+import type { SecretRef } from './vault.js';
 
 /**
  * An MCP server the host offers its agents, reached over stdio.
@@ -53,6 +54,22 @@ export interface HttpMcpServer {
  * single object with the fields of both on it.
  */
 export type McpServer = StdioMcpServer | HttpMcpServer;
+
+/**
+ * An `http` MCP server as the host is configured with it.
+ *
+ * A header may be the name of a vault secret rather than its value, which the
+ * host reads when a session opens: the server a session is handed carries the
+ * value, and the configuration that names it never does.
+ */
+export interface ConfiguredHttpMcpServer {
+  type: 'http';
+  url: string;
+  headers?: Record<string, string | SecretRef>;
+}
+
+/** One of the host's own MCP servers, as it is configured rather than as a session is handed it. */
+export type ConfiguredMcpServer = StdioMcpServer | ConfiguredHttpMcpServer;
 
 /**
  * What running a tool does to the world.

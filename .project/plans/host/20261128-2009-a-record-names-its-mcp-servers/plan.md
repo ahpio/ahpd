@@ -36,8 +36,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-record-narrows-the-root-servers](task-01-a-record-narrows-the-root-servers.md) | todo | - |
-| [02 - a-header-reads-a-vault-value](task-02-a-header-reads-a-vault-value.md) | todo | 01 |
+| [01 - a-record-narrows-the-root-servers](task-01-a-record-narrows-the-root-servers.md) | done | - |
+| [02 - a-header-reads-a-vault-value](task-02-a-header-reads-a-vault-value.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -45,13 +45,13 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-record-narrows-the-root-servers.md](task-01-a-record-narrows-the-root-servers.md).
+- **Done so far:** both tasks are built; see [implemented.md](implemented.md).
+- **Next action:** review, then the release note in `docs/updates/v0_16.md` at merge.
 - **Open questions:** none.
 - **Watch out for:** the vault reader for `env` is the one to reuse; do not write a second reader.
 
 ## Final verification checklist
 
-- [ ] A record gets only the servers it names.
-- [ ] A header reads a vault value.
+- [x] A record gets only the servers it names.
+- [x] A header reads a vault value.
 - [ ] The sdk and server suites pass, and `check-windows` passes.

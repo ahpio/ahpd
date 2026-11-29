@@ -35,10 +35,12 @@
  * not checked: the agents open before the connectors do.
  *
  * Six commands serve an agent. `x-ahpd/agents/put` takes
- * `{ id, engine, owner, name, description?, icon?, tags?, model?, config }`, checks
- * `config` against the engine's schema, writes the record, calls the engine's
- * `open` with each secret read back, and folds the new agent list into the
- * running host. `x-ahpd/agents/remove` takes `{ id }`, ends the sessions that
+ * `{ id, engine, owner, name, description?, icon?, tags?, model?, mcpServers?, config }`,
+ * checks `config` against the engine's schema, writes the record, calls the
+ * engine's `open` with each secret read back, and folds the new agent list into
+ * the running host. `mcpServers` names the host's own MCP servers the agent's
+ * sessions are offered, and a record without it is offered every one.
+ * `x-ahpd/agents/remove` takes `{ id }`, ends the sessions that
  * run on it, takes its secrets out of the vault and takes the record out. Both
  * answer the row a client now holds. `x-ahpd/agents/check` takes `{ id }`,
  * builds the backend again, asks its probe and answers the row with its alerts.
@@ -175,6 +177,7 @@ interface OpenView {
   icon: Icon | undefined;
   tags: string[];
   model: string | undefined;
+  mcpServers: string[] | undefined;
   config: Record<string, unknown>;
 }
 
@@ -227,6 +230,14 @@ export interface AgentsChannel {
   owners(): ReadonlyMap<string, AgentOwner | undefined>;
   /** The tags of an open agent, read live, so an edit counts from the next record written; empty for any other id. */
   tagsOf(id: string): readonly string[];
+  /**
+   * The names of the host's `mcpServers` an open agent's sessions are offered,
+   * read live, so an edit reaches the next session started.
+   *
+   * `undefined` for a record that lists none, which is offered every one, and
+   * for any id that is not an open record.
+   */
+  mcpServersOf(id: string): readonly string[] | undefined;
   /**
    * The ids of the stored records whose mode is `disabled`, as the last read
    * of the collection found them.
@@ -474,6 +485,20 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     };
   };
 
+  /**
+   * The server names a stored record lists, or `undefined` when it lists none.
+   *
+   * A put refuses anything but a list of names, so a value of another shape
+   * was written by hand: it is read as the names among it, and as none at all
+   * when it is not a list, so a record nobody could read offers no server
+   * rather than every one.
+   */
+  const serverNamesOf = (value: unknown): string[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) return [];
+    return value.filter((one): one is string => typeof one === 'string' && one !== '');
+  };
+
   /** The values a record is read through, before any secret is read back. */
   const blankView = (record: StoredRecord, owner: AgentOwner): OpenView => ({
     id: record.id,
@@ -484,6 +509,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     icon: isRecord(record.icon) ? record.icon as unknown as Icon : undefined,
     tags: tagsOf(record.tags),
     model: typeof record.model === 'string' ? record.model : undefined,
+    mcpServers: serverNamesOf(record.mcpServers),
     config: {},
   });
 
@@ -503,6 +529,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     view.icon = isRecord(record.icon) ? record.icon as unknown as Icon : undefined;
     view.tags = tagsOf(record.tags);
     view.model = typeof record.model === 'string' ? record.model : undefined;
+    view.mcpServers = serverNamesOf(record.mcpServers);
     view.config = config;
   };
 
@@ -823,6 +850,16 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     return tagsOf(value);
   };
 
+  /** The optional server names, each once, refused when one is not a name. */
+  const mcpServersParam = (params: Record<string, unknown>, command: string): string[] | undefined => {
+    const value = params.mcpServers;
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value) || value.some((one) => typeof one !== 'string' || one === '')) {
+      throw new RpcError(INVALID_PARAMS, `${command} takes mcpServers as a list of server names, or nothing`);
+    }
+    return [...new Set(value as string[])];
+  };
+
   /**
    * Refuse a team's or a person's record that sets a field only the host may.
    *
@@ -950,6 +987,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const model = optionalString(params, 'model', PUT);
     const icon = iconParam(params, PUT);
     const tags = tagsParam(params, PUT);
+    const mcpServers = mcpServersParam(params, PUT);
     const before = await options.collection.get(id);
     const was = before === undefined ? undefined : asOwner(before.owner);
     /*
@@ -1004,6 +1042,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       ...(icon === undefined ? {} : { icon }),
       ...(tags === undefined || tags.length === 0 ? {} : { tags }),
       ...(model === undefined ? {} : { model }),
+      ...(mcpServers === undefined ? {} : { mcpServers }),
       ...keptMode(before),
       config: moved,
     };
@@ -1320,6 +1359,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     },
     owners: ownersFor,
     tagsOf: (id) => open.get(id)?.view.tags ?? [],
+    mcpServersOf: (id) => open.get(id)?.view.mcpServers,
     disabled: () => disabledIds,
     paused: () => pausedIds,
     handed,
