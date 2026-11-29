@@ -1,6 +1,6 @@
 ---
 title: A run drops the host's askpass
-status: todo
+status: implemented
 depends: [task-02-every-test-script-calls-the-launcher.md]
 layer: "tools"
 refs:
@@ -35,3 +35,13 @@ A test run started inside an ahpd session sees none of that session's askpass va
 - `tools/` passes through the test queue.
 
 ## Resume
+
+Implemented 2026-11-29.
+`tools/test-tmpdir.ts` exports `ASKPASS_VARS`, the six variables a host gives a session's shell in `envFor` of `packages/sdk/src/host/shellauth.ts`: `SUDO_ASKPASS`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`, `GIT_ASKPASS`, `AHPD_SHELL_AUTH_SOCKET` and `AHPD_SHELL_AUTH_TOKEN`.
+`globalSetup` deletes them from `process.env` before any worker starts, and `tools/test-run.mjs` imports the list and leaves them out of the environment it gives vitest.
+`tools/test-run.test.ts` starts the launcher with the six set to `host-value-<n>` and checks that the fixture's test reports `null` for each.
+With the launcher's filtering and the setup's deletion taken out, that case fails.
+Through the test queue, with the six variables set in the calling shell, `tools/` passed 392 tests with 2 skipped.
+`packages/sdk` passed 5489 with 6 skipped, so the shell-authentication cases pass in an ahpd session's shell.
+`pnpm typecheck` passes.
+DEVELOPER.md says what a run drops.

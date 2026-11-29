@@ -9,6 +9,7 @@ import { expect, it } from 'vitest';
 import { TEST_RUN_LABEL } from '../packages/computer/src/testrun.ts';
 import { posix } from './posix.ts';
 import { reap } from './test-reap.ts';
+import { ASKPASS_VARS } from './test-tmpdir.ts';
 
 /*
  * The launcher, over a vitest run of a fixture of this file's own.
@@ -62,6 +63,7 @@ interface Seen {
   config: string;
   cache: string;
   state: string;
+  askpass: Record<string, string | null>;
   grandchild?: number;
 }
 
@@ -89,11 +91,13 @@ const fixtureOf = (detach: boolean) => {
     import { existsSync, renameSync, writeFileSync } from 'node:fs';
     import { homedir } from 'node:os';
     import { setTimeout as delay } from 'node:timers/promises';
+    const ASKPASS_VARS = ${JSON.stringify(ASKPASS_VARS)};
     it('reports what it sees and waits to be released', async () => {
       const seen = {
         run: process.env.AHPD_TEST_RUN, vitest: process.ppid, scratch: process.env.TMPDIR,
         home: process.env.HOME, homedir: homedir(),
         config: process.env.XDG_CONFIG_HOME, cache: process.env.XDG_CACHE_HOME, state: process.env.XDG_STATE_HOME,
+        askpass: Object.fromEntries(ASKPASS_VARS.map((name) => [name, process.env[name] ?? null])),
       };
       if (${JSON.stringify(detach)}) seen.grandchild = Number(execFileSync(process.execPath, ['-e', ${JSON.stringify(parent)}]).toString().trim());
       writeFileSync(process.env.TEST_SEEN + '.new', JSON.stringify(seen));
@@ -131,12 +135,12 @@ const leftOf = (run: string): string[] => {
  * the launcher had exited. That is read before this case's own cleanup, which
  * would otherwise do the launcher's work for it.
  */
-const launch = async (mode: Mode, detach: boolean) => {
+const launch = async (mode: Mode, detach: boolean, extra: Record<string, string> = {}) => {
   const fixture = fixtureOf(detach);
   // A process of this run, not the launcher's, which the launcher's cleanup leaves.
   const sibling = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
   const runner = spawn(process.execPath, [launcher, '--config', fixture.config, '--root', fixture.folder, '--maxWorkers', '1'], {
-    env: { ...process.env, TEST_SEEN: fixture.seen, TEST_RELEASE: fixture.release, TEST_EXIT: mode },
+    env: { ...process.env, TEST_SEEN: fixture.seen, TEST_RELEASE: fixture.release, TEST_EXIT: mode, ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -210,4 +214,17 @@ it.each([['success', 0], ['error', 1]] as const)('gives the run a home of its ow
   expect(homedir).toBe(home);
   expect([config, cache, state]).toEqual([join(scratch, 'config'), join(scratch, 'cache'), join(scratch, 'state')]);
   expect(ran.scratch).toBe(false);
+}, CASE_MS);
+
+/*
+ * An ahpd session's shell carries the askpass variables the host gives the
+ * chat - `envFor` in `packages/sdk/src/host/shellauth.ts` - and a run started
+ * in that shell drops them, so a shell-authentication case reads none of them
+ * and passes in it as in any other shell.
+ */
+it('gives its tests none of the host\'s askpass variables', async () => {
+  const host = Object.fromEntries(ASKPASS_VARS.map((name, at) => [name, `host-value-${String(at)}`]));
+  const ran = await launch('success', false, host);
+  expect(ran.exit, ran.output).toEqual([0, null]);
+  expect(ran.seen.askpass).toEqual(Object.fromEntries(ASKPASS_VARS.map((name) => [name, null])));
 }, CASE_MS);
