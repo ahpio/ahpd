@@ -87,7 +87,7 @@ const PERMISSION_KINDS: Readonly<Partial<Record<ToolKind, PermissionKind>>> = {
 };
 
 export function createHandlers(ctx: SessionContext): Handlers {
-  const { emit, provider, start, cwd, seeds, replay, permissions, terminals, elicitations } = ctx;
+  const { emit, provider, start, cwd, replay, permissions, terminals, elicitations } = ctx;
 
   /**
    * One command the server offers, as the skill a client draws.
@@ -260,7 +260,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     }
     if (update.sessionUpdate === 'available_commands_update') {
       ctx.commands = commandsIn(update.availableCommands.map(commandLeaf));
-      emit('session', { type: 'session/customizationsChanged', customizations: [...seeds, ...ctx.commands] });
+      emit('session', { type: 'session/customizationsChanged', customizations: ctx.published() });
       return;
     }
 

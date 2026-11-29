@@ -73,7 +73,7 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 | [01 - a-held-request-is-matched-to-its-call](task-01-a-held-request-is-matched-to-its-call.md) | implemented | - |
 | [02 - the-mcp-server-pieces-live-in-the-sdk](task-02-the-mcp-server-pieces-live-in-the-sdk.md) | implemented | - |
 | [03 - the-tools-listener-has-a-pass-through](task-03-the-tools-listener-has-a-pass-through.md) | implemented | 02 |
-| [04 - an-acp-agent-uses-the-pass-through](task-04-an-acp-agent-uses-the-pass-through.md) | todo | 03 |
+| [04 - an-acp-agent-uses-the-pass-through](task-04-an-acp-agent-uses-the-pass-through.md) | implemented | 03 |
 | [05 - a-refused-call-waits-on-its-sign-in](task-05-a-refused-call-waits-on-its-sign-in.md) | dropped | 01, 04 |
 
 ## Risks and tradeoffs
@@ -84,9 +84,9 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-held-request-is-matched-to-its-call.md](task-01-a-held-request-is-matched-to-its-call.md) and [task-02-the-mcp-server-pieces-live-in-the-sdk.md](task-02-the-mcp-server-pieces-live-in-the-sdk.md), on Softov's word to build.
-- **Open questions:** whether task 05 is built, which task 01 answers.
+- **Done so far:** tasks 01 to 04 are implemented. Task 01 answered that no ACP agent pairs a held pass-through request with its tool call with certainty. Codex puts its ACP `toolCallId` in the MCP request's `params._meta.callId`; Qwen sends no such field. Task 05 is dropped for that answer.
+- **Next action:** nothing in this plan. The four implemented tasks need a review, then the branch merges.
+- **Open questions:** none. The answer to "can every ACP agent pair a held request with its call" is no, recorded in task 01, and task 05 stays dropped.
 - **Watch out for:** the host's own tools server, `host`, already reaches an ACP agent with the endpoint's token. Leave it as it is; only configured servers go through the pass-through.
 
 ## Final verification checklist
