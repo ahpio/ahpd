@@ -48,7 +48,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | [02 - a-renewal-reaches-a-signed-in-server](task-02-a-renewal-reaches-a-signed-in-server.md) | done | 01 |
 | [03 - an-expired-token-shows-on-the-server](task-03-an-expired-token-shows-on-the-server.md) | done | 02 |
 | [04 - a-refused-call-reads-the-status](task-04-a-refused-call-reads-the-status.md) | done | 03 |
-| [05 - a-nested-sign-in-follows-its-token](task-05-a-nested-sign-in-follows-its-token.md) | done | 03 |
+| [05 - a-nested-sign-in-follows-its-token](task-05-a-nested-sign-in-follows-its-token.md) | doing | 03 |
 
 ## Risks and tradeoffs
 
@@ -56,8 +56,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 05; see [implemented.md](implemented.md).
-- **Next action:** the lead's review.
+- **Done so far:** tasks 01 to 04; task 05 is built and has a regression; see [implemented.md](implemented.md).
+- **Next action:** steps 9 to 11 of [task-05-a-nested-sign-in-follows-its-token.md](task-05-a-nested-sign-in-follows-its-token.md).
 - **Open questions:** none.
 - **Watch out for:** task 04 drops steps 2 and 3; see its Resume. Task 05 relies on the clock of the host inside; see its Resume.
 
@@ -67,5 +67,6 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 - [x] A renewal reaches a signed-in server.
 - [x] An expired token shows `expired` on its server.
 - [x] A refused call shows `authRequired`; the session needs input only for calls of that server that still run.
-- [x] A session that runs in a computer renews a signed-in server, and an expired token shows `expired` on its server.
+- [ ] A session that runs in a computer renews a signed-in server, and an expired token shows `expired` on its server.
+- [ ] A backend inside that takes no expiry still gets its client an `auth/required`.
 - [ ] The sdk, agent-claude and computer suites pass, and `check-windows` passes. The suites pass locally; `check-windows` runs in CI.

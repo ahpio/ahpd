@@ -1,6 +1,6 @@
 ---
 title: A nested sign-in follows its token
-status: done
+status: doing
 depends: [task-03-an-expired-token-shows-on-the-server.md]
 layer: "sdk"
 refs:
@@ -37,6 +37,9 @@ An expired token there removes the header inside, and the server reads `authRequ
 6. Clear `expiring` when a new host inside starts.
 7. Answer true in the nested `expired` for a token in `expiring`, and remove it.
 8. Write the tests and update the docs.
+9. Answer the nested `expired` true when the server inside reads `expired`.
+10. Answer it false when the host inside sends `auth/required`.
+11. Add a case where the backend inside takes no expiry, and the client out here gets `auth/required`.
 
 ## Validation
 
@@ -44,6 +47,7 @@ An expired token there removes the header inside, and the server reads `authRequ
 - `nested-proxy.test.ts`: a token with `expiresIn` runs out inside, and the server reads `authRequired` with reason `expired`.
 - `nested-proxy.test.ts`: a token with no expiry makes `expired` answer false.
 - `authenticate-target.test.ts`: a chat gets the token's `expiresIn`, and no value for a token without one.
+- `nested-proxy.test.ts`: a backend inside with no `expired` leaves the client out here with `auth/required`.
 - The sdk, agent-claude and computer suites pass.
 
 ## Resume
@@ -59,4 +63,5 @@ A targeted token goes inside whether its server waits or not, and the host insid
 The shape follows `git://fc8b490fa` and `git://e1a23f511`, which match #513.
 A token goes in `expiring` only after the host inside answers, as a renewal there is recorded only after its reconnect.
 The nested `expired` answers false when the host inside has gone, as a backend with no running CLI answers false there.
+On 2026-11-29 the review found a regression in `8d25e23e0`. Step 7 answers true for every token sent with an expiry, so a backend inside with no `expired` leaves its client with no signal. Steps 9 to 11 fix it.
 Neither commit hands `expiresIn` to a session, so the optional `expiresIn` of `authenticated` is new in this task.
