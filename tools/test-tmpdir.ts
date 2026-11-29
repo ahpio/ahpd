@@ -66,8 +66,12 @@ export default function setup(): () => void {
    * repository after the command and the case have ended. No holder check can
    * find it, and on Windows it was still writing in `.git` when a teardown
    * removed the folder, which failed with ENOTEMPTY.
+   *
+   * And paths longer than Windows allows. A run's home is a folder of its own,
+   * so the global config where a machine sets `core.longpaths` is not read,
+   * and a test's git would fail on a long path with "Filename too long".
    */
-  const pairs = [['core.autocrlf', 'false'], ['maintenance.auto', 'false'], ['gc.auto', '0']] as const;
+  const pairs = [['core.autocrlf', 'false'], ['core.longpaths', 'true'], ['maintenance.auto', 'false'], ['gc.auto', '0']] as const;
   const count = Number(process.env.GIT_CONFIG_COUNT ?? '0');
   pairs.forEach(([key, value], at) => {
     process.env[`GIT_CONFIG_KEY_${String(count + at)}`] = key;

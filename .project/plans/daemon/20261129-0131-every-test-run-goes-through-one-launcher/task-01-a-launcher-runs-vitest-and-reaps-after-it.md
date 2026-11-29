@@ -62,3 +62,5 @@ The exit codes are 0, 1, 130, 143 and 137.
 The `SIGKILL` case also checks that the labelled container and volume are gone where Docker answers.
 Two cases check the run's home and folders and the exit code on every platform.
 With the launcher's `reap` taken out, the `SIGINT`, `SIGTERM` and `SIGKILL` cases fail.
+On Windows the launcher also sets `USERPROFILE` to the run's home, which `os.homedir()` reads there, and the home case checks `homedir()` on every platform.
+The setup sets `core.longpaths=true` for git beside `core.autocrlf`, because the run's home has no global git config.

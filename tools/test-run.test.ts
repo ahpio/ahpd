@@ -199,7 +199,7 @@ it.skipIf(!posix).each([
 /*
  * The run's home is in the run's folder, and so are its config, cache and
  * state folders; none of them is the person's, and none is left after the run.
- * Windows reads its home from `USERPROFILE`, which the launcher leaves.
+ * `homedir()` names it too, which Windows reads from `USERPROFILE`.
  */
 it.each([['success', 0], ['error', 1]] as const)('gives the run a home of its own and exits with vitest\'s code after %s', async (mode, status) => {
   const ran = await launch(mode, false);
@@ -207,7 +207,7 @@ it.each([['success', 0], ['error', 1]] as const)('gives the run a home of its ow
   const { scratch, home, homedir, config, cache, state } = ran.seen;
   expect(home).toBe(join(scratch, 'home'));
   expect(home).not.toBe(process.env.HOME);
-  if (posix) expect(homedir).toBe(home);
+  expect(homedir).toBe(home);
   expect([config, cache, state]).toEqual([join(scratch, 'config'), join(scratch, 'cache'), join(scratch, 'state')]);
   expect(ran.scratch).toBe(false);
 }, CASE_MS);

@@ -43,6 +43,8 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 | The launcher is `tools/test-run.mjs`, beorn's name | (defaulted: one name in both trees) | 01 |
 | `globalSetup` stays, and takes the launcher's run id and folder when it finds them | (defaulted: a direct `vitest run` still gets a run folder and a reap) | 01 |
 | Ctrl-C and SIGTERM reach vitest, and the launcher waits for it before it reaps | git://5325323da | 01 |
+| On Windows the launcher also sets `USERPROFILE` to the run's home, and not `HOMEDRIVE` or `HOMEPATH`, which `homedir()` does not need when `USERPROFILE` is set | (defaulted: a test on Windows sees the run's home) | 01 |
+| The run sets `core.longpaths=true` for git beside `core.autocrlf` | (defaulted: git under the private `HOME` keeps the long paths that CI sets on the Windows runner) | 01 |
 
 ## Tasks
 
@@ -61,7 +63,7 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 - **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
 - **Next action:** Softov's review, then `check` and `check-windows` on the PR.
 - **Open questions:** none.
-- **Watch out for:** on Windows the private `HOME` hides the runner's global git config, which holds `core.longpaths true`; `check-windows` is the first run of it.
+- **Watch out for:** `check-windows` is the first run of the launcher on Windows.
 
 ## Final verification checklist
 

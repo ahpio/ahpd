@@ -18,8 +18,9 @@ import { removeRun, TEST_RUN_DIR } from './test-tmpdir.ts';
  * folder. It exits with vitest's code, or 128 and the signal that ended it.
  *
  * The run gets a folder of its own and a name of its own, which the setup
- * takes, and a home of its own in that folder: `HOME` and the config, cache and
- * state folders name it, so a test reads and writes none of the person's own.
+ * takes, and a home of its own in that folder: `HOME`, `USERPROFILE` on
+ * Windows, and the config, cache and state folders name it, so a test reads
+ * and writes none of the person's own.
  */
 
 /** Vitest's own entry, run by this Node. */
@@ -55,6 +56,11 @@ const child = spawn(process.execPath, [VITEST, 'run', ...process.argv.slice(2)],
     TEMP: folder,
     TMP: folder,
     HOME: home,
+    /*
+     * Windows reads its home from `USERPROFILE`: `os.homedir()` takes it
+     * before it asks the system, and needs no `HOMEDRIVE` or `HOMEPATH`.
+     */
+    ...(POSIX ? {} : { USERPROFILE: home }),
     XDG_CONFIG_HOME: join(folder, 'config'),
     XDG_CACHE_HOME: join(folder, 'cache'),
     XDG_STATE_HOME: join(folder, 'state'),
