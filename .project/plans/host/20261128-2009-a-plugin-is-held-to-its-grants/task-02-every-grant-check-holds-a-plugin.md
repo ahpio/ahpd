@@ -1,6 +1,6 @@
 ---
 title: Every grant check holds a plugin
-status: todo
+status: done
 depends: [task-01-a-plugin-connection-is-checked.md]
 layer: "sdk"
 refs:
@@ -54,3 +54,11 @@ A test lists every read of `options.users` in the sdk, so a new check that trust
 - The sdk suite and the computer suite pass, one at a time through the test queue.
 
 ## Resume
+
+Built on 2026-11-28. `heldToGrants` in `gate.ts` replaces `unchecked`, and every grant check that trusted a plugin on a host with no users directory asks it. It takes the connection type of `unchecked`, so a `ToolCaller` fits it too.
+
+A `ToolCaller` from the server's `/mcp` door is root or a signed-in person, never a plugin. `Host.sessionlessTools` takes any caller, so `callerMay` asks `heldToGrants` too, and a case holds it.
+
+The Allow All refusal and its let-through are one case, so the case fails with its change reverted. The census counts each read, so a copied line is a new read. Every new case fails with its own change reverted.
+
+Found, not changed: `mayUseAgent` asks nothing on a host with no users directory. A plugin there uses a host agent without `session:write`, which it needs on a host with users. The census tags these reads `grant`.

@@ -1,0 +1,110 @@
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { gitSync } from '../../../tools/git.ts';
+
+/*
+ * Every place the SDK reads whether the host has a users directory.
+ *
+ * A host with no directory trusts whoever reaches it, except a plugin's own
+ * connection, which is held to its entry's grants. A grant check that reads
+ * `options.users` itself trusts a plugin there; each one asks `heldToGrants`
+ * (host/gate.ts) instead. This census is what catches the next one: a new
+ * read, or a changed one, fails here until it is classified.
+ *
+ *   grant    - decides whether a caller may do something. Goes through
+ *              heldToGrants, or through seesConfig, seesAccount or
+ *              mayUseAgent, which take the same `directory` flag, or asks
+ *              about an owner rather than a connection.
+ *   identity - who somebody is, who owns or holds what, how to sign in, or
+ *              wiring the directory up; no grant is decided.
+ *
+ * Keyed by file and the line's text, so moving a line keeps its entry and
+ * editing one asks for it to be looked at again. One entry per read: two
+ * reads with the same text in one file are two entries, so a copy of a line
+ * is a new read too.
+ */
+type Kind = 'grant' | 'identity';
+const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: string])[] = [
+  ['access/personrules.ts', 'const folder = options.users === undefined ? undefined : options.personPermissionsDir;', 'identity', "where a person's own approval settings are kept"],
+  ['host.ts', 'const directory = options.users !== undefined;', 'grant', 'fed to seesConfig, which asks heldToGrants'],
+  ['host.ts', '? options.users?.watch?.(() => {', 'identity', 'watches the directory file for sign-in changes'],
+  ['host/actions.ts', 'if (heldToGrants(connection, options.users !== undefined)) {', 'grant', 'the action gate, through heldToGrants'],
+  ['host/actions.ts', 'const pusher = options.users !== undefined && connection.root !== true && action.replace !== true ? connection.principal?.id : undefined;', 'identity', 'whose approval keys a pushed config carries'],
+  ['host/admission.ts', 'if (!heldToGrants(connection, ctx.options.users !== undefined)) return;', 'grant', 'the command gate, through heldToGrants'],
+  ['host/admission.ts', 'const signIn = (): Record<string, unknown> => (ctx.options.users === undefined ? {} : { resources: [ctx.options.users.resource] });', 'identity', 'where to sign in'],
+  ['host/auth.ts', "const authenticationResource = (): string => String(options.users?.resource.resource ?? '');", 'identity', 'the sign-in resource'],
+  ['host/auth.ts', 'if (options.users === undefined) return list;', 'identity', 'which auth resources to advertise'],
+  ['host/auth.ts', 'if (options.users !== undefined && resource === authenticationResource()) return undefined;', 'identity', 'the sign-in resource is not an agent credential'],
+  ['host/auth.ts', 'if (options.users !== undefined) out.add(authenticationResource());', 'identity', 'advertises the sign-in resource'],
+  ['host/automations.ts', "if (options.users !== undefined && computerSource(config.computer) !== undefined && owner?.startsWith('user:') === true) {", 'grant', "an automation's `user:` owner and its computer:write, not a connection"],
+  ['host/automations.ts', "if (options.users !== undefined && owner?.startsWith('user:') === true) {", 'grant', "the `user:` owner a plugin's session is for and its session:create; the plugin is asked through its starts"],
+  ['host/automations.ts', "if (options.users !== undefined && owner?.startsWith('user:') === true) {", 'grant', "the `user:` owner a plugin's chat is for and its chat:create; the plugin is asked through its starts"],
+  ['host/automations.ts', 'if (owner === undefined && options.users !== undefined) return [];', 'identity', "which connections an owner's work may be asked of"],
+  ['host/chatactions.ts', 'const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)', 'grant', 'keeping a decision, through heldToGrants'],
+  ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {", 'grant', 'Allow All, through heldToGrants'],
+  ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) break;', 'identity', "where a person's rules are kept"],
+  ['host/chatactions.ts', 'const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)', 'grant', "writing the host's rules, through heldToGrants"],
+  ['host/defaultagent.ts', 'mayUseAgentFor(acting, ownershipOf(ctx.options.agentOwners?.(), provider), { hasDirectory: ctx.options.users !== undefined });', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/handshake.ts', 'if (options.users !== undefined && connection.root !== true && connection.principal !== undefined', 'identity', 'who holds a client id on resume'],
+  ['host/handshake.ts', 'if (options.users !== undefined && connection.principal !== undefined && holder === undefined && ownId(clientId)) {', 'identity', 'who holds a client id on resume'],
+  ['host/handshake.ts', 'const signedOut = target === undefined && options.users !== undefined && resource === authenticationResource()', 'identity', 'sign-out'],
+  ['host/handshake.ts', 'if (target === undefined && connection.root === true && options.users !== undefined && resource === authenticationResource()) return {};', 'identity', 'sign-in on the root'],
+  ['host/handshake.ts', 'if (target === undefined && options.users !== undefined && resource === authenticationResource()) {', 'identity', 'sign-in'],
+  ['host/handshake.ts', 'const held = await options.users.verify(token);', 'identity', 'sign-in'],
+  ['host/handshake.ts', 'resources: [options.users.resource],', 'identity', 'where to sign in, for a token the directory does not know'],
+  ['host/handshake.ts', 'resources: [options.users.resource],', 'identity', 'where to sign in, for a local token where the issuer is required'],
+  ['host/lifecycle.ts', 'if (!heldToGrants(sender, options.users !== undefined)) return true;', 'grant', 'a transcript excerpt, through heldToGrants'],
+  ['host/lifecycle.ts', 'const checked = { hasDirectory: ctx.options.users !== undefined };', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/owners.ts', 'if (options.users === undefined) return undefined;', 'identity', 'a session records no owner with no directory'],
+  ['host/owners.ts', 'const nobody = answer === undefined && principal === undefined && options.users !== undefined;', 'identity', 'an owner nobody signed in as'],
+  ['host/relay.ts', 'if (ctx.options.users === undefined || one.root === true) return true;', 'identity', 'claimsId: who answers for a client id'],
+  ['host/root.ts', '(options.users !== undefined && connection !== undefined && connection.root !== true ? connection.principal?.id : undefined);', 'identity', 'the person a connection is'],
+  ['host/root.ts', 'const directory = options.users !== undefined;', 'grant', 'fed to seesConfig and seesAccount, which ask heldToGrants'],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for the default agent; with no directory every agent is the host's"],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for a new session; with no directory every agent is the host's"],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for a chat with its own agent; with no directory every agent is the host's"],
+  ['host/sessionmethods.ts', 'if (heldToGrants(connection, options.users !== undefined) && computerSource(placed.computer) !== undefined', 'grant', 'placing a session on a computer, through heldToGrants'],
+  ['host/spawn.ts', 'const personRules = options.users === undefined || options.personPermissionsDir === undefined ? undefined : filePersonRules(options.personPermissionsDir);', 'identity', "where a person's rules are kept"],
+  ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "writesHostRules: a session's owner, which a host with no directory does not record"],
+  ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "approvesFor: a turn's sender against the session's owner, which a host with no directory does not record"],
+  ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "startTrusts: a start's sender against the session's owner, which a host with no directory does not record"],
+  ['host/spawn.ts', 'people: options.users !== undefined,', 'identity', 'whether the host has people'],
+  ['host/tooling.ts', 'if (options.users === undefined) return undefined;', 'identity', "the person a chat's turn acts for"],
+  ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/tooling.ts', 'if (!heldToGrants(caller, options.users !== undefined)) return true;', 'grant', 'callerMay, a sessionless tool call, through heldToGrants'],
+];
+
+const SRC = join(import.meta.dirname, '..', 'src');
+
+/** Every line under packages/sdk/src that reads `options.users`, as `file relative to src`, NUL, `trimmed text`. */
+const reads = (): string[] => gitSync(['grep', '-n', '-E', String.raw`options\.users\b`, '--', '.'], { cwd: SRC })
+  .split('\n')
+  .filter((one) => one !== '')
+  .map((one) => {
+    const [file, , ...text] = one.split(':');
+    return `${file ?? ''}\u0000${text.join(':').trim()}`;
+  });
+
+/** The keys of `from` that `less` does not account for, one for each time a key is left over. */
+const leftOver = (from: readonly string[], less: readonly string[]): string[] => {
+  const counts = new Map<string, number>();
+  for (const one of less) counts.set(one, (counts.get(one) ?? 0) + 1);
+  return from.filter((one) => {
+    const left = counts.get(one) ?? 0;
+    counts.set(one, left - 1);
+    return left <= 0;
+  }).map((one) => one.replace('\u0000', ': '));
+};
+
+const allowed = (): string[] => ALLOWED.map(([file, line]) => `${file}\u0000${line}`);
+
+it('every read of options.users in the SDK is classified as a grant check or an identity read', () => {
+  // A new read of whether the host has a users directory: if it decides what a caller may do, ask
+  // heldToGrants(connection, directory) instead, so a plugin's connection is held to its grants;
+  // then add the line here, tagged with its kind and why.
+  expect(leftOver(reads(), allowed())).toEqual([]);
+});
+
+it('every allowlist entry still names a read, so the list shrinks as reads go', () => {
+  expect(leftOver(allowed(), reads())).toEqual([]);
+});

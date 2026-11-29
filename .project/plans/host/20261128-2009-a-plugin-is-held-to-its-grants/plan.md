@@ -46,7 +46,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a-plugin-connection-is-checked](task-01-a-plugin-connection-is-checked.md) | done | - |
-| [02 - every-grant-check-holds-a-plugin](task-02-every-grant-check-holds-a-plugin.md) | todo | 01 |
+| [02 - every-grant-check-holds-a-plugin](task-02-every-grant-check-holds-a-plugin.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -54,8 +54,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** task 01, on 2026-11-28, merged as #505. [implemented.md](implemented.md) holds the checks.
-- **Next action:** [task-02-every-grant-check-holds-a-plugin.md](task-02-every-grant-check-holds-a-plugin.md), on its own branch and PR.
+- **Done so far:** task 01, on 2026-11-28, merged as #505. [implemented.md](implemented.md) holds the checks. Task 02, on 2026-11-28, built on its branch `host/20261128-2009-every-grant-check-holds-a-plugin`.
+- **Next action:** the PR of task 02, after review.
 - **Open questions:** none.
 - **Watch out for:** a plugin's session requests go through `starts.can`, which already asks the same principal; do not add a second check there.
 

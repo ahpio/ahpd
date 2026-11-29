@@ -1,7 +1,7 @@
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerSource } from '../machines/computers.js';
 import { isRootChannel, methodIn, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
-import { NEEDS, UNGATED, channelRead, ownAgentExcused, ownIn, refusalReason, unchecked } from './gate.js';
+import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, refusalReason } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
@@ -362,7 +362,7 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
    * returns, so a caller that awaits a `void` has still had its answer.
    */
   const admit = (method: string, params: Record<string, unknown>): void | Promise<void> => {
-    if (unchecked(ctx.options.users, connection)) return;
+    if (!heldToGrants(connection, ctx.options.users !== undefined)) return;
     spelled(params, 'channel');
     const needed = capabilityFor(method, params);
     if (needed === undefined || needed.length === 0) return;
