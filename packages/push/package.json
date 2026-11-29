@@ -75,7 +75,7 @@
       { "src": "./icon.svg", "theme": "light" },
       { "src": "./icon-dark.svg", "theme": "dark" }
     ],
-    "needs": ["session:list"],
+    "grants": ["session:list"],
     "contracts": {
       "channels": ["x-ahpd-push"],
       "resourceProviders": ["push"],

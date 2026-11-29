@@ -8,8 +8,9 @@
 # An install of a plugin names its sources after a `--`; for each one the fake
 # writes a package.json with an `ahpd` field and an `index.mjs` exporting the
 # unscoped name, which is what npm really leaves and what the install path
-# checks for. An update has no `--` and lands nothing, so a package it did not
-# move stays at the version it had.
+# checks for. With FAKE_NPM_AHPD set to a JSON object, that object is the
+# `ahpd` field instead. An update has no `--` and lands nothing, so a package
+# it did not move stays at the version it had.
 
 [ -n "$FAKE_NPM_LOG" ] && echo "start $*" >> "$FAKE_NPM_LOG"
 [ -n "$FAKE_NPM_SLEEP" ] && sleep "$FAKE_NPM_SLEEP"
@@ -35,7 +36,7 @@ if [ "$1" = install ] && [ "$2" = --prefix ]; then
       ''|.*|/*|*:*) ;;
       *)
         mkdir -p "$3/node_modules/$name"
-        printf '{"name":"%s","version":"%s","type":"module","main":"./index.mjs","ahpd":{"entry":"./index.mjs"}}\n' "$name" "$version" > "$3/node_modules/$name/package.json"
+        printf '{"name":"%s","version":"%s","type":"module","main":"./index.mjs","ahpd":%s}\n' "$name" "$version" "${FAKE_NPM_AHPD:-{\"entry\":\"./index.mjs\"\}}" > "$3/node_modules/$name/package.json"
         printf "export const name = '%s';\nexport const apply = () => {};\n" "${name##*/}" > "$3/node_modules/$name/index.mjs"
         ;;
     esac

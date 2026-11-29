@@ -11,13 +11,13 @@ import type { Grant, Principal } from '../../sdk/src/types/users.js';
 /*
  * What the plugin's manifest asks is what its own connection gets on a host
  * with no users directory. Its session with a bot is `createSession` on
- * `bot-chat`, a host agent, so its `needs` have to reach that start.
+ * `bot-chat`, a host agent, so its `grants` have to reach that start.
  */
 
 const DIR = mkdtempSync(join(tmpdir(), 'ahpd-webhook-needs-'));
 
-it("starts its session with a bot on a host with no users, holding only its manifest's needs", async () => {
-  const needs = manifest.ahpd.needs as Grant[];
+it("starts its session with a bot on a host with no users, holding only its manifest's grants", async () => {
+  const needs = manifest.ahpd.grants as Grant[];
   const principal: Principal = Object.freeze({
     id: 'plugin:webhook', plugin: 'webhook', roles: Object.freeze([]), grants: Object.freeze([...needs]),
     can: (grant: Grant) => holds(new Set(needs), grant),

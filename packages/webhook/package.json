@@ -74,7 +74,7 @@
       { "src": "./icon.svg", "theme": "light" },
       { "src": "./icon-dark.svg", "theme": "dark" }
     ],
-    "needs": ["session:create", "session:write", "session:state", "chat:create", "chat:turns", "chat:send"],
+    "grants": ["session:create", "session:write", "session:state", "chat:create", "chat:turns", "chat:send"],
     "contracts": {
       "routes": ["post /plugins/webhook/:endpoint"],
       "triggerTypes": ["webhook"],

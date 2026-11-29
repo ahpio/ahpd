@@ -553,12 +553,14 @@ export interface Manifest {
   /** `ahpd.contracts`, the names each kind of registration may use. */
   contracts?: PluginContracts;
   /**
-   * `ahpd.needs`, the grants the plugin's own connection needs to do its work.
+   * `ahpd.grants`, the grants the plugin's own connection needs to do its work.
    *
-   * What it gets on a host with no users directory when its entry names no
-   * `grants`. An entry that names them is held to its own list, on any host.
+   * `ahpd plugin install` prints them and writes them into the entry only on a
+   * person's consent. What the plugin gets on a host with no users directory
+   * when its entry names no `grants`. An entry that names them is held to its
+   * own list, on any host.
    */
-  needs?: string[];
+  grants?: Grant[];
   /** `ahpd.icons`, read and encoded as a client draws them. */
   icons?: Icon[];
   /**
@@ -625,7 +627,7 @@ export const readManifest = (packageDir: string, iconLimit: number = ICON_LIMIT)
   }
   if (isLinks(inside?.links)) manifest.links = inside.links.map((one) => ({ title: one.title, url: one.url }));
   if (areContracts(inside?.contracts)) manifest.contracts = inside.contracts;
-  if (Array.isArray(inside?.needs) && inside.needs.every((one) => typeof one === 'string')) manifest.needs = [...inside.needs];
+  if (areGrants(inside?.grants)) manifest.grants = [...inside.grants];
   if (isRecord(inside?.optionsSchema)) manifest.optionsSchema = inside.optionsSchema;
   /*
    * An icon is read here rather than at each subscription, and a file that is
@@ -685,6 +687,7 @@ const standaloneOf = (inside: Record<string, unknown>, path: string, base: strin
   }
   if (isLinks(inside.links)) manifest.links = inside.links.map((one) => ({ title: one.title, url: one.url }));
   if (areContracts(inside.contracts)) manifest.contracts = inside.contracts;
+  if (areGrants(inside.grants)) manifest.grants = [...inside.grants];
   if (isRecord(inside.optionsSchema)) manifest.optionsSchema = inside.optionsSchema;
   if (Array.isArray(inside.icons) && base !== undefined) {
     const iconProblems: string[] = [];
@@ -718,7 +721,12 @@ const readI18n = (manifest: Manifest, folder: unknown, base: string, by: string)
  */
 const inlineManifestOf = (spec: PluginSpec, base: string | undefined, iconLimit: number = ICON_LIMIT): Manifest | undefined => {
   if (typeof spec === 'string' || spec.id === undefined) return undefined;
-  const inside = spec as unknown as Record<string, unknown>;
+  /*
+   * The entry's own `grants` is the list a person consented to, which may hold
+   * a wildcard, and not a manifest asking for one: it is read by the loader as
+   * the entry's, and left out of the manifest read from the same object.
+   */
+  const { grants: _held, ...inside } = spec as unknown as Record<string, unknown>;
   const at = `the entry for ${sourceOf(spec)}`;
   return standaloneOf(inside, at, base, iconLimit);
 };
@@ -754,6 +762,10 @@ const isLinks = (value: unknown): value is PluginLink[] =>
 const areContracts = (value: unknown): value is PluginContracts =>
   isRecord(value) && Object.values(value).every((one) => Array.isArray(one) && one.every((name) => typeof name === 'string'));
 
+/** Whether a value is a list of grants, the shape a manifest's `grants` is. */
+const areGrants = (value: unknown): value is Grant[] =>
+  Array.isArray(value) && value.every((one) => typeof one === 'string' && grantProblem(one) === undefined);
+
 /**
  * Why one manifest field is not the shape a client draws, or `undefined`.
  *
@@ -770,6 +782,18 @@ const checkField = (field: string, value: unknown, named: string): string | unde
   }
   if (field === 'links' && !isLinks(value)) return `${named} is not a list of links, each with a title and a url.`;
   if (field === 'contracts' && !areContracts(value)) return `${named} is not an object of lists of names.`;
+  if (field === 'grants' && !Array.isArray(value)) return `${named} is not a list of grants, each written <subject>:<operation>.`;
+  if (field === 'grants' && Array.isArray(value)) {
+    const wrong = value.find((one) => typeof one !== 'string' || grantProblem(one) !== undefined);
+    if (wrong !== undefined) {
+      // The reader's own reason, so a word the table lacks is refused by
+      // naming the operations the subject does have rather than a shape rule.
+      const why = typeof wrong === 'string' ? grantProblem(wrong) : undefined;
+      return why === undefined
+        ? `${named} is not a list of grants, each written <subject>:<operation>.`
+        : `${named} ${why}.`;
+    }
+  }
   if (field === 'i18n' && typeof value !== 'string') return `${named} is not a string naming a folder in the package.`;
   if (field === 'icons') {
     // The shape is the SDK's to say, so the two sources a manifest comes from
@@ -794,11 +818,37 @@ const checkField = (field: string, value: unknown, named: string): string | unde
  * form from them and a value of the wrong kind would be drawn as nothing.
  */
 const checkFields = (inside: Record<string, unknown>, named: (field: string) => string): string | undefined => {
-  for (const field of ['description', 'categories', 'links', 'contracts', 'icons', 'i18n']) {
+  for (const field of ['description', 'categories', 'links', 'contracts', 'grants', 'icons', 'i18n']) {
     const wrong = checkField(field, inside[field], named(field));
     if (wrong !== undefined) return wrong;
   }
   return undefined;
+};
+
+/**
+ * The grants a package's `ahpd` field asks for its own connection, or why they
+ * are not a list.
+ *
+ * Absent when the field is absent, which is every plugin written before the
+ * field existed. Shared with `plugin install`, which reads the same file before
+ * the loader ever sees it: one reader means the list install prints and writes
+ * is the list the loader holds the plugin to, and a list the loader would
+ * refuse is refused before npm's install is kept.
+ */
+export const manifestGrants = (
+  manifest: Record<string, unknown>,
+  path: string,
+): { grants?: string[] } | { problem: string } => {
+  const ahpd = manifest.ahpd;
+  const inside = typeof ahpd === 'object' && ahpd !== null && !Array.isArray(ahpd) ? ahpd as Record<string, unknown> : undefined;
+  const lists: { grants?: string[] } = {};
+  for (const key of ['grants'] as const) {
+    if (inside === undefined || !Object.hasOwn(inside, key)) continue;
+    const wrong = checkField(key, inside[key], `${path} has an ahpd.${key} that`);
+    if (wrong !== undefined) return { problem: wrong };
+    lists[key] = [...(inside[key] as string[])];
+  }
+  return lists;
 };
 
 /**
@@ -1555,8 +1605,8 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
    * what the plugin's manifest says it needs: that host has one person, who
    * installed the plugin, and the plugin is still held to a list.
    */
-  const asked = listed === undefined && options.users !== true ? manifest?.needs : undefined;
-  const from = asked === undefined ? `plugins.${name}.grants` : 'ahpd.needs';
+  const asked = listed === undefined && options.users !== true ? manifest?.grants : undefined;
+  const from = asked === undefined ? `plugins.${name}.grants` : 'ahpd.grants';
   const grants: Grant[] = [];
   for (const one of Array.isArray(listed) ? listed : asked ?? []) {
     const why = grantProblem(one);

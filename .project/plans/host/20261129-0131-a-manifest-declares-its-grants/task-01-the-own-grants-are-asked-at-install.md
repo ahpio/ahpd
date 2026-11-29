@@ -1,6 +1,6 @@
 ---
 title: The own grants are asked at install
-status: todo
+status: done
 depends: []
 layer: "server"
 refs:
@@ -52,3 +52,13 @@ An entry with no `grants`, on a host with no users, still gets the manifest's li
 - The server suite passes through the test queue.
 
 ## Resume
+
+Built on 2026-11-29. The manifest field `needs` is `grants` in the reader, the runtime rule, push, webhook and the plugin-connect fixture. `ahpd plugin install` prints `<name> asks for <grants>`, and writes the list into the entry only with `--grant` or a yes at a terminal. The JSON answer carries `grants` with `asked`, `consented` and `granted`, as in git://33683afcd.
+
+The install reads the list with `manifestGrants`, the reader the loader uses. A list that is not grants is refused at load, and the install uninstalls the package. The runtime rule still drops one bad grant of an entry with a line.
+
+An entry that carries its own manifest has an `id`, and its `grants` is the entry's list. `inlineManifestOf` leaves `grants` out of the manifest it reads from the entry, so an entry may keep a wildcard.
+
+Files the task did not name: `holds` is exported from `@ahpd/sdk` for the install. `grant` is in the served fields too, as in git://33683afcd. `server-http.test.ts` pins the new JSON answer. `server-cli-verbs.test.ts` has a `--json` case. The fake npm takes `FAKE_NPM_AHPD`, so the two cases land a manifest that asks for grants. `webhook-needs.test.ts` reads `ahpd.grants`.
+
+Two new cases pass on the old code, because the old code writes nothing: a no at a terminal, and an entry that holds `probe:*`. Every other new case fails on the old code.

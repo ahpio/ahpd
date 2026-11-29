@@ -1244,7 +1244,7 @@ host.on('listening', async () => {
 });
 ```
 
-The connection is served as the principal `plugin:<name>`, and it may do what its configuration entry's `grants` say and nothing else. On a host with no users directory, an entry that names no `grants` gets what the manifest's `needs` asks, so declare there the grants your connection needs. An entry that names `grants` is held to its own list on any host.
+The connection is served as the principal `plugin:<name>`, and it may do what its configuration entry's `grants` say and nothing else. Declare the grants your connection needs in the manifest's `grants`. `ahpd plugin install` prints them and writes them into the entry only with `--grant` or a yes at a terminal. On a host with no users directory, an entry that names no `grants` gets the manifest's list. An entry that names `grants` is held to its own list on any host.
 On a host with no user directory nothing is gated, as for any other connection.
 A session of an agent your plugin registered is your plugin's own, so its `session:` and `chat:` grants are not asked there: the bot plugin reads and writes its talks with no grant. A session of any other agent needs the grant, and so does a machine, a file or a terminal.
 What the host says reaches the plugin through `onMessage`, and what the plugin asks for settles a promise, so the connection is used exactly as a client's socket is.
@@ -1638,7 +1638,7 @@ holds both names.
 | `categories` | The groups a client files the plugin under, such as `agent` or `connector` |
 | `links` | Where a person reads more, each a `{ "title", "url" }` |
 | `contracts` | The names each kind of registration may use. See [the contracts](#the-contracts) |
-| `needs` | The grants the plugin's own connection needs, each `<subject>:<operation>`. On a host with no users directory, an entry with no `grants` gets these. See [A plugin is a client of its own host](#a-plugin-is-a-client-of-its-own-host) |
+| `grants` | The grants the plugin's own connection needs, each `<subject>:<operation>`. `ahpd plugin install` prints them and writes them into the entry only with `--grant` or a yes at a terminal, and never asks on a pipe, with `--json` or served. On a host with no users directory, an entry with no `grants` gets these. This is not the root's `ahpd.grants`, which is the catalogue of grants a role editor draws. See [A plugin is a client of its own host](#a-plugin-is-a-client-of-its-own-host) |
 | `icons` | What a client draws beside the plugin's name and each adapter's title. See [icons](#icons) |
 | `optionsSchema` | A JSON Schema for the options `apply` receives: its `properties` are the option keys, and its `required` list is what the configuration must set before the plugin is `ready`. The daemon reads it with no import, so a plugin switched off is still listed with the form a client draws and its values are still checked. See [Declaring the options](#declaring-the-options) |
 | `peerDependencies["@ahpd/sdk"]` | The compatibility range, checked against the `@ahpd/sdk` the daemon ships **before** the module is imported. It states the oldest sdk the plugin needs. A first-party plugin names the sdk of its release up to the next minor, such as `>=0.15.0-rc.4 <0.16.0-0` |
