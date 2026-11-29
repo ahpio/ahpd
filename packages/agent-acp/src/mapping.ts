@@ -48,6 +48,25 @@ const textOf = (content: ContentBlock): string | undefined =>
 const written = (value: unknown): string | undefined =>
   (value === undefined ? undefined : JSON.stringify(value));
 
+/** The most characters a call's name is drawn with, its ellipsis included. */
+const GLOSS_LENGTH = 80;
+
+/**
+ * The name a call is drawn by, from the title ACP gave it: the first line that
+ * is not empty, trimmed, and cut short with an ellipsis past `GLOSS_LENGTH`.
+ *
+ * A title may be a whole shell script, as Codex's `exec_command` sends one, and
+ * the name is drawn as the call's row, its running line and its done line. The
+ * cut counts characters rather than UTF-16 units, so it never leaves half of a
+ * surrogate pair. The input the agent gave the call is not cut, so the whole
+ * command is still there for a client that opens the call.
+ */
+export const glossOf = (title: string): string => {
+  const line = title.split(/\r?\n/).map((one) => one.trim()).find((one) => one !== '') ?? '';
+  const chars = Array.from(line);
+  return chars.length <= GLOSS_LENGTH ? line : `${chars.slice(0, GLOSS_LENGTH - 1).join('')}…`;
+};
+
 /**
  * The tool call part this turn holds for a call, found by the call's own id.
  *
@@ -142,10 +161,11 @@ const callOf = (turn: AcpTurn, update: ToolCall | ToolCallUpdate): AcpCall => {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeMapSessionEvents.ts#L626-L638
    */
   const tool = turn.clientToolOf?.(named, title);
+  const displayName = glossOf(title);
   const call: AcpCall = {
     toolCallId: update.toolCallId,
     toolName: tool?.name ?? name,
-    displayName: title,
+    displayName,
     readied: false,
     asked: false,
     ...(tool === undefined ? {} : { contributor: tool.owner }),
@@ -157,7 +177,7 @@ const callOf = (turn: AcpTurn, update: ToolCall | ToolCallUpdate): AcpCall => {
     toolCall: {
       toolCallId: update.toolCallId,
       toolName: call.toolName,
-      displayName: title,
+      displayName,
       status: 'streaming',
       ...contributorOf(call),
       ...(toolKind === undefined ? {} : { _meta: { toolKind } }),

@@ -34,7 +34,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-name-is-the-first-line](task-01-the-name-is-the-first-line.md) | todo | - |
+| [01 - the-name-is-the-first-line](task-01-the-name-is-the-first-line.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -42,8 +42,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-name-is-the-first-line.md](task-01-the-name-is-the-first-line.md).
+- **Done so far:** task 01; see [implemented.md](implemented.md).
+- **Next action:** review the branch.
 - **Open questions:** none.
 - **Watch out for:** snapshots in the AHP test cases may hold the old long names; update only the ones agent-acp makes.
 
