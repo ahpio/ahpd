@@ -138,8 +138,10 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
    *
    * A token that arrives for a server wakes every call holding on it, and each
    * one answers the pass-through with the token so its request goes again.
+   * A hold that is ended instead wakes with nothing, and its request is
+   * answered the 401 it was refused with.
    */
-  holdWaiters: Map<string, Set<(token: string) => void>>;
+  holdWaiters: Map<string, Set<(token: string | undefined) => void>>;
   /** Each server's RFC 9728 metadata, found once on its first refusal, by name. */
   resources: Map<string, Bag>;
   /**

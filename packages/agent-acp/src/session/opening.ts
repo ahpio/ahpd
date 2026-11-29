@@ -174,7 +174,7 @@ const waitForToken = (ctx: SessionContext, name: string, bound: number, signal: 
   if (now !== undefined) return Promise.resolve(now);
   if (signal.aborted) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const waiters = ctx.holdWaiters.get(name) ?? new Set<(token: string) => void>();
+    const waiters = ctx.holdWaiters.get(name) ?? new Set<(token: string | undefined) => void>();
     ctx.holdWaiters.set(name, waiters);
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -187,7 +187,7 @@ const waitForToken = (ctx: SessionContext, name: string, bound: number, signal: 
       signal.removeEventListener('abort', aborted);
       resolve(token);
     };
-    const wake = (token: string): void => { finish(token); };
+    const wake = (token: string | undefined): void => { finish(token); };
     const aborted = (): void => { finish(undefined); };
     waiters.add(wake);
     if (bound > 0) timer = setTimeout(() => { finish(undefined); }, bound);

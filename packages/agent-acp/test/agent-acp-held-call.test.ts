@@ -248,3 +248,19 @@ it('ends the hold at the call\'s bound and answers the 401', async () => {
   expect(held('chat/toolCallAuthResolved')).toBeUndefined();
   expect(held('chat/toolCallComplete')).toMatchObject({ result: { success: false } });
 });
+
+it('ends a hold when the turn is stopped, and answers the 401', async () => {
+  const { session, actions, held } = await talking('stopped');
+
+  session.sendMessage('t1', 'zzcall');
+  await until(() => held('chat/toolCallAuthRequired') !== undefined);
+  expect(session.status()).toBe(Status.InputNeeded);
+
+  // Nobody will sign in for a turn that has stopped, so the call stops waiting
+  // now rather than at the call's ten-minute bound.
+  await session.abort();
+  await until(() => session.status() !== Status.InputNeeded);
+  await until(() => said(actions, 'mcpcall=401'));
+
+  expect(held('chat/toolCallAuthResolved')).toBeUndefined();
+});
