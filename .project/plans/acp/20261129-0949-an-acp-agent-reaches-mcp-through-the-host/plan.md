@@ -56,6 +56,7 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 | `protectedResource` and the customization builder move to the sdk, and agent-claude uses them | git://46fa719e9, git://0dd84de8d | 02 |
 | On a 401 the pass-through holds the request, marks the waiting tool call `auth-required`, and sends it again with the new token | Softov, 2026-11-29: "Hold the call in P20's pass-through" | 05 |
 | Task 05 is built only if task 01 finds a sure match between the tool call and the held request | (defaulted: a wrong match marks the wrong call) | 01, 05 |
+| The host cannot be sure which ACP tool call a held pass-through request is waiting on. Codex puts its ACP `toolCallId` in the MCP request's `params._meta.callId`, an exact pair; Qwen sends no such field, so two calls to one tool cannot be told apart | task 01: ACP 1.8.0 `ToolCall` and `ToolCallUpdate`, plus a turn from `codex-acp` 1.13.1 and one from `qwen --acp` 0.25.3 against a stub MCP server; both made two calls one after the other, not at once | 01, 05 |
 
 ## Proposed architecture
 
@@ -69,11 +70,11 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-held-request-is-matched-to-its-call](task-01-a-held-request-is-matched-to-its-call.md) | todo | - |
+| [01 - a-held-request-is-matched-to-its-call](task-01-a-held-request-is-matched-to-its-call.md) | implemented | - |
 | [02 - the-mcp-server-pieces-live-in-the-sdk](task-02-the-mcp-server-pieces-live-in-the-sdk.md) | todo | - |
 | [03 - the-tools-listener-has-a-pass-through](task-03-the-tools-listener-has-a-pass-through.md) | todo | 02 |
 | [04 - an-acp-agent-uses-the-pass-through](task-04-an-acp-agent-uses-the-pass-through.md) | todo | 03 |
-| [05 - a-refused-call-waits-on-its-sign-in](task-05-a-refused-call-waits-on-its-sign-in.md) | todo | 01, 04 |
+| [05 - a-refused-call-waits-on-its-sign-in](task-05-a-refused-call-waits-on-its-sign-in.md) | dropped | 01, 04 |
 
 ## Risks and tradeoffs
 

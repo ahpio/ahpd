@@ -1,6 +1,6 @@
 ---
 title: A refused call waits on its sign-in
-status: todo
+status: dropped
 depends: [task-01-a-held-request-is-matched-to-its-call.md, task-04-an-acp-agent-uses-the-pass-through.md]
 layer: "sdk, agent-acp"
 refs:
@@ -36,3 +36,5 @@ After a sign-in, the request goes again with the new token, and the call goes on
 - The sdk and agent-acp suites pass through the test queue.
 
 ## Resume
+
+Dropped. Task 01 answered not sure: an ACP `tool_call` update carries no MCP server name and no MCP request id, so a request held by the pass-through cannot be matched to the call waiting on it. Marking the wrong call `auth-required` would tell somebody to sign in for a call that is not the one refused. See `task-01-a-held-request-is-matched-to-its-call.md`.
