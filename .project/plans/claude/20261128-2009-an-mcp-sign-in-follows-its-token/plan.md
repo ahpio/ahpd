@@ -39,6 +39,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | A server with no authorization server is left as the CLI reports it | (defaulted: there is nothing to sign in with) | 04 |
 | A nested session hands a targeted token inside whether its server waits or not | (defaulted: task 02 does the same for a session on this host) | 05 |
 | A nested session sends the token's `expiresIn` inside, and the host inside runs the token out on its own clock | (defaulted: AHP 1.1.0 has no message that expires a token, and ahpd has no `x-ahpd` method for it) | 05 |
+| The nested `expired` answers true when the server inside reads `expired`, and false when the host inside sends `auth/required` | The review of 2026-11-29, steps 9 to 11 of task 05 | 05 |
+| The nested `expired` waits for that answer for the inner request timeout at most, and then answers false | (defaulted: no client loses the signal it has today) | 05 |
 
 ## Tasks
 
@@ -48,7 +50,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | [02 - a-renewal-reaches-a-signed-in-server](task-02-a-renewal-reaches-a-signed-in-server.md) | done | 01 |
 | [03 - an-expired-token-shows-on-the-server](task-03-an-expired-token-shows-on-the-server.md) | done | 02 |
 | [04 - a-refused-call-reads-the-status](task-04-a-refused-call-reads-the-status.md) | done | 03 |
-| [05 - a-nested-sign-in-follows-its-token](task-05-a-nested-sign-in-follows-its-token.md) | doing | 03 |
+| [05 - a-nested-sign-in-follows-its-token](task-05-a-nested-sign-in-follows-its-token.md) | done | 03 |
 
 ## Risks and tradeoffs
 
@@ -56,8 +58,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04; task 05 is built and has a regression; see [implemented.md](implemented.md).
-- **Next action:** steps 9 to 11 of [task-05-a-nested-sign-in-follows-its-token.md](task-05-a-nested-sign-in-follows-its-token.md).
+- **Done so far:** tasks 01 to 05; see [implemented.md](implemented.md).
+- **Next action:** the lead's review.
 - **Open questions:** none.
 - **Watch out for:** task 04 drops steps 2 and 3; see its Resume. Task 05 relies on the clock of the host inside; see its Resume.
 
@@ -67,6 +69,6 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 - [x] A renewal reaches a signed-in server.
 - [x] An expired token shows `expired` on its server.
 - [x] A refused call shows `authRequired`; the session needs input only for calls of that server that still run.
-- [ ] A session that runs in a computer renews a signed-in server, and an expired token shows `expired` on its server.
-- [ ] A backend inside that takes no expiry still gets its client an `auth/required`.
+- [x] A session that runs in a computer renews a signed-in server, and an expired token shows `expired` on its server.
+- [x] A backend inside that takes no expiry still gets its client an `auth/required`.
 - [ ] The sdk, agent-claude and computer suites pass, and `check-windows` passes. The suites pass locally; `check-windows` runs in CI.

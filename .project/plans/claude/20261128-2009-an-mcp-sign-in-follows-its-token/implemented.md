@@ -25,15 +25,16 @@ A Claude session that runs in a computer renews a signed-in server and shows an 
 - [`code://packages/sdk/src/host/handshake.ts`](../../../../packages/sdk/src/host/handshake.ts) - a targeted token reaches every chat of its session, and `expireToken` asks the chats before it sends `auth/required`.
 - [`code://packages/sdk/src/types/session.ts`](../../../../packages/sdk/src/types/session.ts) - the optional `Session.expired(resource, server)`, and the optional `expiresIn` of `Session.authenticated`.
 - [`code://packages/sdk/src/sessions/nested.ts`](../../../../packages/sdk/src/sessions/nested.ts) - a nested session's `expired`, and its renewal of a server that has signed in.
+- [`code://packages/sdk/src/sessions/nested.ts`](../../../../packages/sdk/src/sessions/nested.ts) - `expired` waits for the host inside: true when its server reads `expired`, false when it sends `auth/required`.
 - [`code://packages/sdk/src/sessions/nested.ts`](../../../../packages/sdk/src/sessions/nested.ts) - `authenticated` sends a token's `expiresIn` inside, where the host inside runs the token out.
 
 ## Verified
 
 - `packages/agent-claude/test/agent-claude-mcp-sign-in.test.ts` - 4 tests pass: a failed reconnect, a renewal, an expiry, a refused call.
 - `packages/sdk/test/authenticate-target.test.ts` - 10 tests pass, with a renewal case, three expiry cases and the `expiresIn` a chat gets.
-- `packages/sdk/test/nested-proxy.test.ts` - a nested renewal, a nested expiry, and a nested token with no expiry pass.
+- `packages/sdk/test/nested-proxy.test.ts` - a nested renewal, two nested expiries, a nested token with no expiry, and a backend inside with no `expired` pass.
 - The agent-claude suite: 76 files, 755 tests pass.
-- The sdk suite: 298 files, 5468 tests pass and 6 are skipped.
+- The sdk suite: 298 files, 5470 tests pass and 6 are skipped.
 - The computer suite: 44 files, 701 tests pass and 4 are skipped.
 - `pnpm -s typecheck` passes.
 
@@ -49,6 +50,8 @@ A Claude session that runs in a computer renews a signed-in server and shows an 
 - Task 04 - AHP 1.1.0 `McpServerAuthRequiredState` asks for `InputNeeded` only for a server that backs a running tool call.
 - Task 04 - the host raises that as `toolAuthentication` from the chat state, and the refused call is already complete, so no new entry is right.
 - Task 04 - the release note is left to the lead.
-- Task 05 - the nested `expired` answers true for a token sent inside with an expiry, and does not wait for the state inside.
-- Task 05 - an inner backend that takes no expiry leaves the client out here with no `auth/required`, because the nested session carries no `auth/required` out.
+- Task 05 - `8d25e23e0` answered true for every token sent inside with an expiry, and steps 9 to 11 fixed that.
+- Task 05 - before the fix, a backend inside with no `expired` left its client with no signal.
+- Task 05 - the nested `expired` waits for the inner request timeout at most, and then answers false.
+- Task 05 - the nested test fixture now publishes its server with `session/customizationsChanged`, as a Claude session does.
 - `docs/sdk/AUTHENTICATION.md` - the targeted-token paragraph no longer says a token for a server that does not wait is `-32602`, which the code did not do.
