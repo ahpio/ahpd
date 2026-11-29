@@ -18,6 +18,8 @@ On 2026-11-21, CI's `windows (2/4)` on #429, run 44943713018, timed out two case
 
 #420 gave these cases `IMPORT_CASE_MS`, 20 s, for the vite transform of a plugin's source. #429 does not change plugin loading.
 
+On 2026-11-29, `windows (2/4)` on #528, check run 141346381360 at `f0ef650c7`, timed out `loads computer with the options schema in its package.json` at 20000 ms. #528 changes only the test launcher's environment.
+
 ## Cause
 
 Unknown. The first import of a plugin's source pays for its transform; on this runner it took more than 20 s.
