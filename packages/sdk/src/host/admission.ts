@@ -1,7 +1,7 @@
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerSource } from '../machines/computers.js';
 import { isRootChannel, methodIn, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
-import { NEEDS, UNGATED, channelRead, ownAgentExcused, ownIn, refusalReason } from './gate.js';
+import { NEEDS, UNGATED, channelRead, ownAgentExcused, ownIn, refusalReason, unchecked } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
@@ -362,15 +362,16 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
    * returns, so a caller that awaits a `void` has still had its answer.
    */
   const admit = (method: string, params: Record<string, unknown>): void | Promise<void> => {
-    if (ctx.options.users === undefined || connection.root === true) return;
+    if (unchecked(ctx.options.users, connection)) return;
     spelled(params, 'channel');
     const needed = capabilityFor(method, params);
     if (needed === undefined || needed.length === 0) return;
     const who = connection.principal;
+    // Where to sign in. A host with no users directory has nowhere, and only a
+    // plugin's own connection, which always has a principal, is checked there.
+    const signIn = (): Record<string, unknown> => (ctx.options.users === undefined ? {} : { resources: [ctx.options.users.resource] });
     if (who === undefined) {
-      throw new RpcError(-32007, `Sign in to use this host`, {
-        resources: [ctx.options.users.resource],
-      });
+      throw new RpcError(-32007, `Sign in to use this host`, signIn());
     }
     /*
      * Removed since they signed in, which is a sign-in again and not
@@ -379,9 +380,7 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
      * command.
      */
     if (who.standing !== undefined && !who.standing()) {
-      throw new RpcError(-32007, `Sign in to use this host`, {
-        resources: [ctx.options.users.resource],
-      });
+      throw new RpcError(-32007, `Sign in to use this host`, signIn());
     }
     /*
      * A plugin's own connection is excused a session or chat grant on a

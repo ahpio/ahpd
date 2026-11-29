@@ -13,7 +13,9 @@ What the connection token, a person's own token, `authenticate` and the deployme
 ## Three shapes
 
 1. **One person, the deployment token only.** No `users` key, no directory.
-   This is the default and it is unchanged.
+   This is the default and it is unchanged. A plugin's own connection is still
+   held to a list: the `grants` its entry names, or else the `needs` its
+   manifest declares.
 2. **Several people.** A deployment token for the door, when the port is not
    loopback, and a token per person. A person's own token names them at the
    door, and a person whose record requires the issuer signs in with

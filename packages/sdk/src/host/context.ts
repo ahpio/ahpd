@@ -518,6 +518,12 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    */
   resumedTurns: Map<string, { duration: number; since: number; usage?: Record<string, unknown> }>;
   /**
+   * The turn each chat's backend opened itself and still runs, by the chat's
+   * URI: work the agent started with no client's start, which a client's start
+   * ends first so it stays in the chat's history.
+   */
+  ownTurns: Map<string, string>;
+  /**
    * The turns stopped on each chat whose state this host holds, by the chat's
    * URI: a turn's send asks it before each step of its preparation and before
    * its prompt goes out, as the reference host keeps each chat's cancelled turns.

@@ -1,6 +1,6 @@
 ---
 title: A stop ends after its grace
-status: todo
+status: done
 depends: []
 layer: "agent-acp"
 refs:
@@ -37,4 +37,6 @@ A stopped turn ends as cancelled when the server answers, or when `stopGraceMs` 
 - The agent-acp suite passes.
 
 ## Resume
+
+Built on 2026-11-28. The grace runs inside the prompt's look in `quiet.ts`, so one timer watches both the silence and the stop.
 

@@ -347,6 +347,8 @@ export function acpSession(
         // Fire and forget: the prompt's own resolution is what ends the turn.
         void connection.cancel(ctx.acpSessionId).catch(() => {});
       }
+      // A turn of the agent's own has no prompt to answer the stop, so it ends here.
+      ctx.endOwnTurn('cancelled');
     },
 
     /*

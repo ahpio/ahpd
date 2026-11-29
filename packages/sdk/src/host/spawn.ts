@@ -1687,6 +1687,8 @@ export function createSpawn(ctx: HostContext): Spawn {
           const held = ctx.stateOf(chatUri);
           const turns = Array.isArray(held?.turns) ? held.turns as Bag[] : [];
           if (String((held?.activeTurn as Bag | undefined)?.id ?? '') === turn || turns.some((one) => String(one.id ?? '') === turn)) return;
+          // The backend's own, which a client's start ends first.
+          ctx.ownTurns.set(chatUri, turn);
         }
         // A client's decision on a call is said once, as the client's.
         if (channel === 'chat' && decidedAlready(chatUri, action)) return;

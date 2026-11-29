@@ -9,7 +9,7 @@ refs:
   - git://877b89012 - the last commit that holds the brief `a-test-run-cleans-up-what-it-starts.md`
   - "[code://tools/test-tmpdir.ts](../../../../tools/test-tmpdir.ts) - the run's own folder and environment, removed at the end"
   - "[code://vitest.config.ts#L25](../../../../vitest.config.ts#L25) - `globalSetup`"
-  - "[code://.project/problems/a-git-fetch-case-leaves-its-machine-in-docker.md](../../../../.project/problems/a-git-fetch-case-leaves-its-machine-in-docker.md) - the leftovers this plan ends"
+  - git://4b59c5d4f - the last commit that holds the problem `a-git-fetch-case-leaves-its-machine-in-docker.md`, the leftovers this plan ends
   - "[code://packages/computer/src/environments.ts#L255-L260](../../../../packages/computer/src/environments.ts#L255-L260) - the labels ahpd puts on Docker objects"
 ---
 
@@ -31,6 +31,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | Every container and volume a test makes carries the label `ahpd.test-run=<id>` | Softov, 2026-11-28 | 01 |
 | At the end, the run stops its processes and removes its labelled containers and volumes | Softov, 2026-11-28 | 02 |
 | Linux, macOS and Windows | Softov, 2026-11-28, chose "Linux, macOS and Windows" | 02 |
+| On Windows, the run stops the runner's own process tree with `taskkill /T /F` and reads no other process's environment | Softov, 2026-11-28, chose "Tree kill only" | 02 |
 | A run that cannot stop or remove something says so in one line and does not fail | (defaulted: cleanup must not turn a green run red) | 02 |
 | The problem file is deleted in the plan's last commit | (defaulted: do-spec, a problem goes once a plan covers it) | 02 |
 
@@ -38,8 +39,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-run-has-an-id-and-labels](task-01-a-run-has-an-id-and-labels.md) | todo | - |
-| [02 - a-run-stops-what-it-started](task-02-a-run-stops-what-it-started.md) | todo | 01 |
+| [01 - a-run-has-an-id-and-labels](task-01-a-run-has-an-id-and-labels.md) | done | - |
+| [02 - a-run-stops-what-it-started](task-02-a-run-stops-what-it-started.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -47,12 +48,12 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-run-has-an-id-and-labels.md](task-01-a-run-has-an-id-and-labels.md).
+- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
+- **Next action:** Softov's review, then `check` and `check-windows` on the PR.
 - **Open questions:** none.
 - **Watch out for:** another session may run tests at the same time; stop only what carries this run's id.
 
 ## Final verification checklist
 
-- [ ] A run leaves no process, container or volume behind.
+- [x] A run leaves no process, container or volume behind.
 - [ ] `check` and `check-windows` pass.

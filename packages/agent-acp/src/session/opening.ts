@@ -54,7 +54,7 @@ const LIVE_KEYS = [
   'authenticate', 'authenticateInMachine', 'hostTools', 'honoursTrust', 'toolsChanged', 'machine', 'variant',
   'cutTurns', 'stderrTail', 'portFailures', 'modesFrom', 'unreportedClientCalls', 'findFreshMs',
   'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs',
-  'openingQuietMs', 'promptQuietMs', 'toolQuietMs',
+  'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs',
 ] as const;
 
 /** What a spawned server is built from, as one string to compare an edit by. */
@@ -261,7 +261,7 @@ export function createOpening(ctx: SessionContext): Opening {
    */
   const quietly = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => watched(call, silence(
     connection,
-    Date.now(),
+    performance.now(),
     () => ({ ms: options.openingQuietMs ?? OPENING_QUIET_MS, what: `${provider}: ${what}` }),
     () => ctx.permissions.size > 0 || ctx.elicitations.size > 0,
   ));
