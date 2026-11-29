@@ -36,4 +36,6 @@ An update reads the manifest it landed, and says what its grant lists ask that t
 - An update that lands a manifest the loader would refuse goes back to the old version, and names the reason.
 - An update names what the landed `grants` and `callerGrants` ask that the entry lacks.
 - It names what the entry holds that they no longer ask.
-- Built after the manifest plan.
+- At a terminal, an update asks to grant what the new version asks for and the entry lacks, as an install does since #522. It writes those grants only on `--grant` or a yes, and asks nothing on a pipe, with `--json`, or served.
+- Softov chose this on 2026-11-29: "Also ask for new grants". beorn's update never grants, so this part is not in `86b6953a3`.
+- The manifest plan is built, as #522.

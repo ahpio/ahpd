@@ -43,7 +43,11 @@ Each such server also shows as the session's `mcpServer` customization, so a cli
 - The pass-through adds the session's current token to each request.
 - agent-acp hands the agent the pass-through, takes `authenticated` and `expired`, and publishes each server as an `mcpServer` customization.
 - A machine that cannot reach the daemon gets the server direct.
+- On a 401 from the server, the pass-through holds the agent's request and marks the tool call that waits on it as `auth-required`.
+- Once a token arrives, it sends the request again with it, as VS Code holds a call on a sign-in. This covers `a-lapsed-mcp-server-asks-for-input.md`.
+- Softov chose both on 2026-11-29: "Plan the pass-through, as beorn" and "Hold the call in P20's pass-through".
 
 ## Open points
 
 - A new route on the tools listener and a second way a server reaches an agent. The review rated it a large change.
+- Not checked: whether an ACP tool call can be matched to the MCP request the pass-through holds. A plan checks it first, and the hold is built only if it can.

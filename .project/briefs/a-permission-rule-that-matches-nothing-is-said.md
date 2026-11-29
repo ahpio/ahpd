@@ -35,3 +35,4 @@ The host says such a rule once, by name, and gives the form that works.
 
 - A function in `permissionrules.ts` names why a rule can match nothing, in beorn's words.
 - The host logs each such rule once, where it reads the rules, and changes no answer.
+- Softov chose this on 2026-11-29: "Log it once, as beorn".

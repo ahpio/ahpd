@@ -36,6 +36,11 @@ Task 04 of the MCP sign-in plan cut this without asking him, and he asked for a 
 - A backend that holds an MCP call open on a sign-in dispatches `chat/toolCallAuthRequired` for it, as VS Code does. The session then needs input through the existing `toolAuthentication` kind.
 - agent-claude cannot hold a call open, because the Claude CLI completes it. It keeps the server's `authRequired` state, as #513 built.
 
+## Answer
+
+- Softov chose on 2026-11-29 to hold the call in the pass-through of `an-acp-agent-reaches-mcp-through-the-host.md`.
+- That brief now carries this change. agent-claude keeps the server state that #513 built.
+
 ## Open points
 
 - Whether the Claude CLI can be asked to hold a call on a 401 instead of completing it. Not checked.
