@@ -32,7 +32,7 @@ import { createConfig } from './session/config.js';
 import type { Choice } from './session/config.js';
 import type { SessionContext } from './session/context.js';
 import { createHandlers } from './session/handlers.js';
-import { createOpening } from './session/opening.js';
+import { createOpening, publishServers, serverNames, signInNeeded } from './session/opening.js';
 import { createTurn } from './session/turn.js';
 import type { AcpOptions, AcpTurn, ConfirmationOption, PermissionAnswer, WatchedSession, WatchedTurn } from './types.js';
 
@@ -127,7 +127,7 @@ export function acpSession(
      * question it asked is the same wait by another name.
      */
     status: (): number => statusOf({
-      waiting: ctx.permissions.size > 0 || ctx.elicitations.size > 0,
+      waiting: ctx.permissions.size > 0 || ctx.elicitations.size > 0 || ctx.holdWaiters.size > 0,
       active: ctx.active !== undefined,
       failed: ctx.error !== undefined,
     }),
@@ -136,6 +136,12 @@ export function acpSession(
     turns: [...(start.seed ?? [])],
     seeds: [...(start.seedCustomizations ?? [])],
     commands: [],
+    servers: [],
+    published: (): Bag[] => [...ctx.seeds, ...ctx.servers, ...ctx.commands],
+    proxies: new Map(),
+    serverTokens: new Map(),
+    holdWaiters: new Map(),
+    resources: new Map(),
     modes: undefined,
     active: undefined,
     pendingTurns: [],
@@ -170,7 +176,7 @@ export function acpSession(
     elicitations: new Map(),
   } as unknown as SessionContext;
 
-  const { values, turns, seeds, replay, permissions, terminals } = ctx;
+  const { values, turns, replay, permissions, terminals } = ctx;
 
   Object.assign(ctx, createConfig(ctx));
   Object.assign(ctx, createHandlers(ctx));
@@ -200,7 +206,7 @@ export function acpSession(
     resumable: () => ctx.loads || ctx.resumes,
     // A terminal the server opened whose process still runs is work the host cannot see.
     busy: () => [...terminals.values()].some((one) => one.exited !== true),
-    customizations: () => [...seeds, ...ctx.commands],
+    customizations: () => ctx.published(),
     allTurns: () => turns,
     /*
      * What a fork copies through, which is the turn's own end.
@@ -281,7 +287,7 @@ export function acpSession(
         defaultChat: start.chatUri,
         chats: [{ resource: start.chatUri, title: ctx.title }],
         workingDirectories: [uriOf(cwd)],
-        customizations: [...seeds, ...ctx.commands],
+        customizations: ctx.published(),
         ...(needed.length > 0 ? { inputNeeded: needed } : {}),
         // The schema *and* what is in force: a client reads
         // `config.schema.properties` for the controls and `config.values` for
@@ -334,6 +340,10 @@ export function acpSession(
      * And so are the calls out with clients, for the same reason: a client is
      * asked for one, the agent is blocked on the request it made for that call,
      * and neither is any longer anything this turn will finish.
+     *
+     * A pass-through request held on a server's sign-in is that same wait. No
+     * one will sign in for a turn that has stopped, so the hold ends and the
+     * request is answered the 401 it was refused with.
      */
     abort: () => {
       ctx.pendingTurns.length = 0;
@@ -341,6 +351,7 @@ export function acpSession(
       ctx.cancelRequested = true;
       ctx.settlePermissions();
       ctx.settleElicitations();
+      ctx.settleHolds();
       ctx.calls.release('The turn was stopped');
       const connection = ctx.live;
       if (connection !== undefined && ctx.acpSessionId !== undefined) {
@@ -395,6 +406,32 @@ export function acpSession(
     // three refuse. False is a real answer: a control that reported success
     // and changed nothing would be worse than one that says no.
     setCustomizationEnabled: async () => false,
+    /*
+     * A client's token for one configured server, which that server's
+     * pass-through sends upstream from its next request on. Only a server this
+     * session reaches through one can take it: a token handed to a server
+     * that was given its headers at open would never reach it.
+     */
+    authenticated: async (_resource, token, server) => {
+      const named = ctx.servers.find((one) => one.id === server)?.name;
+      if (typeof named !== 'string' || !ctx.proxies.has(named)) return false;
+      ctx.serverTokens.set(named, token);
+      publishServers(ctx, serverNames(ctx), (one, was) => one === named && was.kind === 'authRequired' ? { kind: 'ready' } : was);
+      // A call held on this server's sign-in goes again with the token it just got.
+      for (const wake of [...(ctx.holdWaiters.get(named) ?? [])]) wake(token);
+      return true;
+    },
+    /*
+     * A client's token for one server ran out: it is not sent again, and the
+     * server says it needs signing in, reason `expired`.
+     */
+    expired: async (_resource, server) => {
+      const named = ctx.servers.find((one) => one.id === server)?.name;
+      const configured = typeof named === 'string' ? start.mcpServers?.[named] : undefined;
+      if (typeof named !== 'string' || configured?.type !== 'http' || !ctx.serverTokens.delete(named)) return false;
+      await signInNeeded(ctx, named, configured.url, 'expired');
+      return true;
+    },
     startMcpServer: async () => false,
     stopMcpServer: async () => false,
 
@@ -414,11 +451,14 @@ export function acpSession(
        *
        * A client's call is the third of those. The agent is blocked on the
        * request it made for one, the client is holding an entry that is about to
-       * be on no channel at all, and neither ends by being left alone.
+       * be on no channel at all, and neither ends by being left alone. A
+       * pass-through request held on a sign-in is the same wait, ended the same
+       * way.
        */
       for (const held of permissions.values()) held.settle('cancelled');
       permissions.clear();
       ctx.settleElicitations();
+      ctx.settleHolds();
       ctx.calls.release('The session was closed');
       for (const held of terminals.values()) held.handle.release();
       terminals.clear();

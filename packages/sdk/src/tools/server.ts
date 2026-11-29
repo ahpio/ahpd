@@ -98,6 +98,55 @@ export interface ToolsEndpoint {
   close(): void;
 }
 
+/**
+ * A pass-through to one upstream MCP server, for a backend that can only be
+ * handed a URL and headers when its session opens.
+ *
+ * The agent is given this URL and this endpoint's own token. The upstream's
+ * token stays here and is read on every request, so a renewed one applies on
+ * the next request with no reconnect.
+ */
+export interface ProxyEndpoint {
+  /** Where the agent reaches the upstream, on the host's own listener. */
+  readonly url: string;
+  /** The bearer token the agent presents here; never the upstream's. */
+  readonly token: string;
+  /** Take it back: in-flight requests end, and the path answers 404. */
+  close(): void;
+}
+
+/**
+ * An upstream refusing the token it was sent, with what its `WWW-Authenticate`
+ * challenge named: the scope it wants, and where its RFC 9728 metadata is.
+ */
+export interface UpstreamRefusal {
+  status: 401 | 403;
+  scope?: string;
+  metadataUrl?: string;
+}
+
+/** What one proxy endpoint is opened with. Fixed at open: a request can change none of it. */
+export interface ProxyUpstream {
+  /** The upstream server's URL, from the session's own configuration. */
+  url: string;
+  /** Headers its configuration names, sent on every request. */
+  headers?: Record<string, string>;
+  /** The token to send now, in place of a configured Authorization while it answers one. */
+  tokenNow?: () => string | undefined;
+  /** Told when the upstream refuses the token it was sent. */
+  refused?: (refusal: UpstreamRefusal) => void;
+  /**
+   * Hold a `tools/call` the upstream answered 401, where its request names a
+   * call this backend knows by `params._meta.callId`.
+   *
+   * The answer is the token to send the request again with, or nothing to pass
+   * the 401 on as it came. Nothing is held without a call id on the request, and
+   * the id is the only thing read: never the order or the arguments. `signal`
+   * ends the wait when the endpoint closes.
+   */
+  hold?: (callId: string, refusal: UpstreamRefusal, signal: AbortSignal) => Promise<string | undefined>;
+}
+
 /** What a `ToolsServers` was built from. */
 export interface ToolsServerOptions {
   /**
@@ -148,9 +197,152 @@ export interface ToolsServers {
     toolsChanged?: ToolsChanged,
     mayRun?: MayRunTool,
   ): ToolsEndpoint | undefined;
+  /**
+   * Open a pass-through to one upstream MCP server, under a path and a token
+   * of its own. Undefined where nothing can be served, as for `open`.
+   */
+  openProxy(upstream: ProxyUpstream): ProxyEndpoint | undefined;
   /** Answer a request for one of the endpoints open here, or nothing for a path that is not one. */
   request(request: Request): Promise<Response | undefined>;
 }
+
+/*
+ * The headers a request carries upstream, and the ones an answer carries back.
+ *
+ * Allow-lists, so the endpoint's own bearer, the daemon's cookies and host, and
+ * hop-by-hop headers never cross. `WWW-Authenticate` does not come back: the
+ * host's client signs in to the upstream, never the agent.
+ */
+const FORWARDED = ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id'];
+const RETURNED = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'];
+
+/** One open proxy endpoint. */
+interface Proxied extends ProxyUpstream {
+  token: string;
+  inflight: Set<AbortController>;
+}
+
+/** One parameter of a `WWW-Authenticate` challenge: `scope` (RFC 6750 §3) or `resource_metadata` (RFC 9728 §5.1). */
+const paramIn = (challenge: string | null, name: 'scope' | 'resource_metadata'): string | undefined =>
+  new RegExp(`\\b${name}="([^"]*)"`, 'u').exec(challenge ?? '')?.[1];
+
+/**
+ * The call id a request names, when it is a `tools/call` that carries one.
+ *
+ * An ACP agent that pairs its MCP request with its own tool call puts the ACP
+ * call's id in `params._meta.callId`; Codex does. Nothing else is read, so a
+ * request without that field is one this proxy never holds.
+ */
+const callIdIn = (body: ArrayBuffer | undefined): string | undefined => {
+  if (body === undefined || body.byteLength === 0) return undefined;
+  let said: unknown;
+  try {
+    said = JSON.parse(new TextDecoder().decode(body));
+  }
+  catch {
+    return undefined;
+  }
+  if (typeof said !== 'object' || said === null) return undefined;
+  const message = said as { method?: unknown; params?: unknown };
+  if (message.method !== 'tools/call') return undefined;
+  if (typeof message.params !== 'object' || message.params === null) return undefined;
+  const meta = (message.params as { _meta?: unknown })._meta;
+  if (typeof meta !== 'object' || meta === null) return undefined;
+  const callId = (meta as { callId?: unknown }).callId;
+  return typeof callId === 'string' && callId !== '' ? callId : undefined;
+};
+
+/**
+ * Forward one request to the endpoint's upstream and stream its answer back.
+ *
+ * The upstream is the one the endpoint opened with, never one the request
+ * names, and a redirect is refused rather than followed.
+ *
+ * A 401 to a `tools/call` that names a call may be held: the backend is told
+ * which call, and answers the token to send the request again with. The body is
+ * read once and sent again as it is, so the retry is the same request with the
+ * new token and nothing else. A hold that answers nothing passes the 401 on as
+ * it came.
+ */
+const forward = async (request: Request, proxied: Proxied): Promise<Response> => {
+  const base = new Headers(proxied.headers);
+  base.delete('authorization');
+  const configured = Object.entries(proxied.headers ?? {}).find(([name]) => name.toLowerCase() === 'authorization')?.[1];
+  for (const name of FORWARDED) {
+    const value = request.headers.get(name);
+    if (value !== null) base.set(name, value);
+  }
+  const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
+  const abort = new AbortController();
+  proxied.inflight.add(abort);
+  const failed = (message: string): Response => {
+    proxied.inflight.delete(abort);
+    return json(502, failure(null, -32001, message));
+  };
+  const send = async (token: string | undefined): Promise<Response> => {
+    const headers = new Headers(base);
+    if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
+    else if (configured !== undefined) headers.set('authorization', configured);
+    return fetch(proxied.url, {
+      method: request.method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+      redirect: 'manual',
+      signal: abort.signal,
+    });
+  };
+  let answer: Response;
+  try {
+    answer = await send(proxied.tokenNow?.());
+  }
+  catch {
+    return failed('The upstream MCP server could not be reached');
+  }
+  /*
+   * One retry at most: a 401 held for a token is sent again once, and a second
+   * 401 from that retry is passed on rather than held again.
+   */
+  let mayHold = true;
+  for (;;) {
+    if (answer.status >= 300 && answer.status < 400) {
+      proxied.inflight.delete(abort);
+      await answer.body?.cancel();
+      return json(502, failure(null, -32001, `The upstream MCP server answered ${answer.status}, a redirect this proxy does not follow`));
+    }
+    if (answer.status !== 401 && answer.status !== 403) break;
+    const challenge = answer.headers.get('www-authenticate');
+    const scope = paramIn(challenge, 'scope');
+    const metadataUrl = paramIn(challenge, 'resource_metadata');
+    const refusal: UpstreamRefusal = {
+      status: answer.status,
+      ...(scope === undefined ? {} : { scope }),
+      ...(metadataUrl === undefined ? {} : { metadataUrl }),
+    };
+    proxied.refused?.(refusal);
+    const callId = mayHold && answer.status === 401 ? callIdIn(body) : undefined;
+    if (callId === undefined || proxied.hold === undefined) break;
+    mayHold = false;
+    const token = await proxied.hold(callId, refusal, abort.signal);
+    if (token === undefined) break;
+    // The refused answer is not read: the same request goes again with the new token.
+    await answer.body?.cancel();
+    try {
+      answer = await send(token);
+    }
+    catch {
+      return failed('The upstream MCP server could not be reached');
+    }
+  }
+  const back = new Headers();
+  for (const name of RETURNED) {
+    const value = answer.headers.get(name);
+    if (value !== null) back.set(name, value);
+  }
+  const done = (): void => { proxied.inflight.delete(abort); };
+  const streamed = answer.body === null ? null : answer.body.pipeThrough(new TransformStream({ flush: done }));
+  if (streamed === null) done();
+  return new Response(streamed, { status: answer.status, headers: back });
+};
 
 /** A JSON-RPC message as it arrives, which is checked before it is read. */
 interface Message {
@@ -394,6 +586,8 @@ const bearer = (header: string | null, token: string): boolean => {
 export const toolServers = (options: ToolsServerOptions): ToolsServers => {
   /** What each path serves, by path. An entry is one live session's tools. */
   const serving = new Map<string, Serving>();
+  /** Each open proxy endpoint, by path. */
+  const proxies = new Map<string, Proxied>();
   const info = { name: options.name ?? 'ahpd', version: options.version ?? '0' };
 
   return {
@@ -433,8 +627,32 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
         },
       };
     },
+    openProxy: (upstream) => {
+      const origin = options.origin();
+      if (origin === undefined) return undefined;
+      const path = `${TOOLS_PREFIX}/${crypto.randomUUID()}`;
+      const token = crypto.randomUUID();
+      proxies.set(path, { ...upstream, token, inflight: new Set() });
+      return {
+        url: `${origin.replace(/\/$/, '')}${path}`,
+        token,
+        close: () => {
+          const live = proxies.get(path);
+          if (live !== undefined) for (const one of live.inflight) one.abort();
+          proxies.delete(path);
+        },
+      };
+    },
     request: async (request) => {
       const path = new URL(request.url).pathname;
+      const proxied = proxies.get(path);
+      if (proxied !== undefined) {
+        // The endpoint's own token, before anything goes upstream.
+        if (!bearer(request.headers.get('authorization'), proxied.token)) {
+          return json(401, failure(null, -32001, 'This MCP endpoint answers only its own session\'s token'));
+        }
+        return forward(request, proxied);
+      }
       const found = serving.get(path);
       if (found === undefined) {
         // A path of ours nobody is serving: a session that has ended, or one

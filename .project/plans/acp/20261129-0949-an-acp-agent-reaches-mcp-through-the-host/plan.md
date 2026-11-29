@@ -56,6 +56,9 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 | `protectedResource` and the customization builder move to the sdk, and agent-claude uses them | git://46fa719e9, git://0dd84de8d | 02 |
 | On a 401 the pass-through holds the request, marks the waiting tool call `auth-required`, and sends it again with the new token | Softov, 2026-11-29: "Hold the call in P20's pass-through" | 05 |
 | Task 05 is built only if task 01 finds a sure match between the tool call and the held request | (defaulted: a wrong match marks the wrong call) | 01, 05 |
+| Hold only a request that carries `_meta.callId` matching an open ACP call | Softov, 2026-11-29: "Hold where the call id is sent" | 05 |
+| A stopped turn or a closed session ends its holds, as it settles its permissions and questions | (defaulted: the same as the permissions and questions in session.ts abort and close) | 05 |
+| The host cannot be sure which ACP tool call a held pass-through request is waiting on. Codex puts its ACP `toolCallId` in the MCP request's `params._meta.callId`, an exact pair; Qwen sends no such field, so two calls to one tool cannot be told apart | task 01: ACP 1.8.0 `ToolCall` and `ToolCallUpdate`, plus a turn from `codex-acp` 1.13.1 and one from `qwen --acp` 0.25.3 against a stub MCP server; both made two calls one after the other, not at once | 01, 05 |
 
 ## Proposed architecture
 
@@ -69,11 +72,11 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-held-request-is-matched-to-its-call](task-01-a-held-request-is-matched-to-its-call.md) | todo | - |
-| [02 - the-mcp-server-pieces-live-in-the-sdk](task-02-the-mcp-server-pieces-live-in-the-sdk.md) | todo | - |
-| [03 - the-tools-listener-has-a-pass-through](task-03-the-tools-listener-has-a-pass-through.md) | todo | 02 |
-| [04 - an-acp-agent-uses-the-pass-through](task-04-an-acp-agent-uses-the-pass-through.md) | todo | 03 |
-| [05 - a-refused-call-waits-on-its-sign-in](task-05-a-refused-call-waits-on-its-sign-in.md) | todo | 01, 04 |
+| [01 - a-held-request-is-matched-to-its-call](task-01-a-held-request-is-matched-to-its-call.md) | implemented | - |
+| [02 - the-mcp-server-pieces-live-in-the-sdk](task-02-the-mcp-server-pieces-live-in-the-sdk.md) | implemented | - |
+| [03 - the-tools-listener-has-a-pass-through](task-03-the-tools-listener-has-a-pass-through.md) | implemented | 02 |
+| [04 - an-acp-agent-uses-the-pass-through](task-04-an-acp-agent-uses-the-pass-through.md) | implemented | 03 |
+| [05 - a-refused-call-waits-on-its-sign-in](task-05-a-refused-call-waits-on-its-sign-in.md) | implemented | 01, 04 |
 
 ## Risks and tradeoffs
 
@@ -83,9 +86,9 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-held-request-is-matched-to-its-call.md](task-01-a-held-request-is-matched-to-its-call.md) and [task-02-the-mcp-server-pieces-live-in-the-sdk.md](task-02-the-mcp-server-pieces-live-in-the-sdk.md), on Softov's word to build.
-- **Open questions:** whether task 05 is built, which task 01 answers.
+- **Done so far:** tasks 01 to 05 are implemented. Task 01 found that no ACP agent pairs a pass-through request with its tool call in general. Codex is the exception: it puts its ACP `toolCallId` in the MCP request's `params._meta.callId`. Task 05 therefore holds only a request that carries that id and names an open call. A stopped turn and a closed session end their holds, as they settle permissions and questions, so the request gets its 401 at once.
+- **Next action:** review the five tasks, then merge the branch.
+- **Open questions:** none. Qwen still sends no call id, so its refused calls are answered with the 401 as before; that is the recorded scope of task 05.
 - **Watch out for:** the host's own tools server, `host`, already reaches an ACP agent with the endpoint's token. Leave it as it is; only configured servers go through the pass-through.
 
 ## Final verification checklist
@@ -94,5 +97,5 @@ The facts were checked at ahpd `db7da5e35` and beorn's fork `e26825d9d`.
 - [ ] An expired token stops, and the server reads `authRequired` with reason `expired`.
 - [ ] A client sees each configured server as a customization and signs in to it.
 - [ ] A machine that cannot reach the daemon still gets its server, with the log line.
-- [ ] If task 05 is built: a call refused for sign-in waits, and goes on after the sign-in.
+- [ ] A call refused for sign-in waits only when its request names the open call. It goes on after the sign-in, or gets its 401 when the turn stops.
 - [ ] The sdk, agent-acp and agent-claude suites pass, and `check-windows` passes.

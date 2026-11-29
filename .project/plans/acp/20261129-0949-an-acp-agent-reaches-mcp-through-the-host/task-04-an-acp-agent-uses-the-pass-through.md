@@ -1,6 +1,6 @@
 ---
 title: An ACP agent uses the pass-through
-status: todo
+status: implemented
 depends: [task-03-the-tools-listener-has-a-pass-through.md]
 layer: "agent-acp"
 refs:
@@ -46,3 +46,17 @@ It takes `authenticated` and `expired`, and publishes each server as an `mcpServ
 - The sdk, agent-acp and agent-claude suites pass through the test queue.
 
 ## Resume
+
+Implemented from beorn's `83c7da1b4` and `41bf02a30`.
+
+`opening.ts` now exports `publishServers`, `serverNames` and `signInNeeded`, and keeps `proxyOf` private. `publishServers` builds each customization through `mcpServerCustomization` with the name-derived id `acp-internal:/mcp/<name>#mcp=<name>` and emits `session/customizationsChanged`. `signInNeeded` reads the server's RFC 9728 metadata once through `protectedResource`, from the challenge's `resource_metadata` URL when it named one. It then publishes `authRequired` with the challenge's scopes, else the metadata's `scopes_supported`. `proxyOf` opens `Start.proxyServer` once per name, hands it `tokenNow` from the session's `serverTokens`, and on a `refused` callback drops the token. It says `insufficientScope` for a 403 that named a scope, and `required` otherwise.
+
+`serversFor` gained `leftOut` and `proxied`, plus a `reachedFrom` helper shared with the host's own server. A configured HTTP server is handed the pass-through's URL and its own bearer token; the configured headers stay upstream. A machine that cannot reach the daemon gets the configured server direct, with beorn's line that a renewed token will not reach it. The call site publishes `starting` before `session/new`, `session/load` or `session/resume`, and `ready` after it, before `onHandshake`. One this ACP server could not take is published as `error` with `mcpServerFailed`. The host's own `host` server is unchanged.
+
+`session.ts` takes `authenticated` and `expired`. `authenticated` names a server by the id the session published, and answers false for one with no pass-through. It stores the token under the server's name and moves `authRequired` to `ready`. `expired` drops the token and says `authRequired` with reason `expired`. The context holds `servers`, `published`, `proxies`, `serverTokens` and `resources`. `Session.customizations`, the session state and `handlers.ts` publish through `ctx.published()`, so seeds, servers and commands stay in one order.
+
+`agent-acp-token-proxy.test.ts` has beorn's 6 cases. They cover the pass-through handed instead of the server, and a renewal reaching the next request with no reconnect. The rest are a 401 with named metadata, a 403 with a scope, an expiry, and a pass-through kept across a dead server. `agent-acp-targeted-token.test.ts` has beorn's 2 cases. The refusal case also asserts the session published `desk`, so it fails on the old code rather than passing as a control. All 8 tests fail against the old `session.ts`, `opening.ts`, `context.ts` and `handlers.ts`. 6 fail with no pass-through or no `authenticated`, and 2 with no published server.
+
+Beorn's three `agent-acp-catalog.test.ts` cases are not added. The task's Files name only the two new test files, and the publication cases are covered by `agent-acp-targeted-token.test.ts`. `packages/agent-acp/README.md` and `docs/updates/v0_16.md` gained one paragraph and one line under ACP.
+
+Checks. `agent-acp` passes 30 files and 426 tests, and `agent-claude` 76 files and 755 tests. `sdk` passes 301 files, 5507 tests and 6 skipped with this session's askpass variables unset. `pnpm -s typecheck` passes. `wire.jsonl` is untouched.
