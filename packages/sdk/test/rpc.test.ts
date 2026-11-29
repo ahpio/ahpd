@@ -194,7 +194,9 @@ describe('a client that is not reading', () => {
 
   it('is read at each send, so a limit pushed while the host runs applies to the next frame', () => {
     let limit = 2 * LIMIT;
-    const socket = wire(() => LIMIT + 1);
+    // At the first limit and past the second by more than the frame in
+    // flight, which is the one the client is reading and does not count.
+    const socket = wire(() => 2 * LIMIT);
     const peer = createPeer(socket, { limit: () => limit });
     peer.notify('action', {});
     expect(socket.written).toHaveLength(1);

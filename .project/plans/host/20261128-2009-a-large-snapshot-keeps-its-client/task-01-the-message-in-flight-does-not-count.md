@@ -1,6 +1,6 @@
 ---
 title: The message in flight does not count
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -33,3 +33,10 @@ A client is closed only when the messages behind the one it reads are past the l
 
 ## Resume
 
+The peer keeps the byte size of each frame it writes through `send` and `raw`.
+It drops a size once the frames behind it account for all the socket holds.
+`behind` compares the socket's total less the oldest frame's size with the limit.
+The release note step was skipped, because the lead adds release notes at merge.
+The test frame is 16 MB and not 2 MB.
+On loopback the kernel takes a 2 MB frame whole, and the test then passes on the old code too.
+The fake wire in `rpc.test.ts` for a lowered limit now holds `2 * LIMIT`, because the frame in flight no longer counts.
