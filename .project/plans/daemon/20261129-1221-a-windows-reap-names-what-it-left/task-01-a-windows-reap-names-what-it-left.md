@@ -1,6 +1,6 @@
 ---
 title: A Windows reap names what it left
-status: todo
+status: implemented
 depends: []
 layer: "tools"
 refs:
@@ -38,3 +38,19 @@ A line about a process left running names what that process is.
 - `check-windows` passes on the PR.
 
 ## Resume
+
+Implemented 2026-11-29 in session `0a53c436`.
+
+`WINDOWS_GONE_MS` is 15 s in `tools/test-reap.ts`; `GONE_MS` stays 5 s for Linux and macOS.
+`listedOnWindows` reads `Name` and `CommandLine` as two more tab-separated fields.
+`stopTreeOnWindows` uses the Windows limit.
+`leftLine` names the pid, the image, the run time in whole seconds, and the command line cut to 200 code points.
+
+The new case in `tools/test-reap.test.ts` names the image, command line and run time of a process left on Windows.
+It calls `leftLine` with a stub row, so it runs on every platform.
+
+Validation: `tools/test-reap.test.ts` passes 5 of 5.
+The new case fails on the old code, with 1 failed and 4 passed.
+`tools/` passes 2 files and 12 tests through the test queue, and `pnpm typecheck` passes.
+
+`check-windows` has not run; this machine is Linux and the Windows path cannot run here.

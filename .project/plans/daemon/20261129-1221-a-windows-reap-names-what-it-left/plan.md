@@ -44,7 +44,7 @@ The facts were checked at `c9ff811e0`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-windows-reap-names-what-it-left](task-01-a-windows-reap-names-what-it-left.md) | todo | - |
+| [01 - a-windows-reap-names-what-it-left](task-01-a-windows-reap-names-what-it-left.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -52,10 +52,10 @@ The facts were checked at `c9ff811e0`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-windows-reap-names-what-it-left.md](task-01-a-windows-reap-names-what-it-left.md).
+- **Done so far:** 2026-11-29 - task 01, implemented in session `0a53c436`; see [implemented.md](implemented.md).
+- **Next action:** run `check-windows` on the fix's PR, then on #526 once the fix is on main.
 - **Open questions:** none.
-- **Watch out for:** the case can only fail on a Windows runner; the Linux suite checks the line's words through a stub listing.
+- **Watch out for:** the Windows path cannot run on this machine; the Linux suite checks the line's words through a stub listing.
 
 ## Final verification checklist
 
