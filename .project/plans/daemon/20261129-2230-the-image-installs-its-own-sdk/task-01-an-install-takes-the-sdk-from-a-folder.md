@@ -1,6 +1,6 @@
 ---
 title: An install takes the sdk from a folder
-status: todo
+status: implemented
 depends: []
 layer: "server"
 refs:
@@ -38,4 +38,5 @@ When `AHPD_SDK_FOLDER` is set, every plugin install and update gives npm the sdk
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-29: `daemonsSdk` reads `AHPD_SDK_FOLDER`, once per install or update, before npm runs.
+- `plugin-install.test.ts` passes, 111 cases with 4 new ones.

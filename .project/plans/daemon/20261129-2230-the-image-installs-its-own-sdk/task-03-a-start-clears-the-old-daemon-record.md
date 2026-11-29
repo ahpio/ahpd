@@ -1,6 +1,6 @@
 ---
 title: A start clears the old daemon record
-status: todo
+status: implemented
 depends: []
 layer: "image"
 refs:
@@ -34,4 +34,5 @@ A container is healthy only once its own daemon runs: the entrypoint removes the
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-29: the entrypoint removes `daemon.json` after the check for a command other than `run`.
+- The smoke check passes on this host, all 10 cases.

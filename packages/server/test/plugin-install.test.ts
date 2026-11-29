@@ -24,15 +24,19 @@ let root: string;
 let configDir: string;
 let configFile: string;
 let hadRoot: string | undefined;
+let hadSdkFolder: string | undefined;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'ahpd-install-'));
   configDir = join(root, 'ahpd');
   configFile = join(configDir, 'config.json');
   hadRoot = process.env.AHPD_PLUGIN_ROOT;
   delete process.env.AHPD_PLUGIN_ROOT;
+  hadSdkFolder = process.env.AHPD_SDK_FOLDER;
+  delete process.env.AHPD_SDK_FOLDER;
 });
 afterEach(() => {
   if (hadRoot === undefined) delete process.env.AHPD_PLUGIN_ROOT; else process.env.AHPD_PLUGIN_ROOT = hadRoot;
+  if (hadSdkFolder === undefined) delete process.env.AHPD_SDK_FOLDER; else process.env.AHPD_SDK_FOLDER = hadSdkFolder;
   clearFolder(root);
 });
 
@@ -380,6 +384,74 @@ it('installs into the configuration directory and names the packages there', asy
   // version or tag belongs to the install and would read back as missing.
   expect(read().plugins).toEqual(['@ahpd/agent-claude', 'left-pad']);
   expect(said.join('\n')).toContain(configDir);
+});
+
+/** A folder that holds the packed sdk at `version`, as the image keeps it, and the file's path. */
+const sdkFolder = (version: string): { folder: string; file: string } => {
+  const folder = join(root, 'opt', 'sdk');
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `ahpd-sdk-${version}.tgz`);
+  writeFileSync(file, '');
+  return { folder, file };
+};
+
+it('takes the sdk from the folder the image names, and not from the registry', async () => {
+  // An image built after a version bump and before its tag ships an sdk npm
+  // does not serve yet, so its own packed file is the only one there is.
+  const { folder, file } = sdkFolder('0.8.0');
+  process.env.AHPD_SDK_FOLDER = folder;
+  const { runner, calls } = fake();
+  await installPlugins(['@ahpd/agent-cofold'], {
+    configDir, configFile, sdk: '0.8.0', enable: true, run: runner, fetch: aPlugin, say,
+  });
+
+  expect(calls.find((one) => one.argv[0] === 'install')?.argv)
+    .toEqual(['install', '--prefix', configDir, '--legacy-peer-deps', `@ahpd/sdk@file:${file}`, '--', '@ahpd/agent-cofold@0.1.0']);
+});
+
+it('runs no npm when the folder does not hold the daemon\'s sdk, and names the file it looked for', async () => {
+  const { folder } = sdkFolder('0.7.0');
+  process.env.AHPD_SDK_FOLDER = folder;
+  const { runner, calls } = fake();
+  const failed = await installPlugins(['@ahpd/agent-cofold'], {
+    configDir, configFile, sdk: '0.8.0', enable: true, run: runner, fetch: aPlugin, say,
+  }).then(() => undefined, (error: unknown) => String(error));
+
+  expect(failed).toContain(join(folder, 'ahpd-sdk-0.8.0.tgz'));
+  expect(calls.filter((one) => one.argv[0] === 'install')).toEqual([]);
+  expect(existsSync(configFile)).toBe(false);
+});
+
+it('asks the registry for the sdk when the folder variable is empty', async () => {
+  process.env.AHPD_SDK_FOLDER = '';
+  const { runner, calls } = fake();
+  await installPlugins(['@ahpd/agent-cofold'], {
+    configDir, configFile, sdk: '0.8.0', enable: true, run: runner, fetch: aPlugin, say,
+  });
+
+  expect(calls.find((one) => one.argv[0] === 'install')?.argv)
+    .toEqual(['install', '--prefix', configDir, '--legacy-peer-deps', '@ahpd/sdk@0.8.0', '--', '@ahpd/agent-cofold@0.1.0']);
+});
+
+it('updates and puts back with the sdk from the folder the image names', async () => {
+  // The entrypoint's `plugin update all` on a new image is where a volume's
+  // plugins move to the image's sdk, and a put-back is an install too.
+  const { folder, file } = sdkFolder('0.8.0');
+  process.env.AHPD_SDK_FOLDER = folder;
+  installed({ '@ahpd/probe-grants': '0.1.0' });
+  write({ plugins: [{ source: '@ahpd/probe-grants', grants: ['probe:read'] }] });
+  const { runner, calls } = fake({}, { '@ahpd/probe-grants': '0.2.0' }, {
+    manifests: { '@ahpd/probe-grants': { ahpd: { entry: './index.js', grants: 'probe:read' } } },
+  });
+  await updatePlugins('all', {
+    configDir, sdk: '0.8.0', run: runner, say, fetch: registryHolding({ '@ahpd/probe-grants': '0.2.0 >=0.8' }),
+  }).catch(() => undefined);
+
+  const each = ['install', '--prefix', configDir, '--legacy-peer-deps', `@ahpd/sdk@file:${file}`];
+  expect(calls).toEqual([
+    { program: 'npm', argv: [...each, '@ahpd/probe-grants@0.2.0'] },
+    { program: 'npm', argv: [...each, '@ahpd/probe-grants@0.1.0'] },
+  ]);
 });
 
 it('installs into the plugin root when the variable is set, and still configures the daemon', async () => {

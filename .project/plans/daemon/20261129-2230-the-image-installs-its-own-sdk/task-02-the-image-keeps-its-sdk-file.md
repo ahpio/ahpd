@@ -1,6 +1,6 @@
 ---
 title: The image keeps its sdk file
-status: todo
+status: implemented
 depends:
   - task-01-an-install-takes-the-sdk-from-a-folder.md
 layer: "image"
@@ -39,4 +39,5 @@ The image holds `/opt/ahpd/sdk/ahpd-sdk-<version>.tgz` and sets `AHPD_SDK_FOLDER
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-29: the image holds `/opt/ahpd/sdk/ahpd-sdk-<version>.tgz` and sets `AHPD_SDK_FOLDER`.
+- The fresh volume case of the smoke check passes on this host while npm does not serve `@ahpd/sdk@0.16.0-rc.3`.

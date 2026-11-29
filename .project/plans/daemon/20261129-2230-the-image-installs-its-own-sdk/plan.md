@@ -55,9 +55,9 @@ The facts were checked at `fa2f9b40b`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-install-takes-the-sdk-from-a-folder](task-01-an-install-takes-the-sdk-from-a-folder.md) | todo | - |
-| [02 - the-image-keeps-its-sdk-file](task-02-the-image-keeps-its-sdk-file.md) | todo | task-01-an-install-takes-the-sdk-from-a-folder.md |
-| [03 - a-start-clears-the-old-daemon-record](task-03-a-start-clears-the-old-daemon-record.md) | todo | - |
+| [01 - an-install-takes-the-sdk-from-a-folder](task-01-an-install-takes-the-sdk-from-a-folder.md) | implemented | - |
+| [02 - the-image-keeps-its-sdk-file](task-02-the-image-keeps-its-sdk-file.md) | implemented | task-01-an-install-takes-the-sdk-from-a-folder.md |
+| [03 - a-start-clears-the-old-daemon-record](task-03-a-start-clears-the-old-daemon-record.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -66,8 +66,8 @@ The facts were checked at `fa2f9b40b`.
 
 ## Resume state
 
-- **Done so far:** planned.
-- **Next action:** task 01.
+- **Done so far:** tasks 01 to 03 are built; see [implemented.md](implemented.md).
+- **Next action:** the `image` job on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** every npm call that passes `daemonsSdk` must take the new spec, the install and both update calls.
 
