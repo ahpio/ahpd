@@ -1,6 +1,6 @@
 ---
 title: A host tool call runs out
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -34,3 +34,9 @@ A host tool that does not settle within `clientToolTimeoutMs` answers `isError` 
 
 ## Resume
 
+Built 2026-11-28.
+`answered` in `packages/sdk/src/tools/server.ts` races a host tool's `run` against `timeoutMs`, which defaults to `DEFAULT_CLIENT_TOOL_TIMEOUT_MS`.
+When the bound wins, the call answers `isError` with "<tool> did not answer in <n> s".
+`onProblem` gets one line, which the daemon writes at `warn`.
+The daemon passes `clientToolTimeoutMs` to `toolServers` and to the `/mcp` door in `packages/server/src/mcp.ts`.
+The release note step was not done, because the lead adds release notes at merge.
