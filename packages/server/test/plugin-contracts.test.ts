@@ -84,10 +84,17 @@ describe('every shipped plugin declares its contracts', () => {
       });
 
       expect(problems.filter((line) => line.includes('contracts'))).toEqual([]);
+      // And the shipped manifest's callerGrants cover what it registers: a
+      // plugin that gains a channel or a method without its list is a refusal
+      // at load on a real host, so it is one here first.
+      expect(problems.filter((line) => line.includes('PLUGIN_GRANTS_UNDECLARED') || line.includes('callerGrants'))).toEqual([]);
       expect(loaded).toHaveLength(1);
       // The list the check ran against is the package.json's, so a package whose
       // contracts were dropped is a failure here rather than a quiet pass.
       expect(loaded[0]?.manifest?.contracts).toBeDefined();
+      // The callerGrants the check held it to are the package.json's too.
+      const shipped = JSON.parse(readFileSync(join(repo, 'packages', packageName, 'package.json'), 'utf8')) as { ahpd: { callerGrants?: string[] } };
+      expect(loaded[0]?.manifest?.callerGrants).toEqual(shipped.ahpd.callerGrants);
     }
     finally {
       clearFolder(configDir);

@@ -20,6 +20,7 @@ import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, Ho
 import type { HostOptions, HostTool, NodeRegistry } from '../types/host.js';
 import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
+import type { ResourceProvider } from '../types/resources.js';
 import type { SessionStore } from '../types/sessions.js';
 import { servedList } from '../lists/channel.js';
 import { PROCESS_STOP, PROCESSES_SCHEME, servedProcesses } from '../lists/processes.js';
@@ -33,7 +34,7 @@ import { idOf, schemeOf } from '../sessions/catalog.js';
 import { frozenCopy } from '../utils/frozen.js';
 import { holds, OPERATIONS } from '../access/users.js';
 import { SESSION_TOOL_NAMES } from '../tools/session.js';
-import { grantEntries } from '../host/root.js';
+import { grantEntries, schemeOperations } from '../host/root.js';
 import { createPair } from '../utils/pair.js';
 import { isRecordPath, isRecordSlug, RECORD_PATH, RECORD_SLUG } from '../resources/records.js';
 import type { Pair } from '../utils/pair.js';
@@ -314,6 +315,17 @@ const requiredGrants = (
 };
 
 /**
+ * The grants one plugin's registrations ask for, with the plugin's own name.
+ *
+ * The half of `requiredGrants` a loader needs when it holds one plugin and its
+ * manifest: a channel, a method and a tunnel kind's operation each name the
+ * grant a caller needs, and this is what the manifest's `callerGrants` must
+ * cover.
+ */
+export const grantsRequiredBy = (contribution: Contribution): { by: string; grant: string }[] =>
+  requiredGrants(contribution.channels, contribution.methods, contribution.tunnelKinds ?? {});
+
+/**
  * Whether the list `ahpd.grants` holds answers a grant a caller is asked for.
  *
  * The two wildcard forms are on every list, and so are the groups of a
@@ -563,6 +575,65 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
         ...(description === undefined ? {} : { description }),
         operations: joined,
       };
+    }
+
+    /*
+     * What the manifest declared its callers are asked for, advertised the way
+     * a `registerGrants` call is.
+     *
+     * Only what this plugin's own registrations ask a caller for is drawn, and
+     * only on a subject the declaration names: a plugin with no field keeps the
+     * catalogue it had, and the check after this loop names the subject nothing
+     * lists. A manifest can write any grant, and one nothing here requires would
+     * put an operation into the catalogue that no gate ever asks for: on another
+     * plugin's subject it widens that plugin's entry, and on its own it is a
+     * word a role could be given and never use. A subject the built-in table
+     * decides is drawn from the table.
+     */
+    const required = [...new Set(grantsRequiredBy(contribution).map((one) => one.grant))];
+    const declaredSubjects = new Set<string>((contribution.callerGrants ?? []).map((grant) => grant.slice(0, Math.max(0, grant.indexOf(':')))));
+    for (const grant of required) {
+      const at = grant.indexOf(':');
+      if (at <= 0) continue;
+      const subject = grant.slice(0, at);
+      const one = grant.slice(at + 1);
+      if (!declaredSubjects.has(subject)) continue;
+      if (Object.hasOwn(OPERATIONS, subject) || one === '*') continue;
+      const before = grants[subject];
+      const joined = [...(before?.operations ?? [])];
+      if (!joined.includes(one)) joined.push(one);
+      grants[subject] = { ...(before ?? {}), operations: joined };
+    }
+    /*
+     * What the declaration says that nothing here asks a caller for. It is
+     * reported, one line per subject, because install prints the list as what
+     * roles must hold and the catalogue draws only what a gate asks for.
+     *
+     * A subject this plugin serves through a provider or a `registerGrants`
+     * entry is its own to draw, so a declaration naming an operation there is
+     * checked against that entry rather than against a registration.
+     */
+    const extra = new Map<string, string[]>();
+    for (const grant of contribution.callerGrants ?? []) {
+      const at = grant.indexOf(':');
+      if (at <= 0) continue;
+      const subject = grant.slice(0, at);
+      const one = grant.slice(at + 1);
+      const provider = contribution.providers[subject] as ResourceProvider | undefined;
+      const registered = contribution.grants?.[subject]?.operations ?? [];
+      // A group is answered by the subject's own entry, so it is meaningful
+      // wherever the plugin has one; an operation has to be one the provider
+      // or the registration actually has.
+      const group = one === 'read' || one === 'write' || one === '*';
+      const served = provider !== undefined || contribution.grants?.[subject] !== undefined;
+      if (served && (group || registered.includes(one) || (provider !== undefined && schemeOperations(provider).includes(one)))) continue;
+      // A group covers the operations it groups, which is how the gate reads
+      // it: `probe:read` is what a role holds for `probe:list`.
+      if (required.some((asked) => holds(new Set([grant]), asked as Grant))) continue;
+      extra.set(subject, [...(extra.get(subject) ?? []), grant]);
+    }
+    for (const [subject, list] of extra) {
+      problems.push(`plugin ${contribution.by} declares callerGrants ${list.join(', ')}, but nothing it registers on ${subject} asks for ${list.length === 1 ? 'it' : 'them'}; it is not advertised, because a role would be offered an operation nothing asks for`);
     }
 
     for (const [scheme, served] of Object.entries(contribution.channels)) {
@@ -1372,6 +1443,13 @@ export interface HostRecordingOptions {
    */
   contracts?: PluginContracts;
   /**
+   * The grants the plugin's manifest declares its surface asks of a caller.
+   *
+   * Read from the manifest by the loader and advertised in `ahpd.grants` by the
+   * fold. Absent for a plugin whose manifest declares none.
+   */
+  callerGrants?: readonly Grant[];
+  /**
    * Where a package a plugin installs is kept, handed to `host.installed`.
    *
    * The absolute path of `installed/` inside the plugin's own folder. Absent
@@ -1499,6 +1577,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     ports: {},
     providers: {},
     grants: {},
+    ...(options.callerGrants === undefined ? {} : { callerGrants: [...options.callerGrants] }),
     channels: {},
     adapters: {},
     engines: {},

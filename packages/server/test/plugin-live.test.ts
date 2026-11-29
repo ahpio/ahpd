@@ -64,12 +64,12 @@ const until = async (done: () => boolean, what: string, ms = WAIT_MS): Promise<v
 };
 
 /** The file a plugin is loaded from, by the name it writes into its own log. */
-const pluginFile = (id: string): string => {
+const pluginFile = (id: string, manifest: Record<string, unknown> = {}): string => {
   // A standalone plugin needs a manifest, and a file the case names gets the
   // `plugin.json` beside it, in its own folder.
   const folder = join(home, id);
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id, main: `./${id}.mjs` }));
+  writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ id, main: `./${id}.mjs`, ...manifest }));
   return join(folder, `${id}.mjs`);
 };
 
@@ -652,7 +652,8 @@ it('raises no alert for a plugin the set does not hold', async () => {
 
 /** A plugin whose channel offers one operation, and whose closer waits to be let go. */
 const operationPlugin = (id: string): string => {
-  const file = pluginFile(id);
+  // The channel asks a caller for `svc:restart`, which the manifest declares.
+  const file = pluginFile(id, { callerGrants: ['svc:restart'] });
   writeFileSync(file, `
 export const name = ${JSON.stringify(id)};
 export function apply(host, options) {

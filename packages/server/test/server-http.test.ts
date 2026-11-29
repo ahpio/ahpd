@@ -669,13 +669,18 @@ describe('a request signs in', () => {
     const one = await daemon(
       { httpApi: true,plugins: [BACKEND] },
       ['--connection-token', 'root-secret', '--users', usersFile],
-      fakeNpm(),
+      fakeNpm({ FAKE_NPM_AHPD: JSON.stringify({ entry: './index.mjs', grants: ['session:read'] }) }),
     );
     const answered = await post(`http://127.0.0.1:${String(one.port)}/api/plugin/install`, admin, { name: ['left-pad'] });
     expect(answered.status).toBe(200);
-    // The row the file now names, and what the command answered about it.
+    // The row the file now names, and what the command answered about it: the
+    // package, and the grants its manifest asked for. A served install has
+    // nobody to ask, so the entry holds none of them.
     expect((JSON.parse(readFileSync(config, 'utf8')) as { plugins: unknown[] }).plugins).toContain('left-pad');
-    expect(await answered.json()).toEqual({ plugins: ['left-pad'] });
+    expect(await answered.json()).toEqual({
+      plugins: ['left-pad'],
+      grants: { asked: { 'left-pad': ['session:read'] }, declaredCallerGrants: {}, consented: false, granted: false },
+    });
   }, 30000);
 
   // The stand-in npm is a shell script, which Windows does not run.

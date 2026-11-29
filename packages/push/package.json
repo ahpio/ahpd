@@ -66,6 +66,7 @@
   },
   "ahpd": {
     "entry": "./dist/index.js",
+    "callerGrants": ["push:read", "push:put", "push:delete"],
     "i18n": "i18n",
     "title": "Push",
     "description": "Send push notifications to your devices when a session needs your attention.",
@@ -75,7 +76,7 @@
       { "src": "./icon.svg", "theme": "light" },
       { "src": "./icon-dark.svg", "theme": "dark" }
     ],
-    "needs": ["session:list"],
+    "grants": ["session:list"],
     "contracts": {
       "channels": ["x-ahpd-push"],
       "resourceProviders": ["push"],
