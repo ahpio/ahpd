@@ -17,6 +17,7 @@ refs:
   - "[code://docker/entrypoint.sh#L77-L94](../../../../docker/entrypoint.sh#L77-L94) - the plugin install and `plugin update all` of each start"
   - "[code://docker/test/smoke.sh#L190-L235](../../../../docker/test/smoke.sh#L190-L235) - `check_upgrade`: a volume from the released image moves to the image under test"
   - "[code://.github/workflows/ci.yml#L310-L341](../../../../.github/workflows/ci.yml#L310-L341) - the `image` job, which runs the smoke check"
+  - git://4060f31dd - the last commit that holds the problem `a-new-container-is-healthy-before-its-daemon-starts.md`, which task 03 fixes
   - "[code://docs/server/DOCKER.md#L79-L97](../../../../docs/server/DOCKER.md#L79-L97) - *Plugins*, which says how the image installs them"
 ---
 
@@ -48,6 +49,7 @@ The facts were checked at `fa2f9b40b`.
 | The variable is `AHPD_SDK_FOLDER`, a folder that holds `ahpd-sdk-<version>.tgz` | (defaulted: the form of `AHPD_PLUGIN_ROOT`, and the version in the file name keeps two images' files apart) | 01, 02 |
 | A missing file is an error that names its path, with no fallback to npm | (defaulted: one behaviour, and a fallback would hide a broken image) | 01 |
 | An empty `AHPD_SDK_FOLDER`, or a daemon whose sdk is `unknown`, keeps today's pin | (defaulted: the form of `pluginRoot` and `pinned`) | 01 |
+| A start removes the `daemon.json` an earlier container left, so the container is healthy only once its daemon runs | Softov, 2026-11-29: "Fix it in this plan" | 03 |
 
 ## Tasks
 
@@ -55,6 +57,7 @@ The facts were checked at `fa2f9b40b`.
 | --- | --- | --- |
 | [01 - an-install-takes-the-sdk-from-a-folder](task-01-an-install-takes-the-sdk-from-a-folder.md) | todo | - |
 | [02 - the-image-keeps-its-sdk-file](task-02-the-image-keeps-its-sdk-file.md) | todo | task-01-an-install-takes-the-sdk-from-a-folder.md |
+| [03 - a-start-clears-the-old-daemon-record](task-03-a-start-clears-the-old-daemon-record.md) | todo | - |
 
 ## Risks and tradeoffs
 
