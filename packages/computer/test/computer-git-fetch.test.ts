@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MACHINE_OBJECTS } from '../src/gitdir.js';
+import { gitVolumeOf, MACHINE_OBJECTS } from '../src/gitdir.js';
 import { dockerRuntime } from '../src/runtime.js';
+import { TEST_RUN_LABEL } from '../src/testrun.js';
 import { computerTools } from '../src/tools.js';
 import type { HostTool, ToolCall } from '../../sdk/src/types/host.js';
 import { gitSync } from '../../../tools/git.ts';
@@ -153,6 +154,28 @@ it.skipIf(!DOCKER)('gives a machine on a main checkout a git directory of its ow
     // The host's git directory is what it was: the machine wrote nothing in it.
     expect(readdirSync(gitDir).sort()).toEqual(names);
     expect(readFileSync(join(gitDir, 'config'), 'utf8')).toBe(before);
+  }
+  finally {
+    await docker.remove(name).catch(() => {});
+  }
+}, DOCKER_CASE);
+
+/*
+ * The test run's label, on the machine: what the run's teardown removes when a
+ * case leaves it behind, with the volume its git directory is in, which is
+ * named for it - see `tools/test-reap.ts`.
+ */
+it.skipIf(!DOCKER)('labels a machine with the test run it was made in', async () => {
+  const { repo, gitDir, state } = repository();
+  const docker = dockerRuntime({ command: 'docker', label: LABEL, configDir: state });
+  const name = `ahpd-gitfetch-run-${String(process.pid)}`;
+  const run = process.env.AHPD_TEST_RUN;
+  expect(run).toMatch(/^[0-9a-f-]{36}$/);
+  await docker.run({ name, image: IMAGE, label: LABEL, folder: repo, gitDir, gitGuard: 'fetch', ...AS_ME });
+  try {
+    const said = (args: string[]): string => execFileSync('docker', args, { stdio: 'pipe' }).toString().trim();
+    expect(said(['inspect', '--format', `{{index .Config.Labels "${TEST_RUN_LABEL}"}}`, name])).toBe(run);
+    expect(said(['inspect', '--format', '{{range .Mounts}}{{.Name}} {{end}}', name]).split(' ')).toContain(gitVolumeOf(name));
   }
   finally {
     await docker.remove(name).catch(() => {});

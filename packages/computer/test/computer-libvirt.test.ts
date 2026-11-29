@@ -17,6 +17,7 @@ import type { MachineSpec } from '../src/runtime.js';
 import type { SshReach } from '../src/ssh.js';
 import { partsFromDocker } from '../src/template.js';
 import type { TemplateParts } from '../src/template.js';
+import { testRunFlags } from '../src/testrun.js';
 import { PROCESS_CASE_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -387,7 +388,7 @@ it.skipIf(!posix)('streams the parts out of the joined image into the VM, and re
   const parts = partsFromDocker({ command: process.execPath, args: [docker], env: { LOG: log } }, async () => 'ahpd-agents:abc');
   await parts.into('ahpd-agents:abc', reach);
   expect(got).toEqual([{ command: ['sudo', 'tar', '-x', '-C', '/opt'], input: 'the tar of /opt/ahpd' }]);
-  expect(calls(log)).toEqual([['create', 'ahpd-agents:abc'], ['cp', 'c0ffee:/opt/ahpd', '-'], ['rm', '-f', 'c0ffee']]);
+  expect(calls(log)).toEqual([['create', ...testRunFlags(), 'ahpd-agents:abc'], ['cp', 'c0ffee:/opt/ahpd', '-'], ['rm', '-f', 'c0ffee']]);
 });
 
 it.skipIf(!posix)('refuses a file put into a VM, which is not done yet', async () => {
