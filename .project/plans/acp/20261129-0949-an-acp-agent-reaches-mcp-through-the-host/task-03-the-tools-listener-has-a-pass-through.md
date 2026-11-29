@@ -1,6 +1,6 @@
 ---
 title: The tools listener has a pass-through
-status: todo
+status: implemented
 depends: [task-02-the-mcp-server-pieces-live-in-the-sdk.md]
 layer: "sdk"
 refs:
@@ -41,3 +41,9 @@ refs:
 - The sdk suite passes through the test queue.
 
 ## Resume
+
+Implemented. `ToolsServers.openProxy` opens `${TOOLS_PREFIX}/<uuid>` with a `randomUUID` token of its own and returns `{ url, token, close }`; `request` checks the proxy map before the serving map, refuses a wrong bearer with 401, and forwards. The forwarded and returned header allow-lists, the redirect refusal, the 401/403 callback and the abort-on-close are beorn's `abfb33748` shape. `Start.proxyServer` is optional, `spawn.ts` closes each opened proxy with the session through `ctx.served`, and `tooling.ts` widens `served` to `Array<{ close(): void }>` so a tools endpoint and a proxy share the list. The host's own `host` tools server is untouched.
+
+Two places where the task's wording and beorn's shape differ, resolved for his shape because step 1 says copy it. The Files name `setToken` on the handle; beorn's handle has none, and a renewal reaches the upstream by `ProxyUpstream.tokenNow()` read on every request. The Steps name only a 403's scope; beorn's later commit `41bf02a30` also carries `resource_metadata` in `UpstreamRefusal.metadataUrl`, which task 04 step 7 needs, so it is here.
+
+Checks. `tools-proxy.test.ts` passes 7 tests, and all 7 fail against the old `server.ts` (no `openProxy`). The sdk suite passes 301 files, 5507 tests and 6 skipped with this session's askpass variables unset; `pnpm -s typecheck` passes. In `spawn.ts` the change is the `proxyServer` block and the `Start` spread only, so the line the other builder changes stays free.

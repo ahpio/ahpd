@@ -42,7 +42,6 @@ import type { Agent, BoundTool, McpServer, ToolCallFacts } from '../types/agent.
 import type { Chosen, MessageFrom, Session, TurnOptions } from '../types/session.js';
 import type { DiscardedFileEdits } from '../types/changes.js';
 import type { ChatSummary, ToolDefinition } from '@microsoft/agent-host-protocol';
-import type { ToolsEndpoint } from '../tools/server.js';
 import type { Held } from './state.js';
 import type { Move } from './lifecycle.js';
 import type { HostContext } from './context.js';
@@ -392,7 +391,7 @@ export interface Tooling {
    */
   deniedMcpServers(uri: string): string[];
   /** The endpoints opened for a session, by the session that opened them. */
-  served: Map<string, ToolsEndpoint[]>;
+  served: Map<string, Array<{ close(): void }>>;
   /** Take back every endpoint a session opened. */
   toolsServersGone(uri: string): void;
   /**
@@ -2989,7 +2988,7 @@ export function createTooling(ctx: HostContext): Tooling {
    * Closed when the session goes, so a path nobody holds a token for is a path
    * that stopped answering rather than one that outlived the tools behind it.
    */
-  const served = new Map<string, ToolsEndpoint[]>();
+  const served = new Map<string, Array<{ close(): void }>>();
   /**
    * Take back everything a session kept of its own, now that it is gone.
    *
