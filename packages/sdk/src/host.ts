@@ -2302,6 +2302,16 @@ export function createHost(options: HostOptions): Host {
       }
       await Promise.all(sleeping);
     },
+    agentTurnedOn: async (agent) => {
+      const provider = typeof agent === 'string' ? agent : agent.provider;
+      // Every session with a chat on it, as `agentTurnedOff` picks them, kept
+      // awake where a disable left it to sleep after its turns.
+      for (const [uri, held] of sessions) {
+        const onIt = held.agent.provider === provider
+          || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
+        if (onIt) ctx.cancelSleepAfterTurn(uri);
+      }
+    },
     connections: () => connections.size,
     localeOf: ctx.localeOf,
     close: () => {

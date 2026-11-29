@@ -22,6 +22,8 @@ A session with no running turn sleeps at once, as under `sleep`.
 - `UPDATE: packages/sdk/test/agents-channel.test.ts` - the `finish` case sleeps the session after its turn.
 - `UPDATE: docs/sdk/HOST.md` - the `agentOffSessions` row says that `finish` sleeps after the turn.
 - `UPDATE: docs/server/CONFIGURE.md` - the same row.
+- `UPDATE: packages/sdk/src/agents/channel.ts`, `packages/server/src/commands/run.ts` and `packages/sdk/src/host.ts` - the optional `turnedOn` hook and `Host.agentTurnedOn`, which drop the sessions of an agent turned on again from the set.
+- `UPDATE: docs/sdk/HOST.md` and `docs/plugins/PLUGINS.md` - the disable text says that `finish` sleeps the session after its turn.
 
 ## Steps
 
@@ -30,9 +32,10 @@ A session with no running turn sleeps at once, as under `sleep`.
 3. Keep each session that runs a turn in a set, and sleep it when its last turn ends.
 4. Drop a session from the set when a person wakes it or sends it a message.
 5. Log a session in the set that its sleep refused, with the reason.
-6. Change the `finish` case in `agents-channel.test.ts` so the session sleeps after its turn.
-7. Add the quiet and the busy cases to `session-sleep.test.ts`.
-8. Change the two docs rows.
+6. When a person turns the agent on again, drop its sessions from the set.
+7. Change the `finish` case in `agents-channel.test.ts` so the session sleeps after its turn.
+8. Add the quiet and the busy cases to `session-sleep.test.ts`.
+9. Change the two docs rows.
 
 ## Validation
 
@@ -50,3 +53,4 @@ Each turn end and each sweep drain the set. A session sleeps once none of its ch
 A wake, and a client's `chat/turnStarted` or `chat/pendingMessageSet` on the session, drop it from the set.
 A refusal is logged by the sleep, and the session is then dropped from the set.
 `agentTurnedOff` calls `sleepAfterTurn` under `finish` and `sleep(uri, 'agentOff')` under `sleep`.
+The channel's `turnedOn` hook calls `Host.agentTurnedOn` for a record that was off and is open again, and that drops the agent's sessions from the set.

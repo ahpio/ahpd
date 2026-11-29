@@ -323,6 +323,7 @@ async function served(options: {
       await host?.endSessionsOf(id);
     },
     turnedOff: async (id) => { await host?.agentTurnedOff(id); },
+    turnedOn: async (id) => { await host?.agentTurnedOn(id); },
     holderOf: (id) => holders.get(id),
     ...(options.connectors === undefined ? {} : { connectors: () => options.connectors as readonly ConnectorRef[] }),
     onProblem: (line) => { problems.push(line); },
@@ -1016,6 +1017,21 @@ it('lets a running turn of an agent turned off finish, and then puts its session
   // And asleep once the turn is done, its agent stopped and not disposed.
   await until(() => closes.length > 0);
   expect(closes).toEqual(['stopping']);
+  await close();
+});
+
+it('keeps a session awake after its turn when its agent is turned on again before the turn ends, under agentOffSessions finish', async () => {
+  const { host, users, closes, close } = await served({ agentOffSessions: 'finish' });
+  const cy = await as(host, users, 'cy');
+  const { reads } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  expect(await cy.call('x-ahpd/agents/enable', { id: 'mine' })).toMatchObject({ result: { mode: 'enabled' } });
+  const done = await reads((held) => (held['turns'] as Bag[]).length === 1);
+  expect((done['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'complete']]);
+  // The sleep the disable asked for is dropped, so the turn's end sleeps nothing.
+  await new Promise((done) => { setTimeout(done, 100); });
+  expect(closes).toEqual([]);
   await close();
 });
 

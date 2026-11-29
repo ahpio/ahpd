@@ -39,6 +39,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | The default is `sleep` | Softov, 2026-11-28, chose "Sleep by default" | 02 |
 | The release notes say the default changed and how to keep `finish` | (defaulted: a changed default is said) | 02 |
 | `finish` lets a running turn finish, then puts the session to sleep | Softov, 2026-11-29, chose "Finish, then sleep" | 03 |
+| Turning the agent on again drops a pending sleep | the review of 2026-11-29, as beorn's 39f5cc389 drops it on a wake | 03 |
 
 ## Tasks
 

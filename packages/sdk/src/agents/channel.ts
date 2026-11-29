@@ -156,6 +156,12 @@ export interface AgentsChannelOptions {
    */
   turnedOff?(id: string): Promise<void>;
   /**
+   * Told of one agent turned on again, after the fold that opens it: the host
+   * keeps awake the sessions a disable had left to sleep after their turns.
+   * Absent on an embedder that defers no sleep.
+   */
+  turnedOn?(id: string): Promise<void>;
+  /**
    * What already serves an agent id this store does not hold, if anything.
    *
    * Answers the daemon, or the plugin that brought the agent, so a put can
@@ -657,6 +663,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    */
   const sync = async (): Promise<Agent[]> => {
     const before = new Map(open);
+    // The ids that were off before this read, so one opened again is seen.
+    const wasOff = disabledIds;
     const records = await stored();
     const engines = options.engines();
     const agents: Agent[] = [];
@@ -767,6 +775,15 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
         await options.endSessionsOf(id);
       } catch (error) {
         problem(`${id}'s sessions could not be ended: ${reason(error)}`);
+      }
+    }
+    // A record that was off and is open again has the host told.
+    for (const id of wasOff) {
+      if (!open.has(id)) continue;
+      try {
+        await options.turnedOn?.(id);
+      } catch (error) {
+        problem(`${id}'s sessions could not be kept awake: ${reason(error)}`);
       }
     }
     return agents;

@@ -46,6 +46,8 @@ export interface Sleep {
    * sends the session, drops a sleep that was deferred.
    */
   sleepAfterTurn(uri: string): Promise<'slept' | 'deferred' | 'refused'>;
+  /** Drop a sleep `sleepAfterTurn` deferred, for a session whose agent is on again. */
+  cancelSleepAfterTurn(uri: string): void;
   /**
    * Bring a session that is not live back, resumed in place.
    *
@@ -278,6 +280,8 @@ export function createSleep(ctx: HostContext): Sleep {
     afterTurn.delete(uri);
     return await sleep(uri, 'agentOff') ? 'slept' : 'refused';
   };
+
+  const cancelSleepAfterTurn = (uri: string): void => { afterTurn.delete(uri); };
 
   /**
    * Each session kept for its turns, put to sleep once they have ended. A
@@ -689,5 +693,5 @@ export function createSleep(ctx: HostContext): Sleep {
     await Promise.all([...closing.values(), ...[...waking.values()].map(settled)]);
   };
 
-  return { quiet, sleep, sleepAfterTurn, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
+  return { quiet, sleep, sleepAfterTurn, cancelSleepAfterTurn, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
 }

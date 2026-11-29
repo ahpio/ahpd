@@ -2504,6 +2504,11 @@ export interface Host {
    */
   agentTurnedOff(agent: Agent | string): Promise<void>;
   /**
+   * Keep awake the sessions on one agent that was just turned on again, where
+   * `agentTurnedOff` under `finish` left them to sleep once their turns end.
+   */
+  agentTurnedOn(agent: Agent | string): Promise<void>;
+  /**
    * Say that a restart is what puts the configuration in force.
    *
    * The root's config carries the read-only value `ahpd.restartNeeded: true`

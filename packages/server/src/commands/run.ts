@@ -1183,6 +1183,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     endSessionsOf: (id) => host.endSessionsOf(id),
     // What a disable does to the agent's running sessions, by `agentOffSessions`.
     turnedOff: (id) => host.agentTurnedOff(id),
+    // And an agent on again keeps awake the sessions a disable left to sleep.
+    turnedOn: (id) => host.agentTurnedOn(id),
     holderOf: agentHolder,
     // What a field marked `x-ahpd-connector` is checked against at a put.
     connectors: () => connectorLists.refs(),
