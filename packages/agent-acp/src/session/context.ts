@@ -133,6 +133,13 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
   proxies: Map<string, ProxyEndpoint>;
   /** The token a client aimed at each server, by name, which its proxy sends upstream. */
   serverTokens: Map<string, string>;
+  /**
+   * The held pass-through calls waiting on a token for each server, by name.
+   *
+   * A token that arrives for a server wakes every call holding on it, and each
+   * one answers the pass-through with the token so its request goes again.
+   */
+  holdWaiters: Map<string, Set<(token: string) => void>>;
   /** Each server's RFC 9728 metadata, found once on its first refusal, by name. */
   resources: Map<string, Bag>;
   /**

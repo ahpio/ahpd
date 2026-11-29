@@ -1,10 +1,10 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
-import { machineAsked, machinePathOf, mcpServerCustomization, protectedResource } from '@ahpd/sdk';
+import { bag, machineAsked, machinePathOf, mcpServerCustomization, protectedResource } from '@ahpd/sdk';
 import type { Bag, ProxyEndpoint, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
-import { HOST_TOOLS } from '../mapping.js';
+import { callPartOf, HOST_TOOLS, ready } from '../mapping.js';
 import type { AcpConnection, AcpOptions } from '../types.js';
 import { messageOf } from './common.js';
 import { OPENING_QUIET_MS, silence, watched } from './quiet.js';
@@ -162,15 +162,118 @@ export const signInNeeded = async (
 };
 
 /**
+ * The token for one server that arrives before the bound, or nothing.
+ *
+ * A hold waits on the same token map a client's sign-in writes, so the token
+ * that arrives wakes every call holding on that server. The bound is the
+ * session's own `clientToolTimeoutMs`, the same one a call to a client's tool
+ * has, and zero is no bound. The endpoint's close aborts the wait.
+ */
+const waitForToken = (ctx: SessionContext, name: string, bound: number, signal: AbortSignal): Promise<string | undefined> => {
+  const now = ctx.serverTokens.get(name);
+  if (now !== undefined) return Promise.resolve(now);
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const waiters = ctx.holdWaiters.get(name) ?? new Set<(token: string) => void>();
+    ctx.holdWaiters.set(name, waiters);
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (token: string | undefined): void => {
+      if (settled) return;
+      settled = true;
+      waiters.delete(wake);
+      if (waiters.size === 0) ctx.holdWaiters.delete(name);
+      if (timer !== undefined) clearTimeout(timer);
+      signal.removeEventListener('abort', aborted);
+      resolve(token);
+    };
+    const wake = (token: string): void => { finish(token); };
+    const aborted = (): void => { finish(undefined); };
+    waiters.add(wake);
+    if (bound > 0) timer = setTimeout(() => { finish(undefined); }, bound);
+    signal.addEventListener('abort', aborted, { once: true });
+  });
+};
+
+/**
+ * Hold one refused `tools/call` on the ACP call its request names.
+ *
+ * The match is the request's own `params._meta.callId`, and nothing else: an id
+ * no open call of the running turn carries holds nothing, so the 401 is passed
+ * on as it came. A match says the call is `auth-required`, with the server's
+ * own requirement, and waits for a token. The token, or the bound, ends the
+ * hold; the pass-through sends the request again or answers the 401.
+ *
+ * The protocol takes `auth-required` only on an MCP-contributed call, so the
+ * contributor is said first, on a ready, which is the one action allowed to add
+ * it after the call started.
+ */
+const holdCall = async (
+  ctx: SessionContext,
+  name: string,
+  callId: string,
+  signal: AbortSignal,
+  announce: () => Promise<void>,
+): Promise<string | undefined> => {
+  try {
+    const turn = ctx.mapping;
+    const call = turn?.calls.get(callId);
+    if (turn === undefined || call === undefined) return undefined;
+    if (call.status === 'completed' || call.status === 'failed') return undefined;
+    const now = ctx.serverTokens.get(name);
+    if (now !== undefined) return now;
+    await announce();
+    if (ctx.mapping !== turn || signal.aborted) return undefined;
+    const server = ctx.servers.find((one) => String(one.name) === name);
+    if (server === undefined) return undefined;
+    const state = bag(server.state);
+    if (state.kind !== 'authRequired') return undefined;
+    const { kind: _kind, ...auth } = state;
+    call.mcp = String(server.id);
+    ctx.emit('chat', ready(turn, call, call.input));
+    const part = callPartOf(turn, callId);
+    if (part !== undefined) {
+      const held = bag(part.toolCall);
+      held.status = 'auth-required';
+      held.auth = auth;
+    }
+    ctx.emit('chat', { type: 'chat/toolCallAuthRequired', turnId: turn.turnId, toolCallId: callId, auth });
+    const token = await waitForToken(ctx, name, ctx.start.clientToolTimeoutMs, signal);
+    if (token === undefined || ctx.mapping !== turn) return token;
+    ctx.emit('chat', { type: 'chat/toolCallAuthResolved', turnId: turn.turnId, toolCallId: callId });
+    if (part !== undefined) {
+      const held = bag(part.toolCall);
+      held.status = 'running';
+      delete held.auth;
+    }
+    return token;
+  }
+  catch {
+    return undefined;
+  }
+};
+
+/**
  * The pass-through one configured HTTP server is reached by, opened the first
  * time and kept: a server that died is reopened with the same URL and token.
  * A 401 or 403 the upstream answers is the one signal ACP will ever give about
  * a server, so it is said as `authRequired`: `insufficientScope` for a 403
  * that named a scope, `required` otherwise.
+ *
+ * A 401 to a `tools/call` that names one of this turn's calls is held instead
+ * of answered, until a token for the server arrives or the call's bound ends
+ * it. The sign-in said on the refusal is the one the hold waits behind, so a
+ * call is never marked `auth-required` before the server's requirement is on
+ * its customization.
  */
 const proxyOf = (ctx: SessionContext, name: string, server: { url: string; headers?: Record<string, string> }): ProxyEndpoint | undefined => {
   const held = ctx.proxies.get(name);
   if (held !== undefined) return held;
+  let telling: Promise<void> | undefined;
+  const announce = (said: UpstreamRefusal): Promise<void> => {
+    telling = signInNeeded(ctx, name, server.url, said.status === 403 && said.scope !== undefined ? 'insufficientScope' : 'required', said);
+    return telling;
+  };
   const opened = ctx.start.proxyServer?.({
     url: server.url,
     ...(server.headers === undefined ? {} : { headers: server.headers }),
@@ -178,8 +281,9 @@ const proxyOf = (ctx: SessionContext, name: string, server: { url: string; heade
     refused: (said) => {
       // The token that was refused is not sent again.
       ctx.serverTokens.delete(name);
-      void signInNeeded(ctx, name, server.url, said.status === 403 && said.scope !== undefined ? 'insufficientScope' : 'required', said);
+      void announce(said);
     },
+    hold: (callId, said, signal) => holdCall(ctx, name, callId, signal, () => telling ?? announce(said)),
   });
   if (opened !== undefined) ctx.proxies.set(name, opened);
   return opened;

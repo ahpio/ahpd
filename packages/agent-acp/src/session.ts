@@ -127,7 +127,7 @@ export function acpSession(
      * question it asked is the same wait by another name.
      */
     status: (): number => statusOf({
-      waiting: ctx.permissions.size > 0 || ctx.elicitations.size > 0,
+      waiting: ctx.permissions.size > 0 || ctx.elicitations.size > 0 || ctx.holdWaiters.size > 0,
       active: ctx.active !== undefined,
       failed: ctx.error !== undefined,
     }),
@@ -140,6 +140,7 @@ export function acpSession(
     published: (): Bag[] => [...ctx.seeds, ...ctx.servers, ...ctx.commands],
     proxies: new Map(),
     serverTokens: new Map(),
+    holdWaiters: new Map(),
     resources: new Map(),
     modes: undefined,
     active: undefined,
@@ -411,6 +412,8 @@ export function acpSession(
       if (typeof named !== 'string' || !ctx.proxies.has(named)) return false;
       ctx.serverTokens.set(named, token);
       publishServers(ctx, serverNames(ctx), (one, was) => one === named && was.kind === 'authRequired' ? { kind: 'ready' } : was);
+      // A call held on this server's sign-in goes again with the token it just got.
+      for (const wake of [...(ctx.holdWaiters.get(named) ?? [])]) wake(token);
       return true;
     },
     /*
