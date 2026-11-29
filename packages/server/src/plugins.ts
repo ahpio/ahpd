@@ -552,6 +552,13 @@ export interface Manifest {
   links?: PluginLink[];
   /** `ahpd.contracts`, the names each kind of registration may use. */
   contracts?: PluginContracts;
+  /**
+   * `ahpd.needs`, the grants the plugin's own connection needs to do its work.
+   *
+   * What it gets on a host with no users directory when its entry names no
+   * `grants`. An entry that names them is held to its own list, on any host.
+   */
+  needs?: string[];
   /** `ahpd.icons`, read and encoded as a client draws them. */
   icons?: Icon[];
   /**
@@ -618,6 +625,7 @@ export const readManifest = (packageDir: string, iconLimit: number = ICON_LIMIT)
   }
   if (isLinks(inside?.links)) manifest.links = inside.links.map((one) => ({ title: one.title, url: one.url }));
   if (areContracts(inside?.contracts)) manifest.contracts = inside.contracts;
+  if (Array.isArray(inside?.needs) && inside.needs.every((one) => typeof one === 'string')) manifest.needs = [...inside.needs];
   if (isRecord(inside?.optionsSchema)) manifest.optionsSchema = inside.optionsSchema;
   /*
    * An icon is read here rather than at each subscription, and a file that is
@@ -1542,11 +1550,18 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
    * character.
    */
   const listed = typeof spec === 'object' && spec !== null ? spec.grants : undefined;
+  /*
+   * An entry that names no grants, on a host with no users directory, gets
+   * what the plugin's manifest says it needs: that host has one person, who
+   * installed the plugin, and the plugin is still held to a list.
+   */
+  const asked = listed === undefined && options.users !== true ? manifest?.needs : undefined;
+  const from = asked === undefined ? `plugins.${name}.grants` : 'ahpd.needs';
   const grants: Grant[] = [];
-  for (const one of Array.isArray(listed) ? listed : []) {
+  for (const one of Array.isArray(listed) ? listed : asked ?? []) {
     const why = grantProblem(one);
     if (why === undefined) grants.push(one as Grant);
-    else problems.push(`plugin ${name}: plugins.${name}.grants: ${why}`);
+    else problems.push(`plugin ${name}: ${from}: ${why}`);
   }
   const plugin: Plugin = {
     name,
