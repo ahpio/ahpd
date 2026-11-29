@@ -53,7 +53,7 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 | --- | --- | --- |
 | [01 - a-launcher-runs-vitest-and-reaps-after-it](task-01-a-launcher-runs-vitest-and-reaps-after-it.md) | done | - |
 | [02 - every-test-script-calls-the-launcher](task-02-every-test-script-calls-the-launcher.md) | done | 01 |
-| [03 - a-run-drops-the-hosts-askpass](task-03-a-run-drops-the-hosts-askpass.md) | todo | 02 |
+| [03 - a-run-drops-the-hosts-askpass](task-03-a-run-drops-the-hosts-askpass.md) | implemented | 02 |
 
 ## Risks and tradeoffs
 
@@ -62,8 +62,8 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
-- **Next action:** [task-03-a-run-drops-the-hosts-askpass.md](task-03-a-run-drops-the-hosts-askpass.md), then Softov's review.
+- **Done so far:** tasks 01, 02 and 03 are built; see [implemented.md](implemented.md).
+- **Next action:** Softov's review of task 03, then the final checklist on Windows.
 - **Open questions:** none.
 - **Watch out for:** `check-windows` is the first run of the launcher on Windows.
 
