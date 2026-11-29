@@ -391,3 +391,25 @@ describe('a sessionless tool with no users directory', () => {
     expect(names({})).toContain('read_probe');
   });
 });
+
+/*
+ * A session on a host agent needs `session:write` of whoever starts it
+ * (agents/usable.ts `mayUseAgent`).
+ */
+describe('a host agent with no users directory', () => {
+  it('is refused to a plugin without session:write, as an agent the host does not serve, and is a plugin\'s holding it and root\'s', async () => {
+    const made = gateHost();
+    const without = made.accept(watching(), pluginPrincipal(['session:create']));
+    await hello(without, 'pipe');
+    expect(await call(without, 'createSession', { channel: 'base:/one', provider: 'base' }))
+      .toMatchObject({ code: -32002, message: 'No agent provider registered for: base' });
+
+    const holding = made.accept(watching(), pluginPrincipal(['session:create', 'session:write']));
+    await hello(holding, 'pipe');
+    expect(await call(holding, 'createSession', { channel: 'base:/two', provider: 'base' })).toHaveProperty('result');
+
+    const rootClient = made.accept(watching(), undefined, true);
+    await hello(rootClient, 'root');
+    expect(await call(rootClient, 'createSession', { channel: 'base:/three', provider: 'base' })).toHaveProperty('result');
+  });
+});

@@ -13,8 +13,8 @@ import { gitSync } from '../../../tools/git.ts';
  *
  *   grant    - decides whether a caller may do something. Goes through
  *              heldToGrants, or through seesConfig, seesAccount or
- *              mayUseAgent, which take the same `directory` flag, or asks
- *              about an owner rather than a connection.
+ *              mayUseAgent, which take the same `directory` flag and ask
+ *              heldToGrants, or asks about an owner rather than a connection.
  *   identity - who somebody is, who owns or holds what, how to sign in, or
  *              wiring the directory up; no grant is decided.
  *
@@ -44,7 +44,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {", 'grant', 'Allow All, through heldToGrants'],
   ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) break;', 'identity', "where a person's rules are kept"],
   ['host/chatactions.ts', 'const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)', 'grant', "writing the host's rules, through heldToGrants"],
-  ['host/defaultagent.ts', 'mayUseAgentFor(acting, ownershipOf(ctx.options.agentOwners?.(), provider), { hasDirectory: ctx.options.users !== undefined });', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/defaultagent.ts', 'mayUseAgentFor(acting, ownershipOf(ctx.options.agentOwners?.(), provider), { hasDirectory: ctx.options.users !== undefined });', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/handshake.ts', 'if (options.users !== undefined && connection.root !== true && connection.principal !== undefined', 'identity', 'who holds a client id on resume'],
   ['host/handshake.ts', 'if (options.users !== undefined && connection.principal !== undefined && holder === undefined && ownId(clientId)) {', 'identity', 'who holds a client id on resume'],
   ['host/handshake.ts', 'const signedOut = target === undefined && options.users !== undefined && resource === authenticationResource()', 'identity', 'sign-out'],
@@ -54,15 +54,15 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/handshake.ts', 'resources: [options.users.resource],', 'identity', 'where to sign in, for a token the directory does not know'],
   ['host/handshake.ts', 'resources: [options.users.resource],', 'identity', 'where to sign in, for a local token where the issuer is required'],
   ['host/lifecycle.ts', 'if (!heldToGrants(sender, options.users !== undefined)) return true;', 'grant', 'a transcript excerpt, through heldToGrants'],
-  ['host/lifecycle.ts', 'const checked = { hasDirectory: ctx.options.users !== undefined };', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/lifecycle.ts', 'const checked = { hasDirectory: ctx.options.users !== undefined };', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/owners.ts', 'if (options.users === undefined) return undefined;', 'identity', 'a session records no owner with no directory'],
   ['host/owners.ts', 'const nobody = answer === undefined && principal === undefined && options.users !== undefined;', 'identity', 'an owner nobody signed in as'],
   ['host/relay.ts', 'if (ctx.options.users === undefined || one.root === true) return true;', 'identity', 'claimsId: who answers for a client id'],
   ['host/root.ts', '(options.users !== undefined && connection !== undefined && connection.root !== true ? connection.principal?.id : undefined);', 'identity', 'the person a connection is'],
   ['host/root.ts', 'const directory = options.users !== undefined;', 'grant', 'fed to seesConfig and seesAccount, which ask heldToGrants'],
-  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for the default agent; with no directory every agent is the host's"],
-  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for a new session; with no directory every agent is the host's"],
-  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', "mayUseAgent for a chat with its own agent; with no directory every agent is the host's"],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', 'mayUseAgent for the default agent, which asks heldToGrants'],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', 'mayUseAgent for a new session, which asks heldToGrants'],
+  ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', 'mayUseAgent for a chat with its own agent, which asks heldToGrants'],
   ['host/sessionmethods.ts', 'if (heldToGrants(connection, options.users !== undefined) && computerSource(placed.computer) !== undefined', 'grant', 'placing a session on a computer, through heldToGrants'],
   ['host/spawn.ts', 'const personRules = options.users === undefined || options.personPermissionsDir === undefined ? undefined : filePersonRules(options.personPermissionsDir);', 'identity', "where a person's rules are kept"],
   ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "writesHostRules: a session's owner, which a host with no directory does not record"],
@@ -70,7 +70,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "startTrusts: a start's sender against the session's owner, which a host with no directory does not record"],
   ['host/spawn.ts', 'people: options.users !== undefined,', 'identity', 'whether the host has people'],
   ['host/tooling.ts', 'if (options.users === undefined) return undefined;', 'identity', "the person a chat's turn acts for"],
-  ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', "mayUseAgent; with no directory every agent is the host's"],
+  ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/tooling.ts', 'if (!heldToGrants(caller, options.users !== undefined)) return true;', 'grant', 'callerMay, a sessionless tool call, through heldToGrants'],
 ];
 
