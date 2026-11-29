@@ -1,6 +1,6 @@
 ---
 title: Every grant check holds a plugin
-status: todo
+status: done
 depends: [task-01-a-plugin-connection-is-checked.md]
 layer: "sdk"
 refs:
@@ -30,6 +30,10 @@ A test lists every read of `options.users` in the sdk, so a new check that trust
 - `UPDATE: packages/sdk/src/host/admission.ts:365` - the command gate, renamed to `heldToGrants`.
 - `UPDATE: packages/sdk/src/host/actions.ts:163` - the action gate, renamed to `heldToGrants`.
 - `UPDATE: packages/sdk/src/host/tooling.ts:2707-2710` - `callerMay` asks `heldToGrants` where a plugin can be the caller.
+- `UPDATE: packages/sdk/src/agents/usable.ts:69` - `mayUseAgent` asks `heldToGrants`, so a host agent takes a plugin's `session:write`.
+- `UPDATE: packages/webhook/package.json:77` - `needs` asks `session:write`.
+- `UPDATE: packages/server/test/fixtures/plugin-connect/package.json` - `needs` asks `session:write`.
+- `CREATE: packages/webhook/test/webhook-needs.test.ts` - the manifest's `needs` start a session on `bot-chat` on a host with no users.
 - `UPDATE: packages/sdk/test/plugin-grants-no-users.test.ts` - one case per check, refused without the grant and let through with it, and root let through.
 - `CREATE: packages/sdk/test/users-read-census.test.ts` - every `options.users` read in `packages/sdk/src`, each tagged `grant` or `identity` with its reason.
 - `UPDATE: docs/updates/v0_16.md` - the rc.2 Security line names the four checks too.
@@ -54,3 +58,13 @@ A test lists every read of `options.users` in the sdk, so a new check that trust
 - The sdk suite and the computer suite pass, one at a time through the test queue.
 
 ## Resume
+
+Built on 2026-11-28. `heldToGrants` in `gate.ts` replaces `unchecked`, and every grant check that trusted a plugin on a host with no users directory asks it. It takes the connection type of `unchecked`, so a `ToolCaller` fits it too.
+
+A `ToolCaller` from the server's `/mcp` door is root or a signed-in person, never a plugin. `Host.sessionlessTools` takes any caller, so `callerMay` asks `heldToGrants` too, and a case holds it.
+
+The Allow All refusal and its let-through are one case, so the case fails with its change reverted. The census counts each read, so a copied line is a new read. Every new case fails with its own change reverted.
+
+On 2026-11-29 `mayUseAgent` was found to ask nothing on a host with no users directory, so a plugin there used a host agent without `session:write`. Softov chose to close it. `mayUseAgent` asks `heldToGrants`, and webhook and the plugin-connect fixture ask `session:write` in their `needs`.
+
+The webhook case checks the manifest's `needs` against a real host. It does not drive the plugin's own `makeSession`, because the webhook suite runs the plugin over stub seams. The tunnel-devtunnel, agent-claude and bot plugins send no `createSession` on their own connection. Their suites pass with this change.
