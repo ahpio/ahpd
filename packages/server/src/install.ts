@@ -502,6 +502,22 @@ export const registryPluginsIn = (root: string): string[] =>
     .map(([name]) => name);
 
 /**
+ * The packed sdk a plugin install takes: `<AHPD_SDK_FOLDER>/ahpd-sdk-<sdk>.tgz`,
+ * or `undefined` when the variable is unset or empty, or the sdk's version is
+ * `unknown`, and the registry is asked for it.
+ *
+ * The image sets the variable to the folder that holds the sdk it was built
+ * with, so its plugins install while npm does not serve that version yet: an
+ * image built after a version bump and before its tag. An empty value is a
+ * variable nobody set, as `pluginRoot` reads it.
+ */
+const sdkFile = (sdk: string): string | undefined => {
+  const folder = process.env.AHPD_SDK_FOLDER;
+  if (folder === undefined || folder === '' || sdk === 'unknown') return undefined;
+  return join(folder, `ahpd-sdk-${sdk}.tgz`);
+};
+
+/**
  * The npm arguments that put `@ahpd/sdk` at the version the daemon ships beside
  * the packages being installed, with no peer checked.
  *
@@ -511,8 +527,19 @@ export const registryPluginsIn = (root: string): string[] =>
  * another on the next. Whether a plugin fits is the loader's question, asked
  * of each plugin against the sdk when it loads. `pinned` leaves the sdk
  * unpinned when its version is `unknown`.
+ *
+ * With `AHPD_SDK_FOLDER` set, the sdk is that folder's file, and a file that is
+ * not there stops the call before npm runs: the registry would answer for an
+ * sdk the folder was meant to hold.
  */
-const daemonsSdk = (sdk: string): string[] => ['--legacy-peer-deps', pinned(SDK, sdk)];
+const daemonsSdk = (sdk: string): string[] => {
+  const file = sdkFile(sdk);
+  if (file === undefined) return ['--legacy-peer-deps', pinned(SDK, sdk)];
+  if (!existsSync(file)) {
+    throw new Error(`${SDK} ${sdk} is not at ${file}: AHPD_SDK_FOLDER names the folder that holds the sdk the daemon ships.`);
+  }
+  return ['--legacy-peer-deps', `${SDK}@file:${file}`];
+};
 
 /** What `plugin install` was given and where it looks. */
 export interface InstallOptions {
@@ -767,6 +794,7 @@ export async function installPlugins(names: readonly string[], options: InstallO
   const asked = await refuseNonPlugins(names, options);
   const wanted = asked.map((one) => one.target);
   const root = pluginRoot(options.configDir);
+  const sdkArgs = daemonsSdk(options.sdk);
   // The config dir is made either way: the packages may go elsewhere, but
   // the entry is still written to the daemon's own configuration there.
   mkdirSync(options.configDir, { recursive: true });
@@ -775,7 +803,7 @@ export async function installPlugins(names: readonly string[], options: InstallO
   // a source is named by the dependency it became, not by how it was written.
   const before = new Map(dependenciesIn(root));
   options.say(`Installing ${wanted.join(', ')} with npm.`);
-  const done = await options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), '--', ...wanted]);
+  const done = await options.run('npm', ['install', '--prefix', root, ...sdkArgs, '--', ...wanted]);
   if (done.code !== 0) {
     throw npmFailed(`npm could not install ${names.join(', ')}`, done);
   }
@@ -1066,6 +1094,7 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
     options.say('Nothing to update.');
     return [];
   }
+  const sdkArgs = daemonsSdk(options.sdk);
   const from = kept.map((one) => installedVersion(root, packageOf(one.name)));
   const sdkFrom = installedVersion(root, SDK);
   const refused: string[] = [];
@@ -1077,10 +1106,10 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
   /** Put the version npm moved from back, or take a fresh install out. */
   const putBack = async (name: string, before: string | undefined): Promise<Ran> => before === undefined
     ? options.run('npm', ['uninstall', '--prefix', root, '--legacy-peer-deps', '--', name])
-    : options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), `${name}@${before}`]);
+    : options.run('npm', ['install', '--prefix', root, ...sdkArgs, `${name}@${before}`]);
   for (const [at, one] of kept.entries()) {
     options.say(`Updating ${one.target} with npm.`);
-    const done = await options.run('npm', ['install', '--prefix', root, ...daemonsSdk(options.sdk), one.target]);
+    const done = await options.run('npm', ['install', '--prefix', root, ...sdkArgs, one.target]);
     if (done.code === 0) {
       const name = packageOf(one.name);
       /*

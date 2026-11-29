@@ -79,6 +79,7 @@ Keep the token in the file and not in `--connection-token`.
 
 The image holds the server and no plugin.
 On every start the entrypoint installs each plugin in `AHPD_PLUGINS` that the volume does not have, then moves them all when the image version changed.
+Each plugin gets `@ahpd/sdk` from the image's own copy in `/opt/ahpd/sdk`, which `AHPD_SDK_FOLDER` names, and not from npm, so an image built from a checkout installs its plugins before its version is released.
 `AHPD_PLUGINS` defaults to `@ahpd/web`, and an empty value starts with no plugin.
 
 ```yaml
