@@ -21,6 +21,9 @@ export const TOOL_QUIET_MS = 900_000;
 /** How long a stopped prompt waits for its server's answer before the turn ends here. */
 export const STOP_GRACE_MS = 10_000;
 
+/** How long a turn the agent opened of its own runs on with no word from the server. */
+export const OWN_TURN_QUIET_MS = 30_000;
+
 /** The failure a stopped prompt's grace ends with, which ends the turn as cancelled. */
 export class StopGraceEnded extends Error {}
 

@@ -218,6 +218,11 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     minimum: 0,
     description: 'How long, in milliseconds, a stopped prompt waits for the server to answer before the turn ends as cancelled. Defaults to 10000.',
   },
+  ownTurnQuietMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, a turn the agent started on its own runs on with no word from the server before it ends. Defaults to 30000; 0 is no limit.',
+  },
 };
 
 /**
@@ -441,8 +446,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const unreported = config['unreportedClientCalls'];
   const unreportedClientCalls = unreported === 'row' || unreported === 'error' ? unreported : undefined;
   // The record's bounds, each a whole number at or above its field's minimum.
-  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs' | 'stopGraceMs', number>> =
-    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs'] as const)
+  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs', number>> =
+    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs'] as const)
       .flatMap((key) => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];

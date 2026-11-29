@@ -257,7 +257,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
       return;
     }
 
-    const current = ctx.mapping;
+    let current = ctx.mapping;
     // A cost reported before the prompt went out - on `session/new` or a
     // `session/load` replay, or between turns - is what the turn counts from,
     // and charged to none.
@@ -268,6 +268,12 @@ export function createHandlers(ctx: SessionContext): Handlers {
       }
       return;
     }
+    /*
+     * An update while no turn runs and no load replays is work the agent
+     * started on its own, a run its schedule started or a notification it
+     * answers, and it opens a turn of the agent's own to be seen in.
+     */
+    if (current === undefined && ctx.active === undefined && !ctx.loading) current = ctx.openOwnTurn();
     /*
      * A chunk that carries bytes waits for the host to keep them, and every
      * update after it waits behind it, so the parts keep the order the server
@@ -353,8 +359,8 @@ export function createHandlers(ctx: SessionContext): Handlers {
   /**
    * One update that belongs to a turn or to a load's replay, as it came or as
    * the host's keeping rewrote it: into the replay while a load runs, else
-   * into the turn that was running when it arrived, and nowhere once that
-   * turn has gone.
+   * into the turn that was running when it arrived, a turn of the agent's own
+   * where none was, and nowhere once that turn has gone.
    */
   const heard = (update: SessionUpdate, at: number, current: AcpTurn | undefined): void => {
     /*

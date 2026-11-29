@@ -86,6 +86,7 @@ The shipped rows are `codex`, `gemini`, `copilot`, `opencode`, `kilo`, `goose`, 
 | `killGraceMs` | `5000` | How long, in milliseconds, the server's process group has between SIGTERM and SIGKILL, VS Code's grace for ending a process tree |
 | `closeGraceMs` | `1000` | How long, in milliseconds, a session waits for the server to answer `session/close` before the connection goes |
 | `openingQuietMs` | `60000` | How long, in milliseconds, the server may say nothing while it opens a session, and before a prompt's first output, before the turn fails by name. Every message from the server starts the wait again. `0` is no limit |
+| `ownTurnQuietMs` | `30000` | How long, in milliseconds, a turn the agent started on its own, with an update no prompt asked for, runs on with no word from the server before it ends. A prompt sent meanwhile ends it first. `0` is no limit |
 | `promptQuietMs` | `600000` | How long, in milliseconds, a prompt that has answered may then say nothing before the turn fails. `0` is no limit |
 | `stopGraceMs` | `10000` | How long, in milliseconds, a stopped prompt waits for the server to answer before the turn ends as cancelled here |
 | `toolQuietMs` | `900000` | How long, in milliseconds, the server may say nothing while one of its tool calls is open. A permission or a question a person has to answer holds every bound. `0` is no limit |

@@ -1,10 +1,10 @@
 import type { ContentBlock, StopReason, Usage } from '@agentclientprotocol/sdk';
 import type { Bag, Chosen, MessageAttachment, MessageFrom, TurnOptions } from '@ahpd/sdk';
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
-import type { AcpConnection } from '../types.js';
+import type { AcpConnection, AcpTurn } from '../types.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
-import { OPENING_QUIET_MS, PROMPT_QUIET_MS, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
+import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
 import type { Look } from './quiet.js';
 
 /**
@@ -39,6 +39,13 @@ export interface Turn {
     ending: 'complete' | 'cancelled' | 'error',
     failure?: { errorType: string; message: string },
   ): void;
+  /**
+   * Open a turn of the agent's own, for an update that arrived while no turn
+   * runs, and answer its mapping.
+   */
+  openOwnTurn(): AcpTurn;
+  /** End the turn of the agent's own that runs, if one does, and say whether one did. */
+  endOwnTurn(ending: 'complete' | 'cancelled'): boolean;
 }
 
 export function createTurn(ctx: SessionContext): Turn {
@@ -137,6 +144,95 @@ export function createTurn(ctx: SessionContext): Turn {
   };
 
   /**
+   * The mapping of one turn, which an update reads what it belongs to from.
+   *
+   * The turn's parts are its own, shared with the session's snapshot. The cost
+   * baseline is the session's as of now, so a turn counts from what the
+   * session had spent before it and not from zero.
+   */
+  const mappingFor = (turnId: string, parts: Bag[]): AcpTurn => ({
+    turnId,
+    parts,
+    calls: new Map(),
+    reach: {
+      within: inside,
+      changed: (path, before) => {
+        if (before !== undefined) start.onFileEdit?.(turnId, path, 'before', before);
+        start.onFileEdit?.(turnId, path, 'after');
+      },
+      completed: (toolCallId, path, before, after) => {
+        const edit = start.onEditCompleted?.(toolCallId, path, before, after);
+        return edit === undefined ? undefined : { type: 'fileEdit', ...edit };
+      },
+      // A server's terminal id is the host's name for it, which the
+      // session holds its handle under.
+      isPty: (uri) => ctx.terminals.get(uri)?.handle.isPty,
+      exited: (uri) => {
+        const held = ctx.terminals.get(uri);
+        return held?.exited === true ? held.handle.output() : undefined;
+      },
+    },
+    // The clients' tools, read off what the host last said this session may
+    // offer: a call the agent reports for one is held for the client that
+    // owns it, and asks that client to run it.
+    clientToolOf: ctx.clientToolOf,
+    ...(ctx.cumulative !== undefined ? { costAtStart: ctx.cumulative } : {}),
+  });
+
+  /**
+   * The turn of the agent's own that runs, and the timer that ends it once
+   * the server has been quiet for `ownTurnQuietMs`.
+   */
+  let own: { turnId: string; timer?: ReturnType<typeof setTimeout> } | undefined;
+
+  /**
+   * Open a turn nobody opened, for work the agent started on its own: a run
+   * its schedule started, a notification it answers.
+   *
+   * The turn is the agent's, as agent-claude opens one a worker's chat ran
+   * with no prompt, and it is said started here because no client said it. It
+   * is held and recorded as a client's turn is. No prompt ends it, so it ends
+   * once the server has said nothing for `ownTurnQuietMs`, when a person
+   * stops it, or when a prompt starts. A person the server waits on holds it.
+   */
+  const openOwnTurn: Turn['openOwnTurn'] = () => {
+    const turnId = `turn-${Date.now()}`;
+    const from: MessageFrom = { origin: { kind: 'agent' } };
+    ctx.cancelRequested = false;
+    ctx.error = undefined;
+    startTurn(turnId, '', from, undefined);
+    const turn = ctx.active as Bag;
+    emit('chat', { type: 'chat/turnStarted', turnId, startedAt: turn.startedAt, message: turn.message });
+    const mapping = mappingFor(turnId, turn.responseParts as Bag[]);
+    ctx.mapping = mapping;
+    own = { turnId };
+    const held = own;
+    const connection = ctx.live;
+    if (connection !== undefined) {
+      const look = silence(connection, performance.now(), () => ({ ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }), () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+      const check = (): void => {
+        if (own !== held) return;
+        const said = look();
+        if ('fail' in said) {
+          // The parts the host was still keeping are the turn's, said before it ends.
+          void ctx.keeping.then(() => { if (own === held) endTurn(turnId, 'complete'); });
+          return;
+        }
+        held.timer = setTimeout(check, Math.max(said.again, 25));
+        held.timer.unref?.();
+      };
+      check();
+    }
+    return mapping;
+  };
+
+  const endOwnTurn: Turn['endOwnTurn'] = (ending) => {
+    if (own === undefined) return false;
+    endTurn(own.turnId, ending);
+    return true;
+  };
+
+  /**
    * The first turn handed while another ran, once nothing runs: a session runs
    * one prompt at a time, as the reference agent runs each send after the one
    * before it.
@@ -162,6 +258,13 @@ export function createTurn(ctx: SessionContext): Turn {
    */
   const sendMessage: Turn['sendMessage'] = (turnId, text, model, from, attachments, options) => {
     if (ctx.disposed) return Promise.resolve();
+    /*
+     * A turn of the agent's own ends before the prompt goes, rather than
+     * holding it until the server goes quiet. It goes into the history above
+     * the prompt's turn, as the host ended it in every client's state before
+     * it said the client's start.
+     */
+    if (own !== undefined) endTurn(own.turnId, 'complete');
     const shown = ctx.pendingTurns.at(-1)?.turnId ?? (ctx.cancelRequested || ctx.active === undefined ? undefined : String(ctx.active.id));
     if (shown !== undefined) ctx.replaced.add(shown);
     /*
@@ -198,6 +301,10 @@ export function createTurn(ctx: SessionContext): Turn {
   ): void => {
     const turn = ctx.active;
     if (turn === undefined || String(turn.id) !== turnId) return;
+    if (own?.turnId === turnId) {
+      clearTimeout(own.timer);
+      own = undefined;
+    }
     const duration = Date.now() - Date.parse(String(turn.startedAt));
     turn.state = ending;
     turn.duration = duration;
@@ -471,34 +578,7 @@ export function createTurn(ctx: SessionContext): Turn {
        * counts from what the session had spent once the replay was counted in
        * and not from what it had spent before.
        */
-      ctx.mapping = {
-        turnId,
-        parts: turn.responseParts as Bag[],
-        calls: new Map(),
-        reach: {
-          within: inside,
-          changed: (path, before) => {
-            if (before !== undefined) start.onFileEdit?.(turnId, path, 'before', before);
-            start.onFileEdit?.(turnId, path, 'after');
-          },
-          completed: (toolCallId, path, before, after) => {
-            const edit = start.onEditCompleted?.(toolCallId, path, before, after);
-            return edit === undefined ? undefined : { type: 'fileEdit', ...edit };
-          },
-          // A server's terminal id is the host's name for it, which the
-          // session holds its handle under.
-          isPty: (uri) => ctx.terminals.get(uri)?.handle.isPty,
-          exited: (uri) => {
-            const held = ctx.terminals.get(uri);
-            return held?.exited === true ? held.handle.output() : undefined;
-          },
-        },
-        // The clients' tools, read off what the host last said this session may
-        // offer: a call the agent reports for one is held for the client that
-        // owns it, and asks that client to run it.
-        clientToolOf: ctx.clientToolOf,
-        ...(ctx.cumulative !== undefined ? { costAtStart: ctx.cumulative } : {}),
-      };
+      ctx.mapping = mappingFor(turnId, turn.responseParts as Bag[]);
       /*
        * A model the server would not take ends the turn as a failed model
        * selection, the stage VS Code's host names for it, and leaves the
@@ -579,5 +659,5 @@ export function createTurn(ctx: SessionContext): Turn {
     }
   };
 
-  return { sendMessage, endTurn };
+  return { sendMessage, endTurn, openOwnTurn, endOwnTurn };
 }

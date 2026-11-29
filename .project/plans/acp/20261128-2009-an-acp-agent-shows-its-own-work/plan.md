@@ -33,12 +33,13 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | The turn ends after `ownTurnQuietMs` with no update, or when the next prompt starts | Softov, 2026-11-28, chose "Quiet ends it" | 01 |
 | `ownTurnQuietMs` is 30000 by default | (defaulted: the order of a pause between two tool calls) | 01 |
 | An ACP v2 `state_update` with `idle` ends it at once | Softov, 2026-11-28, chose "Quiet ends it" | 01 |
+| A person's turn that starts during a turn the backend started itself ends that turn as complete first, in the host, and it stays in the chat's history | Softov, 2026-11-28, chose "End it, keep it in the chat" | 01 |
 
 ## Tasks
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-update-outside-a-turn-opens-one](task-01-an-update-outside-a-turn-opens-one.md) | todo | - |
+| [01 - an-update-outside-a-turn-opens-one](task-01-an-update-outside-a-turn-opens-one.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -46,8 +47,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-update-outside-a-turn-opens-one.md](task-01-an-update-outside-a-turn-opens-one.md).
+- **Done so far:** task 01, on 2026-11-28. [implemented.md](implemented.md) holds the checks.
+- **Next action:** the PR, and Softov's review.
 - **Open questions:** none.
 - **Watch out for:** the quiet and stop plans arm clocks in the same files. An own turn has no prompt, so only its quiet clock runs.
 
