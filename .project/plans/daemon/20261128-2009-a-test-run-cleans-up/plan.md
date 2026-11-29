@@ -41,6 +41,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | --- | --- | --- |
 | [01 - a-run-has-an-id-and-labels](task-01-a-run-has-an-id-and-labels.md) | done | - |
 | [02 - a-run-stops-what-it-started](task-02-a-run-stops-what-it-started.md) | done | 01 |
+| [03 - the-reap-case-holds-without-docker](task-03-the-reap-case-holds-without-docker.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -48,7 +49,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
+- **Done so far:** tasks 01 and 02 are built, merged as #515; task 03 on 2026-11-29; see [implemented.md](implemented.md).
 - **Next action:** Softov's review, then `check` and `check-windows` on the PR.
 - **Open questions:** none.
 - **Watch out for:** another session may run tests at the same time; stop only what carries this run's id.

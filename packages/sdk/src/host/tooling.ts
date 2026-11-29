@@ -30,7 +30,7 @@ import { defaultAgentFor, ownerMay } from './defaultagent.js';
 import { asksForTool } from './permissions.js';
 import { preambleOf } from './preamble.js';
 import { chatFlag, readAggregate, sessionFlag, startsRead } from './chatactions.js';
-import { refusalReason } from './gate.js';
+import { heldToGrants, refusalReason } from './gate.js';
 import { tokensForConnection } from './auth.js';
 import { createChatMover } from './sessionmethods.js';
 import type { Bag } from '../types/common.js';
@@ -2701,11 +2701,12 @@ export function createTooling(ctx: HostContext): Tooling {
    *
    * A root caller is refused nothing, as `admit` refuses it nothing on the
    * wire; a host with no users directory has nobody to ask and answers as it
-   * answered before there was anybody; and a caller who signed in is answered
-   * by what they hold.
+   * answered before there was anybody, except to a caller whose principal is a
+   * plugin's, which is held to its grants as its connection is
+   * (`heldToGrants`); and a caller who signed in is answered by what they hold.
    */
   const callerMay = (caller: ToolCaller, grant: Grant): boolean => {
-    if (options.users === undefined || caller.root === true) return true;
+    if (!heldToGrants(caller, options.users !== undefined)) return true;
     return caller.principal?.can(grant) === true;
   };
 

@@ -5,6 +5,27 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { armReap, TEST_RUN } from './test-reap.ts';
 
+/** The variable `test-run.mjs` names the run's folder in, for the setup to take. */
+export const TEST_RUN_DIR = 'AHPD_TEST_RUN_DIR';
+
+/**
+ * Remove a run's folder, and say a folder Windows will not let go of, not
+ * throw it. Every test has passed or failed by now, and a file a process still
+ * holds open fails the removal with `EBUSY` or `EPERM`; a throw here failed a
+ * job whose tests had all passed. The line names the folder, so a process a
+ * test left running is still seen.
+ */
+export const removeRun = (run: string): void => {
+  try {
+    rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOTEMPTY') throw error;
+    console.warn(`test-tmpdir: ${run} was left behind: ${code ?? 'unknown'}, a file in it is still open`);
+  }
+};
+
 /*
  * One temporary folder per test run, removed when the run ends.
  *
@@ -13,15 +34,23 @@ import { armReap, TEST_RUN } from './test-reap.ts';
  * any worker starts, puts every one of them under it, so one removal clears the
  * run whatever a test forgot. Windows reads `TEMP` or `TMP` rather than
  * `TMPDIR`, so all three name the run's folder.
+ *
+ * A run `tools/test-run.mjs` started has its folder and its name already, and
+ * the launcher removes the folder after vitest exits. The folder's variable is
+ * taken out here, before any worker starts, so a vitest a test starts makes a
+ * run of its own.
  */
 export default function setup(): () => void {
+  const given = process.env[TEST_RUN_DIR] ?? '';
+  delete process.env[TEST_RUN_DIR];
+  const launched = given !== '' && (process.env[TEST_RUN] ?? '') !== '';
   /*
    * By its long name. A Windows runner's temp folder is an 8.3 short one
    * (`C:\Users\RUNNER~1\...`), and git answers every path by its long name, so
    * a test comparing a folder it made with one git named would be comparing
    * two spellings of the same place.
    */
-  const run = realpathSync.native(mkdtempSync(join(tmpdir(), 'ahpd-test-run-')));
+  const run = launched ? given : realpathSync.native(mkdtempSync(join(tmpdir(), 'ahpd-test-run-')));
   process.env.TMPDIR = run;
   process.env.TEMP = run;
   process.env.TMP = run;
@@ -37,8 +66,12 @@ export default function setup(): () => void {
    * repository after the command and the case have ended. No holder check can
    * find it, and on Windows it was still writing in `.git` when a teardown
    * removed the folder, which failed with ENOTEMPTY.
+   *
+   * And paths longer than Windows allows. A run's home is a folder of its own,
+   * so the global config where a machine sets `core.longpaths` is not read,
+   * and a test's git would fail on a long path with "Filename too long".
    */
-  const pairs = [['core.autocrlf', 'false'], ['maintenance.auto', 'false'], ['gc.auto', '0']] as const;
+  const pairs = [['core.autocrlf', 'false'], ['core.longpaths', 'true'], ['maintenance.auto', 'false'], ['gc.auto', '0']] as const;
   const count = Number(process.env.GIT_CONFIG_COUNT ?? '0');
   pairs.forEach(([key, value], at) => {
     process.env[`GIT_CONFIG_KEY_${String(count + at)}`] = key;
@@ -77,27 +110,13 @@ export default function setup(): () => void {
    * Armed now, so a run stopped by a signal, which calls no teardown, is
    * cleaned up on its way out too.
    */
-  const name = randomUUID();
+  const name = launched ? process.env[TEST_RUN] as string : randomUUID();
   process.env[TEST_RUN] = name;
   const reap = armReap(name);
   return () => {
     // The run's processes first, so none of them still holds a file in the folder.
     reap();
-    /*
-     * The run's folder goes, and a folder Windows will not let go of is said,
-     * not thrown. Every test has passed or failed by now, and a file a process
-     * still holds open fails the removal with `EBUSY` or `EPERM`; a throw here
-     * failed a job whose tests had all passed. The line names the folder, so a
-     * process a test left running is still seen.
-     */
-    try {
-      rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOTEMPTY') throw error;
-      console.warn(`test-tmpdir: ${run} was left behind: ${code ?? 'unknown'}, a file in it is still open`);
-    }
+    if (!launched) removeRun(run);
     /*
      * And the checkout is not a place a run writes in.
      *
