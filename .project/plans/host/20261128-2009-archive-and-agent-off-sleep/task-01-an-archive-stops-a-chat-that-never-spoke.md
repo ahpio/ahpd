@@ -1,6 +1,6 @@
 ---
 title: An archive stops a chat that never spoke
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -34,3 +34,8 @@ An archive stops the agent of a session whose chat never took a turn, and asks a
 
 ## Resume
 
+Built and validated.
+`sleep` takes a reason, and `awake` says why a session may not sleep for it.
+An archive asks `sleep` with `archive`, which skips the no-turn rule, on the first archive and on every archive offered again.
+A refused sleep is logged with its reason, and a failed one is logged by the archive.
+The residency also lets an archived session go by the `archive` rule.

@@ -153,7 +153,7 @@ const clock = () => {
   };
 };
 
-type Options = Partial<Pick<HostOptions, 'sleepAfterMinutes' | 'sessionResidencyLimit' | 'terminals'>>;
+type Options = Partial<Pick<HostOptions, 'sleepAfterMinutes' | 'sessionResidencyLimit' | 'terminals' | 'onEvent'>>;
 
 /** One host and one client watching the root. */
 async function serving(knobs: Knobs, options: Options = {}) {
@@ -227,7 +227,21 @@ async function serving(knobs: Knobs, options: Options = {}) {
     return rows.items.map((one) => one.resource);
   };
 
-  return { host, client, time, open, active, awake, listed, dir };
+  /** A session nothing was said in yet, which its client does not watch. */
+  const draft = async (name: string): Promise<string> => {
+    const channel = `ahp-session:/${name}`;
+    await client.handle({ method: 'createSession', params: { channel, provider: 'echo' } });
+    return channel;
+  };
+  /** An archive of a session, as a client offers it. */
+  const archive = async (channel: string, clientSeq: number): Promise<void> => {
+    await client.handle({
+      method: 'dispatchAction',
+      params: { channel, clientSeq, action: { type: 'session/isArchivedChanged', isArchived: true } },
+    });
+  };
+
+  return { host, client, time, open, draft, archive, active, awake, listed, dir };
 }
 
 it('sleeps a session quiet for longer than the timeout', async () => {
@@ -719,6 +733,50 @@ it('sleeps an archived session at once', async () => {
     method: 'dispatchAction',
     params: { channel: one.channel, clientSeq: 1, action: { type: 'session/isArchivedChanged', isArchived: true } },
   });
+  await until(() => knobs.closes.length > 0);
+  expect(awake()).toBe(0);
+});
+
+it('sleeps an archived session whose chat never spoke', async () => {
+  const knobs: Knobs = { closes: [] };
+  const { draft, archive, awake } = await serving(knobs);
+  const channel = await draft('quiet');
+  expect(awake()).toBe(1);
+  await archive(channel, 1);
+  await until(() => knobs.closes.length > 0);
+  expect(awake()).toBe(0);
+});
+
+it('keeps a session whose chat never spoke awake past the timeout', async () => {
+  const knobs: Knobs = { closes: [] };
+  const { time, draft, awake } = await serving(knobs);
+  await draft('quiet');
+  time.pass(31);
+  await settle();
+  time.pass(31);
+  await settle();
+  expect(awake()).toBe(1);
+  expect(knobs.closes).toEqual([]);
+});
+
+it('asks for the sleep again when an archive is offered again, and says why the first was refused', async () => {
+  const knobs: Knobs = { closes: [] };
+  const said: string[] = [];
+  const { client, draft, archive, awake } = await serving(knobs, { onEvent: (line) => { said.push(line); } });
+  const channel = await draft('quiet');
+  await client.handle({ method: 'subscribe', params: { channel } });
+  await archive(channel, 1);
+  await settle();
+  expect(knobs.closes).toEqual([]);
+  expect(said).toContain(`${channel} did not sleep for its archive: a client watches it`);
+
+  // Nothing said in it, so the residency does not count it and lets nothing go.
+  await client.handle({ method: 'unsubscribe', params: { channel } });
+  await settle();
+  expect(awake()).toBe(1);
+
+  // The flag is set already, and the offer asks for the sleep all the same.
+  await archive(channel, 2);
   await until(() => knobs.closes.length > 0);
   expect(awake()).toBe(0);
 });

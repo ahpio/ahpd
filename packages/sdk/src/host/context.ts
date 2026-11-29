@@ -457,6 +457,12 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * runs, read at each timeout.
    */
   silentClients: 'close' | 'keep';
+  /**
+   * What turning an agent off does to its running sessions: `sleep` them, or
+   * let them `finish`. A daemon key that takes hold while the daemon runs,
+   * read at each agent turned off.
+   */
+  agentOffSessions: 'sleep' | 'finish';
   /** Every tool the host was given, before the permission was applied. */
   contributed: readonly HostTool[];
   /**

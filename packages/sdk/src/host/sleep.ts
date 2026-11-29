@@ -25,10 +25,17 @@ export interface Sleep {
   /** Whether a live session has nothing in hand, and so may sleep. */
   quiet(uri: string): boolean;
   /**
-   * Let a quiet session's agent go. Answers whether it slept. An archived
-   * session gives its tree back as well, once it has stopped.
+   * Let a session's agent go. Answers whether it slept. An archived session
+   * gives its tree back as well, once it has stopped.
+   *
+   * `reason` is why the sleep is asked, `idle` where nothing says. An `idle`
+   * sleep stops only a quiet session. An `archive` sleep is asked by a person,
+   * so it also stops a chat that has no conversation yet. An `agentOff` sleep
+   * is its agent turned off: a running turn is stopped, and nothing a client
+   * or a waker holds keeps the session awake. A live session that is refused
+   * is said in the log, with why.
    */
-  sleep(uri: string): Promise<boolean>;
+  sleep(uri: string, reason?: SleepReason): Promise<boolean>;
   /**
    * Bring a session that is not live back, resumed in place.
    *
@@ -64,6 +71,15 @@ export interface Sleep {
   /** Stop the sweep's clock, for a host that is closing. */
   stopSleep(): void;
 }
+
+/**
+ * Why a sleep is asked: a session quiet past its time or over the residency, an
+ * archive, or the session's agent turned off.
+ */
+export type SleepReason = 'idle' | 'archive' | 'agentOff';
+
+/** What a refusal names as the sleep it refused. */
+const ASKED: Record<SleepReason, string> = { idle: 'its quiet', archive: 'its archive', agentOff: 'its agent turned off' };
 
 /** Minutes of quiet before a session sleeps, when `sleepAfterMinutes` is unset. */
 const SLEEP_AFTER_MINUTES = 30;
@@ -178,23 +194,61 @@ export function createSleep(ctx: HostContext): Sleep {
     return false;
   };
 
-  const quiet = (uri: string): boolean => {
+  /**
+   * Why a session may not sleep for `reason`, or nothing where it may.
+   *
+   * A session that is not live, one being started again, closed or woken, and
+   * a chat that could not be resumed refuse every sleep. An `agentOff` sleep
+   * takes everything else down with it.
+   */
+  const awake = (uri: string, reason: SleepReason): string | undefined => {
     const held = sessions.get(uri);
     const id = idOf(uri);
-    if (held === undefined || restarting.has(uri) || closing.has(id) || waking.has(id) || holds.has(id)) return false;
+    if (held === undefined) return 'it is not running here';
+    if (restarting.has(uri)) return 'it is being started again';
+    if (closing.has(id)) return 'its agent is still closing';
+    if (waking.has(id)) return 'it is being woken';
+    const off = reason === 'agentOff';
+    if (!off && holds.has(id)) return 'a waker holds it';
     for (const [chatUri, chat] of held.chats) {
-      if (hasActiveTurn(chatUri) || pending(chatUri) || waitingOnPerson(chat)) return false;
-      if (chat.resumable?.() === false || chat.busy?.() === true) return false;
-      // A chat with no conversation yet has nothing to resume by.
-      if (chat.agentId() === undefined || chat.allTurns().length === 0) return false;
+      if (chat.resumable?.() === false) return `${chatUri} cannot be resumed`;
+      if (off) continue;
+      if (hasActiveTurn(chatUri)) return `${chatUri} is running a turn`;
+      if (pending(chatUri)) return `${chatUri} holds a pending message`;
+      if (waitingOnPerson(chat)) return `${chatUri} waits on a person`;
+      if (chat.busy?.() === true) return `${chatUri} has work in hand`;
+      // A chat with no conversation yet has nothing to resume by, which keeps
+      // it awake for the sweep; an archive stops it all the same.
+      if (reason === 'idle' && (chat.agentId() === undefined || chat.allTurns().length === 0)) return `${chatUri} has no conversation yet`;
     }
-    return !watched(uri);
+    if (!off && watched(uri)) return 'a client watches it';
+    return undefined;
+  };
+
+  const quiet = (uri: string): boolean => awake(uri, 'idle') === undefined;
+
+  /**
+   * A chat's running turn stopped, for a session whose agent is turned off.
+   *
+   * The stop is said on the chat as this host's own, so the turn ends in every
+   * client's state at once, and the backend is then told to stop it, as a
+   * client's `chat/turnCancelled` does. What the backend says of the turn after
+   * that reduces to nothing.
+   */
+  const stopTurn = (chatUri: string, chat: Session): void => {
+    const turn = ctx.stateOf(chatUri)?.activeTurn as Bag | undefined;
+    if (typeof turn?.id !== 'string') return;
+    const ran = Date.now() - Date.parse(String(turn.startedAt ?? ''));
+    dispatch(chatUri, { type: 'chat/turnCancelled', turnId: turn.id, duration: Number.isFinite(ran) ? Math.max(0, ran) : 0 });
+    const failed = (error: unknown): void => { log.error(`${chatUri} could not be stopped: ${error instanceof Error ? error.message : String(error)}`); };
+    try { void Promise.resolve(chat.abort()).catch(failed); }
+    catch (error) { failed(error); }
   };
 
   /** Whether a session is archived, which sleeps it without waiting out the timeout. */
   const archived = (uri: string): boolean => (kept.flags(idOf(uri)) & Status.IsArchived) !== 0;
 
-  const sleep = async (uri: string): Promise<boolean> => {
+  const sleep = async (uri: string, reason: SleepReason = 'idle'): Promise<boolean> => {
     const id = idOf(uri);
     /*
      * An archived session with no agent running here has stopped already, so
@@ -206,9 +260,16 @@ export function createSleep(ctx: HostContext): Sleep {
       void ctx.requestSessionWorktreeRemoval(uri);
       return false;
     }
-    if (!quiet(uri)) return false;
     const held = sessions.get(uri);
     if (held === undefined) return false;
+    const refused = awake(uri, reason);
+    if (refused !== undefined) {
+      log(`${uri} did not sleep for ${ASKED[reason]}: ${refused}`);
+      return false;
+    }
+    // A running turn of an agent turned off ends first, so the row is that
+    // of a session that runs nothing.
+    if (reason === 'agentOff') for (const [chatUri, chat] of held.chats) stopTurn(chatUri, chat);
     /*
      * The row it is listed by from here, as a listing would have found it.
      * Built before the session leaves `sessions`, from the same live answer the
@@ -270,8 +331,11 @@ export function createSleep(ctx: HostContext): Sleep {
   const release = (uri: string): boolean => {
     const id = idOf(uri);
     if (sessions.has(uri)) {
-      if (!quiet(uri)) return false;
-      void sleep(uri);
+      // An archived one as its archive asks, which a chat with no
+      // conversation yet does not keep awake.
+      const reason = archived(uri) ? 'archive' : 'idle';
+      if (awake(uri, reason) !== undefined) return false;
+      void sleep(uri, reason);
     } else {
       if (watched(uri) || waking.has(id) || holds.has(id)) return false;
       for (const [channel, open] of heldStates) {

@@ -282,7 +282,7 @@ describe('a valid file', () => {
   it('leaves the defaults where neither says anything', () => {
     const options = folded({});
     expect(options).toMatchObject({
-      port: 9187, host: '127.0.0.1', open: false, requireIssuer: false, tokensPerPerson: 10, advancedTools: false, sessionTools: true, sessionToolsProviders: [], closedChats: 'hidden', archiveDirtyWorktree: 'keep', pullRequestLookup: 'url', silentClients: 'close', terminalAutoApproveDefaults: 'vscode',
+      port: 9187, host: '127.0.0.1', open: false, requireIssuer: false, tokensPerPerson: 10, advancedTools: false, sessionTools: true, sessionToolsProviders: [], closedChats: 'hidden', archiveDirtyWorktree: 'keep', pullRequestLookup: 'url', silentClients: 'close', agentOffSessions: 'sleep', terminalAutoApproveDefaults: 'vscode',
       automations: 'file', sessions: 'file', usagePer: 'turn', plugins: [], updateCheck: true, warnings: [],
     });
     // Absent rather than defaulted here, for the same reason: a host that says

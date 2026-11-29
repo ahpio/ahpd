@@ -40,8 +40,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-archive-stops-a-chat-that-never-spoke](task-01-an-archive-stops-a-chat-that-never-spoke.md) | todo | - |
-| [02 - turning-an-agent-off-sleeps-its-sessions](task-02-turning-an-agent-off-sleeps-its-sessions.md) | todo | 01 |
+| [01 - an-archive-stops-a-chat-that-never-spoke](task-01-an-archive-stops-a-chat-that-never-spoke.md) | done | - |
+| [02 - turning-an-agent-off-sleeps-its-sessions](task-02-turning-an-agent-off-sleeps-its-sessions.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -49,13 +49,13 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-archive-stops-a-chat-that-never-spoke.md](task-01-an-archive-stops-a-chat-that-never-spoke.md).
+- **Done so far:** tasks 01 and 02 are built, see [implemented.md](implemented.md).
+- **Next action:** review of the build, the rc.2 release note, and the `check-windows` run on its PR.
 - **Open questions:** none.
 - **Watch out for:** the grants plan changes `chatactions.ts` too; build this after it merges.
 
 ## Final verification checklist
 
-- [ ] An archive stops an agent whose chat never spoke.
-- [ ] A disable sleeps or finishes as the key says.
+- [x] An archive stops an agent whose chat never spoke.
+- [x] A disable sleeps or finishes as the key says.
 - [ ] The sdk and server suites pass, and `check-windows` passes.

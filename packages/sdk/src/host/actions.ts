@@ -641,6 +641,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And what becomes of a client silent after a ping, read at its next timeout.
         const silent = theirs['silentClients'];
         if (silent === 'close' || silent === 'keep') ctx.silentClients = silent;
+        // And what an agent turned off does to its sessions, read at the next one.
+        const off = theirs['agentOffSessions'];
+        if (off === 'sleep' || off === 'finish') ctx.agentOffSessions = off;
       });
     }
     /*

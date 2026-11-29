@@ -1181,6 +1181,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     check: (value, schema, label) => { check(value, schema as JsonSchema, label); },
     refold: (agents) => refoldAgents(agents),
     endSessionsOf: (id) => host.endSessionsOf(id),
+    // What a disable does to the agent's running sessions, by `agentOffSessions`.
+    turnedOff: (id) => host.agentTurnedOff(id),
     holderOf: agentHolder,
     // What a field marked `x-ahpd-connector` is checked against at a put.
     connectors: () => connectorLists.refs(),
@@ -1559,6 +1561,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     archiveDirtyWorktree: options.archiveDirtyWorktree,
     pullRequestLookup: options.pullRequestLookup,
     silentClients: options.silentClients,
+    agentOffSessions: options.agentOffSessions,
     // What a session on a joined node does when that node's join restarts.
     nodeRestart: options.nodeRestart,
     /*
