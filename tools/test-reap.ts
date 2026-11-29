@@ -111,9 +111,12 @@ interface Listed {
   started: bigint;
 }
 
-/** On Windows: every process with its parent and its start, from CIM. */
+/**
+ * On Windows: every process with its parent and its start, from CIM, but the
+ * PowerShell that lists them, which is a child of this process while it runs.
+ */
 const listedOnWindows = (): Listed[] => {
-  const script = "Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CreationDate } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }";
+  const script = "Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CreationDate -and $_.ProcessId -ne $PID } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToFileTimeUtc() }";
   const listed = command('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
@@ -150,7 +153,8 @@ const stopTreeOnWindows = (run: string, { spare, say }: Required<Pick<ReapOption
   const refused = new Map<number, string>();
   for (;;) {
     const left = rootsOnWindows(spare);
-    if (left.length === 0 || Date.now() > end) {
+    if (left.length === 0) return;
+    if (Date.now() > end) {
       for (const pid of left) say(`test-reap: process ${String(pid)} of run ${run} was left running: ${refused.get(pid) ?? 'it did not stop'}`);
       return;
     }
@@ -158,7 +162,7 @@ const stopTreeOnWindows = (run: string, { spare, say }: Required<Pick<ReapOption
       const ran = command('taskkill', ['/T', '/F', '/PID', String(pid)]);
       if (ran.status !== 0 && alive(pid)) refused.set(pid, failure(ran));
     }
-    pause(100);
+    waitGone(left, end);
   }
 };
 
@@ -176,6 +180,32 @@ const alive = (pid: number): boolean => {
     return true;
   }
   catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+};
+
+/**
+ * Wait until each of `pids` is gone, or `end` has passed.
+ *
+ * A kill is asked for, not done: `taskkill` answers before the process has
+ * exited, and a `SIGKILL` lands when the system gets to it. So the processes
+ * are looked for again only once the ones just stopped have gone.
+ */
+const waitGone = (pids: readonly number[], end: number): void => {
+  while (pids.some(running) && Date.now() < end) pause(50);
+};
+
+/**
+ * Whether `pid` is still running: there, and on Linux not a zombie, which is a
+ * process that has exited and waits for its parent to read its status - a
+ * parent this synchronous cleanup may be keeping from doing so.
+ */
+const running = (pid: number): boolean => {
+  if (!alive(pid)) return false;
+  if (process.platform !== 'linux') return true;
+  try {
+    const stat = readFileSync(`/proc/${String(pid)}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+  }
+  catch { return false; }
 };
 
 /** What the cleanup is told to leave running. */
@@ -206,7 +236,8 @@ const stopProcesses = (run: string, { spare, say }: Required<Pick<ReapOptions, '
   for (;;) {
     const { carriers, group } = carriersOf(run);
     const left = carriers.filter((one) => one.pid !== process.pid && (spare === undefined || one.ppid !== spare));
-    if (left.length === 0 || Date.now() > end) {
+    if (left.length === 0) return;
+    if (Date.now() > end) {
       for (const one of left) say(`test-reap: process ${String(one.pid)} of run ${run} was left running: ${refused.get(one.pid) ?? 'it did not stop'}`);
       return;
     }
@@ -219,7 +250,7 @@ const stopProcesses = (run: string, { spare, say }: Required<Pick<ReapOptions, '
         if (code !== 'ESRCH') refused.set(one.pid, code ?? String(error));
       }
     }
-    pause(100);
+    waitGone([...pids], end);
   }
 };
 
