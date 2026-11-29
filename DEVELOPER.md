@@ -90,10 +90,12 @@ A test that is POSIX by nature, such as one that sends a signal or reads a file 
 | --- | --- |
 | `pnpm boundary` | Each package imports only what it declares. Run it first when a change moves code between packages: a host that imports a backend passes every other check and is still wrong. |
 | `pnpm typecheck` | `tsc --noEmit` over the workspace. |
-| `pnpm test` | `node tools/schema.mjs`, then the vitest suite. |
+| `pnpm test` | `node tools/schema.mjs`, then the vitest suite through `tools/test-run.mjs`. Pass a test path to focus the run. |
 | `pnpm schema` | Regenerate `tools/ahp.strict.schema.json` from the protocol package's own types, every object closed. |
 | `pnpm wire -- <capture>` | Check a `--wire` recording against that schema. |
 | `pnpm build` | Every package compiles, into what `files` would publish. |
+
+The root test scripts, each package's `pnpm test` and the CI computer shards run vitest through [`tools/test-run.mjs`](tools/test-run.mjs). The launcher gives the run a folder of its own as `TMPDIR`, a name of its own in `AHPD_TEST_RUN`, and a home of its own in that folder: `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` name it, so a test reads none of your own files. After vitest exits, also when it is killed or runs out of memory, the launcher stops every process that carries the run's name (on Windows, the process tree under it), removes the containers and volumes labelled with it, and removes the folder. It exits with vitest's code. A test that needs a home folder or a config folder makes its own. On Windows, `HOME` is set but `os.homedir()` reads `USERPROFILE`, which the launcher does not change.
 
 ### The boundary between the packages
 

@@ -48,8 +48,8 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-launcher-runs-vitest-and-reaps-after-it](task-01-a-launcher-runs-vitest-and-reaps-after-it.md) | todo | - |
-| [02 - every-test-script-calls-the-launcher](task-02-every-test-script-calls-the-launcher.md) | todo | 01 |
+| [01 - a-launcher-runs-vitest-and-reaps-after-it](task-01-a-launcher-runs-vitest-and-reaps-after-it.md) | done | - |
+| [02 - every-test-script-calls-the-launcher](task-02-every-test-script-calls-the-launcher.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -58,14 +58,14 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-launcher-runs-vitest-and-reaps-after-it.md](task-01-a-launcher-runs-vitest-and-reaps-after-it.md).
+- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
+- **Next action:** Softov's review, then `check` and `check-windows` on the PR.
 - **Open questions:** none.
-- **Watch out for:** beorn's launcher acts only under `/hh/` and runs vitest directly elsewhere. This one acts on every machine and in CI.
+- **Watch out for:** on Windows the private `HOME` hides the runner's global git config, which holds `core.longpaths true`; `check-windows` is the first run of it.
 
 ## Final verification checklist
 
-- [ ] A vitest killed with SIGKILL leaves no process and no labelled Docker object behind.
-- [ ] A test sees the run's `HOME`, not the person's.
-- [ ] `pnpm test`, every package's `pnpm test` and the CI computer shards go through the launcher.
+- [x] A vitest killed with SIGKILL leaves no process and no labelled Docker object behind.
+- [x] A test sees the run's `HOME`, not the person's.
+- [x] `pnpm test`, every package's `pnpm test` and the CI computer shards go through the launcher.
 - [ ] The full suite passes on Linux, and `check-windows` passes.
