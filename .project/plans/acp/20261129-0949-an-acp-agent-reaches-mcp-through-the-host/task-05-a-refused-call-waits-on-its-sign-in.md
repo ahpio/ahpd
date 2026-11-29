@@ -37,4 +37,4 @@ After a sign-in, the request goes again with the new token, and the call goes on
 
 ## Resume
 
-Dropped. Task 01 answered not sure: an ACP `tool_call` update carries no MCP server name and no MCP request id, so a request held by the pass-through cannot be matched to the call waiting on it. Marking the wrong call `auth-required` would tell somebody to sign in for a call that is not the one refused. See `task-01-a-held-request-is-matched-to-its-call.md`.
+Dropped. Task 01 answered not sure: no ACP field pairs a held pass-through request with the `tool_call` waiting on it across agents. Codex puts its ACP `toolCallId` in the MCP request's `params._meta.callId`, an exact pair. Qwen sends no such field, so two calls to one tool cannot be told apart. Marking the wrong call `auth-required` would tell somebody to sign in for a call that is not the one refused. See `task-01-a-held-request-is-matched-to-its-call.md`.
