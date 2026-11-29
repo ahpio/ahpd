@@ -41,7 +41,7 @@ The facts were checked at `a2377ad7a`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-import-budget-is-60-s-on-windows](task-01-the-import-budget-is-60-s-on-windows.md) | todo | - |
+| [01 - the-import-budget-is-60-s-on-windows](task-01-the-import-budget-is-60-s-on-windows.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -49,8 +49,8 @@ The facts were checked at `a2377ad7a`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-import-budget-is-60-s-on-windows.md](task-01-the-import-budget-is-60-s-on-windows.md).
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** `check-windows` on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** `agent-pi-lazy.test.ts` also bounds its import with `within(..., IMPORT_CASE_MS)`, so that bound grows too.
 

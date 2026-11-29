@@ -1,6 +1,6 @@
 ---
 title: The import budget is 60 s on Windows
-status: todo
+status: implemented
 depends: []
 layer: "tools"
 refs:
@@ -29,3 +29,6 @@ refs:
 - `check-windows` passes on the PR.
 
 ## Resume
+
+- Built on 2026-11-29: `IMPORT_CASE_MS` is 60 s on Windows and 20 s elsewhere, in the form of `WAIT_MS`.
+- The three files pass on Linux through the test queue; `check-windows` runs on the PR.
