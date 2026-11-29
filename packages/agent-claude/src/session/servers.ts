@@ -58,6 +58,7 @@ export interface Servers {
     setCustomizationEnabled: (id: string, enabled: boolean) => Promise<boolean>;
     startMcpServer: (id: string) => Promise<boolean>;
     authenticated: (resource: string, token: string, server?: string) => Promise<boolean>;
+    expired: (resource: string, server: string) => Promise<boolean>;
     awaiting: () => string[];
     stopMcpServer: (id: string) => Promise<boolean>;
   };
@@ -86,6 +87,15 @@ export function createServers(ctx: SessionContext): Servers {
 
   /** What each server that needs signing in published about itself, by name. */
   const wanted = new Map<string, Published>();
+
+  /**
+   * What each server a client's token signed in published about itself, by
+   * name: the servers a later token for the same resource renews.
+   */
+  const signedIn = new Map<string, Published>();
+
+  /** The servers whose client's token ran out, by name, until a token signs each in again. */
+  const lapsed = new Set<string>();
 
   /**
    * The servers a client's stop switched off, by name.
@@ -172,7 +182,7 @@ export function createServers(ctx: SessionContext): Servers {
     const own = (given: unknown[]): unknown[] => given.filter((raw) => !skills.mine(str(bag(raw).name) ?? ''));
     ctx.customizations = customizationsOf(
       { ...reported.init, ...(Array.isArray(reported.init.commands) ? { commands: own(reported.init.commands) } : {}) },
-      reported.mcp, own(reported.skills), wanted, plugins, handed, off, diskNow(), stopRequested,
+      reported.mcp, own(reported.skills), wanted, plugins, handed, off, diskNow(), stopRequested, lapsed,
     );
     skills.lay(ctx.customizations);
     if (JSON.stringify(ctx.customizations) !== was) {
@@ -218,13 +228,20 @@ export function createServers(ctx: SessionContext): Servers {
    *
    * Only the remote ones: a stdio server has no URL, so there is no protected
    * resource to describe and it stays an error. Cached by name, because the
-   * status is re-read on every refresh and the metadata does not move.
+   * status is re-read on every refresh and the metadata does not move: a
+   * signed-in server that asks again waits under what it published before.
    */
   const discover = async (servers: unknown[]): Promise<void> => {
     await Promise.all(servers.map(async (raw) => {
       const server = bag(raw);
       const name = str(server.name);
       if (name === undefined || str(server.status) !== 'needs-auth' || wanted.has(name)) return;
+      const before = signedIn.get(name);
+      if (before !== undefined) {
+        signedIn.delete(name);
+        wanted.set(name, before);
+        return;
+      }
       const url = urlOf(ctx.mcpServers[name] ?? server.config);
       if (url === undefined) return;
       wanted.set(name, await protectedResource(url, name).catch(() => ({ resource: url, resource_name: name })) as Published);
@@ -255,7 +272,7 @@ export function createServers(ctx: SessionContext): Servers {
       const name = str(server.name);
       if (!name) continue;
       const held = ctx.customizations.find((entry) => str(entry.type) === 'mcpServer' && str(entry.name) === name);
-      const fresh = bag(customizationsOf({}, [server], [], wanted, [], undefined, [], disk, stopRequested)
+      const fresh = bag(customizationsOf({}, [server], [], wanted, [], undefined, [], disk, stopRequested, lapsed)
         .find((entry) => str(entry.type) === 'mcpServer'));
       if (!held) {
         ctx.customizations.push(fresh);
@@ -328,6 +345,12 @@ export function createServers(ctx: SessionContext): Servers {
      * redrawn whether or not anything moved.
      */
     const still = new Set(found.map((raw) => str(bag(raw).name) ?? ''));
+    for (const name of [...wanted.keys(), ...signedIn.keys()]) {
+      if (still.has(name)) continue;
+      wanted.delete(name);
+      signedIn.delete(name);
+      lapsed.delete(name);
+    }
     for (const entry of [...ctx.customizations]) {
       if (str(entry.type) !== 'mcpServer' || still.has(str(entry.name) ?? '')) continue;
       ctx.customizations.splice(ctx.customizations.indexOf(entry), 1);
@@ -531,7 +554,7 @@ export function createServers(ctx: SessionContext): Servers {
       .map((name) => ({ name }));
     const skills = named('skill');
     const handed = new Set((ctx.options.plugins ?? []).map((one) => one.path));
-    const scanned = customizationsOf({ commands: skills, agents: named('agent') }, named('mcpServer'), skills, wanted, [], handed, [], disk, stopRequested);
+    const scanned = customizationsOf({ commands: skills, agents: named('agent') }, named('mcpServer'), skills, wanted, [], handed, [], disk, stopRequested, lapsed);
     const own = (ctx.options.seedCustomizations ?? []).filter((one) => str(one.type) !== 'mcpServer');
     const held = new Set(own.map((one) => str(one.id)));
     return [...own, ...scanned.filter((one) => !held.has(str(one.id)))].map((one) => {
@@ -780,9 +803,10 @@ export function createServers(ctx: SessionContext): Servers {
      * A token a client signed in with, put where the server will use it.
      *
      * The server the client's target named, or the first that waits for the
-     * resource when it named none. Either way only a server waiting for that
-     * resource takes it, and a named one takes it alone, even beside another
-     * server that waits for the same resource.
+     * resource when it named none. Only a server of that resource takes it,
+     * and a named one takes it alone, even beside another server that waits
+     * for the same resource. A named server takes it whether it waits or a
+     * token signed it in before, which makes the token its renewal.
      *
      * The whole set is re-declared, not the one server: `setMcpServers`
      * replaces the SDK's dynamic servers with what it is given, so sending one
@@ -794,7 +818,8 @@ export function createServers(ctx: SessionContext): Servers {
         ? [...wanted.entries()].find(([, published]) => published.resource === resource)?.[0]
         : serverNamed(server);
       const to = ctx.query;
-      if (named === undefined || wanted.get(named)?.resource !== resource || to === undefined) return false;
+      const published = named === undefined ? undefined : wanted.get(named) ?? (server === undefined ? undefined : signedIn.get(named));
+      if (named === undefined || published?.resource !== resource || to === undefined) return false;
       // The set the session holds now, its in-process servers among it: the
       // client tools' declarations replace the set the session started with.
       const config = ctx.mcpServers[named];
@@ -805,12 +830,52 @@ export function createServers(ctx: SessionContext): Servers {
       ctx.mcpServers[named] = { ...config, headers: { ...headers, Authorization: `Bearer ${token}` } };
       try {
         await to.setMcpServers(ctx.mcpServers as never);
-        // Discovered again next time: a server that connects is no longer one
-        // anybody needs to sign into.
-        wanted.delete(named);
         await to.reconnectMcpServer(named);
+        // A server that connects is no longer one anybody needs to sign
+        // into, and is kept for its renewal. One whose reconnect failed
+        // still waits.
+        wanted.delete(named);
+        lapsed.delete(named);
+        signedIn.set(named, published);
       }
-      catch { return false; }
+      catch (error) {
+        ctx.options.log?.(`@ahpd/agent-claude: the MCP server ${named} did not reconnect with its token: ${error instanceof Error ? error.message : String(error)}`, 'warn');
+        return false;
+      }
+      await refreshMcp();
+      return true;
+    },
+
+    /*
+     * A token a client aimed at one server has run out.
+     *
+     * The server's `Authorization` header goes, the whole set is re-declared
+     * without it, and the server waits for a sign-in again under what it
+     * published, drawn `authRequired` with reason `expired` until a token
+     * arrives. Only a server of that resource that a token signed in, or one
+     * already waiting for it again, takes the expiry.
+     */
+    expired: async (resource, server) => {
+      const named = serverNamed(server);
+      const to = ctx.query;
+      const published = named === undefined ? undefined : signedIn.get(named) ?? wanted.get(named);
+      const config = named === undefined ? undefined : ctx.mcpServers[named];
+      if (named === undefined || published?.resource !== resource || config === undefined || to === undefined) return false;
+      const headers = typeof config.headers === 'object' && config.headers !== null
+        ? { ...config.headers as Record<string, string> }
+        : {};
+      delete headers.Authorization;
+      const { headers: _held, ...rest } = config;
+      ctx.mcpServers[named] = Object.keys(headers).length > 0 ? { ...rest, headers } : rest;
+      signedIn.delete(named);
+      wanted.set(named, published);
+      lapsed.add(named);
+      try {
+        await to.setMcpServers(ctx.mcpServers as never);
+      }
+      catch (error) {
+        ctx.options.log?.(`@ahpd/agent-claude: the MCP server ${named} kept its expired token: ${error instanceof Error ? error.message : String(error)}`, 'warn');
+      }
       await refreshMcp();
       return true;
     },
