@@ -40,13 +40,15 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | Allow All, a transcript excerpt, a session placed on a computer, and the config and account shown in root hold a plugin to its grants too | git://2c18ddc14, missed by task 01 and found on 2026-11-29 | 02 |
 | The rule is named `heldToGrants`, as in beorn's fork | (defaulted: one name in both trees, so his fork merges without a rename) | 02 |
 | A census test lists every `options.users` read in the sdk | git://2c18ddc14 | 02 |
+| `mayUseAgent` holds a plugin too | Softov, 2026-11-29: "Close it, add session:write" | 02 |
+| webhook and the plugin-connect fixture ask `session:write` | the same answer | 02 |
 
 ## Tasks
 
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a-plugin-connection-is-checked](task-01-a-plugin-connection-is-checked.md) | done | - |
-| [02 - every-grant-check-holds-a-plugin](task-02-every-grant-check-holds-a-plugin.md) | todo | 01 |
+| [02 - every-grant-check-holds-a-plugin](task-02-every-grant-check-holds-a-plugin.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -54,8 +56,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** task 01, on 2026-11-28, merged as #505. [implemented.md](implemented.md) holds the checks.
-- **Next action:** [task-02-every-grant-check-holds-a-plugin.md](task-02-every-grant-check-holds-a-plugin.md), on its own branch and PR.
+- **Done so far:** task 01, on 2026-11-28, merged as #505. [implemented.md](implemented.md) holds the checks. Task 02, on 2026-11-28, built on its branch `host/20261128-2009-every-grant-check-holds-a-plugin`.
+- **Next action:** the PR of task 02, after review.
 - **Open questions:** none.
 - **Watch out for:** a plugin's session requests go through `starts.can`, which already asks the same principal; do not add a second check there.
 

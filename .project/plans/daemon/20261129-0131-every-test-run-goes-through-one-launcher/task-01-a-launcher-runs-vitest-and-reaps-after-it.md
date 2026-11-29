@@ -1,6 +1,6 @@
 ---
 title: A launcher runs vitest and reaps after it
-status: todo
+status: done
 depends: []
 layer: "tools"
 refs:
@@ -41,3 +41,26 @@ refs:
 - The launcher's exit code is vitest's.
 
 ## Resume
+
+Done 2026-11-29.
+`tools/test-run.mjs` runs `vitest run` with its arguments as a child, in a process group of its own on Linux and macOS.
+The run gets a folder from `mkdtemp`, by its long name, and a new UUID in `AHPD_TEST_RUN`.
+`TMPDIR`, `TEMP` and `TMP` name the folder, and `HOME` is its `home` folder.
+`XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` are its `config`, `cache` and `state` folders, so the config folder is the one `test-tmpdir.ts` already set.
+`AHPD_TEST_RUN_DIR` names the folder for the setup.
+The first `SIGINT` or `SIGTERM` goes to vitest's group, and a second one sends `SIGKILL` to the group.
+On Windows there is no group, and vitest gets a Ctrl-C through the console that it shares.
+There, a second signal stops the vitest tree with `taskkill /T /F`.
+After vitest exits, the launcher calls `reap` with the run id, then `removeRun`, and exits with vitest's code or 128 plus its signal.
+`tools/test-tmpdir.ts` takes the folder and the id when both are set, and leaves the folder to the launcher.
+It deletes `AHPD_TEST_RUN_DIR` before any worker starts, so a vitest that a test starts makes a run of its own.
+`removeRun` is the old folder removal of the teardown, exported for the launcher.
+`tools/test-reap.ts` is unchanged: a plain Node 22.18 script imports it, because Node strips the types.
+`tools/test-run.test.ts` has 7 cases.
+Five cases on Linux and macOS stop a detached grandchild after success, failure, `SIGINT`, `SIGTERM` and a `SIGKILL` to vitest.
+The exit codes are 0, 1, 130, 143 and 137.
+The `SIGKILL` case also checks that the labelled container and volume are gone where Docker answers.
+Two cases check the run's home and folders and the exit code on every platform.
+With the launcher's `reap` taken out, the `SIGINT`, `SIGTERM` and `SIGKILL` cases fail.
+On Windows the launcher also sets `USERPROFILE` to the run's home, which `os.homedir()` reads there, and the home case checks `homedir()` on every platform.
+The setup sets `core.longpaths=true` for git beside `core.autocrlf`, because the run's home has no global git config.

@@ -10,7 +10,7 @@ import { approvalSetting, filePersonRules, personOf } from '../access/personrule
 import { autoApproved, requireTrust, requireWorktreeTrust } from './trust.js';
 import { readAgentPermissionResponseMeta } from '../vscode/agentpermissionresponsemeta.js';
 import { filterChatConfigValues, validateChatConfigWrite } from './chatconfig.js';
-import { unchecked } from './gate.js';
+import { heldToGrants } from './gate.js';
 import type { ConfigSchema } from './chatconfig.js';
 import type { Bag } from '../types/common.js';
 import type { Connection } from '../types/host.js';
@@ -2024,7 +2024,7 @@ export function chatAction(
        * people they need what changing the host for everybody needs. A sender
        * without it switches this session alone, as a host with no store does.
        */
-      const keeps = store !== undefined && (unchecked(ctx.options.users, connection)
+      const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)
         || connection.principal?.can('config:change') === true);
       const lasting = keeps && key !== undefined;
       /*
@@ -2262,7 +2262,7 @@ export function chatAction(
         no('Allow All is turned off on this host');
         break;
       }
-      if (allowsAll && ctx.options.users !== undefined && connection.root !== true && connection.principal?.can('session:configure') !== true) {
+      if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {
         no(`${connection.principal?.id ?? 'This connection'} may not session:configure here`);
         break;
       }
@@ -2322,7 +2322,7 @@ export function chatAction(
        * a person with `config:permissions` writes them; anyone else's host
        * grant is kept in this session, as one for the session.
        */
-      const writesHost = unchecked(ctx.options.users, connection)
+      const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)
         || connection.principal?.can('config:permissions') === true;
       if (grant.scope === 'host' && writesHost) {
         const permissions = withGrant(ctx.rootConfig.permissions, grant.rules);

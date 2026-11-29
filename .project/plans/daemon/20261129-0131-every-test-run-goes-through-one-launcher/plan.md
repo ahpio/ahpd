@@ -43,13 +43,15 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 | The launcher is `tools/test-run.mjs`, beorn's name | (defaulted: one name in both trees) | 01 |
 | `globalSetup` stays, and takes the launcher's run id and folder when it finds them | (defaulted: a direct `vitest run` still gets a run folder and a reap) | 01 |
 | Ctrl-C and SIGTERM reach vitest, and the launcher waits for it before it reaps | git://5325323da | 01 |
+| On Windows the launcher also sets `USERPROFILE` to the run's home, and not `HOMEDRIVE` or `HOMEPATH`, which `homedir()` does not need when `USERPROFILE` is set | (defaulted: a test on Windows sees the run's home) | 01 |
+| The run sets `core.longpaths=true` for git beside `core.autocrlf` | (defaulted: git under the private `HOME` keeps the long paths that CI sets on the Windows runner) | 01 |
 
 ## Tasks
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-launcher-runs-vitest-and-reaps-after-it](task-01-a-launcher-runs-vitest-and-reaps-after-it.md) | todo | - |
-| [02 - every-test-script-calls-the-launcher](task-02-every-test-script-calls-the-launcher.md) | todo | 01 |
+| [01 - a-launcher-runs-vitest-and-reaps-after-it](task-01-a-launcher-runs-vitest-and-reaps-after-it.md) | done | - |
+| [02 - every-test-script-calls-the-launcher](task-02-every-test-script-calls-the-launcher.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -58,14 +60,14 @@ The facts were checked at ahpd `bae7f6087` and beorn's fork `e26825d9d`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-launcher-runs-vitest-and-reaps-after-it.md](task-01-a-launcher-runs-vitest-and-reaps-after-it.md).
+- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
+- **Next action:** Softov's review, then `check` and `check-windows` on the PR.
 - **Open questions:** none.
-- **Watch out for:** beorn's launcher acts only under `/hh/` and runs vitest directly elsewhere. This one acts on every machine and in CI.
+- **Watch out for:** `check-windows` is the first run of the launcher on Windows.
 
 ## Final verification checklist
 
-- [ ] A vitest killed with SIGKILL leaves no process and no labelled Docker object behind.
-- [ ] A test sees the run's `HOME`, not the person's.
-- [ ] `pnpm test`, every package's `pnpm test` and the CI computer shards go through the launcher.
+- [x] A vitest killed with SIGKILL leaves no process and no labelled Docker object behind.
+- [x] A test sees the run's `HOME`, not the person's.
+- [x] `pnpm test`, every package's `pnpm test` and the CI computer shards go through the launcher.
 - [ ] The full suite passes on Linux, and `check-windows` passes.
