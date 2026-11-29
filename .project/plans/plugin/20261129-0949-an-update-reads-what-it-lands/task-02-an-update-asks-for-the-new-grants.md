@@ -1,6 +1,6 @@
 ---
 title: An update asks for the new grants
-status: todo
+status: implemented
 depends: [task-01-a-landed-version-that-cannot-load-goes-back.md]
 layer: "server"
 refs:
@@ -44,3 +44,13 @@ At a terminal it asks to grant the new ones, and writes them only on `--grant` o
 - The server suite passes through the test queue.
 
 ## Resume
+
+Implemented on 2026-11-29, on top of task 01.
+
+- `updatePlugins` compares each moved plugin's landed manifest with its entry. It says `<name> now asks for <grants>` for each grant the entry lacks, then `<name> no longer asks for <grants>` for each grant the entry holds and the manifest does not ask. No grant is removed.
+- `UpdateOptions` gains `configFile`, `grant`, `confirm` and `report`, as `InstallOptions` has them. The comparison reads the entry through `pluginEntry` and reuses `asksOf`, `holds` and `addPluginGrants`, so there is one consent path. `configFile` was needed to read the entry; it defaults to `config.json` beside the configuration directory.
+- A configuration that cannot be read is said once, and the update stands. The packages already moved, and refusing now would leave them moved and silent.
+- The CLI update takes `--grant` and reads the file `configPath` names, or the served one. It asks at a terminal only when the answer is not a payload, not served, and there is a terminal. It puts `{ asked, unused, consented, granted }` in its JSON `grants` block when a moved package's entry was compared. A no-op or sdk-only update answers no block, as before.
+- Both doors changed once: the served `x-ahpd-plugins/update` passes its own `configFile` and no `grant`, `confirm` or `report`, so it names the grants and writes none. `pluginschannel.ts` is not in this task's Files; the line is needed because the served door's entry file is its own.
+- Tests: `plugin-install.test.ts` 107 passed, `plugins-channel.test.ts` 59 passed, `server-cli-verbs.test.ts` 28 passed, and the server suite 2057 passed with 2 skipped.
+- On the old code the four new `plugin-install.test.ts` cases and the new CLI case fail. Two guards cannot fail: the entry-already-holds-every-grant case and the served-door case pass on the old code too. The old code asks for and writes no grant.
