@@ -11,6 +11,7 @@ import type { Session } from '../types/session.js';
 import type { StoredChat } from '../types/sessions.js';
 import type { WireTurn } from '../types/wire.js';
 import type { HostContext } from './context.js';
+import type { Origin } from './state.js';
 import type { Turn } from '@microsoft/agent-host-protocol';
 
 /**
@@ -36,6 +37,15 @@ export interface Sleep {
    * is said in the log, with why.
    */
   sleep(uri: string, reason?: SleepReason): Promise<boolean>;
+  /**
+   * Put a session to sleep for its agent turned off once none of its chats
+   * runs a turn: at once where none does, and else when its last turn ends.
+   *
+   * Answers `slept`, `deferred` for a session kept until its turns end, or
+   * `refused`, which the sleep says in the log. A wake, or a message a person
+   * sends the session, drops a sleep that was deferred.
+   */
+  sleepAfterTurn(uri: string): Promise<'slept' | 'deferred' | 'refused'>;
   /**
    * Bring a session that is not live back, resumed in place.
    *
@@ -64,8 +74,11 @@ export interface Sleep {
    * while more are resident than `sessionResidencyLimit`.
    */
   reconcile(): void;
-  /** One action on a channel, which moves its session's quiet time. */
-  stirred(channel: string, action: Bag): void;
+  /**
+   * One action on a channel, which moves its session's quiet time. `origin`
+   * is the client whose dispatch it is, where a client sent it.
+   */
+  stirred(channel: string, action: Bag, origin?: Origin): void;
   /** Start the sweep's clock. */
   startSleep(): void;
   /** Stop the sweep's clock, for a host that is closing. */
@@ -248,6 +261,40 @@ export function createSleep(ctx: HostContext): Sleep {
   /** Whether a session is archived, which sleeps it without waiting out the timeout. */
   const archived = (uri: string): boolean => (kept.flags(idOf(uri)) & Status.IsArchived) !== 0;
 
+  /**
+   * Sessions whose agent was turned off while a chat of theirs ran a turn,
+   * each put to sleep for `agentOff` once none of its chats runs one.
+   */
+  const afterTurn = new Set<string>();
+
+  /** Whether a chat of a live session runs a turn. */
+  const turning = (uri: string): boolean => [...(sessions.get(uri)?.chats.keys() ?? [])].some(hasActiveTurn);
+
+  const sleepAfterTurn = async (uri: string): Promise<'slept' | 'deferred' | 'refused'> => {
+    if (turning(uri)) {
+      afterTurn.add(uri);
+      return 'deferred';
+    }
+    afterTurn.delete(uri);
+    return await sleep(uri, 'agentOff') ? 'slept' : 'refused';
+  };
+
+  /**
+   * Each session kept for its turns, put to sleep once they have ended. A
+   * session that is no longer live is dropped, and a refusal is said by the
+   * sleep.
+   */
+  const turnsEnded = (): void => {
+    for (const uri of [...afterTurn]) {
+      if (sessions.has(uri) && turning(uri)) continue;
+      afterTurn.delete(uri);
+      if (!sessions.has(uri)) continue;
+      void sleep(uri, 'agentOff').catch((error: unknown) => {
+        log.error(`${uri} did not sleep for its agent turned off: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
+  };
+
   const sleep = async (uri: string, reason: SleepReason = 'idle'): Promise<boolean> => {
     const id = idOf(uri);
     /*
@@ -368,19 +415,22 @@ export function createSleep(ctx: HostContext): Sleep {
 
   const sweep = (): void => {
     const at = now();
+    turnsEnded();
     for (const [uri, held] of sessions) {
       if (sleepAfterMs > 0 && at - held.quietSince >= sleepAfterMs && quiet(uri)) void sleep(uri);
     }
     reconcile();
   };
 
-  const stirred = (channel: string, action: Bag): void => {
+  const stirred = (channel: string, action: Bag, origin?: Origin): void => {
     const uri = sessions.has(channel) ? channel : sessionHolding(channel);
     const held = uri === undefined ? undefined : sessions.get(uri);
     if (uri === undefined || held === undefined) return;
     const type = String(action.type ?? '');
     if (PRESENCE.has(type)) return;
     held.quietSince = now();
+    // A message a person sends wants the session to go on.
+    if (origin !== undefined && (type === 'chat/turnStarted' || type === 'chat/pendingMessageSet')) afterTurn.delete(uri);
     /*
      * A turn's start makes its session the most recent, and its start and its
      * end move the residency: each after the action is out, so the turn is
@@ -388,7 +438,7 @@ export function createSleep(ctx: HostContext): Sleep {
      * https://github.com/microsoft/vscode/blob/a4e689ae13ef7a1fe9b515656b51c9be7c274294/src/vs/platform/agentHost/node/agentSessionResidency.ts#L84-L89
      */
     if (type === 'chat/turnStarted') queueMicrotask(() => { touch(uri); sweep(); });
-    else if (ENDINGS.has(type)) queueMicrotask(reconcile);
+    else if (ENDINGS.has(type)) queueMicrotask(() => { turnsEnded(); reconcile(); });
   };
 
   const rearm = (): void => {
@@ -601,6 +651,9 @@ export function createSleep(ctx: HostContext): Sleep {
   };
 
   const wake = (uri: string, chat?: string, sender?: Connection): Promise<{ uri: string; chat: Session }> => {
+    // A sleep deferred for its agent turned off is not owed to a session
+    // somebody brings back.
+    afterTurn.delete(uri);
     const live = sessions.get(uri);
     const lead = live === undefined ? undefined : picked(uri, chat);
     if (lead !== undefined) return Promise.resolve({ uri, chat: lead });
@@ -636,5 +689,5 @@ export function createSleep(ctx: HostContext): Sleep {
     await Promise.all([...closing.values(), ...[...waking.values()].map(settled)]);
   };
 
-  return { quiet, sleep, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
+  return { quiet, sleep, sleepAfterTurn, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
 }

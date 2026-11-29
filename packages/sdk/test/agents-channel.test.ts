@@ -1003,15 +1003,19 @@ it('puts the sessions of an agent turned off to sleep, its running turn stopped,
   await close();
 });
 
-it('lets a running turn of an agent turned off finish, under agentOffSessions finish', async () => {
+it('lets a running turn of an agent turned off finish, and then puts its session to sleep, under agentOffSessions finish', async () => {
   const { host, users, closes, close } = await served({ agentOffSessions: 'finish' });
   const cy = await as(host, users, 'cy');
   const { reads } = await running(host, cy);
 
   expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  // Awake while its turn runs, though its agent is off.
+  expect(closes).toEqual([]);
   const done = await reads((held) => (held['turns'] as Bag[]).length === 1);
   expect((done['turns'] as Bag[]).map((one) => [one['id'], one['state']])).toEqual([['first', 'complete']]);
-  expect(closes).toEqual([]);
+  // And asleep once the turn is done, its agent stopped and not disposed.
+  await until(() => closes.length > 0);
+  expect(closes).toEqual(['stopping']);
   await close();
 });
 

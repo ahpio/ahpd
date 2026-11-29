@@ -993,8 +993,9 @@ export interface HostOptions {
    *
    * `sleep`, which is the default, puts each one to sleep at once: a running
    * turn is stopped, and the session stays, as a session asleep stays. `finish`
-   * lets a running turn finish, and the session then takes no new message.
-   * Either way a session resumes its conversation when the agent is on again.
+   * lets a running turn finish, and then puts the session to sleep. A session
+   * with no running turn sleeps at once under either. Either way a session
+   * resumes its conversation when the agent is on again.
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**
@@ -2497,8 +2498,9 @@ export interface Host {
    *
    * Under `sleep` each one is put to sleep, its running turn stopped and its
    * row, its chats and its backend's id kept, and one that could not be is
-   * logged with why. Under `finish` nothing is done, and each one runs on until
-   * its turn ends.
+   * logged with why. Under `finish` one with a running turn is put to sleep
+   * once its turns have ended, unless a wake or a person's message comes
+   * first, and any other one at once.
    */
   agentTurnedOff(agent: Agent | string): Promise<void>;
   /**

@@ -1,6 +1,6 @@
 ---
 title: A finished turn sleeps its session
-status: todo
+status: done
 depends: [task-02-turning-an-agent-off-sleeps-its-sessions.md]
 layer: "sdk"
 refs:
@@ -43,3 +43,10 @@ A session with no running turn sleeps at once, as under `sleep`.
 - The sdk and server suites pass through the test queue.
 
 ## Resume
+
+Built and validated.
+`Sleep.sleepAfterTurn` puts a session to sleep for `agentOff` at once where no chat of it runs a turn, and else keeps it in a set.
+Each turn end and each sweep drain the set. A session sleeps once none of its chats runs a turn.
+A wake, and a client's `chat/turnStarted` or `chat/pendingMessageSet` on the session, drop it from the set.
+A refusal is logged by the sleep, and the session is then dropped from the set.
+`agentTurnedOff` calls `sleepAfterTurn` under `finish` and `sleep(uri, 'agentOff')` under `sleep`.

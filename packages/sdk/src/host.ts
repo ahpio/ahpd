@@ -1148,7 +1148,7 @@ export function createHost(options: HostOptions): Host {
       if (meta === undefined) delete action._meta;
       else action._meta = meta;
     }
-    ctx.stirred(channel, action);
+    ctx.stirred(channel, action, origin);
     if (deltas.push(channel, action, origin)) {
       // A streamed delta is an action of the turn, which hands the chat's pending steering on.
       if (states.get(channel)?.kind === 'chat') ctx.observed(channel, action, origin);
@@ -2283,19 +2283,20 @@ export function createHost(options: HostOptions): Host {
       }
     },
     agentTurnedOff: async (agent) => {
-      if (ctx.agentOffSessions === 'finish') return;
       const provider = typeof agent === 'string' ? agent : agent.provider;
+      const finish = ctx.agentOffSessions === 'finish';
       /*
        * Every session with a chat on it, as `endSessionsOf` picks them, put to
-       * sleep together. A session that refuses is said by the sleep, and one
-       * whose sleep fails is said here: it runs on as under `finish`.
+       * sleep together. Under `finish`, a session with a running turn sleeps
+       * once its turns have ended. A session that refuses is said by the
+       * sleep, and one whose sleep fails is said here: it runs on.
        */
       const sleeping: Promise<unknown>[] = [];
       for (const [uri, held] of [...sessions]) {
         const onIt = held.agent.provider === provider
           || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
         if (!onIt) continue;
-        sleeping.push(ctx.sleep(uri, 'agentOff').catch((error: unknown) => {
+        sleeping.push((finish ? ctx.sleepAfterTurn(uri) : ctx.sleep(uri, 'agentOff')).catch((error: unknown) => {
           log.error(`${uri} did not sleep for its agent turned off: ${reason(error)}`);
         }));
       }

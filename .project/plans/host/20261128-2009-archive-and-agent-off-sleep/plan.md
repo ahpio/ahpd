@@ -46,7 +46,7 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 | --- | --- | --- |
 | [01 - an-archive-stops-a-chat-that-never-spoke](task-01-an-archive-stops-a-chat-that-never-spoke.md) | done | - |
 | [02 - turning-an-agent-off-sleeps-its-sessions](task-02-turning-an-agent-off-sleeps-its-sessions.md) | done | 01 |
-| [03 - a-finished-turn-sleeps-its-session](task-03-a-finished-turn-sleeps-its-session.md) | todo | 02 |
+| [03 - a-finished-turn-sleeps-its-session](task-03-a-finished-turn-sleeps-its-session.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -54,8 +54,8 @@ The facts were checked at `877b89012` and are in the brief at the `git://` ref.
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02 are built, see [implemented.md](implemented.md).
-- **Next action:** [task-03-a-finished-turn-sleeps-its-session.md](task-03-a-finished-turn-sleeps-its-session.md), then the PR.
+- **Done so far:** tasks 01, 02 and 03 are built, see [implemented.md](implemented.md).
+- **Next action:** the PR.
 - **Open questions:** none.
 - **Watch out for:** the grants plan changes `chatactions.ts` too; build this after it merges.
 
