@@ -209,7 +209,7 @@ export function createTurn(ctx: SessionContext): Turn {
     const held = own;
     const connection = ctx.live;
     if (connection !== undefined) {
-      const look = silence(connection, Date.now(), () => ({ ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }), () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+      const look = silence(connection, performance.now(), () => ({ ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }), () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
       const check = (): void => {
         if (own !== held) return;
         const said = look();
