@@ -83,7 +83,7 @@
     "i18n": "i18n",
     "title": "Activepieces connectors",
     "description": "Use Activepieces pieces as connectors, with each action available as a host tool.",
-    "categories": ["connector"],
+    "categories": ["connector", "tool"],
     "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
     "icons": [{ "src": "./icon.svg" }],
     "contracts": {

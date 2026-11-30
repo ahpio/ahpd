@@ -70,7 +70,7 @@
     "i18n": "i18n",
     "title": "Push",
     "description": "Send push notifications to your devices when a session needs your attention.",
-    "categories": [],
+    "categories": ["notification"],
     "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
     "icons": [
       { "src": "./icon.svg", "theme": "light" },

@@ -75,7 +75,7 @@
     "i18n": "i18n",
     "title": "Dev Tunnel",
     "description": "Reach the daemon from anywhere through a Microsoft Dev Tunnel.",
-    "categories": [],
+    "categories": ["tunnel", "connector"],
     "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
     "icons": [
       { "src": "./icon.svg", "theme": "light" },
