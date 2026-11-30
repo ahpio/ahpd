@@ -61,5 +61,5 @@ The facts were checked at `1eb903fb9`.
 
 ## Final verification checklist
 
-- [ ] An errored and a cancelled response leave `inflight` empty.
-- [ ] A held call whose token wait ends with nothing shows no sign-in.
+- [x] An errored and a cancelled response leave `inflight` empty.
+- [x] A held call whose token wait ends with nothing shows no sign-in.
