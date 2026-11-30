@@ -39,7 +39,7 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-expiry-checks-for-a-renewal](task-01-an-expiry-checks-for-a-renewal.md) | todo | - |
+| [01 - an-expiry-checks-for-a-renewal](task-01-an-expiry-checks-for-a-renewal.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -47,8 +47,8 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-expiry-checks-for-a-renewal.md](task-01-an-expiry-checks-for-a-renewal.md).
+- **Done so far:** task 01 built, its suite and typecheck green.
+- **Next action:** none; every task is implemented.
 - **Open questions:** none.
 - **Watch out for:** nothing.
 

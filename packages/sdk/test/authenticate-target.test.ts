@@ -59,7 +59,7 @@ const serverId = (name: string): string => `claude-internal:/mcp/${name}#mcp=${n
  *
  * A skill too, so each session publishes a customization that is not a server.
  */
-const twoSessions = async (agent = claude({ paths: [DIR] })) => {
+const twoSessions = async (agent = claude({ paths: [DIR] }), said: string[] = []) => {
   sdk.init = { commands: [{ name: 'review', description: 'A review pass' }] };
   sdk.skills.push({ name: 'review', description: 'A review pass' });
   sdk.mcp = [
@@ -67,7 +67,7 @@ const twoSessions = async (agent = claude({ paths: [DIR] })) => {
     { name: 'tickets', status: 'needs-auth' },
     { name: 'keys', status: 'needs-auth' },
   ];
-  const host = createHost({ path: DIR, agents: [agent], ...machine() });
+  const host = createHost({ path: DIR, agents: [agent], ...machine(), onEvent: (line) => { said.push(line); } });
   const wire = peer();
   const client = host.accept(wire);
   await client.handle(hello(['0.9.0']));
@@ -323,6 +323,70 @@ it('says a targeted token ran out where the backend answers that the server is n
     await vi.advanceTimersByTimeAsync(60_000);
     expect(expiredNotes(wire).map((one) => one.params)).toEqual([
       expect.objectContaining({ channel: TWO, resource: expect.objectContaining({ resource: ANTHROPIC }), reason: 'expired' }),
+    ]);
+  }
+  finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says nothing of a token renewed while its expiry is still being taken', async () => {
+  let took: (taken: boolean) => void = () => {};
+  let asked = 0;
+  const inner = claude({ paths: [DIR] });
+  const slow = {
+    ...inner,
+    create: (start: Parameters<typeof inner.create>[0]) => Object.assign(inner.create(start), {
+      expired: () => new Promise<boolean>((resolve) => { asked += 1; took = resolve; }),
+    }),
+  };
+  const { client, wire } = await twoSessions(slow);
+  vi.useFakeTimers();
+  try {
+    await client.handle({
+      method: 'authenticate',
+      params: { channel: ROOT, resource: DESK, token: 'tickets-first', expiresIn: 60, target: at(TWO, serverId('tickets')) },
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toBe(1);
+    // The server has not answered yet when the client renews the same key.
+    await client.handle({
+      method: 'authenticate',
+      params: { channel: ROOT, resource: DESK, token: 'tickets-renewed', target: at(TWO, serverId('tickets')) },
+    });
+    // The backend takes nothing, as a session without the server would, but
+    // the key is back by the time it says so.
+    took(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(expiredNotes(wire)).toEqual([]);
+  }
+  finally {
+    vi.useRealTimers();
+  }
+});
+
+it('logs a chat that cannot take an expiry, once, and tells its client', async () => {
+  const said: string[] = [];
+  const inner = claude({ paths: [DIR] });
+  const throwing = {
+    ...inner,
+    create: (start: Parameters<typeof inner.create>[0]) => Object.assign(inner.create(start), {
+      expired: async () => { throw new Error('the CLI is gone'); },
+    }),
+  };
+  const { client, wire } = await twoSessions(throwing, said);
+  vi.useFakeTimers();
+  try {
+    await client.handle({
+      method: 'authenticate',
+      params: { channel: ROOT, resource: DESK, token: 'tickets-short', expiresIn: 60, target: at(TWO, serverId('tickets')) },
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(expiredNotes(wire).map((one) => one.params)).toEqual([
+      expect.objectContaining({ channel: TWO, resource: expect.objectContaining({ resource: DESK }), reason: 'expired' }),
+    ]);
+    expect(said.filter((line) => line.includes('could not take the expired token'))).toEqual([
+      `${TWO}'s chat could not take the expired token for ${DESK}: the CLI is gone`,
     ]);
   }
   finally {
