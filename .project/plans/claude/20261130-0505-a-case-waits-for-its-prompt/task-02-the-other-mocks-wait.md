@@ -1,6 +1,6 @@
 ---
 title: The other mocks wait for their prompts
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -35,4 +35,5 @@ The four other mocks wait for their prompts as task 01 does.
 
 ## Resume
 
-Not started.
+- Built on 2026-11-30: see [implemented.md](implemented.md).
+- The four files pass through the test queue.
