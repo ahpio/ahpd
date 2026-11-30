@@ -1,6 +1,6 @@
 ---
 title: Agent off stops a nested chat
-status: todo
+status: implemented
 depends: []
 layer: "sdk host"
 refs:
@@ -32,3 +32,6 @@ An `agentOff` sleep stops a chat that cannot be resumed. An archive sleep stops 
 - The suite passes with `node tools/test-run.mjs <the suite>`.
 
 ## Resume
+
+- Built. `awake` skips the `resumable` refusal for `agentOff`, and for `archive` where the chat has no turns.
+- Tests: `packages/sdk/test/session-sleep.test.ts`, one case under each of `sleep` and `finish`, and two archive cases.

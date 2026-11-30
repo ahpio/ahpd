@@ -258,6 +258,8 @@ async function served(options: {
   fold?: (agents: Agent[]) => Promise<void>;
   connectors?: readonly ConnectorRef[];
   agentOffSessions?: HostOptions['agentOffSessions'];
+  /** Tell the host which records are off and paused, as the daemon does. */
+  modes?: boolean;
 } = {}) {
   const register = options.register ?? true;
   const collection: RecordCollection = await memoryRecords().collection('agents', { format: 'json' });
@@ -305,6 +307,7 @@ async function served(options: {
     // sent holds the agents it may use, so `cy` reads the one it owns.
     agentOwners: () => lists.owners(),
     ...(options.agentOffSessions === undefined ? {} : { agentOffSessions: options.agentOffSessions }),
+    ...(options.modes === true ? { disabledAgents: () => lists.disabled(), pausedAgents: () => lists.paused() } : {}),
   });
   const lists = agentsChannel({
     collection,
@@ -978,10 +981,17 @@ const running = async (host: Host, cy: Awaited<ReturnType<typeof as>>) => {
     }
     throw new Error(`still waiting after ${WAIT_MS} ms: ${JSON.stringify(await state())}`);
   };
+  /** A message queued in the chat, as a client queues one. */
+  const queue = async (id: string, text: string): Promise<void> => {
+    await root.handle({
+      method: 'dispatchAction',
+      params: { channel: chat, action: { type: 'chat/pendingMessageSet', kind: 'queued', id, message: { text, origin: { kind: 'user' } } } },
+    });
+  };
   await say('first', 'one two three four five six seven eight', 1);
   await reads((held) => held['activeTurn'] !== undefined && held['activeTurn'] !== null);
   expect((await state())['activeTurn']).toMatchObject({ id: 'first' });
-  return { say, reads };
+  return { say, reads, queue };
 };
 
 it('puts the sessions of an agent turned off to sleep, its running turn stopped, and resumes them once it is on', async () => {
@@ -1032,6 +1042,76 @@ it('keeps a session awake after its turn when its agent is turned on again befor
   // The sleep the disable asked for is dropped, so the turn's end sleeps nothing.
   await new Promise((done) => { setTimeout(done, 100); });
   expect(closes).toEqual([]);
+  await close();
+});
+
+it('runs a message queued behind a turn its agent turned off stopped once the agent is on again, its session woken for it', async () => {
+  const { host, users, closes, close } = await served({ modes: true });
+  const cy = await as(host, users, 'cy');
+  const { reads, queue } = await running(host, cy);
+  await queue('q', 'after the turn');
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  // Asleep at once, its turn stopped and the message still queued.
+  expect(closes).toEqual(['stopping']);
+  const asleep = await reads((held) => held['activeTurn'] === undefined || held['activeTurn'] === null);
+  expect((asleep['queuedMessages'] as Bag[]).map((one) => one['id'])).toEqual(['q']);
+
+  // On again, after the fold that serves it, the message runs in the woken session.
+  await cy.call('x-ahpd/agents/enable', { id: 'mine' });
+  const back = await reads((held) => (held['turns'] as Bag[]).length === 2 && (held['activeTurn'] === undefined || held['activeTurn'] === null));
+  expect((back['turns'] as Bag[]).map((one) => [(one['message'] as Bag)['text'], one['state']])).toEqual([
+    ['one two three four five six seven eight', 'cancelled'],
+    ['after the turn', 'complete'],
+  ]);
+  expect(back['queuedMessages'] ?? []).toEqual([]);
+  await close();
+});
+
+it('runs a message queued during the last turn once its agent is turned on again, its session woken for it, under agentOffSessions finish', async () => {
+  const { host, users, closes, close } = await served({ agentOffSessions: 'finish', modes: true });
+  const cy = await as(host, users, 'cy');
+  const { reads, queue } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/disable', { id: 'mine' })).toMatchObject({ result: { state: 'disabled' } });
+  await queue('q', 'after the turn');
+  // The turn finishes and the session sleeps, with the message still queued.
+  await until(() => closes.length > 0);
+  const asleep = await reads((held) => (held['turns'] as Bag[]).length === 1);
+  expect((asleep['queuedMessages'] as Bag[]).map((one) => one['id'])).toEqual(['q']);
+
+  // On again, after the fold that serves it, the message runs in the woken session.
+  await cy.call('x-ahpd/agents/enable', { id: 'mine' });
+  const back = await reads((held) => (held['turns'] as Bag[]).length === 2 && (held['activeTurn'] === undefined || held['activeTurn'] === null));
+  expect((back['turns'] as Bag[]).map((one) => [(one['message'] as Bag)['text'], one['state']])).toEqual([
+    ['one two three four five six seven eight', 'complete'],
+    ['after the turn', 'complete'],
+  ]);
+  expect(back['queuedMessages'] ?? []).toEqual([]);
+  await close();
+});
+
+it('runs a message queued while its agent is paused once the agent is resumed', async () => {
+  const { host, users, close } = await served({ modes: true });
+  const cy = await as(host, users, 'cy');
+  const { reads, queue } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/pause', { id: 'mine' })).toMatchObject({ result: { state: 'paused' } });
+  await queue('q', 'after the pause');
+  // The running turn finishes, and the message waits behind the pause.
+  const held = await reads((one) => (one['turns'] as Bag[]).length === 1 && (one['activeTurn'] === undefined || one['activeTurn'] === null));
+  await new Promise((done) => { setTimeout(done, 50); });
+  expect((held['queuedMessages'] as Bag[]).map((one) => one['id'])).toEqual(['q']);
+  expect(((await reads(() => true))['turns'] as Bag[])).toHaveLength(1);
+
+  // Resumed, the message runs with nothing else said.
+  await cy.call('x-ahpd/agents/enable', { id: 'mine' });
+  const back = await reads((one) => (one['turns'] as Bag[]).length === 2 && (one['activeTurn'] === undefined || one['activeTurn'] === null));
+  expect((back['turns'] as Bag[]).map((one) => [(one['message'] as Bag)['text'], one['state']])).toEqual([
+    ['one two three four five six seven eight', 'complete'],
+    ['after the pause', 'complete'],
+  ]);
+  expect(back['queuedMessages'] ?? []).toEqual([]);
   await close();
 });
 
