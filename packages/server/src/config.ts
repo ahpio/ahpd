@@ -389,9 +389,9 @@ export interface Config {
    * What turning an agent off does to the sessions running on it.
    *
    * `sleep`, the default, puts each one to sleep at once and stops a running
-   * turn. `finish` lets a running turn finish, and the session then takes no
-   * new message. Either way a session resumes its conversation when the agent
-   * is on again.
+   * turn. `finish` lets a running turn finish, and then puts the session to
+   * sleep. Either way a message queued on it waits until the agent is on
+   * again, and the session resumes its conversation when it wakes.
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**

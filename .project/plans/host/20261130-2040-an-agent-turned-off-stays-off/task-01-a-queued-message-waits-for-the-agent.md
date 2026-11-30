@@ -1,6 +1,6 @@
 ---
 title: A queued message waits for the agent
-status: todo
+status: implemented
 depends: []
 layer: "sdk host"
 refs:
@@ -34,3 +34,8 @@ Under `agentOffSessions: 'finish'`, a session whose agent is off sleeps once its
 - The suite passes with `node tools/test-run.mjs <the suite>`.
 
 ## Resume
+
+- Built. `stirred` no longer drops the deferred sleep on a person's message, and `wake` no longer drops it either, so `agentTurnedOn` is the only cancel.
+- The drain's `tryConsume` starts nothing on a chat whose provider `agentRefusal` refuses.
+- A wake does not drain the queue by itself: the action that wakes the session does. A queued message or a reorder drains the head at once, and a person's new turn runs first, with the queue after it.
+- Tests: `packages/sdk/test/session-sleep.test.ts`, two cases under `finish`.

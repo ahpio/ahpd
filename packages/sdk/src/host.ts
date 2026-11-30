@@ -1148,7 +1148,7 @@ export function createHost(options: HostOptions): Host {
       if (meta === undefined) delete action._meta;
       else action._meta = meta;
     }
-    ctx.stirred(channel, action, origin);
+    ctx.stirred(channel, action);
     if (deltas.push(channel, action, origin)) {
       // A streamed delta is an action of the turn, which hands the chat's pending steering on.
       if (states.get(channel)?.kind === 'chat') ctx.observed(channel, action, origin);

@@ -45,8 +45,8 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-queued-message-waits-for-the-agent](task-01-a-queued-message-waits-for-the-agent.md) | todo | - |
-| [02 - agent-off-stops-a-nested-chat](task-02-agent-off-stops-a-nested-chat.md) | todo | - |
+| [01 - a-queued-message-waits-for-the-agent](task-01-a-queued-message-waits-for-the-agent.md) | implemented | - |
+| [02 - agent-off-stops-a-nested-chat](task-02-agent-off-stops-a-nested-chat.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -55,10 +55,10 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-queued-message-waits-for-the-agent.md](task-01-a-queued-message-waits-for-the-agent.md).
+- **Done so far:** tasks 01 and 02 are implemented; see [implemented.md](implemented.md).
+- **Next action:** review.
 - **Open questions:** none.
-- **Watch out for:** the queue drain can start the pending message before `turnsEnded` runs; task 01 must hold it.
+- **Watch out for:** a wake does not drain the queue by itself; the action that wakes the session does.
 
 ## Final verification checklist
 
