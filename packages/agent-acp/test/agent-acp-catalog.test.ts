@@ -970,8 +970,8 @@ describe('the folder a record lists', () => {
     return { a, b, tree, listed };
   };
 
-  /** One record on the shared store, with its own folder and request log. */
-  const record = (listed: string, provider: string, cwd?: string): { agent: Agent; log: string } => {
+  /** One record on the shared store, with its own folder and request log, and how long a find's rows answer the finds after it. */
+  const record = (listed: string, provider: string, cwd?: string, findFreshMs?: number): { agent: Agent; log: string } => {
     const log = join(scratch(), 'requests.jsonl');
     return {
       agent: acpAgent({
@@ -980,6 +980,7 @@ describe('the folder a record lists', () => {
         env: { ACP_LOG: log, ACP_LISTED: listed },
         provider,
         ...(cwd === undefined ? {} : { cwd }),
+        ...(findFreshMs === undefined ? {} : { findFreshMs }),
       }),
       log,
     };
@@ -1012,7 +1013,11 @@ describe('the folder a record lists', () => {
    */
   it('finds a session recorded in another folder by listing that folder', async () => {
     const { a, tree, listed } = store();
-    const { agent, log } = record(listed, 'acp-folder-tree', a);
+    // The last find is answered from the rows the first one read, which is
+    // what this case checks. The listing of `tree` between them starts the
+    // server again, and on a busy Windows runner that took longer than the
+    // 2 s those rows are kept by default.
+    const { agent, log } = record(listed, 'acp-folder-tree', a, 60_000);
 
     expect(await agent.find?.('in-tree')).toBeUndefined();
     const found = await agent.find?.('in-tree', { workingDirectory: tree });

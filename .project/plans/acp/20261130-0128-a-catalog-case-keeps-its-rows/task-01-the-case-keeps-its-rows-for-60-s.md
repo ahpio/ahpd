@@ -1,6 +1,6 @@
 ---
 title: The case keeps its rows for 60 s
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -29,4 +29,5 @@ The case's record keeps a find's rows for 60 s, so the third find reuses them on
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-30: `record` takes `findFreshMs`, and the case passes 60 s.
+- `agent-acp-catalog.test.ts` passes on Linux through the test queue, 132 cases.
