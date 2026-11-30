@@ -38,3 +38,7 @@ Run it after the next rc tag, once every package of it is approved. Replace `0.1
 - Step 2 passed on 2026-11-29: `computer: ahpd 0.16.0-rc.2 was installed on dev02 at /home/softov/.local/share/ahpd/server/0.16.0-rc.2-64fd4df333c4/bin/ahpd`, then `cofold runs in computer://ssh.dev02 as cofold through @ahpd/agent-cofold`. The session that failed on rc.1 starts.
 - Step 3 passed on 2026-11-29: the tag `0.16.0-rc.2-815943fc979c-abc7f595c0c4`, and `cofold runs in computer://rc2box as cofold through @ahpd/agent-cofold`. The first create made its machine.
 - The rc.2 host was `@ahpd/server@0.16.0-rc.2` from npm, with `@ahpd/computer` and `@ahpd/agent-cofold` put in by `ahpd plugin install`, which printed computer's `callerGrants`.
+- Step 1 passed on 2026-11-29 for `0.16.0-rc.3`: five `PASS` lines, for `@ahpd/sdk`, `@ahpd/server`, `@ahpd/agent-cofold`, `@ahpd/agent-pi` and `@ahpd/sdk` again.
+- Step 2 passed on 2026-11-29: `computer: ahpd 0.16.0-rc.3 was installed on dev02 at /home/softov/.local/share/ahpd/server/0.16.0-rc.3-1c531c6e44c9/bin/ahpd`, then `cofold runs in computer://ssh.dev02 as cofold through @ahpd/agent-cofold`.
+- Step 3 passed on 2026-11-29: the tag `0.16.0-rc.3-de032020d9d3-2668fcf0a42b`, and `cofold runs in computer://rc3box as cofold through @ahpd/agent-cofold`.
+- The rc.3 host was `@ahpd/server@0.16.0-rc.3` from npm, with `@ahpd/computer` and `@ahpd/agent-cofold` put in by `ahpd plugin install`.
