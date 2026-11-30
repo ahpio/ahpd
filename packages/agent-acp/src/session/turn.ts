@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ContentBlock, StopReason, Usage } from '@agentclientprotocol/sdk';
 import type { Bag, Chosen, MessageAttachment, MessageFrom, TurnOptions } from '@ahpd/sdk';
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
@@ -5,7 +6,7 @@ import type { AcpConnection, AcpTurn } from '../types.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
 import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
-import type { Look } from './quiet.js';
+import type { Bound, Look } from './quiet.js';
 
 /**
  * What each stop reason that is not an answer says, by name: the model ran out
@@ -52,6 +53,15 @@ export function createTurn(ctx: SessionContext): Turn {
   const { emit, start, inside, turns } = ctx;
 
   /**
+   * The tool's bound while one of the running turn's tool calls is open, with
+   * the call as what the reason names; nothing while none is.
+   */
+  const toolBound = (): Bound | undefined => {
+    const open = [...(ctx.mapping?.calls.values() ?? [])].find((call) => call.status !== 'completed' && call.status !== 'failed');
+    return open === undefined ? undefined : { ms: ctx.options.toolQuietMs ?? TOOL_QUIET_MS, what: `${ctx.provider}: the tool call "${open.displayName}"` };
+  };
+
+  /**
    * The silence bound on a prompt sent at `sentAt`.
    *
    * Until the server says anything, a prompt has the opening's bound: no
@@ -60,8 +70,8 @@ export function createTurn(ctx: SessionContext): Turn {
    * the call is what the reason names. A person the server waits on holds it.
    */
   const promptLook = (connection: AcpConnection, sentAt: number) => silence(connection, sentAt, () => {
-    const open = [...(ctx.mapping?.calls.values() ?? [])].find((call) => call.status !== 'completed' && call.status !== 'failed');
-    if (open !== undefined) return { ms: ctx.options.toolQuietMs ?? TOOL_QUIET_MS, what: `${ctx.provider}: the tool call "${open.displayName}"` };
+    const tool = toolBound();
+    if (tool !== undefined) return tool;
     return connection.heardAt() > sentAt
       ? { ms: ctx.options.promptQuietMs ?? PROMPT_QUIET_MS, what: `${ctx.provider}: the prompt` }
       : { ms: ctx.options.openingQuietMs ?? OPENING_QUIET_MS, what: `${ctx.provider}: the prompt` };
@@ -87,6 +97,13 @@ export function createTurn(ctx: SessionContext): Turn {
       return 'fail' in said ? said : { again: Math.min(said.again, 1_000) };
     };
   };
+
+  /**
+   * The look on what a turn waits for before its prompt, the opening and the
+   * model change. A stop is all it watches for: a bound on the server's
+   * silence is each call's own.
+   */
+  const beforePrompt = (): Look => ({ again: 1_000 });
 
   /**
    * The first message titles a session nobody has named, and replaces a title
@@ -192,11 +209,13 @@ export function createTurn(ctx: SessionContext): Turn {
    * The turn is the agent's, as agent-claude opens one a worker's chat ran
    * with no prompt, and it is said started here because no client said it. It
    * is held and recorded as a client's turn is. No prompt ends it, so it ends
-   * once the server has said nothing for `ownTurnQuietMs`, when a person
-   * stops it, or when a prompt starts. A person the server waits on holds it.
+   * once the server has said nothing for `ownTurnQuietMs`, or for
+   * `toolQuietMs` while one of its tool calls is open, when a person stops it,
+   * when a prompt starts, or when its server dies. A person the server waits
+   * on holds it.
    */
   const openOwnTurn: Turn['openOwnTurn'] = () => {
-    const turnId = `turn-${Date.now()}`;
+    const turnId = `turn-${randomUUID()}`;
     const from: MessageFrom = { origin: { kind: 'agent' } };
     ctx.cancelRequested = false;
     ctx.error = undefined;
@@ -209,7 +228,7 @@ export function createTurn(ctx: SessionContext): Turn {
     const held = own;
     const connection = ctx.live;
     if (connection !== undefined) {
-      const look = silence(connection, performance.now(), () => ({ ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }), () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+      const look = silence(connection, performance.now(), () => toolBound() ?? { ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }, () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
       const check = (): void => {
         if (own !== held) return;
         const said = look();
@@ -218,7 +237,9 @@ export function createTurn(ctx: SessionContext): Turn {
           void ctx.keeping.then(() => { if (own === held) endTurn(turnId, 'complete'); });
           return;
         }
-        held.timer = setTimeout(check, Math.max(said.again, 25));
+        // Looked at at least every second, so the end of a tool call that
+        // holds the long bound is seen soon.
+        held.timer = setTimeout(check, Math.min(Math.max(said.again, 25), 1_000));
         held.timer.unref?.();
       };
       check();
@@ -262,10 +283,13 @@ export function createTurn(ctx: SessionContext): Turn {
      * A turn of the agent's own ends before the prompt goes, rather than
      * holding it until the server goes quiet. It goes into the history above
      * the prompt's turn, as the host ended it in every client's state before
-     * it said the client's start.
+     * it said the client's start. Content the host is still keeping is the
+     * own turn's, so while any is, the turn ends once it is kept, and its end
+     * sends the prompt held behind it.
      */
-    if (own !== undefined) endTurn(own.turnId, 'complete');
-    const shown = ctx.pendingTurns.at(-1)?.turnId ?? (ctx.cancelRequested || ctx.active === undefined ? undefined : String(ctx.active.id));
+    const ending = own;
+    if (ending !== undefined && ctx.waiting === 0) endTurn(ending.turnId, 'complete');
+    const shown = ctx.pendingTurns.at(-1)?.turnId ?? (ctx.cancelRequested || ctx.active === undefined || own !== undefined ? undefined : String(ctx.active.id));
     if (shown !== undefined) ctx.replaced.add(shown);
     /*
      * Settled once the server holds the session for this turn, so the host
@@ -278,6 +302,10 @@ export function createTurn(ctx: SessionContext): Turn {
     // rejection nobody heard would end the daemon.
     settled.catch(() => {});
     ctx.pendingTurns.push({ turnId, text, model, from, attachments, options, handed });
+    if (own !== undefined && own === ending) {
+      void ctx.keeping.then(() => { if (own === ending) endTurn(ending.turnId, 'complete'); });
+      return settled;
+    }
     sendNext();
     return settled;
   };
@@ -560,7 +588,7 @@ export function createTurn(ctx: SessionContext): Turn {
         failed({ errorType: 'sendFailed', message: refused });
         return;
       }
-      const held = await ctx.open();
+      const held = await watched(ctx.open(), stoppable(beforePrompt));
       connection = held.connection;
       handed?.resolve();
       const turn = ctx.active;
@@ -585,8 +613,9 @@ export function createTurn(ctx: SessionContext): Turn {
        * server running for the next turn.
        * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L2232-L2235
        */
-      try { await ctx.changeModel(held, chosen); }
+      try { await watched(ctx.changeModel(held, chosen), stoppable(beforePrompt)); }
       catch (why: unknown) {
+        if (why instanceof StopGraceEnded) throw why;
         endTurn(turnId, 'error', { errorType: 'modelSelectionFailed', message: messageOf(why) });
         return;
       }
@@ -607,12 +636,15 @@ export function createTurn(ctx: SessionContext): Turn {
     catch (why: unknown) {
       // The opening is cleared so the next turn spawns a server again rather
       // than awaiting a promise that will never resolve, and the connection is
-      // closed so the failed attempt does not leave a subprocess behind.
+      // closed so the failed attempt does not leave a subprocess behind. An
+      // opening a stop gave up on has its server on `live` alone.
+      const left = connection ?? ctx.live;
       ctx.opening = undefined;
       ctx.live = undefined;
-      connection?.close();
+      void left?.close();
       // A stop the server never answered ends the turn as the stop asked.
       if (why instanceof StopGraceEnded) {
+        ctx.options.log?.(`${ctx.provider}: turn ${turnId} ended as cancelled: the server did not answer the stop within ${ctx.options.stopGraceMs ?? STOP_GRACE_MS} ms`, 'warn');
         endTurn(turnId, 'cancelled');
         return;
       }

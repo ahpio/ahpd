@@ -48,9 +48,9 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-closing-server-opens-no-turn](task-01-a-closing-server-opens-no-turn.md) | todo | - |
-| [02 - a-stop-holds-the-opening-too](task-02-a-stop-holds-the-opening-too.md) | todo | - |
-| [03 - an-own-turn-reads-its-open-tool](task-03-an-own-turn-reads-its-open-tool.md) | todo | - |
+| [01 - a-closing-server-opens-no-turn](task-01-a-closing-server-opens-no-turn.md) | implemented | - |
+| [02 - a-stop-holds-the-opening-too](task-02-a-stop-holds-the-opening-too.md) | implemented | - |
+| [03 - an-own-turn-reads-its-open-tool](task-03-an-own-turn-reads-its-open-tool.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -58,8 +58,8 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-closing-server-opens-no-turn.md](task-01-a-closing-server-opens-no-turn.md).
+- **Done so far:** tasks 01, 02 and 03 are implemented. See [implemented.md](implemented.md).
+- **Next action:** review the branch `acp/20261130-2040-a-dead-server-ends-its-turns`.
 - **Open questions:** none.
 - **Watch out for:** the handlers are the session's, not the connection's; the check has to name the connection.
 

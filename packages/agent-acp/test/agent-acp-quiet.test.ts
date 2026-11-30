@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,4 +118,49 @@ it('ends a stopped turn as cancelled after the grace, when the server never answ
   expect(actions.some((one) => one.type === 'chat/turnCancelled')).toBe(true);
   expect(actions.some((one) => one.type === 'chat/error')).toBe(false);
   expect(Date.now() - stopped).toBeGreaterThanOrEqual(250);
+});
+
+/** Whether the server wrote `said` to the log at `log`, within `ms`. */
+const logged = async (log: string, said: string, ms: number): Promise<boolean> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (existsSync(log) && readFileSync(log, 'utf8').split('\n').some((line) => line.includes(`"said":"${said}"`))) return true;
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+  return false;
+};
+
+it('opens no turn for what a server says after the grace let it go', async () => {
+  const agent = backend(['--silent=session/prompt', '--says-on-close'], { openingQuietMs: 0, stopGraceMs: 300 });
+  const log = join(made.at(-1) ?? '', 'requests.jsonl');
+  const { session, actions } = await start(agent, 'stop-late');
+  session.sendMessage('t1', 'hello');
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+  void session.abort();
+  const end = Date.now() + 5_000;
+  while (Date.now() < end && !actions.some((one) => one.type === 'chat/turnCancelled')) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  expect(actions.some((one) => one.type === 'chat/turnCancelled')).toBe(true);
+
+  // The server said its last chunk as it closed, and the session read it as nobody's.
+  expect(await logged(log, 'on close', 5_000)).toBe(true);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  expect(actions.some((one) => one.type === 'chat/turnStarted')).toBe(false);
+  expect(session.status()).toBe(1);
+});
+
+it('ends a turn stopped during its opening as cancelled after the grace, not the opening\'s bound', { timeout: 15_000 }, async () => {
+  const said: string[] = [];
+  // The session's creation waits out the opening's bound first, on a server it opens as well.
+  const { session, actions } = await start(backend(['--silent=initialize'], { openingQuietMs: 3_000, stopGraceMs: 300, log: (line) => { said.push(line); } }), 'stop-opening');
+  session.sendMessage('t1', 'hello');
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const stopped = Date.now();
+  void session.abort();
+  const end = Date.now() + 5_000;
+  while (Date.now() < end && !actions.some((one) => one.type === 'chat/turnCancelled')) await new Promise((resolve) => { setTimeout(resolve, 10); });
+
+  expect(actions.find((one) => one.type === 'chat/turnCancelled')?.turnId).toBe('t1');
+  expect(actions.some((one) => one.type === 'chat/error')).toBe(false);
+  expect(Date.now() - stopped).toBeGreaterThanOrEqual(250);
+  expect(said).toContain('acp: turn t1 ended as cancelled: the server did not answer the stop within 300 ms');
 });

@@ -1,6 +1,6 @@
 ---
 title: An own turn reads its open tool
-status: todo
+status: implemented
 depends: []
 layer: "agent-acp"
 refs:
@@ -34,3 +34,6 @@ Its id is unique, and it keeps its attachments when a prompt ends it.
 - `node tools/test-run.mjs <the suite>` passes.
 
 ## Resume
+
+- Built. `promptLook` and the own turn's look share `toolBound`. The own turn's check runs at least every second. The own turn's id is `turn-` and `randomUUID()`. `sendMessage` ends the own turn at once when nothing is kept, and otherwise holds the prompt in `pendingTurns` until `ctx.keeping` settles.
+- The own-turn suite has the long tool call case and the kept attachment case. Both failed before the change and pass after it.
