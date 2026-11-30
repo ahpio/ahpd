@@ -42,3 +42,7 @@ Run it after the next rc tag, once every package of it is approved. Replace `0.1
 - Step 2 passed on 2026-11-29: `computer: ahpd 0.16.0-rc.3 was installed on dev02 at /home/softov/.local/share/ahpd/server/0.16.0-rc.3-1c531c6e44c9/bin/ahpd`, then `cofold runs in computer://ssh.dev02 as cofold through @ahpd/agent-cofold`.
 - Step 3 passed on 2026-11-29: the tag `0.16.0-rc.3-de032020d9d3-2668fcf0a42b`, and `cofold runs in computer://rc3box as cofold through @ahpd/agent-cofold`.
 - The rc.3 host was `@ahpd/server@0.16.0-rc.3` from npm, with `@ahpd/computer` and `@ahpd/agent-cofold` put in by `ahpd plugin install`.
+- Step 1 passed on 2026-11-30 for `0.16.0-rc.4`: five `PASS` lines, for `@ahpd/sdk`, `@ahpd/server`, `@ahpd/agent-cofold`, `@ahpd/agent-pi` and `@ahpd/sdk` again.
+- Step 2 passed on 2026-11-30: `computer: ahpd 0.16.0-rc.4 was installed on dev02 at /home/softov/.local/share/ahpd/server/0.16.0-rc.4-220c91eb18d3/bin/ahpd`, then `cofold runs in computer://ssh.dev02 as cofold through @ahpd/agent-cofold`.
+- Step 3 passed on 2026-11-30: the tag `0.16.0-rc.4-9babe3caee2b-4998a650bc13`, and `cofold runs in computer://rc4box as cofold through @ahpd/agent-cofold`.
+- The rc.4 host was `@ahpd/server@0.16.0-rc.4` from npm, with `@ahpd/computer` and `@ahpd/agent-cofold` put in by `ahpd plugin install`. Its dev02 login was a new ssh connector with `auth: agent`, and its cofold record had no key. Its first start stopped after 2 s with no reason in the log, and the second start stayed up.
