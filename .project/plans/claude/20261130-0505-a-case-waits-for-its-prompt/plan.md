@@ -44,8 +44,8 @@ The facts were checked at `deeb58eac`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-attachments-cases-wait](task-01-the-attachments-cases-wait.md) | todo | - |
-| [02 - the-other-mocks-wait](task-02-the-other-mocks-wait.md) | todo | - |
+| [01 - the-attachments-cases-wait](task-01-the-attachments-cases-wait.md) | implemented | - |
+| [02 - the-other-mocks-wait](task-02-the-other-mocks-wait.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -53,8 +53,8 @@ The facts were checked at `deeb58eac`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** task 01.
+- **Done so far:** tasks 01 and 02 are built; see [implemented.md](implemented.md).
+- **Next action:** `check` and `check-windows` on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** a case that sends a second prompt must wait for the first before it sends.
 

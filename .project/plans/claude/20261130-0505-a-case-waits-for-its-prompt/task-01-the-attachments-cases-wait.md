@@ -1,6 +1,6 @@
 ---
 title: The attachments cases wait for their prompts
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -30,4 +30,5 @@ Each attachments case waits for its prompts, and its reader pushes to its own ar
 
 ## Resume
 
-Not started.
+- Built on 2026-11-30: `heard` in every check of a prompt, and a reader that keeps its case's array.
+- `attachments.test.ts` passes through the test queue, 10 cases.
