@@ -1,6 +1,6 @@
 ---
 title: A stop holds the opening too
-status: todo
+status: implemented
 depends: []
 layer: "agent-acp"
 refs:
@@ -30,3 +30,6 @@ A stop during a turn's opening or model change ends the turn after `stopGraceMs`
 - `node tools/test-run.mjs <the suite>` passes.
 
 ## Resume
+
+- Built. `send` watches `ctx.open()` and `ctx.changeModel()` with `stoppable`, with a look that has no bound of its own. A `StopGraceEnded` from the model change goes to the outer catch. When the open never answered, the catch closes the opening's server from `ctx.live`. The catch logs the turn id and the provider.
+- The quiet suite has the case of a server that never answers `initialize`. It failed before the change and passes after it.

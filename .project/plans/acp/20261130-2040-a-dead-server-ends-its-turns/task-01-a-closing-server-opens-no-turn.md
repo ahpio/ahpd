@@ -1,6 +1,6 @@
 ---
 title: A closing server opens no turn
-status: todo
+status: implemented
 depends: []
 layer: "agent-acp"
 refs:
@@ -32,3 +32,6 @@ An update from a connection that is not `ctx.live` is dropped, and a server that
 - `node tools/test-run.mjs <the suites>` passes.
 
 ## Resume
+
+- Built. `opening.ts` drops an update from a connection that is not `ctx.live`, and `connection.ended` ends an open agent's own turn as `complete` before it clears `ctx.live`. `turn.ts` already had `endOwnTurn`, which is the way used.
+- The fixture has `--says-on-close` and `--own-exits`. The quiet suite has the late-update case and the own-turn suite has the server-exit case. Both cases failed before the change and pass after it.
