@@ -215,8 +215,22 @@ const holdCall = async (
   signal: AbortSignal,
   announce: () => Promise<void>,
 ): Promise<string | undefined> => {
+  const turn = ctx.mapping;
+  let part: Bag | undefined;
+  /*
+   * Take the sign-in off the call, once: the token arrived, the wait lapsed, or
+   * the hold failed. Only while the call's own turn is still the running one.
+   */
+  const resolved = (): void => {
+    if (turn === undefined || ctx.mapping !== turn) return;
+    ctx.emit('chat', { type: 'chat/toolCallAuthResolved', turnId: turn.turnId, toolCallId: callId });
+    if (part !== undefined) {
+      const held = bag(part.toolCall);
+      held.status = 'running';
+      delete held.auth;
+    }
+  };
   try {
-    const turn = ctx.mapping;
     const call = turn?.calls.get(callId);
     if (turn === undefined || call === undefined) return undefined;
     if (call.status === 'completed' || call.status === 'failed') return undefined;
@@ -231,7 +245,7 @@ const holdCall = async (
     const { kind: _kind, ...auth } = state;
     call.mcp = String(server.id);
     ctx.emit('chat', ready(turn, call, call.input));
-    const part = callPartOf(turn, callId);
+    part = callPartOf(turn, callId);
     if (part !== undefined) {
       const held = bag(part.toolCall);
       held.status = 'auth-required';
@@ -239,16 +253,11 @@ const holdCall = async (
     }
     ctx.emit('chat', { type: 'chat/toolCallAuthRequired', turnId: turn.turnId, toolCallId: callId, auth });
     const token = await waitForToken(ctx, name, ctx.start.clientToolTimeoutMs, signal);
-    if (token === undefined || ctx.mapping !== turn) return token;
-    ctx.emit('chat', { type: 'chat/toolCallAuthResolved', turnId: turn.turnId, toolCallId: callId });
-    if (part !== undefined) {
-      const held = bag(part.toolCall);
-      held.status = 'running';
-      delete held.auth;
-    }
+    resolved();
     return token;
   }
   catch {
+    resolved();
     return undefined;
   }
 };

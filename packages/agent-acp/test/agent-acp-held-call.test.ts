@@ -125,6 +125,21 @@ const until = async (check: () => boolean, ms = WAIT_MS): Promise<void> => {
 const said = (actions: Bag[], word: string): boolean =>
   actions.some((one) => one.type === 'chat/delta' && String(one.content ?? '').includes(word));
 
+/** The call's part as its turn ended with it, so a sign-in left on it is visible. */
+const callPart = (session: Session, callId: string): Bag | undefined => {
+  for (const turn of session.allTurns()) {
+    const parts = Array.isArray(turn.responseParts) ? turn.responseParts as Bag[] : [];
+    const found = parts.find((part) => {
+      const call = part.kind === 'toolCall' && typeof part.toolCall === 'object' && part.toolCall !== null
+        ? part.toolCall as Bag
+        : undefined;
+      return call?.toolCallId === callId;
+    });
+    if (found !== undefined) return found.toolCall as Bag;
+  }
+  return undefined;
+};
+
 /** A session over the fixture, with one configured HTTP server and the host's pass-through. */
 async function talking(id: string, bound = DEFAULT_CLIENT_TOOL_TIMEOUT_MS) {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-held-'));
@@ -154,7 +169,7 @@ async function talking(id: string, bound = DEFAULT_CLIENT_TOOL_TIMEOUT_MS) {
     return until(() => ended() > before);
   };
   const held = (type: string): Bag | undefined => actions.find((one) => one.type === type && one.toolCallId === 'call-held');
-  return { session, actions, send, held };
+  return { session, actions, send, held, ended };
 }
 
 it('holds a call a request names, and sends it again with the token that arrives', async () => {
@@ -236,7 +251,7 @@ it('answers a request that names no call at once, while the named one waits', as
 
 it('ends the hold at the call\'s bound and answers the 401', async () => {
   const bound = 250;
-  const { actions, send, held } = await talking('bound', bound);
+  const { session, actions, send, held } = await talking('bound', bound);
 
   const done = send('t1', 'zzcall');
   await until(() => held('chat/toolCallAuthRequired') !== undefined);
@@ -245,13 +260,16 @@ it('ends the hold at the call\'s bound and answers the 401', async () => {
 
   expect(Date.now() - from).toBeGreaterThanOrEqual(bound - 25);
   expect(said(actions, 'mcpcall=401')).toBe(true);
-  expect(held('chat/toolCallAuthResolved')).toBeUndefined();
+  expect(held('chat/toolCallAuthResolved')).toBeDefined();
   expect(held('chat/toolCallComplete')).toMatchObject({ result: { success: false } });
+  expect(callPart(session, 'call-held')).toBeDefined();
+  expect(callPart(session, 'call-held')?.auth).toBeUndefined();
 });
 
 it('ends a hold when the turn is stopped, and answers the 401', async () => {
-  const { session, actions, held } = await talking('stopped');
+  const { session, actions, held, ended } = await talking('stopped');
 
+  const before = ended();
   session.sendMessage('t1', 'zzcall');
   await until(() => held('chat/toolCallAuthRequired') !== undefined);
   expect(session.status()).toBe(Status.InputNeeded);
@@ -259,8 +277,9 @@ it('ends a hold when the turn is stopped, and answers the 401', async () => {
   // Nobody will sign in for a turn that has stopped, so the call stops waiting
   // now rather than at the call's ten-minute bound.
   await session.abort();
-  await until(() => session.status() !== Status.InputNeeded);
+  await until(() => ended() > before);
   await until(() => said(actions, 'mcpcall=401'));
 
-  expect(held('chat/toolCallAuthResolved')).toBeUndefined();
+  expect(held('chat/toolCallAuthResolved')).toBeDefined();
+  expect(callPart(session, 'call-held')?.auth).toBeUndefined();
 });

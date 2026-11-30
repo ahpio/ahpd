@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { toolServers } from '../src/tools/server.js';
 import type { ToolsServers, UpstreamRefusal } from '../src/tools/server.js';
 
@@ -48,6 +48,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   upstream.closeAllConnections();
   await new Promise<void>((resolve) => { upstream.close(() => { resolve(); }); });
 });
@@ -59,6 +60,31 @@ const asked = (url: string, token: string, init: RequestInit = {}): Promise<Resp
   headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...(init.headers as Record<string, string> | undefined) },
   ...(init.method === 'GET' ? {} : { body: init.body ?? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }),
 }));
+
+/** Read a body to its end, which is where an errored one rejects. */
+const readAll = async (body: ReadableStream<Uint8Array>): Promise<void> => {
+  const reader = body.getReader();
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) return;
+  }
+};
+
+/**
+ * The signal the proxy hands the upstream `fetch`.
+ *
+ * Closing an endpoint aborts the calls still in flight, so a call that ended
+ * leaves its own signal un-aborted even after the endpoint closes.
+ */
+const fetchSignal = (): (() => AbortSignal | undefined) => {
+  let held: AbortSignal | undefined;
+  const real = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+    if (init?.signal !== undefined && init.signal !== null) held = init.signal;
+    return real(input, init);
+  });
+  return () => held;
+};
 
 it('sends the token the host holds now, so a renewal applies on the next request with no reconnect', async () => {
   let token = 'first';
@@ -187,4 +213,66 @@ it('answers 404 once closed, and ends a stream that was open', async () => {
   endpoint.close();
   await expect((async () => { for (let part = await reader.read(); !part.done; part = await reader.read()); })()).rejects.toBeDefined();
   expect((await asked(endpoint.url, endpoint.token))?.status).toBe(404);
+});
+
+it('lets go of a call whose answer body errors', async () => {
+  const signal = fetchSignal();
+  answer = (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('event: message\ndata: {}\n\n');
+    // A connection cut once the first part is out, which the client reads as an error.
+    setTimeout(() => { response.socket?.destroy(); }, 20);
+  };
+  const endpoint = servers.openProxy({ url: at, tokenNow: () => 't' });
+  if (endpoint === undefined) throw new Error('no endpoint');
+
+  const response = await asked(endpoint.url, endpoint.token, { method: 'GET', headers: { accept: 'text/event-stream' } });
+  await expect(readAll(response!.body!)).rejects.toBeDefined();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  endpoint.close();
+
+  // Nothing was left for the close to abort.
+  expect(signal()?.aborted).toBe(false);
+});
+
+it('lets go of a call the caller cancels', async () => {
+  const signal = fetchSignal();
+  answer = (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('event: message\ndata: {"n":1}\n\n');
+  };
+  const endpoint = servers.openProxy({ url: at, tokenNow: () => 't' });
+  if (endpoint === undefined) throw new Error('no endpoint');
+
+  const response = await asked(endpoint.url, endpoint.token, { method: 'GET', headers: { accept: 'text/event-stream' } });
+  const reader = response!.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+  endpoint.close();
+
+  // Nothing was left for the close to abort.
+  expect(signal()?.aborted).toBe(false);
+});
+
+it('aborts an upstream that does not answer, and fails the call as unreachable', async () => {
+  const signal = fetchSignal();
+  servers = toolServers({ origin: () => 'http://127.0.0.1:4242', timeoutMs: 50 });
+  answer = () => undefined;
+  const endpoint = servers.openProxy({ url: at, tokenNow: () => 't' });
+  if (endpoint === undefined) throw new Error('no endpoint');
+
+  const from = Date.now();
+  const response = await asked(endpoint.url, endpoint.token);
+  const took = Date.now() - from;
+
+  expect(took).toBeGreaterThanOrEqual(40);
+  expect(took).toBeLessThan(2_000);
+  expect(response?.status).toBe(502);
+  expect(await response?.json()).toEqual({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: -32001, message: 'The upstream MCP server could not be reached' },
+  });
+  expect(signal()?.aborted).toBe(true);
 });

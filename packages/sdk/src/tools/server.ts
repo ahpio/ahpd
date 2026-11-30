@@ -220,6 +220,8 @@ const RETURNED = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cac
 interface Proxied extends ProxyUpstream {
   token: string;
   inflight: Set<AbortController>;
+  /** How long one call may run before it is aborted, in milliseconds: zero is no limit. */
+  timeoutMs: number;
 }
 
 /** One parameter of a `WWW-Authenticate` challenge: `scope` (RFC 6750 §3) or `resource_metadata` (RFC 9728 §5.1). */
@@ -275,10 +277,26 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
   const abort = new AbortController();
   proxied.inflight.add(abort);
-  const failed = (message: string): Response => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /*
+   * Let go of the call, once: its answer ended, or it ended here.
+   *
+   * The `inflight` entry and the timer are owed exactly once, whether the answer
+   * ended cleanly, errored or was cancelled.
+   */
+  const done = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
     proxied.inflight.delete(abort);
+  };
+  const failed = (message: string): Response => {
+    done();
     return json(502, failure(null, -32001, message));
   };
+  /*
+   * The bound a client's tool call has, so an upstream that does not answer is
+   * let go of rather than held until the endpoint closes. Zero is no bound.
+   */
+  if (proxied.timeoutMs > 0) timer = setTimeout(() => { abort.abort(); }, proxied.timeoutMs);
   const send = async (token: string | undefined): Promise<Response> => {
     const headers = new Headers(base);
     if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
@@ -305,7 +323,7 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
   let mayHold = true;
   for (;;) {
     if (answer.status >= 300 && answer.status < 400) {
-      proxied.inflight.delete(abort);
+      done();
       await answer.body?.cancel();
       return json(502, failure(null, -32001, `The upstream MCP server answered ${answer.status}, a redirect this proxy does not follow`));
     }
@@ -338,9 +356,15 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     const value = answer.headers.get(name);
     if (value !== null) back.set(name, value);
   }
-  const done = (): void => { proxied.inflight.delete(abort); };
-  const streamed = answer.body === null ? null : answer.body.pipeThrough(new TransformStream({ flush: done }));
-  if (streamed === null) done();
+  let streamed: ReadableStream<Uint8Array> | null = null;
+  if (answer.body === null) done();
+  else {
+    const transform = new TransformStream<Uint8Array, Uint8Array>({ flush: done, cancel: done });
+    // A source that errors aborts the writable side and never runs `flush`, so
+    // the pipe's rejection is the other way the call ends.
+    void answer.body.pipeTo(transform.writable).catch(done);
+    streamed = transform.readable;
+  }
   return new Response(streamed, { status: answer.status, headers: back });
 };
 
@@ -632,7 +656,12 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
       if (origin === undefined) return undefined;
       const path = `${TOOLS_PREFIX}/${crypto.randomUUID()}`;
       const token = crypto.randomUUID();
-      proxies.set(path, { ...upstream, token, inflight: new Set() });
+      proxies.set(path, {
+        ...upstream,
+        token,
+        inflight: new Set(),
+        timeoutMs: options.timeoutMs ?? DEFAULT_CLIENT_TOOL_TIMEOUT_MS,
+      });
       return {
         url: `${origin.replace(/\/$/, '')}${path}`,
         token,
