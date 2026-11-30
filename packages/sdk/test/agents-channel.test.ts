@@ -1091,6 +1091,30 @@ it('runs a message queued during the last turn once its agent is turned on again
   await close();
 });
 
+it('runs a message queued while its agent is paused once the agent is resumed', async () => {
+  const { host, users, close } = await served({ modes: true });
+  const cy = await as(host, users, 'cy');
+  const { reads, queue } = await running(host, cy);
+
+  expect(await cy.call('x-ahpd/agents/pause', { id: 'mine' })).toMatchObject({ result: { state: 'paused' } });
+  await queue('q', 'after the pause');
+  // The running turn finishes, and the message waits behind the pause.
+  const held = await reads((one) => (one['turns'] as Bag[]).length === 1 && (one['activeTurn'] === undefined || one['activeTurn'] === null));
+  await new Promise((done) => { setTimeout(done, 50); });
+  expect((held['queuedMessages'] as Bag[]).map((one) => one['id'])).toEqual(['q']);
+  expect(((await reads(() => true))['turns'] as Bag[])).toHaveLength(1);
+
+  // Resumed, the message runs with nothing else said.
+  await cy.call('x-ahpd/agents/enable', { id: 'mine' });
+  const back = await reads((one) => (one['turns'] as Bag[]).length === 2 && (one['activeTurn'] === undefined || one['activeTurn'] === null));
+  expect((back['turns'] as Bag[]).map((one) => [(one['message'] as Bag)['text'], one['state']])).toEqual([
+    ['one two three four five six seven eight', 'complete'],
+    ['after the pause', 'complete'],
+  ]);
+  expect(back['queuedMessages'] ?? []).toEqual([]);
+  await close();
+});
+
 it('pauses an agent: it stays open, its row is paused and its alerts show', async () => {
   const folded: string[][] = [];
   const { host, users, opened, close } = await served({

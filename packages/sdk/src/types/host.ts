@@ -2506,10 +2506,11 @@ export interface Host {
    */
   agentTurnedOff(agent: Agent | string): Promise<void>;
   /**
-   * Keep awake the sessions on one agent that was just turned on again, where
-   * `agentTurnedOff` under `finish` left them to sleep once their turns end,
-   * and run the messages queued on its sessions while it was off: a sleeping
-   * session that holds one is woken for it, and any other stays asleep.
+   * Keep awake the sessions on one agent that was just turned on again, from
+   * off or from paused, where `agentTurnedOff` under `finish` left them to
+   * sleep once their turns end, and run the messages queued on its sessions
+   * while it was off or paused: a sleeping session that holds one is woken
+   * for it, and any other stays asleep.
    */
   agentTurnedOn(agent: Agent | string): Promise<void>;
   /**

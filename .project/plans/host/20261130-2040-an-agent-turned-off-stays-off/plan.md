@@ -58,7 +58,7 @@ The facts were checked at `1eb903fb9`.
 - **Done so far:** tasks 01 and 02 are implemented; see [implemented.md](implemented.md).
 - **Next action:** review.
 - **Open questions:** none.
-- **Watch out for:** a queued message runs when the agent is turned on. Nothing runs it when a paused agent is resumed, because the host has no hook for that.
+- **Watch out for:** a queued message runs when the agent is turned on again, from off or from paused. The agents channel tells `turnedOn` for both, after the fold.
 
 ## Final verification checklist
 
