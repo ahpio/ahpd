@@ -69,14 +69,21 @@ it('fails a turn whose server never answers initialize, and names the call', asy
   expect(await failure(actions, 5_000)).toMatch(/acp: initialize had no word from the server for \d+ ms, past its bound of 300 ms/);
 });
 
+/*
+ * The bound of a case whose silent call comes after others: `initialize`, and
+ * `session/new` before a prompt, must answer inside it first. One answer of
+ * `initialize` took 301 ms on a busy Windows runner.
+ */
+const AFTER_OPENING_MS = 2_000;
+
 it('fails a turn whose server never answers session/new', async () => {
-  const { session, actions } = await start(backend(['--silent=session/new'], { openingQuietMs: 300 }), 'quiet-new');
+  const { session, actions } = await start(backend(['--silent=session/new'], { openingQuietMs: AFTER_OPENING_MS }), 'quiet-new');
   session.sendMessage('t1', 'hello');
   expect(await failure(actions, 5_000)).toContain('acp: session/new had no word from the server');
 });
 
 it('fails a prompt that says nothing at the opening bound', async () => {
-  const { session, actions } = await start(backend(['--silent=session/prompt'], { openingQuietMs: 300 }), 'quiet-prompt');
+  const { session, actions } = await start(backend(['--silent=session/prompt'], { openingQuietMs: AFTER_OPENING_MS }), 'quiet-prompt');
   session.sendMessage('t1', 'hello');
   expect(await failure(actions, 5_000)).toContain('acp: the prompt had no word from the server');
 });

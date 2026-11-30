@@ -1,6 +1,6 @@
 ---
 title: The opening has 2 s
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -28,4 +28,5 @@ The session/new case and the prompt case set `openingQuietMs` to 2 s.
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-30: `AFTER_OPENING_MS`, 2 s, in the two cases.
+- `agent-acp-quiet.test.ts` passes on Linux through the test queue, 6 cases.

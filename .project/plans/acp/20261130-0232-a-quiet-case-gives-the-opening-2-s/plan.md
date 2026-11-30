@@ -38,7 +38,7 @@ The facts were checked at `8e23a22a6`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-opening-has-2-s](task-01-the-opening-has-2-s.md) | todo | - |
+| [01 - the-opening-has-2-s](task-01-the-opening-has-2-s.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -46,8 +46,8 @@ The facts were checked at `8e23a22a6`.
 
 ## Resume state
 
-- **Done so far:** planned.
-- **Next action:** task 01.
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** `check-windows` on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** `failure` waits 5 s, which must stay longer than the bound.
 
