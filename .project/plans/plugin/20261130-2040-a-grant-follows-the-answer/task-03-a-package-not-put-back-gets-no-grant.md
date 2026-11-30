@@ -1,6 +1,6 @@
 ---
 title: A package not put back gets no grant
-status: todo
+status: implemented
 depends: []
 layer: "server"
 refs:
@@ -28,3 +28,6 @@ An update does not compare, ask about or grant a package that failed its check a
 - The suite passes with `node tools/test-run.mjs <the update suite>`.
 
 ## Resume
+
+- Built. The comparison loop in `updatePlugins` skips a name in `unput`.
+- The case is in `packages/server/test/plugin-install.test.ts` beside the put-back case; it fails on the old code with the grant written.
