@@ -157,8 +157,9 @@ export interface AgentsChannelOptions {
   turnedOff?(id: string): Promise<void>;
   /**
    * Told of one agent turned on again, after the fold that opens it: the host
-   * keeps awake the sessions a disable had left to sleep after their turns.
-   * Absent on an embedder that defers no sleep.
+   * keeps awake the sessions a disable had left to sleep after their turns,
+   * and runs the messages queued on them. Absent on an embedder that defers
+   * no sleep.
    */
   turnedOn?(id: string): Promise<void>;
   /**
@@ -302,6 +303,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * Built beside `disabledIds`, from the same read.
    */
   let pausedIds = new Set<string>();
+  /** The ids a read found open again after they were off, until the fold that serves them tells the host. */
+  const onAgain = new Set<string>();
   /**
    * The ids a removal is taking out right now.
    *
@@ -777,21 +780,27 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
         problem(`${id}'s sessions could not be ended: ${reason(error)}`);
       }
     }
-    // A record that was off and is open again has the host told.
-    for (const id of wasOff) {
-      if (!open.has(id)) continue;
+    // A record that was off and is open again is told the host once it is folded.
+    for (const id of wasOff) if (open.has(id)) onAgain.add(id);
+    return agents;
+  };
+
+  /**
+   * Take a record list as the host's agents, and keep the ids it serves. Each
+   * record that was off and is open again then has the host told, which wakes
+   * a session on it only once the host serves the agent.
+   */
+  const take = async (agents: Agent[]): Promise<void> => {
+    served = await options.refold(agents);
+    const told = [...onAgain];
+    onAgain.clear();
+    for (const id of told) {
       try {
         await options.turnedOn?.(id);
       } catch (error) {
         problem(`${id}'s sessions could not be kept awake: ${reason(error)}`);
       }
     }
-    return agents;
-  };
-
-  /** Take a record list as the host's agents, and keep the ids it serves. */
-  const take = async (agents: Agent[]): Promise<void> => {
-    served = await options.refold(agents);
   };
 
   const source = {

@@ -2311,6 +2311,9 @@ export function createHost(options: HostOptions): Host {
           || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
         if (onIt) ctx.cancelSleepAfterTurn(uri);
       }
+      // And the messages queued on them while it was off run now, a sleeping
+      // session woken for them.
+      await ctx.runQueues(provider);
     },
     connections: () => connections.size,
     localeOf: ctx.localeOf,

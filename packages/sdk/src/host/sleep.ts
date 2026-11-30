@@ -44,11 +44,19 @@ export interface Sleep {
    * Answers `slept`, `deferred` for a session kept until its turns end, or
    * `refused`, which the sleep says in the log. Only the agent turned on again
    * drops a sleep that was deferred: a message a person queues meanwhile stays
-   * pending through the sleep.
+   * pending through the sleep, and `runQueues` runs it then.
    */
   sleepAfterTurn(uri: string): Promise<'slept' | 'deferred' | 'refused'>;
   /** Drop a sleep `sleepAfterTurn` deferred, for a session whose agent is on again. */
   cancelSleepAfterTurn(uri: string): void;
+  /**
+   * Run the queues an agent turned off left waiting, now that `provider` is
+   * on again: each chat of a session on it that holds a pending message
+   * starts its head, its session woken first where it sleeps. A sleeping
+   * session with nothing pending stays asleep. A session that cannot be woken
+   * is said in the log.
+   */
+  runQueues(provider: string): Promise<void>;
   /**
    * Bring a session that is not live back, resumed in place.
    *
@@ -283,6 +291,38 @@ export function createSleep(ctx: HostContext): Sleep {
   };
 
   const cancelSleepAfterTurn = (uri: string): void => { afterTurn.delete(uri); };
+
+  const runQueues = async (provider: string): Promise<void> => {
+    /** Whether a session runs on `provider`, live by its backends, asleep by its record. */
+    const on = (uri: string): boolean => {
+      const held = sessions.get(uri);
+      if (held !== undefined) {
+        return held.agent.provider === provider || [...held.backends.values()].some((backend) => backend.agent.provider === provider);
+      }
+      const id = idOf(uri);
+      return kept.provider(id) === provider || recordedChats(id).some((one) => one.provider === provider);
+    };
+    // Each chat whose state holds a pending message, by the session it belongs to.
+    const waiting = new Map<string, string[]>();
+    for (const [channel, open] of heldStates) {
+      if (open.kind !== 'chat' || !pending(channel)) continue;
+      const uri = sessionHolding(channel) ?? sessionFor(channel);
+      if (!on(uri)) continue;
+      waiting.set(uri, [...(waiting.get(uri) ?? []), channel]);
+    }
+    await Promise.all([...waiting].map(async ([uri, chats]) => {
+      // Held from the wake until each head has started, so the sweep cannot let it go between.
+      const release = hold(uri);
+      try {
+        if (!sessions.has(uri)) await wake(uri, chats[0]);
+        for (const chat of chats) ctx.drainQueue(chat);
+      }
+      catch (error) {
+        log.error(`${uri} did not run its queue for ${provider} turned on: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      finally { release(); }
+    }));
+  };
 
   /**
    * Each session kept for its turns, put to sleep once they have ended. A
@@ -689,5 +729,5 @@ export function createSleep(ctx: HostContext): Sleep {
     await Promise.all([...closing.values(), ...[...waking.values()].map(settled)]);
   };
 
-  return { quiet, sleep, sleepAfterTurn, cancelSleepAfterTurn, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
+  return { quiet, sleep, sleepAfterTurn, cancelSleepAfterTurn, runQueues, wake, hold, slept, sweep, touch, reconcile, stirred, startSleep, stopSleep };
 }

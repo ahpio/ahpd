@@ -74,6 +74,8 @@ export interface QueueDrain {
   takenUp(chat: string, turnId: string): string | undefined;
   /** A chat's active turn ended with `action`, said already. */
   turnEnded(chat: string, action: Bag): void;
+  /** Start the head of a chat's queue where nothing holds it, for a chat whose agent is on again. */
+  drainQueue(chat: string): void;
   /** Any other action said on a chat. */
   observed(chat: string, action: Bag, origin: Origin | undefined): void;
   /** Let go of what the drain keeps of a chat whose state is let go. */
@@ -172,7 +174,7 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     const lead = sessions.get(owner.uri);
     const provider = lead === undefined ? 'This provider' : ctx.getProviderForChat(lead, chat).provider;
     // An agent turned off or paused starts nothing: the queue waits in the
-    // chat's state, through a sleep, until the agent is on again.
+    // chat's state, through a sleep, and runs when the agent is on again.
     if (agentRefusal(ctx.options.disabledAgents?.(), ctx.options.pausedAgents?.(), provider) !== undefined) return;
     const id = String(head.id ?? '');
     const message = (head.message ?? {}) as Bag;
@@ -280,6 +282,10 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       hooks?.withdrawn?.();
     },
     takenUp: (chat, turnId) => chats.get(chat)?.admitted.get(turnId),
+    drainQueue: (chat) => {
+      handSteering(chat);
+      tryConsume(chat);
+    },
     /*
      * A stop takes every pending steering message out, the steering the
      * backend was handed among them, and starts nothing: stopping means stop.

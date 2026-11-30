@@ -390,8 +390,8 @@ export interface Config {
    *
    * `sleep`, the default, puts each one to sleep at once and stops a running
    * turn. `finish` lets a running turn finish, and then puts the session to
-   * sleep. Either way a message queued on it waits until the agent is on
-   * again, and the session resumes its conversation when it wakes.
+   * sleep. Either way a message queued on it waits, and runs when the agent
+   * is on again, which wakes the session into its conversation.
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**

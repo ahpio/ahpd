@@ -999,22 +999,27 @@ it('puts a session to sleep after its turn though a person sends it a message, u
   expect(awake()).toBe(0);
 });
 
-it('keeps a message queued during the last turn pending through the sleep, and runs it once the agent is on and the session wakes, under agentOffSessions finish', async () => {
-  const knobs: Knobs = { closes: [] };
+/** A host under `finish` whose `echo` is off, with one session whose turn runs, and readers of its chat. */
+async function offDuringATurn(knobs: Knobs) {
   const off = new Set<string>();
-  const { host, client, time, open, awake } = await serving(knobs, { agentOffSessions: 'finish', disabledAgents: () => off });
-  const one = await open('one');
+  const served = await serving(knobs, { agentOffSessions: 'finish', disabledAgents: () => off });
+  const one = await served.open('one');
   /** The chat's state as a client is served it. */
   const chat = async (): Promise<Bag> =>
-    ((await client.handle({ method: 'subscribe', params: { channel: one.chatUri } })) as { snapshot: { state: Bag } }).snapshot.state;
+    ((await served.client.handle({ method: 'subscribe', params: { channel: one.chatUri } })) as { snapshot: { state: Bag } }).snapshot.state;
   const queued = async (): Promise<unknown[]> => ((await chat()).queuedMessages as Bag[] | undefined ?? []).map((one) => one.id);
   const said = async (): Promise<unknown[]> => ((await chat()).turns as Bag[]).map((turn) => (turn.message as Bag).text);
   knobs.status = 8;
   off.add('echo');
-  await host.agentTurnedOff('echo');
-
+  await served.host.agentTurnedOff('echo');
   await one.queue('q', 'after the turn');
   await settle();
+  return { ...served, off, one, queued, said };
+}
+
+it('keeps a message queued during the last turn pending through the sleep, and runs it once the agent is on, under agentOffSessions finish', async () => {
+  const knobs: Knobs = { closes: [] };
+  const { host, time, awake, off, queued, said } = await offDuringATurn(knobs);
   expect(await queued()).toEqual(['q']);
   delete knobs.status;
   time.pass(0);
@@ -1025,14 +1030,48 @@ it('keeps a message queued during the last turn pending through the sleep, and r
   expect(await queued()).toEqual(['q']);
   expect(await said()).toEqual(['hello']);
 
-  // On again, a message to the session wakes it, and the queue runs in order.
+  // On again, the session wakes for the message, and it runs.
   off.delete('echo');
   await host.agentTurnedOn('echo');
-  await one.queue('r', 'and this');
-  for (let i = 0; i < 200 && (await said()).length < 3; i++) await settle(1);
+  for (let i = 0; i < 200 && (await said()).length < 2; i++) await settle(1);
   expect(awake()).toBe(1);
-  expect(await said()).toEqual(['hello', 'after the turn', 'and this']);
+  expect(await said()).toEqual(['hello', 'after the turn']);
   expect(await queued()).toEqual([]);
+});
+
+it('runs a message queued during the last turn on a session still awake when the agent is turned on again, under agentOffSessions finish', async () => {
+  const knobs: Knobs = { closes: [] };
+  const { host, time, awake, off, queued, said } = await offDuringATurn(knobs);
+  expect(await queued()).toEqual(['q']);
+
+  off.delete('echo');
+  await host.agentTurnedOn('echo');
+  for (let i = 0; i < 200 && (await said()).length < 2; i++) await settle(1);
+  expect(await said()).toEqual(['hello', 'after the turn']);
+  expect(await queued()).toEqual([]);
+  // The sleep the disable asked for is dropped: nothing was woken, and nothing sleeps.
+  delete knobs.status;
+  time.pass(0);
+  await settle();
+  expect(knobs.starts).toBe(1);
+  expect(knobs.closes).toEqual([]);
+  expect(awake()).toBe(1);
+});
+
+it('leaves a session asleep that holds no queued message when its agent is turned on again, under agentOffSessions finish', async () => {
+  const knobs: Knobs = { closes: [] };
+  const off = new Set<string>();
+  const { host, open, awake } = await serving(knobs, { agentOffSessions: 'finish', disabledAgents: () => off });
+  await open('one');
+  off.add('echo');
+  await host.agentTurnedOff('echo');
+  expect(awake()).toBe(0);
+
+  off.delete('echo');
+  await host.agentTurnedOn('echo');
+  await settle();
+  expect(knobs.starts).toBe(1);
+  expect(awake()).toBe(0);
 });
 
 it('never sleeps with sleepAfterMinutes 0 and sessionResidencyLimit 0', async () => {

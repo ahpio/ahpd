@@ -37,5 +37,6 @@ Under `agentOffSessions: 'finish'`, a session whose agent is off sleeps once its
 
 - Built. `stirred` no longer drops the deferred sleep on a person's message, and `wake` no longer drops it either, so `agentTurnedOn` is the only cancel.
 - The drain's `tryConsume` starts nothing on a chat whose provider `agentRefusal` refuses.
-- A wake does not drain the queue by itself: the action that wakes the session does. A queued message or a reorder drains the head at once, and a person's new turn runs first, with the queue after it.
-- Tests: `packages/sdk/test/session-sleep.test.ts`, two cases under `finish`.
+- `agentTurnedOn` calls `runQueues`, which drains each chat with a pending message on a session on the agent. It wakes a sleeping session first. The agents channel now tells `turnedOn` after the fold, so the host serves the agent at the wake.
+- No hook runs the queue when a paused agent is resumed.
+- Tests: `packages/sdk/test/session-sleep.test.ts`, four cases under `finish`. `packages/sdk/test/agents-channel.test.ts`, one case under `sleep` and one under `finish`.
