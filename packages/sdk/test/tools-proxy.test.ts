@@ -276,3 +276,26 @@ it('aborts an upstream that does not answer, and fails the call as unreachable',
   });
   expect(signal()?.aborted).toBe(true);
 });
+
+it('does not abort a body that streams past the bound, once its headers came', async () => {
+  const signal = fetchSignal();
+  servers = toolServers({ origin: () => 'http://127.0.0.1:4242', timeoutMs: 50 });
+  answer = (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('event: message\ndata: {"n":1}\n\n');
+    // Still streaming well past the bound, which ended at the headers.
+    setTimeout(() => { response.end('event: message\ndata: {"n":2}\n\n'); }, 150);
+  };
+  const endpoint = servers.openProxy({ url: at, tokenNow: () => 't' });
+  if (endpoint === undefined) throw new Error('no endpoint');
+
+  const response = await asked(endpoint.url, endpoint.token, { method: 'GET', headers: { accept: 'text/event-stream' } });
+  const reader = response!.body!.getReader();
+  const decoder = new TextDecoder();
+  let all = '';
+  for (let part = await reader.read(); !part.done; part = await reader.read()) all += decoder.decode(part.value);
+
+  expect(all).toContain('"n":1');
+  expect(all).toContain('"n":2');
+  expect(signal()?.aborted).toBe(false);
+});

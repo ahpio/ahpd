@@ -279,35 +279,49 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
   proxied.inflight.add(abort);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /*
+   * Let go of the bound of the `send` under way, once its answer's headers came.
+   *
+   * The body is not under the bound: an MCP server's `GET` stream or a tool
+   * call that streams may run long after its headers.
+   */
+  const unbound = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  /*
    * Let go of the call, once: its answer ended, or it ended here.
    *
-   * The `inflight` entry and the timer are owed exactly once, whether the answer
-   * ended cleanly, errored or was cancelled.
+   * The `inflight` entry is owed exactly once, whether the answer ended
+   * cleanly, errored or was cancelled.
    */
   const done = (): void => {
-    if (timer !== undefined) clearTimeout(timer);
+    unbound();
     proxied.inflight.delete(abort);
   };
   const failed = (message: string): Response => {
     done();
     return json(502, failure(null, -32001, message));
   };
-  /*
-   * The bound a client's tool call has, so an upstream that does not answer is
-   * let go of rather than held until the endpoint closes. Zero is no bound.
-   */
-  if (proxied.timeoutMs > 0) timer = setTimeout(() => { abort.abort(); }, proxied.timeoutMs);
   const send = async (token: string | undefined): Promise<Response> => {
     const headers = new Headers(base);
     if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
     else if (configured !== undefined) headers.set('authorization', configured);
-    return fetch(proxied.url, {
+    /*
+     * The bound a client's tool call has, so an upstream that does not answer
+     * with headers is let go of rather than held until the endpoint closes.
+     */
+    if (proxied.timeoutMs > 0) timer = setTimeout(() => { abort.abort(); }, proxied.timeoutMs);
+    const answer = await fetch(proxied.url, {
       method: request.method,
       headers,
       ...(body === undefined ? {} : { body }),
       redirect: 'manual',
       signal: abort.signal,
     });
+    unbound();
+    return answer;
   };
   let answer: Response;
   try {
