@@ -40,7 +40,7 @@ The facts were checked at `7fe4ca211`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-start-has-40-s-on-windows](task-01-a-start-has-40-s-on-windows.md) | todo | - |
+| [01 - a-start-has-40-s-on-windows](task-01-a-start-has-40-s-on-windows.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -48,8 +48,8 @@ The facts were checked at `7fe4ca211`.
 
 ## Resume state
 
-- **Done so far:** planned.
-- **Next action:** task 01.
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** `check-windows` on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** the kill timer and the case budget move together, so a kill always comes before vitest's timeout.
 
