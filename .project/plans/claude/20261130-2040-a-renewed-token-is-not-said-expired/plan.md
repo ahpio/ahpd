@@ -54,4 +54,4 @@ The facts were checked at `1eb903fb9`.
 
 ## Final verification checklist
 
-- [ ] A renewal during the expiry's await sends no `auth/required`.
+- [x] A renewal during the expiry's await sends no `auth/required`.
