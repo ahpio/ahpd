@@ -35,7 +35,7 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-first-signal-escalates-after-10-s](task-01-the-first-signal-escalates-after-10-s.md) | todo | - |
+| [01 - the-first-signal-escalates-after-10-s](task-01-the-first-signal-escalates-after-10-s.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -43,8 +43,8 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-first-signal-escalates-after-10-s.md](task-01-the-first-signal-escalates-after-10-s.md).
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** Softov's review.
 - **Open questions:** none.
 - **Watch out for:** Windows uses `taskkill`, not a group signal.
 
