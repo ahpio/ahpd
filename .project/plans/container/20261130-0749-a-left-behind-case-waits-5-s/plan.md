@@ -38,7 +38,7 @@ The facts were checked at `cd74fcd35`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-waits-take-the-default](task-01-the-waits-take-the-default.md) | todo | - |
+| [01 - the-waits-take-the-default](task-01-the-waits-take-the-default.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -46,8 +46,8 @@ The facts were checked at `cd74fcd35`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** task 01.
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** every CI job on the PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** nothing.
 

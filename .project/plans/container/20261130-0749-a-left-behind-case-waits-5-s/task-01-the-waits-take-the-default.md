@@ -1,6 +1,6 @@
 ---
 title: The waits take the default
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -27,4 +27,5 @@ The three waits of 400 tries in `computer-disposable.test.ts` use the default of
 
 ## Resume
 
-Not started.
+- Built on 2026-11-30: the three waits take the default.
+- `computer-disposable.test.ts` passes through the test queue, 69 cases.
