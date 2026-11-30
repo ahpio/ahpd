@@ -226,7 +226,15 @@
  * whose schedule fired does: that long after `session/new` has answered, and
  * with no prompt, it says a message and runs a tool call to its end. It is the
  * one case this server waits on a timer for, because nothing a client sends is
- * what starts it.
+ * what starts it. With `--own-image` the message is followed by an image chunk,
+ * whose bytes the host keeps. With `--own-held` the tool call stays open until
+ * the test writes `<ACP_LOG>.go`, which is a long call. With `--own-exits` the
+ * server exits with code 3 once its work is said and the test has written
+ * `<ACP_LOG>.go`, which is a server that dies during the agent's own turn.
+ *
+ * `--says-on-close` makes it a server that says one more message chunk once its
+ * stdin ends, which is how a client tells a server to go, and only then exits.
+ * It writes `{ pid, said: 'on close' }` to `ACP_LOG` once that chunk is out.
  *
  * `--replay` makes `session/load` replay two earlier turns before it answers,
  * the way a server reads a conversation back: each turn's `user_message_chunk`
@@ -2045,10 +2053,26 @@ const onLine = (line) => {
         : { sessionId: id, modes: modes(), configOptions: configOptions() });
       const own = process.argv.find((one) => one.startsWith('--own-after='));
       if (own !== undefined) {
+        /** Run `then` once the test has written `<ACP_LOG>.go`. */
+        const once = (then) => {
+          const gate = setInterval(() => {
+            if (LOG === undefined || !existsSync(`${LOG}.go`)) return;
+            clearInterval(gate);
+            then();
+          }, 5);
+        };
+        const done = () => {
+          notify({ sessionUpdate: 'tool_call_update', toolCallId: 'own-1', status: 'completed' });
+          if (process.argv.includes('--own-exits')) once(() => { process.exit(3); });
+        };
         setTimeout(() => {
           notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'on my own' } });
+          if (process.argv.includes('--own-image')) {
+            notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'image', mimeType: 'image/png', data: Buffer.from('png bytes').toString('base64') } });
+          }
           notify({ sessionUpdate: 'tool_call', toolCallId: 'own-1', title: 'Check the schedule', kind: 'read', status: 'in_progress' });
-          notify({ sessionUpdate: 'tool_call_update', toolCallId: 'own-1', status: 'completed' });
+          if (process.argv.includes('--own-held')) once(done);
+          else done();
         }, Number(own.slice('--own-after='.length)));
       }
       return;
@@ -2214,4 +2238,18 @@ if (grandchild !== undefined) {
   writeFileSync(grandchild.slice('--grandchild='.length), String(spawned.pid));
 }
 
-createInterface({ input: process.stdin }).on('line', onLine);
+const lines = createInterface({ input: process.stdin }).on('line', onLine);
+
+/*
+ * A server that says one more thing as it is told to go: the SIGTERM after the
+ * stdin end is taken and ignored, so the chunk goes out before this exits.
+ */
+if (process.argv.includes('--says-on-close')) {
+  process.on('SIGTERM', () => {});
+  lines.on('close', () => {
+    process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: session, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'one more thing' } } } })}\n`, () => {
+      if (LOG !== undefined) appendFileSync(LOG, `${JSON.stringify({ pid: process.pid, said: 'on close' })}\n`);
+      process.exit(0);
+    });
+  });
+}

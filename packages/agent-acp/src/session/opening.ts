@@ -671,7 +671,16 @@ export function createOpening(ctx: SessionContext): Opening {
             : { env: { ...(options.env ?? {}), ...(start.env ?? {}) } })),
         ...(moved?.cwd !== undefined ? { cwd: moved.cwd } : moved === undefined ? { cwd } : {}),
         handlers: {
-          update: ctx.sessionUpdate,
+          /*
+           * An update from a server this session has let go of, after a stop
+           * it never answered or a failure, is dropped: that server is closing,
+           * and its update would open a turn of the agent's own that nothing
+           * ends.
+           */
+          update: (sessionId, update) => {
+            if (made !== undefined && ctx.live !== made) return;
+            ctx.sessionUpdate(sessionId, update);
+          },
           permission: ctx.requestPermission,
           // A question needs nothing but a chat to put it on, so both of these
           // are always here rather than behind a capability the host might not
@@ -709,9 +718,12 @@ export function createOpening(ctx: SessionContext): Opening {
       ctx.live = connection;
       made = connection;
       // A server that dies between turns is let go, so the next turn spawns
-      // another rather than prompting a process that is no longer there.
+      // another rather than prompting a process that is no longer there. A
+      // turn of the agent's own it ran ends with it, as no word from the
+      // server will end that turn now.
       void connection.ended.then(() => {
         if (ctx.live !== connection) return;
+        ctx.endOwnTurn('complete');
         ctx.live = undefined;
         ctx.opening = undefined;
       });

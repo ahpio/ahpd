@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,15 +29,18 @@ afterEach(async () => {
   for (const path of made.splice(0)) clearFolder(path);
 });
 
-/** The backend, on a fixture that starts work of its own 200 ms after its session opens. */
-function backend(bounds: Partial<AcpOptions>): Agent {
+/** The backend, on a fixture that starts work of its own 200 ms after its session opens, with `flags`. */
+function backend(bounds: Partial<AcpOptions>, flags: string[] = []): Agent {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-own-'));
   made.push(dir);
-  return acpAgent({ command: process.execPath, args: [FIXTURE, '--own-after=200'], env: { ACP_LOG: join(dir, 'requests.jsonl') }, provider: 'acp-own', ...bounds });
+  return acpAgent({ command: process.execPath, args: [FIXTURE, '--own-after=200', ...flags], env: { ACP_LOG: join(dir, 'requests.jsonl') }, provider: 'acp-own', ...bounds });
 }
 
+/** Tell the fixture of the last backend made to go on, by writing `<ACP_LOG>.go`. */
+const go = (): void => { writeFileSync(join(made.at(-1) ?? '', 'requests.jsonl.go'), ''); };
+
 /** A session, and every action it emitted. */
-async function start(agent: Agent, id: string): Promise<{ session: Session; actions: Bag[] }> {
+async function start(agent: Agent, id: string, more: Partial<Start> = {}): Promise<{ session: Session; actions: Bag[] }> {
   const actions: Bag[] = [];
   const opening: Start = {
     uri: `ahp-session:/${id}`,
@@ -47,6 +50,7 @@ async function start(agent: Agent, id: string): Promise<{ session: Session; acti
     emit: (_channel, action) => { actions.push(action as Bag); },
     clientToolTimeoutMs: DEFAULT_CLIENT_TOOL_TIMEOUT_MS,
     trusted: () => true,
+    ...more,
   };
   const session = await agent.create(opening);
   started.push(session);
@@ -112,4 +116,62 @@ it('ends a turn of the agent\'s own as cancelled when a person stops it', async 
   void session.abort();
   expect(actions.find((one) => one.type === 'chat/turnCancelled')?.turnId).toBe(opened.turnId);
   expect(session.status()).toBe(1);
+});
+
+it('ends a turn of the agent\'s own when its server exits', async () => {
+  const { session, actions } = await start(backend({ ownTurnQuietMs: 0 }, ['--own-exits']), 'own-exit');
+  const opened = await until(actions, (one) => one.type === 'chat/turnStarted');
+  await until(actions, (one) => one.type === 'chat/toolCallComplete');
+
+  go();
+  const ended = await until(actions, (one) => one.type === 'chat/turnComplete');
+  expect(ended.turnId).toBe(opened.turnId);
+  expect((session.chatState().turns as Bag[]).map((one) => [one.id, one.state])).toEqual([[opened.turnId, 'complete']]);
+  expect(session.status()).toBe(1);
+});
+
+it('keeps a tool call longer than the quiet bound in one turn of the agent\'s own', async () => {
+  const { session, actions } = await start(backend({ ownTurnQuietMs: 200 }, ['--own-held']), 'own-long-tool');
+  const opened = await until(actions, (one) => one.type === 'chat/turnStarted');
+  // Named as every other turn of the host is, so two in one millisecond differ.
+  expect(String(opened.turnId)).toMatch(/^turn-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  await until(actions, (one) => one.type === 'chat/toolCallStart');
+  // Past the quiet bound three times over, with the call still open.
+  await new Promise((resolve) => { setTimeout(resolve, 700); });
+  expect(actions.some((one) => one.type === 'chat/turnComplete')).toBe(false);
+
+  go();
+  const ended = await until(actions, (one) => one.type === 'chat/turnComplete');
+  expect(ended.turnId).toBe(opened.turnId);
+  expect(actions.filter((one) => one.type === 'chat/turnStarted')).toHaveLength(1);
+  expect(actions.find((one) => one.type === 'chat/toolCallComplete')?.turnId).toBe(opened.turnId);
+  expect(session.status()).toBe(1);
+});
+
+it('keeps an attachment the host is still keeping in the agent\'s own turn when a prompt arrives', async () => {
+  let release = (): void => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let storing = false;
+  const { session, actions } = await start(backend({ ownTurnQuietMs: 0 }, ['--own-image']), 'own-kept', {
+    storeToolResultResource: async (resource) => {
+      storing = true;
+      await gate;
+      return { uri: 'session-db-resource:/image', contentType: resource.contentType, sizeHint: resource.bytes.byteLength };
+    },
+  });
+  const opened = await until(actions, (one) => one.type === 'chat/turnStarted');
+  const turnId = String(opened.turnId);
+  const end = Date.now() + WAIT_MS;
+  while (!storing && Date.now() < end) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  expect(storing).toBe(true);
+
+  void session.sendMessage('t1', 'hello');
+  expect(actions.some((one) => one.type === 'chat/turnComplete' && one.turnId === turnId)).toBe(false);
+  release();
+  await until(actions, (one) => one.type === 'chat/turnComplete' && one.turnId === 't1');
+
+  const turns = session.chatState().turns as Bag[];
+  expect(turns.map((one) => one.id)).toEqual([turnId, 't1']);
+  const parts = (turns[0]?.responseParts ?? []) as Bag[];
+  expect(parts.some((one) => one.kind === 'contentRef' && one.uri === 'session-db-resource:/image')).toBe(true);
 });
