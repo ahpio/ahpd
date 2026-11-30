@@ -1,6 +1,6 @@
 ---
 title: A start has 40 s on Windows
-status: todo
+status: implemented
 depends: []
 layer: "test"
 refs:
@@ -30,4 +30,5 @@ On Windows a daemon start in `vault-port.test.ts` gets 40 s, and each case gets 
 
 ## Resume
 
-- Not started.
+- Built on 2026-11-30: `START_MS` and `caseMs` in the test file.
+- `vault-port.test.ts` passes on Linux through the test queue, 2 cases.
