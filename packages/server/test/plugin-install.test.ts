@@ -1504,6 +1504,32 @@ it('puts back the version an update moved from when the list refuses the new one
   expect(calls.map((one) => one.argv.at(-1))).toEqual(['@ahpd/agent-acp@0.14.0', '@ahpd/agent-acp@0.13.0']);
 });
 
+it('grants nothing to a package the list refused and npm could not put back', async () => {
+  // The version npm left asks for a grant, and `--grant` is given: a package
+  // that failed its check is not asked about or granted, put back or not.
+  installed({ '@ahpd/agent-acp': '0.13.0' });
+  write({ plugins: ['@ahpd/agent-acp'] });
+  await listed(OURS, [acp([listedVersion('0.14.0'), listedVersion('0.13.0')])]);
+  const inner = locking({ '@ahpd/agent-acp': { integrity: 'sha512-other' } }, { '@ahpd/agent-acp': '0.14.0' });
+  const runner: Runner = async (program, argv, options) => {
+    if (argv.at(-1) === '@ahpd/agent-acp@0.13.0') return { code: 1, stdout: '', stderr: 'npm ERR! no space left' };
+    const done = await inner.runner(program, argv, options);
+    writeFileSync(join(configDir, 'node_modules', '@ahpd/agent-acp', 'package.json'), JSON.stringify({
+      name: '@ahpd/agent-acp', version: '0.14.0', ahpd: { entry: './index.js', grants: ['terminal:write'] },
+    }));
+    return done;
+  };
+  said.length = 0;
+  let reported: UpdateReport | undefined;
+  await expect(updatePlugins('all', {
+    configDir, configFile, sdk: '0.15.0', run: runner, fetch: aPlugin, say, marketplaces: [OURS], grant: true,
+    report: (facts) => { reported = facts; },
+  })).rejects.toThrow('npm could not put @ahpd/agent-acp back as it was.');
+  expect(read().plugins).toEqual(['@ahpd/agent-acp']);
+  expect(said.join('\n')).not.toContain('terminal:write');
+  expect(reported).toBeUndefined();
+});
+
 it('updates a listed package to the list\'s version, and keeps its marketplace', async () => {
   installed({ '@ahpd/agent-acp': '0.13.0' });
   await listed(OURS, [acp([listedVersion('0.14.0', { deprecated: 'Broken.' }), listedVersion('0.13.1'), listedVersion('0.13.0')])]);
