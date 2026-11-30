@@ -30,7 +30,16 @@ The log does not name the file or the worker.
 
 None.
 
+## Findings
+
+Checked on 2026-11-30 in the log of job 141582114752:
+
+- birpc's default timeout is 60 s, so a task update had no answer for 60 s.
+- The main process printed results with no gap longer than 21 s, so it was not blocked for 60 s.
+- The longest case took 7.9 s, and each file's time matches the sum of its cases. No case or hook held a worker for 60 s.
+- The shard's tests took 620 s, and shard 1's took 476 s in the same run. A busy runner is the likely cause, and it is not proven.
+
 ## Next
 
-- List the synchronous child process calls in the files of shard 4/4: `spawnSync`, `execSync` and `execFileSync`.
+- On the next sighting, compare the job's test time and its files with this one (Softov, 2026-11-30: "Record it, catch the next one").
 - Record each new sighting here with its run and job.
