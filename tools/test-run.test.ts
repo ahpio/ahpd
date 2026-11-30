@@ -76,8 +76,13 @@ type Mode = 'success' | 'error' | 'SIGINT' | 'SIGTERM' | 'SIGKILL';
  */
 const GRANDCHILD = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 20000).unref();";
 
-/** A fixture folder of one test, its vitest config, and the files the test and the case talk through. */
-const fixtureOf = (detach: boolean) => {
+/**
+ * A fixture folder of one test, its vitest config, and the files the test and
+ * the case talk through. When `ignoresTerm`, vitest and its worker keep running
+ * on `SIGTERM`: the worker by a listener of its own, vitest by a global setup
+ * that removes the one its CLI installs.
+ */
+const fixtureOf = (detach: boolean, ignoresTerm = false) => {
   const folder = mkdtempSync(join(tmpdir(), 'ahpd-test-run-fixture-'));
   const files = { seen: join(folder, 'seen.json'), release: join(folder, 'release'), config: join(folder, 'vitest.config.mjs') };
   const parent = `
@@ -85,13 +90,20 @@ const fixtureOf = (detach: boolean) => {
     child.unref();
     console.log(child.pid);
   `;
-  writeFileSync(files.config, `export default { test: { globals: true, globalSetup: [${JSON.stringify(setup)}] } };`);
+  const setups = [setup];
+  if (ignoresTerm) {
+    const stubborn = join(folder, 'stubborn.mjs');
+    writeFileSync(stubborn, "process.removeAllListeners('SIGTERM');\nprocess.on('SIGTERM', () => {});\nexport default function setup() {}\n");
+    setups.push(stubborn);
+  }
+  writeFileSync(files.config, `export default { test: { globals: true, globalSetup: ${JSON.stringify(setups)} } };`);
   writeFileSync(join(folder, 'child.test.mjs'), `
     import { execFileSync } from 'node:child_process';
     import { existsSync, renameSync, writeFileSync } from 'node:fs';
     import { homedir } from 'node:os';
     import { setTimeout as delay } from 'node:timers/promises';
     const ASKPASS_VARS = ${JSON.stringify(ASKPASS_VARS)};
+    ${ignoresTerm ? "process.on('SIGTERM', () => {});" : ''}
     it('reports what it sees and waits to be released', async () => {
       const seen = {
         run: process.env.AHPD_TEST_RUN, vitest: process.ppid, scratch: process.env.TMPDIR,
@@ -131,12 +143,13 @@ const leftOf = (run: string): string[] => {
 
 /**
  * Run the launcher on a fixture and end its test as `mode` says; return what
- * the test saw, the launcher's exit and output, and what was still there once
- * the launcher had exited. That is read before this case's own cleanup, which
- * would otherwise do the launcher's work for it.
+ * the test saw, the launcher's exit and output, how long it took to exit after
+ * the case stopped it, and what was still there once the launcher had exited.
+ * That is read before this case's own cleanup, which would otherwise do the
+ * launcher's work for it.
  */
-const launch = async (mode: Mode, detach: boolean, extra: Record<string, string> = {}) => {
-  const fixture = fixtureOf(detach);
+const launch = async (mode: Mode, detach: boolean, extra: Record<string, string> = {}, ignoresTerm = false) => {
+  const fixture = fixtureOf(detach, ignoresTerm);
   // A process of this run, not the launcher's, which the launcher's cleanup leaves.
   const sibling = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
   const runner = spawn(process.execPath, [launcher, '--config', fixture.config, '--root', fixture.folder, '--maxWorkers', '1'], {
@@ -154,12 +167,13 @@ const launch = async (mode: Mode, detach: boolean, extra: Record<string, string>
     seen = JSON.parse(readFileSync(fixture.seen, 'utf8')) as Seen;
     const before = seen.grandchild === undefined ? undefined : identity(seen.grandchild);
     const docker = mode === 'SIGKILL' ? dockerOf(seen.run) : [];
+    const stopped = Date.now();
     if (mode === 'SIGKILL') process.kill(seen.vitest, 'SIGKILL');
     else if (mode === 'SIGINT' || mode === 'SIGTERM') runner.kill(mode);
     else writeFileSync(fixture.release, '');
     const exit = await exited;
     return {
-      seen, exit, output, before, docker,
+      seen, exit, output, before, docker, tookMs: Date.now() - stopped,
       after: seen.grandchild === undefined ? undefined : identity(seen.grandchild),
       scratch: existsSync(seen.scratch),
       left: leftOf(seen.run),
@@ -197,6 +211,21 @@ it.skipIf(!posix).each([
   expect(ran.scratch).toBe(false);
   expect(ran.sibling).not.toBeUndefined();
   if (mode === 'SIGKILL' && engine !== undefined) expect(ran.docker).not.toEqual([]);
+  expect(ran.left).toEqual([]);
+}, CASE_MS);
+
+/*
+ * One `SIGTERM` is what CI's `timeout` sends. When vitest and its worker ignore
+ * it, the launcher sends what a second signal sends ten seconds later, so the
+ * run still ends and is reaped then.
+ */
+it.skipIf(!posix)('kills a run whose vitest ignores SIGTERM, ten seconds after one', async () => {
+  const ran = await launch('SIGTERM', true, {}, true);
+  expect(ran.exit, ran.output).toEqual([137, null]);
+  expect(ran.tookMs).toBeGreaterThanOrEqual(9_000);
+  expect(ran.before).not.toBeUndefined();
+  expect(ran.after).toBeUndefined();
+  expect(ran.scratch).toBe(false);
   expect(ran.left).toEqual([]);
 }, CASE_MS);
 

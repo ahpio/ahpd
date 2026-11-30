@@ -81,12 +81,14 @@ const ended = () => child.exitCode !== null || child.signalCode !== null;
 
 /*
  * The first `SIGINT` or `SIGTERM` goes to vitest's group, which stops the run
- * as a Ctrl-C at the terminal would. A second one stops the group at once.
+ * as a Ctrl-C at the terminal would. A second one stops the group at once, and
+ * so does the first when vitest has not ended the run ten seconds later.
  */
 let asked = 0;
 const pass = (signal) => {
   asked += 1;
   if (ended() || child.pid === undefined) return;
+  if (asked === 1) setTimeout(() => pass(signal), 10_000).unref();
   if (POSIX) {
     try { process.kill(-child.pid, asked === 1 ? signal : 'SIGKILL'); }
     catch { /* gone already */ }
