@@ -35,7 +35,7 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - behind-subtracts-the-unsent-part](task-01-behind-subtracts-the-unsent-part.md) | todo | - |
+| [01 - behind-subtracts-the-unsent-part](task-01-behind-subtracts-the-unsent-part.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -43,8 +43,8 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-behind-subtracts-the-unsent-part.md](task-01-behind-subtracts-the-unsent-part.md).
+- **Done so far:** task 01 is built; see [implemented.md](implemented.md).
+- **Next action:** every CI job on the fix's PR, then Softov's review.
 - **Open questions:** none.
 - **Watch out for:** nothing.
 
