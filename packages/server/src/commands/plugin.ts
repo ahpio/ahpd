@@ -9,7 +9,9 @@
 
 import { check, output } from '@cofold/commands';
 import type { Command, CommandContext, JsonSchema, Output, Registry } from '@cofold/commands';
+import { HttpError } from '@cofold/remote';
 import { scopeOf, sdkVersion, secretRef } from '@ahpd/sdk';
+import type { Grant, Principal } from '@ahpd/sdk';
 import { configDir, configPath } from '../config.js';
 import { answering, confirm, here } from '../ask.js';
 import { running } from '../daemon.js';
@@ -23,6 +25,7 @@ import { availablePlugins, configuredMarketplaces } from '../pluginlist.js';
 import type { Available, InstalledRow } from '../pluginlist.js';
 import type { Where } from '../plugins.js';
 import type { PluginSpec } from '@ahpd/sdk';
+import { isRoot } from './authorize.js';
 import { keyed, maskOption, schemasFor, withoutSpecSecrets, withoutUserinfoIn } from './config.js';
 import { namedOptionsFrom, pluginWriteFields, flagFields, serverFields, servedPluginWriteFields, splitPluginOption, stop, typedValue } from './options.js';
 import { reachable, tokenIn } from './paths.js';
@@ -168,6 +171,19 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
   };
 
   /**
+   * What a served caller may grant a plugin: the grants it holds itself.
+   *
+   * Absent at the terminal and for the deployment token, which hold every
+   * grant. A served call with nobody behind it holds none.
+   */
+  const grantorOf = (context: Pick<CommandContext, 'request'>): ((grant: Grant) => boolean) | undefined => {
+    if (served === undefined) return undefined;
+    const actor = context.request?.actor as Principal | undefined;
+    if (isRoot(actor)) return undefined;
+    return (grant) => actor !== undefined && actor.can(grant);
+  };
+
+  /**
    * Ask the daemon that is up to load what the file now names, and answer
    * whether it must restart for the change to take.
    *
@@ -292,6 +308,7 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
             marketplaces: served === undefined ? configuredMarketplaces(namedFile) : served.options.pluginMarketplaces,
             marketplace: context.optional<string>('marketplace'),
             grant: context.flag('grant'),
+            mayGrant: grantorOf(context),
             report: (facts) => { reported = facts; },
             /*
              * A pipe, a payload and a daemon serving a request have nobody to
@@ -310,6 +327,8 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
         }
       }
       catch (error) {
+        // A grant the caller does not hold is refused as the request it is.
+        if (error instanceof HttpError) throw error;
         stop(failure(error));
       }
       /*
@@ -369,6 +388,7 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
           configFile: served === undefined ? configPath() : served.configFile,
           marketplaces: served === undefined ? configuredMarketplaces() : served.options.pluginMarketplaces,
           grant: context.flag('grant'),
+          mayGrant: grantorOf(context),
           report: (facts) => { reported = facts; },
           /*
            * A pipe, a payload and a daemon serving a request have nobody to
@@ -380,6 +400,8 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
         });
       }
       catch (error) {
+        // A grant the caller does not hold is refused as the request it is.
+        if (error instanceof HttpError) throw error;
         stop(failure(error));
       }
       /*

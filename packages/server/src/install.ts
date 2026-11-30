@@ -21,6 +21,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { HttpError } from '@cofold/remote';
 import { holds, launch, readJsonObject, writeJsonAtomic } from '@ahpd/sdk';
 import type { Grant, PluginSpec } from '@ahpd/sdk';
 import { asSpec } from './config.js';
@@ -565,6 +566,8 @@ export interface InstallOptions {
   grant?: boolean | undefined;
   /** A terminal to ask for consent on; absent on a pipe and served, where nobody is there to answer. */
   confirm?: ((question: string) => Promise<boolean>) | undefined;
+  /** Whether the caller holds a grant it would give; absent at the terminal and for the deployment token, which may give any. */
+  mayGrant?: ((grant: Grant) => boolean) | undefined;
   /**
    * What each manifest asked for, what a role must hold to use it, and whether
    * it was granted, for a caller that answers in JSON.
@@ -900,7 +903,10 @@ export async function installPlugins(names: readonly string[], options: InstallO
     ? `${options.configFile} already names ${packages.join(', ')}.`
     : `plugins += ${added.join(', ')} in ${options.configFile}.`);
   const granted = consent && missing.size > 0;
-  if (granted) addPluginGrants(options.configFile, missing);
+  if (granted) {
+    refuseUnheld(missing, options.mayGrant);
+    addPluginGrants(options.configFile, missing);
+  }
   /*
    * Said per package, because a batch can hold one that asks for nothing, one
    * that already has it all and one that was just amended.
@@ -917,6 +923,23 @@ export async function installPlugins(names: readonly string[], options: InstallO
   options.report?.({ asked: requests, declaredCallerGrants: callersAsked, consented: consent, granted });
   return packages;
 }
+
+/**
+ * Refuse, with 403, the grants a caller would give that it does not hold.
+ *
+ * A caller gives a plugin only what it holds itself, or `plugin:install` would
+ * hand out every grant a manifest asks for. One grant refused writes none, so
+ * each entry keeps the grants it held before.
+ */
+const refuseUnheld = (requests: ReadonlyMap<string, string[]>, mayGrant: ((grant: Grant) => boolean) | undefined): void => {
+  if (mayGrant === undefined) return;
+  const refused = [...requests]
+    .map(([name, grants]) => [name, grants.filter((one) => !mayGrant(one as Grant))] as const)
+    .filter(([, grants]) => grants.length > 0);
+  if (refused.length === 0) return;
+  const named = refused.map(([name, grants]) => `${grants.join(', ')} for ${name}`).join('; ');
+  throw new HttpError(403, `Nothing was granted: the caller does not hold ${named}, and may give a plugin only the grants it holds.`);
+};
 
 /** The one question an install asks, naming every package and what it wants. */
 const asksOf = (requests: ReadonlyMap<string, string[]>): string =>
@@ -980,6 +1003,8 @@ export interface UpdateOptions {
   grant?: boolean | undefined;
   /** A terminal to ask for consent on; absent on a pipe and served, where nobody is there to answer. */
   confirm?: ((question: string) => Promise<boolean>) | undefined;
+  /** Whether the caller holds a grant it would give; absent at the terminal and for the deployment token, which may give any. */
+  mayGrant?: ((grant: Grant) => boolean) | undefined;
   /**
    * What the moved manifests asked for, what their entries hold unused, and
    * whether it was granted, for a caller that answers in JSON.
@@ -1194,7 +1219,9 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
   /** A configuration this cannot read is said once: the packages already moved, and refusing now would leave them moved with nothing said about it. */
   let saidConfig = false;
   for (const one of moved) {
-    if (one.name === SDK) continue;
+    // A package a put-back could not restore failed its check: what is on disk
+    // is no version to ask about or grant.
+    if (one.name === SDK || unput.has(one.name)) continue;
     let spec: PluginSpec | undefined;
     try {
       spec = pluginEntry(configFile, one.name);
@@ -1247,7 +1274,16 @@ export async function updatePlugins(names: 'all' | readonly string[], options: U
   const consent = options.grant === true
     || (askedGrants.size > 0 && options.confirm !== undefined && await options.confirm(asksOf(askedGrants)));
   const granted = consent && askedGrants.size > 0;
-  if (granted) addPluginGrants(configFile, askedGrants);
+  if (granted) {
+    try {
+      refuseUnheld(askedGrants, options.mayGrant);
+    }
+    catch (error) {
+      // The packages already moved, as a refusal below leaves them.
+      throw Object.assign(error as Error, { moved: moved.filter((one) => !unput.has(one.name)) });
+    }
+    addPluginGrants(configFile, askedGrants);
+  }
   for (const [name, grants] of askedGrants) {
     if (granted) options.say(`Granted ${name} ${grants.join(', ')} in ${configFile}.`);
     else options.say(`${name}: nothing was granted (${grants.join(', ')}): re-run with --grant, or add ${grants.join(', ')} to its entry's grants in ${configFile}, to let it act on the host.`);

@@ -47,9 +47,9 @@ The facts were checked at `1eb903fb9`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-caller-grants-only-what-it-holds](task-01-a-caller-grants-only-what-it-holds.md) | todo | - |
-| [02 - an-entry-holds-only-what-it-lists](task-02-an-entry-holds-only-what-it-lists.md) | todo | - |
-| [03 - a-package-not-put-back-gets-no-grant](task-03-a-package-not-put-back-gets-no-grant.md) | todo | - |
+| [01 - a-caller-grants-only-what-it-holds](task-01-a-caller-grants-only-what-it-holds.md) | implemented | - |
+| [02 - an-entry-holds-only-what-it-lists](task-02-an-entry-holds-only-what-it-lists.md) | implemented | - |
+| [03 - a-package-not-put-back-gets-no-grant](task-03-a-package-not-put-back-gets-no-grant.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -57,10 +57,10 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-caller-grants-only-what-it-holds.md](task-01-a-caller-grants-only-what-it-holds.md).
+- **Done so far:** tasks 01, 02 and 03 are implemented; see [implemented.md](implemented.md).
+- **Next action:** review the branch `plugin/20261130-2040-a-grant-follows-the-answer`.
 - **Open questions:** none.
-- **Watch out for:** the update path grants too; task 01 covers both routes.
+- **Watch out for:** a served install refused 403 leaves the entry enabled in the file. The daemon does not load it until the next apply or restart.
 
 ## Final verification checklist
 

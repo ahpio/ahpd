@@ -1,6 +1,6 @@
 ---
 title: A caller grants only what it holds
-status: todo
+status: implemented
 depends: []
 layer: "server"
 refs:
@@ -36,3 +36,7 @@ A served install or update with `grant: true` writes a grant only when the calle
 - `node tools/test-run.mjs packages/server/test/plugin-install-grants.test.ts` passes.
 
 ## Resume
+
+- Built. `installPlugins` and `updatePlugins` take `mayGrant`; `refuseUnheld` in `install.ts` throws `HttpError(403)` naming each grant before `addPluginGrants`. The served commands pass `grantorOf(context)` and rethrow an `HttpError` instead of turning it into a 400.
+- A served `plugin update` is the deployment token's alone (`deploymentTokenOnly`), so no person reaches it. Its two cases are tested on `updatePlugins` with `mayGrant`. Over HTTP, a person is refused 403 and the deployment token writes the grant.
+- Tests: `packages/server/test/plugin-install-grants.test.ts`, 6 cases.

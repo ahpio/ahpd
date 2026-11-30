@@ -1,6 +1,6 @@
 ---
 title: An entry holds only what it lists
-status: todo
+status: implemented
 depends: []
 layer: "server"
 refs:
@@ -35,3 +35,7 @@ A plugin entry with no `grants` holds no grant, on every host. The message an in
 - `node tools/test-run.mjs packages/server/test/<the loader suite>` passes.
 
 ## Resume
+
+- Built. The loader reads only the entry's `grants`, on every host. One problem line per plugin names the manifest's grants the entry does not hold, and `ahpd plugin install --grant <source>`.
+- The loader suite that relied on the auto-grant is `packages/server/test/plugin-connect.test.ts`; `rg -ln "ahpd.grants"` does not find it. Its cases now pass the manifest's grants in the entry. A new case loads a string entry on a host with no users, and checks the refusal and the line.
+- Docs: `docs/plugins/PLUGINS.md` (two places) and a new `## 0.16.0 - unreleased` section in `docs/updates/v0_16.md`.
