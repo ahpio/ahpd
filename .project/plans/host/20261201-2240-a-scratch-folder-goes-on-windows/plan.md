@@ -51,7 +51,7 @@ The facts were checked at `7d7140c21`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-scratch-folder-is-removed-again](task-01-a-scratch-folder-is-removed-again.md) | todo | - |
+| [01 - a-scratch-folder-is-removed-again](task-01-a-scratch-folder-is-removed-again.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -59,10 +59,10 @@ The facts were checked at `7d7140c21`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-scratch-folder-is-removed-again.md](task-01-a-scratch-folder-is-removed-again.md).
+- **Done so far:** task 01 is built. Both scratch removals go through `removeScratchFolder` with `maxRetries`, and a Windows-only case holds a file open for 300 ms.
+- **Next action:** none; the plan's one task is implemented. `implemented.md` records what was verified.
 - **Open questions:** none.
-- **Watch out for:** the Windows case needs a file held open in the folder, which only Windows refuses to remove.
+- **Watch out for:** the Windows case needs a file held open in the folder. Only Windows refuses to remove it, so the case is skipped off Windows and runs on `check-windows`.
 
 ## Final verification checklist
 

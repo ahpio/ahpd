@@ -1,6 +1,6 @@
 ---
 title: A scratch folder is removed again
-status: todo
+status: implemented
 depends: []
 layer: "sdk host"
 refs:
@@ -34,4 +34,6 @@ One function removes a scratch folder with `rm` and Node's retries. The session'
 - On the PR, `check-windows` runs the new case and passes.
 
 ## Resume
+
+Built. `removeChatScratchFolder` is now `removeScratchFolder`, exported with `maxRetries: 10` and `retryDelay: 100`; the session's removal in `lifecycle.ts` calls it and keeps its log. A Windows-only case in `host-files.test.ts` holds a file open for 300 ms and removes the folder at once. `host-files.test.ts` passes through the queue with the new case skipped on Linux, and `pnpm typecheck` passes under the lock. The worktree had no `node_modules`, so `pnpm install` ran first. The new case runs only on `check-windows`.
 
