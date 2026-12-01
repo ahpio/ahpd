@@ -543,8 +543,11 @@ export function createServers(ctx: SessionContext): Servers {
    * hold, the working directory's scope among it, each file under the name the
    * CLI knows it by and each server a settings file declares as stopped, as
    * VS Code's scan lists one before its session starts. The servers are the
-   * scan's alone, since the seeds' carry the states of a CLI this session does
-   * not run, and each switch kept for the first CLI is on its row.
+   * scan's and the session's own, since the seeds' carry the states of a CLI
+   * this session does not run; a server the session hands its CLI is one the
+   * CLI starts with, listed under the internal id the CLI's report gives it so
+   * a client's target survives the start. Each switch kept for the first CLI
+   * is on its row.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgentSession.ts#L1499-L1533
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/customizations/scan/claudeMcpScan.ts#L43-L51
    */
@@ -553,8 +556,23 @@ export function createServers(ctx: SessionContext): Servers {
     const named = (kind: DiskKind): Bag[] => [...new Set((disk?.files ?? []).filter((one) => one.kind === kind).map((one) => one.name))]
       .map((name) => ({ name }));
     const skills = named('skill');
+    /*
+     * The servers a settings file declares, then the ones this session declares
+     * itself: a server its record or the host hands the CLI is one it starts
+     * with. The scan's own name wins where both declare one, and the two
+     * in-process servers are no customization of a person's.
+     */
+    const onDisk = named('mcpServer');
+    const listed = new Set(onDisk.map((one) => str(one.name) ?? ''));
+    const declared = Object.keys(ctx.mcpServers)
+      .filter((name) => !listed.has(name) && !isHostInjectedMcpServerName(name))
+      .map((name) => ({ name }));
     const handed = new Set((ctx.options.plugins ?? []).map((one) => one.path));
-    const scanned = customizationsOf({ commands: skills, agents: named('agent') }, named('mcpServer'), skills, wanted, [], handed, [], disk, stopRequested, lapsed);
+    const scanned = customizationsOf(
+      { commands: skills, agents: named('agent') },
+      [...onDisk, ...declared],
+      skills, wanted, [], handed, [], disk, stopRequested, lapsed,
+    );
     const own = (ctx.options.seedCustomizations ?? []).filter((one) => str(one.type) !== 'mcpServer');
     const held = new Set(own.map((one) => str(one.id)));
     return [...own, ...scanned.filter((one) => !held.has(str(one.id)))].map((one) => {
@@ -803,10 +821,12 @@ export function createServers(ctx: SessionContext): Servers {
      * A token a client signed in with, put where the server will use it.
      *
      * The server the client's target named, or the first that waits for the
-     * resource when it named none. Only a server of that resource takes it,
-     * and a named one takes it alone, even beside another server that waits
-     * for the same resource. A named server takes it whether it waits or a
-     * token signed it in before, which makes the token its renewal.
+     * resource when it named none. A named server takes the token whatever its
+     * state - waiting, signed in before, or connected without ever asking -
+     * and whichever resource the token names: the client aimed it there, and
+     * a server that refuses only a call is in none of the maps that wait. A
+     * token that names no server still goes to the first that waits for its
+     * resource alone.
      *
      * The whole set is re-declared, not the one server: `setMcpServers`
      * replaces the SDK's dynamic servers with what it is given, so sending one
@@ -817,9 +837,12 @@ export function createServers(ctx: SessionContext): Servers {
       const named = server === undefined
         ? [...wanted.entries()].find(([, published]) => published.resource === resource)?.[0]
         : serverNamed(server);
+      if (named === undefined) return false;
       const to = ctx.query;
-      const published = named === undefined ? undefined : wanted.get(named) ?? (server === undefined ? undefined : signedIn.get(named));
-      if (named === undefined || published?.resource !== resource || to === undefined) return false;
+      const published = wanted.get(named) ?? signedIn.get(named);
+      // An unnamed token goes to a server that waits for its resource, and no
+      // other.
+      if (server === undefined && published?.resource !== resource) return false;
       // The set the session holds now, its in-process servers among it: the
       // client tools' declarations replace the set the session started with.
       const config = ctx.mcpServers[named];
@@ -828,6 +851,19 @@ export function createServers(ctx: SessionContext): Servers {
         ? config.headers as Record<string, string>
         : {};
       ctx.mcpServers[named] = { ...config, headers: { ...headers, Authorization: `Bearer ${token}` } };
+      // Kept as signed in under the resource the token was issued for, which
+      // is the one a later expiry names, whatever the server published.
+      const kept = { ...(published ?? {}), resource };
+      /*
+       * A session with no CLI yet keeps the token on the set its first CLI
+       * starts with, which `query.ts` hands it.
+       */
+      if (to === undefined) {
+        wanted.delete(named);
+        lapsed.delete(named);
+        signedIn.set(named, kept);
+        return true;
+      }
       try {
         await to.setMcpServers(ctx.mcpServers as never);
         await to.reconnectMcpServer(named);
@@ -836,7 +872,7 @@ export function createServers(ctx: SessionContext): Servers {
         // still waits.
         wanted.delete(named);
         lapsed.delete(named);
-        signedIn.set(named, published);
+        signedIn.set(named, kept);
       }
       catch (error) {
         ctx.options.log?.(`@ahpd/agent-claude: the MCP server ${named} did not reconnect with its token: ${error instanceof Error ? error.message : String(error)}`, 'warn');
