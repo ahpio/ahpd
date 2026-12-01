@@ -58,7 +58,7 @@ The facts were checked at `9976c1869`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-fakes-share-one-lock](task-01-the-fakes-share-one-lock.md) | todo | - |
+| [01 - the-fakes-share-one-lock](task-01-the-fakes-share-one-lock.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -66,10 +66,10 @@ The facts were checked at `9976c1869`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-fakes-share-one-lock.md](task-01-the-fakes-share-one-lock.md).
+- **Done so far:** task 01 is implemented, and [implemented.md](implemented.md) records what was built and verified.
+- **Next action:** close the plan once `check-windows` passes on the PR.
 - **Open questions:** none.
-- **Watch out for:** `agent-acp` and `sdk` tests run `docker.mjs` by its path. The helper sits beside it, and the fakes import it by a relative path.
+- **Watch out for:** `agent-acp` and `sdk` tests run `docker.mjs` by its path. The helper sits beside it, and the fakes import it by a relative path. Nothing in this worktree proves the Windows race; only the PR's `check-windows` job does.
 
 ## Final verification checklist
 
