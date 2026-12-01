@@ -1,6 +1,6 @@
 ---
 title: The fakes share one lock
-status: todo
+status: implemented
 depends: []
 layer: "computer tests"
 refs:
