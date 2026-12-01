@@ -6,7 +6,7 @@ import { computerId, computersFor } from '../machines/computers.js';
 import { deleteNested } from '../sessions/nested.js';
 import { localPath, uriOf } from '../resources/fileuri.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -15,6 +15,7 @@ import { ROOT, chatIdFor, named } from './channels.js';
 import { mintDefaultChatUri } from '../vscode/chatminting.js';
 import { filterChatConfigValues } from './chatconfig.js';
 import type { ConfigSchema } from './chatconfig.js';
+import { removeScratchFolder } from './chatworkspace.js';
 import { mayUseAgent, mayUseAgentFor, ownershipOf } from '../agents/usable.js';
 import { keepChatAttachment, resolveChatAttachment } from './chatattachment.js';
 import { openLink } from '../tools/session.js';
@@ -913,7 +914,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
      */
     const scratch = workspacelessScratchDir(uri);
     if (scratch !== undefined && directory === scratch) {
-      await rm(scratch, { recursive: true, force: true })
+      await removeScratchFolder(scratch)
         .catch((error: unknown) => log.warn(`${uri}: its scratch folder ${scratch} was not removed: ${error instanceof Error ? error.message : String(error)}`));
     }
     // Every other client is told, because the session was theirs too.
