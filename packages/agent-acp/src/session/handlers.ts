@@ -62,13 +62,6 @@ export interface Handlers {
 }
 
 /**
- * The `_meta` key a confirmation names who decided it under, as VS Code's
- * agent host reads it.
- * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/meta/vscode/agentPermissionResponseMeta.ts#L6-L29
- */
-const DECISION_SOURCE = 'agentHost.permissionDecisionSource';
-
-/**
  * What each kind of call an ACP server asks about does, in VS Code's
  * permission kinds, as VS Code's Claude table rows its tools: running a
  * command a shell's, reading and searching a read's, editing, deleting and
@@ -89,6 +82,20 @@ const PERMISSION_KINDS: Readonly<Partial<Record<ToolKind, PermissionKind>>> = {
 
 export function createHandlers(ctx: SessionContext): Handlers {
   const { emit, provider, start, cwd, replay, permissions, terminals, elicitations } = ctx;
+
+  /**
+   * One request the host answers for the server, while the server's silence is
+   * not counted: the server is waiting on this host, not on itself.
+   */
+  const answering = async <T>(call: () => Promise<T>): Promise<T> => {
+    ctx.answering += 1;
+    try {
+      return await call();
+    }
+    finally {
+      ctx.answering -= 1;
+    }
+  };
 
   /**
    * One command the server offers, as the skill a client draws.
@@ -417,7 +424,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
   const uriOf = (path: string): string => pathToFileURL(path).href;
 
   /** A file the agent asked to read, through the host's own store. */
-  const readTextFile = async (request: ReadTextFileRequest): Promise<ReadTextFileResponse> => {
+  const readTextFile = (request: ReadTextFileRequest): Promise<ReadTextFileResponse> => answering(async () => {
     const store = start.resources;
     if (store === undefined) throw new Error(`${provider}: this session has no files to read`);
     // A path an agent in a machine names is its machine path; the store reads the host's.
@@ -432,10 +439,10 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const lines = read.data.split('\n');
     const from = Math.max(0, (line ?? 1) - 1);
     return { content: lines.slice(from, limit === undefined ? undefined : from + limit).join('\n') };
-  };
+  });
 
   /** One the agent asked to write. */
-  const writeTextFile = async (request: WriteTextFileRequest): Promise<WriteTextFileResponse> => {
+  const writeTextFile = (request: WriteTextFileRequest): Promise<WriteTextFileResponse> => answering(async () => {
     const store = start.resources;
     if (store?.write === undefined) throw new Error(`${provider}: this session has no files to write`);
     /*
@@ -457,7 +464,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     await store.write(uriOf(path), { data: request.content, encoding: 'utf-8', mode: 'truncate' });
     if (turnId !== undefined) await start.onFileEdit?.(turnId, path, 'after');
     return {};
-  };
+  });
 
   /** The environment ACP sent, as the host's port takes it. */
   const environmentOf = (request: CreateTerminalRequest): Record<string, string> | undefined => {
@@ -483,7 +490,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
    * uses the machine's own working directory, as the server's own spawn does.
    * ACP's `createTerminal`.
    */
-  const createTerminal = async (request: CreateTerminalRequest): Promise<CreateTerminalResponse> => {
+  const createTerminal = (request: CreateTerminalRequest): Promise<CreateTerminalResponse> => answering(async () => {
     const shells = start.terminals;
     if (shells === undefined) throw new Error(`${provider}: this session has no shells`);
     const env = environmentOf(request);
@@ -536,7 +543,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     };
     void handle.waitForExit().then(gone, gone);
     return { terminalId: handle.uri };
-  };
+  });
 
   /** One by its own id, or a refusal the server reads as a failed request. */
   const terminalOf = (id: string): HeldTerminal => {
@@ -546,7 +553,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
   };
 
   /** Everything it has printed, capped to what the request that opened it asked. */
-  const terminalOutput = async (request: TerminalOutputRequest): Promise<TerminalOutputResponse> => {
+  const terminalOutput = (request: TerminalOutputRequest): Promise<TerminalOutputResponse> => answering(async () => {
     const held = terminalOf(request.terminalId);
     const said = held.handle.output();
     const limit = held.outputByteLimit;
@@ -566,25 +573,25 @@ export function createHandlers(ctx: SessionContext): Handlers {
       truncated: output.length !== said.output.length,
       ...(said.exitCode === undefined ? {} : { exitStatus: { exitCode: said.exitCode } }),
     };
-  };
+  });
 
   /** The wait the server does instead of polling. */
-  const waitForTerminalExit = async (request: WaitForTerminalExitRequest): Promise<WaitForTerminalExitResponse> => {
+  const waitForTerminalExit = (request: WaitForTerminalExitRequest): Promise<WaitForTerminalExitResponse> => answering(async () => {
     const done = await terminalOf(request.terminalId).handle.waitForExit();
     return {
       ...(done.exitCode === undefined ? {} : { exitCode: done.exitCode }),
       ...(done.signal === undefined ? {} : { signal: done.signal }),
     };
-  };
+  });
 
-  const killTerminal = async (request: KillTerminalRequest): Promise<KillTerminalResponse> => {
+  const killTerminal = (request: KillTerminalRequest): Promise<KillTerminalResponse> => answering(async () => {
     // The one path a client's stop takes too, so a terminal the agent kills
     // answers a stop that arrives after it with `false`.
     await stopHeld(terminalOf(request.terminalId));
     return {};
-  };
+  });
 
-  const releaseTerminal = async (request: ReleaseTerminalRequest): Promise<ReleaseTerminalResponse> => {
+  const releaseTerminal = (request: ReleaseTerminalRequest): Promise<ReleaseTerminalResponse> => answering(async () => {
     const held = terminalOf(request.terminalId);
     // Before the terminal goes: the row lasts as long as the process does, and
     // a release is the agent saying it is done with it. The exit a release
@@ -593,7 +600,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     held.handle.release();
     terminals.delete(request.terminalId);
     return {};
-  };
+  });
 
   /**
    * A permission the server is blocked on, put to the host as a question.
@@ -615,9 +622,9 @@ export function createHandlers(ctx: SessionContext): Handlers {
    *
    * `signal` is aborted when the server withdraws the request with
    * `$/cancel_request` or when the request reaches the record's bound. The
-   * question is then taken off the chat as refused by the host: a
-   * `chat/toolCallConfirmed` that denies the call with `host_policy` as its
-   * decision source, and the server is answered `cancelled`. A signal that
+   * question is then taken off the chat: a `chat/toolCallConfirmed` that
+   * cancels the call as `skipped`, with no decision source, since nobody
+   * refused it, and the server is answered `cancelled`. A signal that
    * arrived already aborted is settled without drawing anything.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agent.ts#L1499-L1541
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeInteractiveTools.ts#L32-L47
@@ -757,22 +764,19 @@ export function createHandlers(ctx: SessionContext): Handlers {
      * The question the server takes back, or that reached its bound.
      *
      * Nothing happens if the question is no longer open: a person's answer or
-     * a stop has already ended it. Otherwise the chat is told the host refused
-     * the call, which takes the question and the session's entry down, and the
-     * call moves as a host refusal moves it. The server is answered
-     * `cancelled` rather than the reject option, because nobody said no: the
-     * request stopped being asked.
+     * a stop has already ended it. Otherwise the chat is told the call was
+     * skipped, which takes the question and the session's entry down, and the
+     * call moves as a call nobody refused moves it: cancelled, `skipped`. The
+     * server is answered `cancelled` rather than the reject option, because
+     * nobody said no: the request stopped being asked.
      */
     signal?.addEventListener('abort', () => {
       if (held === undefined || permissions.get(toolCallId) !== held) return;
-      emit('chat', {
-        type: 'chat/toolCallConfirmed', turnId, toolCallId, approved: false, reason: 'denied',
-        _meta: { [DECISION_SOURCE]: 'host_policy' },
-      });
-      // Settled first, so the refusal below moves the call and its answer is
-      // the one already given.
+      emit('chat', { type: 'chat/toolCallConfirmed', turnId, toolCallId, approved: false, reason: 'skipped' });
+      // Settled first, so the answer below moves the call and its reply is the
+      // one already given.
       held.settle('cancelled');
-      confirm(toolCallId, false, undefined, 'host_policy');
+      answer(toolCallId, false, undefined, 'skipped');
     }, { once: true });
     return answered;
   };
@@ -1001,8 +1005,17 @@ export function createHandlers(ctx: SessionContext): Handlers {
    * picked is sent when it is of the answer's kind; otherwise the once option
    * of that kind, and with none the request is answered `cancelled`, the
    * answer standing as the reason.
+   *
+   * `cancelled` is the reason a refusal leaves on the call: `denied` when a
+   * person gave it, and `skipped` when the question was withdrawn and so
+   * nobody gave one.
    */
-  const confirm: Session['confirm'] = (toolCallId, approved, optionId) => {
+  const answer = (
+    toolCallId: string,
+    approved: boolean,
+    optionId: string | undefined,
+    cancelled: 'denied' | 'skipped',
+  ): boolean => {
     const held = permissions.get(toolCallId);
     if (held === undefined) return false;
     permissions.delete(toolCallId);
@@ -1011,8 +1024,8 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const picked = held.offered.find((one) => one.id === optionId && one.kind === (approved ? 'approve' : 'deny'));
     /*
      * The row in this session's own snapshot moves with the decision, as the
-     * protocol's reducer moves it: running when approved, and cancelled as
-     * `denied` when refused, the reason its cancelled state carries.
+     * protocol's reducer moves it: running when approved, and cancelled with
+     * the refusal's reason when refused.
      * https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/types/channels-chat/reducer.ts#L599-L629
      */
     const part = ctx.mapping === undefined ? undefined : callPartOf(ctx.mapping, toolCallId);
@@ -1020,7 +1033,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
       const call = bag(bag(part).toolCall);
       call.status = approved ? 'running' : 'cancelled';
       if (approved) call.confirmed = 'user-action';
-      else call.reason = 'denied';
+      else call.reason = cancelled;
       delete call.options;
       delete call.confirmationTitle;
       if (picked !== undefined) call.selectedOption = picked;
@@ -1059,6 +1072,9 @@ export function createHandlers(ctx: SessionContext): Handlers {
     held.settle(chosen === undefined ? 'cancelled' : { optionId: chosen });
     return true;
   };
+
+  /** The host's answer to a question somebody was asked, so a refusal is `denied`. */
+  const confirm: Session['confirm'] = (toolCallId, approved, optionId) => answer(toolCallId, approved, optionId, 'denied');
 
   return {
     sessionUpdate,

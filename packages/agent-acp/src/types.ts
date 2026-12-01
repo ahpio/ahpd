@@ -270,6 +270,14 @@ export interface AcpOptions {
    */
   promptQuietMs?: number;
   /**
+   * How long, in milliseconds, one prompted turn may run before it fails,
+   * whatever the server writes; 0 by default, which is no limit.
+   *
+   * Where `promptQuietMs` bounds a silence, this bounds the whole turn: a
+   * server that keeps writing and never ends its turn is stopped by it.
+   */
+  turnLimitMs?: number;
+  /**
    * How long, in milliseconds, the server may say nothing while one of its
    * tool calls is open; 900000 by default, because a build it runs is quiet
    * too. Zero is no limit.

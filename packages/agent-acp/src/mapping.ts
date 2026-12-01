@@ -161,7 +161,7 @@ const callOf = (turn: AcpTurn, update: ToolCall | ToolCallUpdate): AcpCall => {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeMapSessionEvents.ts#L626-L638
    */
   const tool = turn.clientToolOf?.(named, title);
-  const displayName = glossOf(title);
+  const displayName = glossOf(title) || named || update.toolCallId;
   const call: AcpCall = {
     toolCallId: update.toolCallId,
     toolName: tool?.name ?? name,

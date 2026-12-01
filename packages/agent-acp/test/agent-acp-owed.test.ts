@@ -144,12 +144,19 @@ const callOn = async (client: Awaited<ReturnType<typeof talking>>['client'], cha
   return snapshot.snapshot.state.activeTurn?.responseParts.find((one) => one.toolCall?.toolCallId === 'call-owed')?.toolCall;
 };
 
-/** The refusal that took the permission off the chat, and the removal of its entry, each checked against the protocol. */
+/** The call's state on the chat's last finished turn, read off a fresh snapshot. */
+const heldOn = async (client: Awaited<ReturnType<typeof talking>>['client'], chatUri: string): Promise<{ status?: string; reason?: string } | undefined> => {
+  const snapshot = await client.handle({ method: 'subscribe', params: { channel: chatUri } }) as {
+    snapshot: { state: { turns: { responseParts: { toolCall?: { toolCallId: string; status: string } }[] }[] } };
+  };
+  return snapshot.snapshot.state.turns.at(-1)?.responseParts.find((one) => one.toolCall?.toolCallId === 'call-owed')?.toolCall;
+};
+
+/** The cancellation that took the permission off the chat, and the removal of its entry, each checked against the protocol. */
 const takenDown = (p: ReturnType<typeof peer>, uri: string, chatUri: string): void => {
   const refused = actions(p, chatUri).filter((e) => e.action.type === 'chat/toolCallConfirmed');
   expect(refused.map((e) => e.action)).toEqual([{
-    type: 'chat/toolCallConfirmed', turnId: 't1', toolCallId: 'call-owed', approved: false, reason: 'denied',
-    _meta: { 'agentHost.permissionDecisionSource': 'host_policy' },
+    type: 'chat/toolCallConfirmed', turnId: 't1', toolCallId: 'call-owed', approved: false, reason: 'skipped',
   }]);
   const removed = actions(p, uri).filter((e) => e.action.type === 'session/inputNeededRemoved');
   expect(removed).toHaveLength(1);
@@ -179,7 +186,7 @@ it('leaves an unanswered permission open where no bound is set', async () => {
 });
 
 it('answers a permission nobody decides with an error at its bound, takes it off the chat, and the turn goes on', async () => {
-  const { peer: p, uri, chatUri, log, logged, begin, ended } = await talking({ toolRequestBoundMs: 300 });
+  const { client, peer: p, uri, chatUri, log, logged, begin, ended } = await talking({ toolRequestBoundMs: 300 });
   begin('owed now');
   await ended();
 
@@ -192,6 +199,8 @@ it('answers a permission nobody decides with an error at its bound, takes it off
   expect(prose(p, chatUri)).toMatch(/owed=tool request session\/request_permission got no reply in \d+ ms/);
   expect(types(p, chatUri)).not.toContain('chat/error');
   takenDown(p, uri, chatUri);
+  // The session's own snapshot says the same: nobody refused it, so it is skipped.
+  expect(await heldOn(client, chatUri)).toMatchObject({ status: 'cancelled', reason: 'skipped' });
   // Said once, at the expiry.
   expect(logged.filter((line) => /got no reply in \d+ ms, so that error is its answer/.test(line))).toHaveLength(1);
 });
