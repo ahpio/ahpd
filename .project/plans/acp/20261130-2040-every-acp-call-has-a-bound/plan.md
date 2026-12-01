@@ -68,7 +68,7 @@ The facts were checked at `1eb903fb9`.
 
 ## Resume state
 
-- **Done so far:** every task: 01, a host call holds the silence; 02, every opening call has a bound; 03, a turn can have a limit; 04, a withdrawn question is skipped; 05, small ACP fixes.
+- **Done so far:** every task is built. 01 holds the silence for a host call. 02 bounds every opening call. 03 gives a turn a limit. 04 skips a withdrawn question. 05 makes the small fixes.
 - **Next action:** none; write `implemented.md` and hand the plan over.
 - **Open questions:** none.
 - **Watch out for:** `toolRequestBoundMs` stays 0 by default; this plan does not change it.
