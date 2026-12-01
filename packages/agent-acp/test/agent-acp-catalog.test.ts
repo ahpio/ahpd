@@ -11,6 +11,7 @@ import type { Agent, Bag, ComputerPort, Emit, McpServer, MessageAttachment, Sess
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { loadPlugins } from '../../server/src/plugins.js';
 import { echo } from '../../../examples/echo/agent.js';
+import { keptFolder } from '../src/catalog.js';
 import { acpAgent, watchedRows, watchSession } from '../src/index.js';
 import { mapUpdate } from '../src/mapping.js';
 import { MACHINE_KEYS } from '../src/plugin.js';
@@ -1026,6 +1027,29 @@ describe('the folder a record lists', () => {
     // A session the record's own listing holds lists no other folder.
     expect((await agent.find?.('in-a', { workingDirectory: tree }))?.id).toBe('in-a');
     expect(askedFolders(log)).toEqual([a, tree]);
+  });
+
+  /*
+   * The rows a folder's find read answer the finds that come after them for
+   * `findFreshMs`, and no longer. A record that listed many folders keeps none
+   * of their rows once that window has passed.
+   */
+  it('drops a folder\'s rows once the window they answer has passed', async () => {
+    const { a, tree, listed } = store();
+    const log = join(scratch(), 'requests.jsonl');
+    const options: AcpOptions = {
+      command: process.execPath,
+      args: [FIXTURE],
+      env: { ACP_LOG: log, ACP_LISTED: listed },
+      provider: 'acp-folder-dropped',
+      cwd: a,
+      findFreshMs: 100,
+    };
+    const agent = acpAgent(options);
+
+    expect(await agent.find?.('in-tree', { workingDirectory: tree })).toMatchObject({ id: 'in-tree' });
+    expect(keptFolder(options, tree)).toBe(true);
+    await until(() => !keptFolder(options, tree));
   });
 
   it('lists every session for a record with no folder or a relative one, and lists no recorded folder', async () => {

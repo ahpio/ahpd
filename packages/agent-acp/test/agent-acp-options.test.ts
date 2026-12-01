@@ -84,6 +84,7 @@ it('lists its options and a record\'s fields by purpose', async () => {
     'closeGraceMs',
     'openingQuietMs',
     'promptQuietMs',
+    'turnLimitMs',
     'toolQuietMs',
     'stopGraceMs',
     'ownTurnQuietMs',

@@ -176,6 +176,14 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
    */
   keeping: Promise<void>;
   waiting: number;
+  /**
+   * How many requests of the server's this host is answering right now.
+   *
+   * A file call, a terminal call or a client tool call is the server waiting
+   * on this host rather than on itself, so its silence is not counted while
+   * one runs.
+   */
+  answering: number;
   /** How many contents this session has had the host keep, which names each. */
   keptCount: number;
   /**

@@ -208,6 +208,11 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     minimum: 0,
     description: 'How long, in milliseconds, a prompt that has answered may then say nothing before the turn fails. Defaults to 600000; 0 is no limit.',
   },
+  turnLimitMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How long, in milliseconds, one prompted turn may run before it fails, whatever the server says meanwhile. Defaults to 0, no limit.',
+  },
   toolQuietMs: {
     type: 'integer',
     minimum: 0,
@@ -456,8 +461,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const unreported = config['unreportedClientCalls'];
   const unreportedClientCalls = unreported === 'row' || unreported === 'error' ? unreported : undefined;
   // The record's bounds, each a whole number at or above its field's minimum.
-  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs' | 'toolRequestBoundMs', number>> =
-    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs', 'toolRequestBoundMs'] as const)
+  const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'turnLimitMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs' | 'toolRequestBoundMs', number>> =
+    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'turnLimitMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs', 'toolRequestBoundMs'] as const)
       .flatMap((key) => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];

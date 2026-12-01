@@ -149,6 +149,7 @@ export function acpSession(
     mapping: undefined,
     keeping: Promise.resolve(),
     waiting: 0,
+    answering: 0,
     keptCount: 0,
     cumulative: undefined,
     live: undefined,

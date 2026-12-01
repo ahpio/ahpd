@@ -5,6 +5,7 @@ import type { Bag, Chosen, Session } from '@ahpd/sdk';
 import type { AcpConnection } from '../types.js';
 import { bag, messageOf } from './common.js';
 import type { SessionContext } from './context.js';
+import { OPENING_QUIET_MS, quietly } from './quiet.js';
 
 /** The server's modes, its config options and its models, and what is drawn from them. */
 export interface Config {
@@ -26,6 +27,21 @@ export type Choice = { value: string; name: string; description: string | null |
 
 export function createConfig(ctx: SessionContext): Config {
   const { emit, provider, values, start } = ctx;
+
+  /**
+   * One call to the server, failed by name when it says nothing for longer
+   * than the opening's bound.
+   *
+   * A person the server waits on, or a request this host is answering for it,
+   * holds the wait, as the prompt's own hold reads both.
+   */
+  const atBound = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => quietly(
+    connection,
+    ctx.options.openingQuietMs ?? OPENING_QUIET_MS,
+    `${provider}: ${what}`,
+    call,
+    () => ctx.permissions.size > 0 || ctx.elicitations.size > 0 || ctx.answering > 0,
+  );
 
   /**
    * What the keys of the server's own options start with: the agent's provider
@@ -375,18 +391,18 @@ export function createConfig(ctx: SessionContext): Config {
       // the model by the call it knew.
       else if (option === undefined) {
         if (values.model !== chosen.id) {
-          await held.connection.setModel({ sessionId: held.sessionId, modelId: chosen.id });
+          await atBound('session/set_model', held.connection.setModel({ sessionId: held.sessionId, modelId: chosen.id }), held.connection);
           configChanged('model', chosen.id);
         }
         taken = true;
       }
       else {
         if (option.currentValue !== chosen.id) {
-          const answer = await held.connection.setSessionConfigOption({
+          const answer = await atBound('session/set_config_option', held.connection.setSessionConfigOption({
             sessionId: held.sessionId,
             configId: option.id,
             value: chosen.id,
-          });
+          }), held.connection);
           configOptionsChanged(answer.configOptions);
         }
         taken = true;
@@ -408,7 +424,7 @@ export function createConfig(ctx: SessionContext): Config {
     const before = configOptions;
     configOptions = configOptions.map((one) => (one.id === thought.id ? { ...thought, currentValue: level } : one));
     try {
-      const answer = await held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: thought.id, value: level });
+      const answer = await atBound('session/set_config_option', held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: thought.id, value: level }), held.connection);
       configOptionsChanged(answer.configOptions);
     }
     catch (why: unknown) {
@@ -531,15 +547,15 @@ export function createConfig(ctx: SessionContext): Config {
         // Built for the option's own kind, which the guards above have said:
         // a switch goes as a boolean and a choice as one of its values.
         const answer = option.type === 'boolean'
-          ? await held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: option.id, type: 'boolean', value: value === true })
-          : await held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: option.id, value: String(value) });
+          ? await atBound('session/set_config_option', held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: option.id, type: 'boolean', value: value === true }), held.connection)
+          : await atBound('session/set_config_option', held.connection.setSessionConfigOption({ sessionId: held.sessionId, configId: option.id, value: String(value) }), held.connection);
         configOptionsChanged(answer.configOptions);
       }
       else if (key === 'model') {
-        await held.connection.setModel({ sessionId: held.sessionId, modelId: String(value) });
+        await atBound('session/set_model', held.connection.setModel({ sessionId: held.sessionId, modelId: String(value) }), held.connection);
       }
       else {
-        await held.connection.setSessionMode({ sessionId: held.sessionId, modeId: String(value) });
+        await atBound('session/set_mode', held.connection.setSessionMode({ sessionId: held.sessionId, modeId: String(value) }), held.connection);
         if (ctx.modes !== undefined) ctx.modes = { ...ctx.modes, currentModeId: String(value) };
       }
       return true;

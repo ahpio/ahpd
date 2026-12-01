@@ -284,7 +284,15 @@ export function createClientCalls(ctx: SessionContext): ClientCalls {
   const ranByClient: RunClientTool = async (tool, input, meta) => {
     const owner = String(tool.owner ?? '');
     const name = tool.definition.name.slice(owner.length + 2);
-    return await calls.wait(callFor(owner, name, input, meta));
+    // The server waits on this host while the client runs the call, so the
+    // server's silence is not counted meanwhile.
+    ctx.answering += 1;
+    try {
+      return await calls.wait(callFor(owner, name, input, meta));
+    }
+    finally {
+      ctx.answering -= 1;
+    }
   };
 
   /**

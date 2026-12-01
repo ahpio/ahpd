@@ -21,6 +21,7 @@ import { bag, uriOf } from '@ahpd/sdk';
 import type { Bag, Listed, SessionMachine } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
 import { replayedTurns } from './transcript.js';
+import { OPENING_QUIET_MS, quietly } from './session/quiet.js';
 import type { AcpConnection, AcpHandlers, AcpOptions, WatchedSession } from './types.js';
 
 /**
@@ -180,19 +181,25 @@ const finds = new WeakMap<AcpOptions, Finds>();
 /** The rows the last find of a recorded folder read, by the options and the folder. */
 const foundIn = new WeakMap<AcpOptions, Map<string, Finds>>();
 
+/** Whether this record still answers a find of `folder` from the rows it read. */
+export const keptFolder = (options: AcpOptions, folder: string): boolean => foundIn.get(options)?.has(folder) === true;
+
 /**
  * The rows `known` holds, or the ones `read` reads, shared with the finds
  * asking at the same time.
  *
  * A find asking while a read is out joins it, and one asking inside
  * `FIND_FRESH` of the last answer is answered from it. `keep` is told the new
- * record before the read settles, so a find asking meanwhile joins it.
+ * record before the read settles, so a find asking meanwhile joins it, and
+ * `drop` is told it once the window passes, so the rows a record answered
+ * with are not kept after they can answer nothing.
  */
 const sharedRead = (
   options: AcpOptions,
   known: Finds | undefined,
   keep: (held: Finds) => void,
   read: () => Promise<Listed[]>,
+  drop?: (held: Finds) => void,
 ): Promise<Listed[]> => {
   if (known !== undefined) {
     if (known.running !== undefined) return known.running;
@@ -206,7 +213,12 @@ const sharedRead = (
   });
   held.running = running;
   keep(held);
-  const settle = (): void => { if (held.running === running) held.running = undefined; };
+  const settle = (): void => {
+    if (held.running === running) held.running = undefined;
+    if (drop === undefined) return;
+    const timer = setTimeout(() => { drop(held); }, options.findFreshMs ?? FIND_FRESH);
+    timer.unref();
+  };
   void running.then(settle, settle);
   return running;
 };
@@ -480,9 +492,26 @@ async function serverIn(options: AcpOptions, machine: SessionMachine, handlers: 
   });
 }
 
+/**
+ * One call to a server read for the catalogue, failed by name when the server
+ * says nothing for longer than the opening's bound.
+ */
+const atBound = <T>(
+  options: AcpOptions,
+  provider: string,
+  what: string,
+  call: Promise<T>,
+  connection: AcpConnection,
+): Promise<T> => quietly(
+  connection,
+  options.openingQuietMs ?? OPENING_QUIET_MS,
+  `${provider}: ${what}`,
+  call,
+);
+
 /** The handshake, then `session/delete` where the server advertises it, over one connection. */
 async function deleteThrough(connection: AcpConnection, options: AcpOptions, provider: string, id: string): Promise<void> {
-  const handshake = await connection.initialize();
+  const handshake = await atBound(options, provider, 'initialize', connection.initialize(), connection);
   heardCapabilities(options, handshake.agentCapabilities);
   if (deletes(options) !== true) {
     options.log?.(`${provider} keeps its own copy of a deleted session, so it may be listed again`);
@@ -580,10 +609,10 @@ export async function loadedSession(
       ? server(options, { update: (_sessionId, update) => { replay.push(update); } })
       : await serverIn(options, machine, { update: (_sessionId, update) => { replay.push(update); } });
     if (connection === undefined) return undefined;
-    const handshake = await connection.initialize();
+    const handshake = await atBound(options, provider, 'initialize', connection.initialize(), connection);
     if (handshake.agentCapabilities?.loadSession !== true) return undefined;
     const cwd = placeOf.get(keyOf(provider, id)) ?? recorded ?? options.cwd ?? process.cwd();
-    const loaded = await connection.loadSession({ sessionId: id, cwd, mcpServers: [] }).then(
+    const loaded = await atBound(options, provider, 'session/load', connection.loadSession({ sessionId: id, cwd, mcpServers: [] }), connection).then(
       () => true,
       (why: unknown) => {
         if (bag(why).code === RequestError.resourceNotFound().code) return false;
@@ -816,7 +845,7 @@ const listedBy = async (
   machine?: SessionMachine,
   cwd?: string,
 ): Promise<Listed[] | undefined> => {
-  const handshake = await connection.initialize();
+  const handshake = await atBound(options, provider, 'initialize', connection.initialize(), connection);
   /*
    * What the server said it can do, kept for the agent's `delete` and
    * `chats.fork` rather than for this read: the handshake is the only place
@@ -829,10 +858,10 @@ const listedBy = async (
   const pagesMost = options.sessionListMaxPages ?? SESSION_LIST_MAX_PAGES;
   let cursor: string | undefined;
   for (let pages = 1; ; pages += 1) {
-    const page = await connection.listSessions({
+    const page = await atBound(options, provider, 'session/list', connection.listSessions({
       ...(cwd === undefined ? {} : { cwd }),
       ...(cursor === undefined ? {} : { cursor }),
-    });
+    }), connection);
     sessions.push(...page.sessions);
     const nextCursor = page.nextCursor ?? undefined;
     if (nextCursor === undefined) break;
@@ -890,6 +919,7 @@ const rowsForFind = (options: AcpOptions, provider: string): Promise<Listed[]> =
 const rowsInFolder = (options: AcpOptions, provider: string, folder: string): Promise<Listed[]> => {
   const held = foundIn.get(options) ?? new Map<string, Finds>();
   foundIn.set(options, held);
+  const drop = (one: Finds): void => { if (held.get(folder) === one) held.delete(folder); };
   return sharedRead(options, held.get(folder), (one) => { held.set(folder, one); }, async () => {
     const listing = listingFor(options);
     try {
@@ -903,7 +933,7 @@ const rowsInFolder = (options: AcpOptions, provider: string, folder: string): Pr
     finally {
       idleClose(options, listing);
     }
-  });
+  }, drop);
 };
 
 /**

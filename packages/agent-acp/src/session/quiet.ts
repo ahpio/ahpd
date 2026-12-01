@@ -31,7 +31,7 @@ export class StopGraceEnded extends Error {}
 export type Look = { again: number } | { fail: string | Error };
 
 /** How a bound reads in a sentence. */
-const seconds = (ms: number): string => (ms < 1_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`);
+export const seconds = (ms: number): string => (ms < 1_000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`);
 
 /**
  * `call`, failed with the reason `look` gives when it says to fail.
@@ -91,3 +91,18 @@ export const silence = (connection: Pick<AcpConnection, 'heardAt'>, since: numbe
     return { again: ms - quiet };
   };
 };
+
+/**
+ * One call to a server, failed by name when the server says nothing for longer
+ * than `ms`, which is no bound at zero.
+ *
+ * `what` is what the failure names, the provider's own prefix included, and
+ * `held` says when the wait is not the server's silence, as `silence` reads it.
+ */
+export const quietly = <T>(
+  connection: Pick<AcpConnection, 'heardAt'>,
+  ms: number,
+  what: string,
+  call: Promise<T>,
+  held: () => boolean = () => false,
+): Promise<T> => watched(call, silence(connection, performance.now(), () => ({ ms, what }), held));

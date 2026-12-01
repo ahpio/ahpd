@@ -7,7 +7,7 @@ import { connectAcp } from '../connection.js';
 import { callPartOf, HOST_TOOLS, ready } from '../mapping.js';
 import type { AcpConnection, AcpOptions } from '../types.js';
 import { messageOf } from './common.js';
-import { OPENING_QUIET_MS, silence, watched } from './quiet.js';
+import { OPENING_QUIET_MS, quietly as bounded } from './quiet.js';
 import type { SessionContext } from './context.js';
 import type { LogLevel } from '@ahpd/sdk';
 
@@ -54,7 +54,7 @@ const LIVE_KEYS = [
   'authenticate', 'authenticateInMachine', 'hostTools', 'honoursTrust', 'toolsChanged', 'machine', 'variant',
   'cutTurns', 'stderrTail', 'portFailures', 'modesFrom', 'unreportedClientCalls', 'findFreshMs',
   'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs',
-  'openingQuietMs', 'promptQuietMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs',
+  'openingQuietMs', 'promptQuietMs', 'turnLimitMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs',
   'toolRequestBoundMs', 'toolRequestBounds',
 ] as const;
 
@@ -466,12 +466,13 @@ export function createOpening(ctx: SessionContext): Opening {
    * A person the server waits on, a permission or a question, holds the wait:
    * nobody but that person can end it.
    */
-  const quietly = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => watched(call, silence(
+  const quietly = <T>(what: string, call: Promise<T>, connection: AcpConnection): Promise<T> => bounded(
     connection,
-    performance.now(),
-    () => ({ ms: options.openingQuietMs ?? OPENING_QUIET_MS, what: `${provider}: ${what}` }),
-    () => ctx.permissions.size > 0 || ctx.elicitations.size > 0,
-  ));
+    options.openingQuietMs ?? OPENING_QUIET_MS,
+    `${provider}: ${what}`,
+    call,
+    () => ctx.permissions.size > 0 || ctx.elicitations.size > 0 || ctx.answering > 0,
+  );
 
   /**
    * The host's own tools, as the one HTTP server this session hands its agent.
@@ -570,10 +571,10 @@ export function createOpening(ctx: SessionContext): Opening {
       const offered = authMethods.join(', ');
       throw new Error(`${provider} offers ${offered === '' ? 'no sign-in method' : offered}, not ${asked.methodId}`);
     }
-    await connection.authenticate({
+    await quietly('authenticate', connection.authenticate({
       methodId: asked.methodId,
       ...(asked._meta === undefined ? {} : { _meta: asked._meta }),
-    }).catch((why: unknown) => {
+    }), connection).catch((why: unknown) => {
       // A server that answers the sign-in and refuses it has said why, and that
       // is the turn's failure. The protocol's `auth_required` would send the
       // person back to the option they have already set.

@@ -5,7 +5,7 @@ import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection, AcpTurn } from '../types.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
-import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
+import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, seconds, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
 import type { Bound, Look } from './quiet.js';
 
 /**
@@ -62,20 +62,37 @@ export function createTurn(ctx: SessionContext): Turn {
   };
 
   /**
-   * The silence bound on a prompt sent at `sentAt`.
+   * The silence bound on a prompt sent at `sentAt`, and the turn's own limit.
    *
    * Until the server says anything, a prompt has the opening's bound: no
    * output by then is a turn that never started. After it, the prompt's
    * longer bound. While one of its tool calls is open, the tool's bound, and
-   * the call is what the reason names. A person the server waits on holds it.
+   * the call is what the reason names. A person the server waits on, or a
+   * request this host is answering for it, holds the silence.
+   *
+   * The limit is the whole turn's, counted from the prompt rather than from
+   * the last word: a server that keeps writing and never ends is stopped by
+   * it all the same.
    */
-  const promptLook = (connection: AcpConnection, sentAt: number) => silence(connection, sentAt, () => {
-    const tool = toolBound();
-    if (tool !== undefined) return tool;
-    return connection.heardAt() > sentAt
-      ? { ms: ctx.options.promptQuietMs ?? PROMPT_QUIET_MS, what: `${ctx.provider}: the prompt` }
-      : { ms: ctx.options.openingQuietMs ?? OPENING_QUIET_MS, what: `${ctx.provider}: the prompt` };
-  }, () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+  const promptLook = (connection: AcpConnection, sentAt: number) => {
+    const quiet = silence(connection, sentAt, () => {
+      const tool = toolBound();
+      if (tool !== undefined) return tool;
+      return connection.heardAt() > sentAt
+        ? { ms: ctx.options.promptQuietMs ?? PROMPT_QUIET_MS, what: `${ctx.provider}: the prompt` }
+        : { ms: ctx.options.openingQuietMs ?? OPENING_QUIET_MS, what: `${ctx.provider}: the prompt` };
+    }, () => ctx.answering > 0 || ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+    return (): Look => {
+      const limit = ctx.options.turnLimitMs ?? 0;
+      if (limit > 0) {
+        const ran = performance.now() - sentAt;
+        if (ran >= limit) return { fail: `${ctx.provider}: the turn ran for ${seconds(ran)}, past its limit of ${seconds(limit)}` };
+        const said = quiet();
+        return 'fail' in said ? said : { again: Math.min(said.again, limit - ran) };
+      }
+      return quiet();
+    };
+  };
 
   /**
    * A prompt's look, with the stop's grace on top.
@@ -212,7 +229,7 @@ export function createTurn(ctx: SessionContext): Turn {
    * once the server has said nothing for `ownTurnQuietMs`, or for
    * `toolQuietMs` while one of its tool calls is open, when a person stops it,
    * when a prompt starts, or when its server dies. A person the server waits
-   * on holds it.
+   * on, or a request this host is answering for it, holds it.
    */
   const openOwnTurn: Turn['openOwnTurn'] = () => {
     const turnId = `turn-${randomUUID()}`;
@@ -228,7 +245,7 @@ export function createTurn(ctx: SessionContext): Turn {
     const held = own;
     const connection = ctx.live;
     if (connection !== undefined) {
-      const look = silence(connection, performance.now(), () => toolBound() ?? { ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }, () => ctx.permissions.size > 0 || ctx.elicitations.size > 0);
+      const look = silence(connection, performance.now(), () => toolBound() ?? { ms: ctx.options.ownTurnQuietMs ?? OWN_TURN_QUIET_MS, what: `${ctx.provider}: the agent's own turn` }, () => ctx.answering > 0 || ctx.permissions.size > 0 || ctx.elicitations.size > 0);
       const check = (): void => {
         if (own !== held) return;
         const said = look();
