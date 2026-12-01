@@ -1,6 +1,6 @@
 ---
 title: Behind subtracts the unsent part
-status: todo
+status: implemented
 depends: []
 layer: "sdk"
 refs:
@@ -31,3 +31,7 @@ refs:
 - `node tools/test-run.mjs <the suite>` passes.
 
 ## Resume
+
+- Built on 2026-11-30: `behind` subtracts the unsent part of the oldest frame.
+- `rpc.test.ts` passes through the test queue, 31 cases, including the new case of a client stalled one byte into a large frame.
+- `listen.test.ts` passes through the test queue, 23 cases, the large-snapshot cases included.
