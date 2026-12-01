@@ -45,7 +45,7 @@ describe('mcpServerCustomization', () => {
     }).state).toEqual({ kind: 'error', error: { errorType: 'mcpServerFailed', message: 'The server did not start.' } });
   });
 
-  it('puts the extra fields before the state, so the server\'s name and uri stay where agent-claude put them', () => {
+  it('puts the extra fields first, so the host\'s identity comes last', () => {
     const built = mcpServerCustomization('claude-internal:/mcp/user', 'gh', { kind: 'ready' }, {
       enablement: [{ kind: 'session', enabled: true }],
     });
@@ -57,7 +57,24 @@ describe('mcpServerCustomization', () => {
       enablement: [{ kind: 'session', enabled: true }],
       state: { kind: 'ready' },
     });
-    expect(Object.keys(built)).toEqual(['type', 'id', 'name', 'uri', 'enablement', 'state']);
+    expect(Object.keys(built)).toEqual(['enablement', 'type', 'id', 'name', 'uri', 'state']);
+  });
+
+  it('keeps the host\'s identity when extra names one', () => {
+    const built = mcpServerCustomization('claude-internal:/mcp/user', 'gh', { kind: 'ready' }, {
+      type: 'other',
+      id: 'somebody-elses',
+      name: 'theirs',
+      uri: 'file:///theirs',
+      state: { kind: 'error' },
+    });
+    expect(built).toEqual({
+      type: 'mcpServer',
+      id: 'claude-internal:/mcp/user#mcp=gh',
+      name: 'gh',
+      uri: 'claude-internal:/mcp/user',
+      state: { kind: 'ready' },
+    });
   });
 });
 
