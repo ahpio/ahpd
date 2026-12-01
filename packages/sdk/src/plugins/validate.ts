@@ -18,7 +18,7 @@
  */
 
 import type { StartSession } from '../types/automations.js';
-import type { ChatRequest, PluginContracts, PortKey } from '../types/plugin.js';
+import type { ChatRequest, PluginContracts, PortKey, SessionRequest } from '../types/plugin.js';
 import type { Owner } from '../types/usage.js';
 import type { ChannelOperation } from '../types/kinds.js';
 import { SUBJECTS, grantProblem, isGrant, isOperationWord } from '../access/users.js';
@@ -583,19 +583,20 @@ const OWNER = /^(?:user|team|project|root|plugin):.+$/;
 /*
  * The fields a `SessionRequest` has, as `types/plugin.ts` declares it.
  *
- * Written out because a request is a plain object at this boundary, where a
- * key the interface does not name is a plugin's mistake rather than something
- * to drop. This list is what the check reads the request against.
+ * A request is a plain object at this boundary, where a key the interface does
+ * not name is a plugin's mistake rather than something to drop. Keyed by the
+ * interface, so a field added to it or removed from it fails the typecheck
+ * until this list says the same.
  */
-const SESSION_REQUEST_FIELDS: readonly string[] = [
-  'owner', 'provider', 'workingDirectory', 'trusted', 'userSettings',
-  'config', 'model', 'title', 'instructions', 'tools', 'prompt',
-];
+const SESSION_REQUEST_FIELDS = Object.keys({
+  owner: true, provider: true, workingDirectory: true, trusted: true, userSettings: true,
+  config: true, model: true, title: true, instructions: true, tools: true, prompt: true,
+} satisfies Record<keyof SessionRequest, true>);
 
-/** The fields a `ChatRequest` has, as `types/plugin.ts` declares it. */
-const CHAT_REQUEST_FIELDS: readonly string[] = [
-  'provider', 'model', 'config', 'title', 'prompt', 'origin', 'interactivity', 'tools',
-];
+/** The fields a `ChatRequest` has, keyed by the interface as the session list is. */
+const CHAT_REQUEST_FIELDS = Object.keys({
+  provider: true, model: true, config: true, title: true, prompt: true, origin: true, interactivity: true, tools: true,
+} satisfies Record<keyof ChatRequest, true>);
 
 /** The first key the object has that the request's fields do not, or nothing. */
 const foreignKey = (object: Record<string, unknown>, fields: readonly string[]): string | undefined =>
