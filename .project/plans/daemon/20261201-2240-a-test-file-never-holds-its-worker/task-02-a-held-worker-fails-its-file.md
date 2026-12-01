@@ -1,6 +1,6 @@
 ---
 title: A held worker fails its file
-status: todo
+status: implemented
 depends: [task-01-the-install-cases-run-pwsh-async.md]
 layer: "tools"
 refs:
@@ -35,4 +35,12 @@ A setup file measures the longest time that each test file held its worker. A fi
 - Run `pnpm typecheck` under the lock. It passes.
 
 ## Resume
+
+`tools/test-held.ts` exports `longestGap` and registers the 250 ms measure. `vitest.config.ts` names it in `setupFiles`.
+The measure keeps the real `setInterval` and `process.hrtime.bigint` from module load: Vitest's fake timers replace both on the global object and on the timers module.
+`tools/test-held.test.ts` has five cases for `longestGap`, and all pass.
+`packages/sdk/test/host-files.test.ts`, `packages/agent-cofold/test/agent-cofold-plugin.test.ts` and `packages/server/test/keepawake.test.ts` pass with the setup file; the last one runs every case under `vi.useFakeTimers()`.
+A temporary file that held its worker for 31 s failed with `test-held: tools/tmp-held-manual.test.ts held its worker for 31.0 s, over the 30 s limit`.
+`pnpm typecheck` passes.
+The plan did not know that Vitest's fake timers replace the timers module's exports as well as the global ones. The measure takes its functions before that.
 

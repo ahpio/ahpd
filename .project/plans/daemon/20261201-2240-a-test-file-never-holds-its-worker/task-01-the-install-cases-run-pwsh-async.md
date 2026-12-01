@@ -1,6 +1,6 @@
 ---
 title: The install cases run pwsh async
-status: todo
+status: implemented
 depends: []
 layer: "scripts/install tests"
 refs:
@@ -28,4 +28,9 @@ Each case of `install-ps1.test.ts` runs `pwsh` as an async child and awaits it, 
 - Run `pnpm typecheck` under the lock. It passes.
 
 ## Resume
+
+The file runs `pwsh` through one async helper, `pwsh`, and every case, both lifecycle hooks and `userPath` await it. `pwshFolder` stays synchronous, as the plan says.
+The suite passes with all 24 cases skipped on this machine, which has no `pwsh`.
+`pnpm typecheck` passes.
+Nothing was found that the plan did not know.
 
