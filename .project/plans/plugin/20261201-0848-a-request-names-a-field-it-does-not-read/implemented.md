@@ -26,7 +26,7 @@ A plugin that passes `startSession` or `startChat` a field the request does not 
 
 ## Departures from the plan
 
-- none.
+- The two field lists are keyed by `Record<keyof SessionRequest, true>` and `Record<keyof ChatRequest, true>`. A field added to a request type, or removed from it, fails the typecheck until the list matches. The plan wrote them as plain lists.
 
 ## Left for later
 
