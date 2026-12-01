@@ -1,6 +1,6 @@
 ---
 title: The first signal escalates after 10 s
-status: todo
+status: implemented
 depends: []
 layer: "tools"
 refs:
@@ -28,3 +28,6 @@ After the first `SIGINT` or `SIGTERM`, the launcher waits 10 s, then kills vites
 - `node tools/test-run.mjs <the suite>` passes.
 
 ## Resume
+
+- Built on 2026-11-30: the first signal arms an unref'd 10 s timer that calls `pass` again. The launcher suite has a case whose vitest and worker ignore `SIGTERM`.
+- `tools/test-run.test.ts` passes, 9 cases; `pnpm typecheck` passes.
