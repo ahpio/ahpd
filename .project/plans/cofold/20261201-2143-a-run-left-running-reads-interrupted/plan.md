@@ -57,8 +57,8 @@ The facts were checked at `da2af9b01`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-running-run-reads-interrupted](task-01-a-running-run-reads-interrupted.md) | todo | - |
-| [02 - the-case-waits-for-the-pause](task-02-the-case-waits-for-the-pause.md) | todo | - |
+| [01 - a-running-run-reads-interrupted](task-01-a-running-run-reads-interrupted.md) | implemented | - |
+| [02 - the-case-waits-for-the-pause](task-02-the-case-waits-for-the-pause.md) | implemented | - |
 
 ## Risks and tradeoffs
 
@@ -67,10 +67,10 @@ The facts were checked at `da2af9b01`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-running-run-reads-interrupted.md](task-01-a-running-run-reads-interrupted.md).
+- **Done so far:** tasks 01 and 02 are implemented. A run left `running` reads back as an error with `executionInterrupted` and no `resumable`, and `pausedRun` waits by the clock and throws when the run does not pause.
+- **Next action:** nothing in this plan. `implemented.md` records what was built.
 - **Open questions:** none.
-- **Watch out for:** `INTERRUPTED` says `resumable: true`. The error for a `running` run must not say it.
+- **Watch out for:** `INTERRUPTED` says `resumable: true`, and the part for a `running` run must not. `pausedRun` is called with the plugin's store root; the earlier call passed `join(root, 'cofold')`, a folder the store never writes to.
 
 ## Final verification checklist
 
