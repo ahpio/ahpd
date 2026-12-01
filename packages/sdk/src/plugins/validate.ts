@@ -580,6 +580,27 @@ export const checkMethod = (name: unknown, value: unknown, by: string): string =
  */
 const OWNER = /^(?:user|team|project|root|plugin):.+$/;
 
+/*
+ * The fields a `SessionRequest` has, as `types/plugin.ts` declares it.
+ *
+ * Written out because a request is a plain object at this boundary, where a
+ * key the interface does not name is a plugin's mistake rather than something
+ * to drop. This list is what the check reads the request against.
+ */
+const SESSION_REQUEST_FIELDS: readonly string[] = [
+  'owner', 'provider', 'workingDirectory', 'trusted', 'userSettings',
+  'config', 'model', 'title', 'instructions', 'tools', 'prompt',
+];
+
+/** The fields a `ChatRequest` has, as `types/plugin.ts` declares it. */
+const CHAT_REQUEST_FIELDS: readonly string[] = [
+  'provider', 'model', 'config', 'title', 'prompt', 'origin', 'interactivity', 'tools',
+];
+
+/** The first key the object has that the request's fields do not, or nothing. */
+const foreignKey = (object: Record<string, unknown>, fields: readonly string[]): string | undefined =>
+  Object.keys(object).find((key) => !fields.includes(key));
+
 /**
  * Check one `startSession` request, and answer it in the host's own shape.
  *
@@ -588,6 +609,8 @@ const OWNER = /^(?:user|team|project|root|plugin):.+$/;
  * `createHost` as an object nothing has looked at, and the refusal has to name
  * the plugin and the member the way every other one here does. What comes back
  * is a `StartSession`, so nothing downstream has to know there are two shapes.
+ * A key the request does not have is refused rather than dropped, named with
+ * the fields a session request has.
  *
  * A request may carry no `prompt`, which asks for a session that opens with
  * nobody speaking: a bot with no instructions is talked to rather than told
@@ -597,6 +620,10 @@ const OWNER = /^(?:user|team|project|root|plugin):.+$/;
  */
 export const checkSessionRequest = (value: unknown, by: string): StartSession => {
   const object = asObject(value, by, 'startSession', 'a session request');
+  const foreign = foreignKey(object, SESSION_REQUEST_FIELDS);
+  if (foreign !== undefined) {
+    throw new Error(miss(by, 'startSession', foreign, `a field of a session request: ${SESSION_REQUEST_FIELDS.join(', ')}`));
+  }
   const said = object.prompt;
   if (said !== undefined && (typeof said !== 'string' || said.trim() === '')) {
     throw new Error(miss(by, 'startSession', 'prompt', 'the first message, as a line of text, or nothing for a session that opens silent'));
@@ -681,7 +708,8 @@ export const checkSessionRequest = (value: unknown, by: string): StartSession =>
  * `checkSessionRequest` is: this is the boundary a plugin's value crosses, and
  * the refusal has to name the plugin and the member the way every other one
  * here does. The session is checked at the call site, which is where it is
- * read; what this checks is the request.
+ * read; what this checks is the request. A key the request does not have is
+ * refused rather than dropped, named with the fields a chat request has.
  *
  * A request may carry no `prompt`, which asks for a chat that opens with
  * nobody speaking. Present and blank is a mistake rather than a quiet chat,
@@ -689,6 +717,10 @@ export const checkSessionRequest = (value: unknown, by: string): StartSession =>
  */
 export const checkChatRequest = (value: unknown, by: string): ChatRequest => {
   const object = asObject(value, by, 'startChat', 'a chat request');
+  const foreign = foreignKey(object, CHAT_REQUEST_FIELDS);
+  if (foreign !== undefined) {
+    throw new Error(miss(by, 'startChat', foreign, `a field of a chat request: ${CHAT_REQUEST_FIELDS.join(', ')}`));
+  }
   const said = object.prompt;
   if (said !== undefined && (typeof said !== 'string' || said.trim() === '')) {
     throw new Error(miss(by, 'startChat', 'prompt', 'the first message, as a line of text, or nothing for a chat that opens silent'));
