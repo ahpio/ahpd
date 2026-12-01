@@ -67,7 +67,7 @@ The facts were checked at `da2af9b01`.
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02 are implemented. A run left `running` reads back as an error with `executionInterrupted` and no `resumable`, and `pausedRun` waits by the clock and throws when the run does not pause.
+- **Done so far:** tasks 01 and 02 are implemented. A run left `running` reads back as an error with `executionInterrupted` and no `resumable`. `pausedRun` waits by the clock and throws when the run does not pause.
 - **Next action:** nothing in this plan. `implemented.md` records what was built.
 - **Open questions:** none.
 - **Watch out for:** `INTERRUPTED` says `resumable: true`, and the part for a `running` run must not. `pausedRun` is called with the plugin's store root; the earlier call passed `join(root, 'cofold')`, a folder the store never writes to.
