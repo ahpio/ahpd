@@ -288,7 +288,7 @@ export function chatAction(
   const {
     admitted, beginOrRun, beginTurn, beside, byChat, charge, charged, getProviderForChat, chatConfig,
     contributedDefaults, decided,
-    described, dispatch, fire, kept, known, leadOf, lifeOf, lives, log, messageAttachments,
+    described, dispatch, fire, forgetWorkingDirectories, kept, known, leadOf, lifeOf, lives, log, messageAttachments,
     messageFrom, modelIn, names, ownerFor, owners, restoreSession, pluginsMoved, principalFor, propertyOf, putIn, renameChat,
     renameSession, restart, relaunchChat, restarting, rootConfig, served, sessionFor, sessionMachines, sessions, spawn, starting,
     statusOf, subagents, markSummaryDirty, value, unavailableProvider, wake, hold,
@@ -2591,6 +2591,9 @@ export function chatAction(
      */
     case 'chat/truncated': {
       const turnId = typeof action.turnId === 'string' ? action.turnId : undefined;
+      // A truncation may have taken the folder list from the agent's history,
+      // so the next turn says it again.
+      forgetWorkingDirectories(session.chatUri);
       // The backend's turns with this host's local turns in their places, as
       // the reference reads a chat's turns, a local one among them.
       const all = ctx.liveTurnsOf(session.uri, session.chatUri, session.allTurns() as Bag[]);
