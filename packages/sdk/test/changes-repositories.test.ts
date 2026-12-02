@@ -11,7 +11,7 @@
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { clearFolder } from '../../../tools/holders.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -39,7 +39,7 @@ afterEach(async () => {
   // Windows refuses to remove a folder that is watched (EBUSY).
   for (const host of hosts) await host.close();
   hosts = [];
-  for (const dir of made) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const dir of made) clearFolder(dir);
   made = [];
 });
 
@@ -164,7 +164,13 @@ it('names a repository it could not read, and shows the other\'s rows', async ()
   });
 });
 
-it('reads at most 16 repositories', async () => {
+/*
+ * Seventeen repositories, each made and read through git: more than 20 s on a
+ * busy Windows runner, where every git call is a process of its own.
+ */
+const MANY_REPOSITORIES_MS = process.platform === 'win32' ? 60_000 : 20_000;
+
+it('reads at most 16 repositories', { timeout: MANY_REPOSITORIES_MS }, async () => {
   const folders = Array.from({ length: 17 }, (_, at) => repository(`many-${at}`, 'main'));
   const dirty = folders.map((dir, at) => {
     const path = join(dir, `dirty-${at}.txt`);
