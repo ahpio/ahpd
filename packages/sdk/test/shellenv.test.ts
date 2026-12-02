@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { isShellName, shellEnvOf, type ShellEnv } from '../src/machines/shellenv.js';
 import { shellTerminals } from '../src/machines/terminals.js';
+import { childEnvironment } from '../src/machines/childenv.js';
 
 /*
  * The environment an operator gives the shells a host starts.
@@ -82,6 +83,13 @@ describe('a terminal the operator gave an environment', () => {
   });
 });
 
+/*
+ * The base a host hands a terminal: the allowlist over this process's own
+ * environment. `PATH` alone is not enough on Windows, where node does not
+ * start without `SystemRoot`, which the allowlist keeps.
+ */
+const base = (): Record<string, string> => childEnvironment(process.env).env;
+
 describe('the base a terminal starts from', () => {
   it('holds back a variable the daemon has that the allowlist does not name', async () => {
     process.env.AHP_TEST_ENV = 'from-the-daemon';
@@ -92,13 +100,13 @@ describe('the base a terminal starts from', () => {
   });
 
   it('starts from the base it is handed, with the operator\'s map over it', async () => {
-    expect(await printed({ childEnv: { ...(process.env.PATH === undefined ? {} : { PATH: process.env.PATH }), AHP_TEST_ENV: 'from-the-base' } }))
+    expect(await printed({ childEnv: { ...base(), AHP_TEST_ENV: 'from-the-base' } }))
       .toBe('"from-the-base"');
   });
 
   it('removes a base name the map sets to null', async () => {
     expect(await printed({
-      childEnv: { ...(process.env.PATH === undefined ? {} : { PATH: process.env.PATH }), AHP_TEST_ENV: 'from-the-base' },
+      childEnv: { ...base(), AHP_TEST_ENV: 'from-the-base' },
       shellEnv: { AHP_TEST_ENV: null },
     })).toBe('null');
   });
