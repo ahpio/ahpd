@@ -147,7 +147,7 @@ export interface Spawn {
     additional?: string[],
     sender?: Connection,
     askedInstructions?: string[],
-    own?: { agent: Agent; config: Record<string, unknown> },
+    own?: { agent: Agent; config: Record<string, unknown>; workingDirectory?: string; additional?: string[] },
   ): Promise<Session>;
   /**
    * Set every plugin plan's `changed` on the entry it closes over.
@@ -1241,7 +1241,7 @@ export function createSpawn(ctx: HostContext): Spawn {
     additional?: string[],
     sender?: Connection,
     askedInstructions?: string[],
-    own?: { agent: Agent; config: Record<string, unknown> },
+    own?: { agent: Agent; config: Record<string, unknown>; workingDirectory?: string; additional?: string[] },
   ): Promise<Session> => {
     /*
      * The backend that actually runs this session.
@@ -2237,8 +2237,11 @@ export function createSpawn(ctx: HostContext): Spawn {
       defaultChat: chatUri,
       config: own?.config ?? config,
       backends: new Map<string, { agent: Agent; config: Record<string, unknown> }>(),
-      workingDirectory,
-      additional,
+      // The session's folders, where the chat this start opens works in a
+      // subset of them: `own` is the session, and what the backend is told is
+      // the chat's.
+      workingDirectory: own?.workingDirectory ?? workingDirectory,
+      additional: own?.additional ?? additional,
       // The catalogue's values for a session being resumed or woken; now, for
       // one being started, as VS Code's host dates a session it makes. A
       // second chat in a session that already exists takes the session's own,
