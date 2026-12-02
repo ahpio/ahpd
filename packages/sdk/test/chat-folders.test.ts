@@ -11,7 +11,7 @@ import {
 } from './support/host.js';
 import type { HostOptions } from '../src/types/host.js';
 import { WORK } from './support/work.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('./support/claude-sdk.js')).fake);
 
@@ -197,7 +197,7 @@ const ready = async (
 /** A repository with one commit, under a folder of its own. */
 const repository = (): string => {
   const root = mkdtempSync(join(tmpdir(), 'ahpd-chat-folders-repo-'));
-  onTestFinished(async () => { clearFolder(root); });
+  onTestFinished(async () => { await clearFolderSoon(root); });
   const dir = join(root, 'project');
   mkdirSync(dir);
   const run = (...args: string[]) => gitSync(['-C', dir, ...args]);
@@ -395,7 +395,7 @@ describe('a chat\'s own folders', () => {
 
   it('keeps a chat\'s folders across a restart on the same store', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ahpd-chat-folders-'));
-    onTestFinished(async () => { clearFolder(dir); });
+    onTestFinished(async () => { await clearFolderSoon(dir); });
     const first = await wide({ sessions: fileSessions({ dir }) });
     const chat = 'ahp-chat:/narrow';
     await chatNamed(first.client, first.uri, chat, [ONE, THREE]);

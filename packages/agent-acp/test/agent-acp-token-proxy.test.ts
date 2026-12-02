@@ -12,7 +12,7 @@ import { toolServers } from '../../sdk/src/tools/server.js';
 import type { ToolsServers } from '../../sdk/src/tools/server.js';
 import { acpAgent } from '../src/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A token a client renews reaching an HTTP MCP server an ACP agent was handed
@@ -68,7 +68,7 @@ afterEach(async () => {
   for (const session of started.splice(0)) session.close();
   upstream.closeAllConnections();
   await new Promise<void>((resolve) => { upstream.close(() => { resolve(); }); });
-  for (const path of made.splice(0)) clearFolder(path);
+  for (const path of made.splice(0)) await clearFolderSoon(path);
 });
 
 const until = async (check: () => boolean, ms = WAIT_MS): Promise<void> => {

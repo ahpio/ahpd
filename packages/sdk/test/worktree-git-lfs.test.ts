@@ -12,7 +12,7 @@ import type { Agent } from '../src/types/agent.js';
 import type { Bag } from '../src/types/common.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A repository whose Git LFS filter is missing starts its worktree session
@@ -52,7 +52,7 @@ const createHost = (options: HostOptions): ReturnType<typeof openHost> => {
 
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
-  for (const dir of made) clearFolder(dir);
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 

@@ -7,7 +7,7 @@ import type { Bag, Session, Start } from '@ahpd/sdk';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { acpAgent } from '../src/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * An ACP agent in a folder nobody vouched for.
@@ -30,7 +30,7 @@ afterEach(async () => {
   // until the server in it is gone, and the release happens on the event loop
   // a sync retry blocks.
   for (const session of started.splice(0)) await session.close();
-  for (const path of made.splice(0)) clearFolder(path);
+  for (const path of made.splice(0)) await clearFolderSoon(path);
 });
 
 /** The subprocess's work finishing, up to a point. */

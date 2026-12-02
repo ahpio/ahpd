@@ -11,7 +11,7 @@ import type { AcpOptions } from '../src/types.js';
 import { anyone, signIn } from './people.js';
 import type { Peer } from '../../sdk/src/types/rpc.js';
 import { checker } from '../../../tools/wire.mjs';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A request ahpd owes the server, bounded.
@@ -86,7 +86,7 @@ afterEach(async () => {
   }
   for (const path of made.splice(0)) {
     await listed(join(path, 'requests.jsonl'));
-    clearFolder(path);
+    await clearFolderSoon(path);
   }
 });
 

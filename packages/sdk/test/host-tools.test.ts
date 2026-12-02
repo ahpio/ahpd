@@ -32,7 +32,7 @@ import {
 } from './support/host.js';
 import { WORK, WORK_URI } from './support/work.js';
 import { gitSync } from '../../../tools/git.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('./support/claude-sdk.js')).fake);
 
@@ -175,7 +175,7 @@ describe('tools the host contributes', () => {
     const dirs: string[] = [];
     // Awaited, with retries: on Windows a process the case started can hold the folder a moment longer.
     afterEach(async () => {
-      for (const dir of dirs.splice(0)) clearFolder(dir);
+      for (const dir of dirs.splice(0)) await clearFolderSoon(dir);
     });
     /** A folder that is not a git repository, made fresh for one case. */
     const plainFolder = (): string => {
@@ -1528,7 +1528,7 @@ describe('the MCP servers a session is offered', () => {
   const dirs: string[] = [];
   // Awaited, with retries: on Windows a process the case started can hold the folder a moment longer.
   afterEach(async () => {
-    for (const dir of dirs.splice(0)) clearFolder(dir);
+    for (const dir of dirs.splice(0)) await clearFolderSoon(dir);
   });
 
   /** Settle until something is true, giving it real time to happen, and fail when it never is. */
@@ -3299,7 +3299,7 @@ describe('a customization switched for every session or a folder', () => {
   const dirs: string[] = [];
   // Awaited, with retries: on Windows a process the case started can hold the folder a moment longer.
   afterEach(async () => {
-    for (const dir of dirs.splice(0)) clearFolder(dir);
+    for (const dir of dirs.splice(0)) await clearFolderSoon(dir);
   });
 
   /** Settle until something is true, giving it real time to happen, and fail when it never is. */
@@ -3767,7 +3767,7 @@ describe('a customization switched for one session', () => {
   const dirs: string[] = [];
   // Awaited, with retries: on Windows a process the case started can hold the folder a moment longer.
   afterEach(async () => {
-    for (const dir of dirs.splice(0)) clearFolder(dir);
+    for (const dir of dirs.splice(0)) await clearFolderSoon(dir);
   });
 
   /**

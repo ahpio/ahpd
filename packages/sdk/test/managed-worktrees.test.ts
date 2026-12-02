@@ -10,7 +10,7 @@ import { memorySessions } from '../src/sessions/sessions.js';
 import { uriOf } from '../src/resources/fileuri.js';
 import { gitSync } from '../../../tools/git.ts';
 import type { Peer } from '../src/types/rpc.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * `vscode/listManagedWorktrees` and `vscode/cleanupManagedWorktree`: the
@@ -23,7 +23,7 @@ const hosts: ReturnType<typeof createHost>[] = [];
 
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
-  for (const dir of made.splice(0)) clearFolder(dir);
+  for (const dir of made.splice(0)) await clearFolderSoon(dir);
 });
 
 const peer = (): Peer => ({ send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {} });

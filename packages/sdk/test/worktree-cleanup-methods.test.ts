@@ -11,7 +11,7 @@ import { localPath, uriOf } from '../src/resources/fileuri.js';
 import { gitSync } from '../../../tools/git.ts';
 import type { Peer } from '../src/types/rpc.js';
 import type { Worktrees } from '../src/types/worktrees.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * `vscode/sessionWorktreeCleanup` and `vscode/prepareSessionWorktreeCleanup`:
@@ -25,7 +25,7 @@ const hosts: ReturnType<typeof createHost>[] = [];
 
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
-  for (const dir of made.splice(0)) clearFolder(dir);
+  for (const dir of made.splice(0)) await clearFolderSoon(dir);
 });
 
 /** A repository with one commit, two levels down so its `.worktrees` sibling is under the root. */

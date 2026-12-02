@@ -16,7 +16,7 @@ import type { GitDir, Worktrees } from '../src/types/worktrees.js';
 import type { Agent, Start } from '../src/types/agent.js';
 import type { HostOptions } from '../src/types/host.js';
 import { gitSync } from '../../../tools/git.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A working tree of a session's own.
@@ -47,7 +47,7 @@ afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
   // Awaited, with retries: on Windows a git a case started can hold a folder
   // for a moment after the case is over.
-  for (const dir of made) clearFolder(dir);
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 
@@ -70,7 +70,7 @@ function repository(): string {
 }
 
 afterAll(async () => {
-  if (template !== undefined) clearFolder(template);
+  if (template !== undefined) await clearFolderSoon(template);
   template = undefined;
 });
 

@@ -12,7 +12,7 @@ import {
 import { folderKeyOf, uriOf } from '../src/resources/fileuri.js';
 import { WORK, WORK_URI } from './support/work.js';
 import { gitSync } from '../../../tools/git.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /** The folder the hosts here serve, as its URI on this system. */
 const HOME = WORK_URI;
@@ -678,7 +678,7 @@ describe('the pull request a create-pr recorded', () => {
     // Awaited rather than sync: on Windows a folder stays held until what the
     // test opened there is let go, which happens on the event loop a sync
     // retry blocks.
-    for (const dir of here) clearFolder(dir);
+    for (const dir of here) await clearFolderSoon(dir);
     here.length = 0;
   });
 
@@ -926,7 +926,7 @@ describe('what GitHub says of each pull request a session shows', () => {
   const here: string[] = [];
   afterEach(async () => {
     vi.useRealTimers();
-    for (const dir of here) clearFolder(dir);
+    for (const dir of here) await clearFolderSoon(dir);
     here.length = 0;
   });
 

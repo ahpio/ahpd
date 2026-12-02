@@ -17,7 +17,7 @@ import {
   peer, read, resolve, sendAnswered, serving, sessionQueries, settle, running, wrote,
 } from './support/host.js';
 import { WORK } from './support/work.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('./support/claude-sdk.js')).fake);
 
@@ -48,7 +48,7 @@ describe('where the agent works', () => {
     vi.stubEnv('USERPROFILE', home);
     onTestFinished(async () => {
       vi.unstubAllEnvs();
-      clearFolder(home);
+      await clearFolderSoon(home);
     });
     return home;
   };
@@ -169,7 +169,7 @@ describe('where the agent works', () => {
     setTimeout(close, 300);
     onTestFinished(async () => {
       close();
-      clearFolder(folder);
+      await clearFolderSoon(folder);
     });
     await removeScratchFolder(folder);
     expect(existsSync(folder)).toBe(false);
@@ -226,7 +226,7 @@ describe('where the agent works', () => {
     const folder = join(home, '.copilot', 'chats', 'a');
     // With retries, as the folders a teardown removes: the host reads the folder
     // as the session starts, and Windows holds one a process is working in.
-    clearFolder(folder);
+    await clearFolderSoon(folder);
 
     await client.handle({ method: 'createChat', params: { channel: 'ahp-session:/a', chat: 'ahp-chat:/side' } });
     await settle();
@@ -333,7 +333,7 @@ describe('the host\'s filesystem, as far as a client may see it', () => {
       expect(found.encoding).toBe('base64');
       expect(Buffer.from(found.data, 'base64')).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0xff]));
     } finally {
-      clearFolder(root);
+      await clearFolderSoon(root);
     }
   });
 
@@ -394,7 +394,7 @@ describe('the host\'s filesystem, as far as a client may see it', () => {
       })).resolves.toEqual({});
       expect(readFileSync(join(where, 'written.txt'), 'utf8')).toBe('x');
     } finally {
-      clearFolder(where);
+      await clearFolderSoon(where);
     }
   });
 
@@ -492,7 +492,7 @@ describe('completing an at-sign', () => {
       // it back: unencoded, the attachment reads as a file called `ahpd%20files`.
       expect(found.find((i) => i.insertText === '@notes.txt')?.attachment.uri).toBe(uriOf(join(dir, 'notes.txt')));
     } finally {
-      clearFolder(dir);
+      await clearFolderSoon(dir);
     }
   });
 
@@ -933,7 +933,7 @@ describe('more than one directory', () => {
     vi.stubEnv('USERPROFILE', home);
     onTestFinished(async () => {
       vi.unstubAllEnvs();
-      clearFolder(home);
+      await clearFolderSoon(home);
     });
     const scratch = await windowed([], true, { workspacelessFolder: 'scratch' });
     await scratch.client.handle({ method: 'dispatchAction', params: { channel: scratch.uri, clientSeq: 1, action: { type: 'session/workingDirectorySet', directory: uriOf(EXTRA) } } });
@@ -1162,7 +1162,7 @@ describe('the repository a session\'s machine is handed', () => {
     // Awaited rather than sync: on Windows a folder stays held until what the
     // test opened there is let go, which happens on the event loop a sync
     // retry blocks.
-    for (const dir of dirs) clearFolder(dir);
+    for (const dir of dirs) await clearFolderSoon(dir);
     dirs = [];
   });
 
@@ -1267,7 +1267,7 @@ describe('a session entering a folder nobody vouched for', () => {
     // Awaited rather than sync: on Windows a folder stays held until what the
     // test opened there is let go, which happens on the event loop a sync
     // retry blocks.
-    for (const dir of dirs) clearFolder(dir);
+    for (const dir of dirs) await clearFolderSoon(dir);
     dirs = [];
   });
 

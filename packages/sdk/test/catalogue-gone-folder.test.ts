@@ -11,7 +11,7 @@ import { memorySessions } from '../src/sessions/sessions.js';
 import type { Agent, Listed } from '@ahpd/sdk';
 import type { SessionStore } from '../src/types/sessions.js';
 import { WORK } from './support/work.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A session whose folder has gone.
@@ -126,7 +126,7 @@ describe('a folder that has gone', () => {
       expect(opened.snapshot.state.workingDirectories).toEqual([uriOf(folder)]);
     }
     // Awaited, with retries: on Windows the host can hold the folder a moment longer.
-    finally { clearFolder(root); }
+    finally { await clearFolderSoon(root); }
   });
 
   it('keeps a URI that names another machine', async () => {
@@ -171,6 +171,6 @@ describe('a folder that has gone', () => {
         .toEqual([uriOf(folder)]);
     }
     // Awaited, with retries: on Windows the host can hold the folder a moment longer.
-    finally { clearFolder(root); }
+    finally { await clearFolderSoon(root); }
   });
 });

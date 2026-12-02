@@ -20,7 +20,7 @@ import type { Agent, Start } from '../src/types/agent.js';
 import type { HostOptions, HostTool } from '../src/types/host.js';
 import type { LoaderContext } from '../src/types/plugin.js';
 import { WORK } from './support/work.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('./support/claude-sdk.js')).fake);
 
@@ -155,7 +155,7 @@ type Client = ReturnType<ReturnType<typeof createHost>['accept']>;
 /** A temporary folder, removed after the case. */
 const temp = (...segments: string[]): string => {
   const root = mkdtempSync(join(tmpdir(), 'ahpd-folders-'));
-  onTestFinished(async () => { clearFolder(root); });
+  onTestFinished(async () => { await clearFolderSoon(root); });
   return join(root, ...segments);
 };
 

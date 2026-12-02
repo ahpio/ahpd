@@ -26,7 +26,7 @@ import type { OpenPi } from '../src/session.js';
 import type { BackendOptions, PiBackend } from '../src/backend.js';
 import type { PiResources } from '../src/customizations.js';
 import type { PiOptions, PiTurn } from '../src/types.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 // pi's SDK, loaded before any case, so a case that builds pi tools does not
 // wait seconds for the import inside a few milliseconds of settling.
@@ -35,7 +35,7 @@ beforeAll(async () => { await loadPi(); }, 60_000);
 export let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'ahpd-pi-')); });
 // A shell a case opened may still hold the folder, which Windows will not remove until it exits.
-afterEach(async () => { clearFolder(root); forget(); });
+afterEach(async () => { await clearFolderSoon(root); forget(); });
 
 /** The call some parts hold for a tool call id, found on the call, where the protocol puts the id. */
 export const callIn = (parts: Bag[], id: string): Bag | undefined =>

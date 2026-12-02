@@ -9,7 +9,7 @@ import { createHost } from '../src/host.js';
 import { uriOf } from '../src/resources/fileuri.js';
 import { echo } from '../../../examples/echo/agent.js';
 import { gitSync } from '../../../tools/git.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * The URIs a changeset mints, sent back the way a client sends them.
@@ -22,7 +22,7 @@ let made: string[] = [];
 // Awaited, with retries: on Windows a folder stays held until what the test
 // opened there is let go, which happens on the event loop.
 afterEach(async () => {
-  for (const dir of made) clearFolder(dir);
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 

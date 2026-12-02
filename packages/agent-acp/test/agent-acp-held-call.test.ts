@@ -13,7 +13,7 @@ import { toolServers } from '../../sdk/src/tools/server.js';
 import type { ToolsServers } from '../../sdk/src/tools/server.js';
 import { acpAgent } from '../src/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A `tools/call` the upstream refuses with a 401, held on the ACP call its
@@ -109,7 +109,7 @@ afterEach(async () => {
   mounted.closeAllConnections();
   await new Promise<void>((resolve) => { upstream.close(() => { resolve(); }); });
   await new Promise<void>((resolve) => { mounted.close(() => { resolve(); }); });
-  for (const path of made.splice(0)) clearFolder(path);
+  for (const path of made.splice(0)) await clearFolderSoon(path);
 });
 
 const until = async (check: () => boolean, ms = WAIT_MS): Promise<void> => {

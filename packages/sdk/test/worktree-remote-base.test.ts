@@ -11,7 +11,7 @@ import { localPath, uriOf } from '../src/resources/fileuri.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
 import type { Worktrees } from '../src/types/worktrees.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A remote base is fetched before the cut.
@@ -33,7 +33,7 @@ const createHost = (options: HostOptions): ReturnType<typeof openHost> => {
 
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
-  for (const dir of made) clearFolder(dir);
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import { WebSocket } from 'ws';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 export const REPO = join(import.meta.dirname, '../../..');
 export const MAIN = 'packages/server/src/main.ts';
@@ -105,7 +105,7 @@ afterEach(async () => {
    * the removal answers with ENOTEMPTY.
    */
   for (const pid of pids) await gone(pid);
-  clearFolder(home);
+  await clearFolderSoon(home);
 });
 
 /**

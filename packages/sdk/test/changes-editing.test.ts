@@ -11,7 +11,7 @@ import type { Start } from '../src/types/agent.js';
 import type { ChangesetFile } from '../src/types/changes.js';
 import type { Peer } from '../src/types/rpc.js';
 import { gitSync } from '../../../tools/git.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * AHP 1.1.0's `ChangesetFile.status` and `nonce`: a file an agent is editing
@@ -27,7 +27,7 @@ let hosts: ReturnType<typeof makeHost>[] = [];
 afterEach(async () => {
   for (const host of hosts) await host.close();
   hosts = [];
-  for (const dir of made) clearFolder(dir);
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 

@@ -8,7 +8,7 @@ import { echo } from '../../../examples/echo/agent.js';
 import { measureDiskUsage, DiskUsageCancelled } from '../src/repo/diskusage.js';
 import { uriOf } from '../src/resources/fileuri.js';
 import type { Peer } from '../src/types/rpc.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * A worktree's disk usage, as VS Code's host measures one before its window
@@ -20,7 +20,7 @@ const made: string[] = [];
 const hosts: ReturnType<typeof createHost>[] = [];
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.close()));
-  for (const dir of made.splice(0)) clearFolder(dir);
+  for (const dir of made.splice(0)) await clearFolderSoon(dir);
 });
 
 const folder = (): string => {

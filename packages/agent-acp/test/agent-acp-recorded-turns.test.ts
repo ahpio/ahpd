@@ -13,14 +13,14 @@ import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.
 import { replayedTurns } from '../src/transcript.js';
 import { anyone, signIn } from './people.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/recorded-turn-server.mjs', import.meta.url));
 const made: string[] = [];
 const closed: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closed.splice(0).reverse()) await close();
-  for (const path of made.splice(0)) clearFolder(path);
+  for (const path of made.splice(0)) await clearFolderSoon(path);
 });
 const scratch = () => {
   const path = mkdtempSync(join(tmpdir(), 'acp-recorded-'));

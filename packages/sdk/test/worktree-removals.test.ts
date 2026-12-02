@@ -6,7 +6,7 @@ import { gitWorktrees } from '../src/repo/worktrees.js';
 import { gitSync } from '../../../tools/git.ts';
 import { createWorktreeRemovalQueue, memoryWorktreeRemovals } from '../src/host/worktreeremovals.js';
 import type { RemovalOutcome, WorktreeRemoval } from '../src/host/worktreeremovals.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * The worktree removals still to make, as VS Code's queue keeps them: a record
@@ -107,7 +107,7 @@ describe('the worktree removal queue', () => {
 let removed: string[] = [];
 
 afterEach(async () => {
-  for (const dir of removed.splice(0)) clearFolder(dir);
+  for (const dir of removed.splice(0)) await clearFolderSoon(dir);
 });
 
 /** A repository with one commit and a linked worktree on its own branch. */

@@ -12,7 +12,7 @@ import { acpAgent } from '../src/agent.js';
 import { name } from '../src/plugin.js';
 import { presets } from '../src/presets.js';
 import { readParts } from '../../computer/src/parts.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /*
  * What a record says its machine needs.
@@ -50,7 +50,7 @@ const started: Session[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   for (const session of started.splice(0)) await session.close();
-  for (const path of made.splice(0)) clearFolder(path);
+  for (const path of made.splice(0)) await clearFolderSoon(path);
   delete process.env.AHPD_TEST_CODEX_KEY;
 });
 

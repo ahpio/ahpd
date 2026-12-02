@@ -20,7 +20,7 @@ import { shellIntegrationOf } from '../../server/src/shellintegration.js';
 import { fakePty } from './support/pty.js';
 import { callsIn, openedFrom, replayed } from './support/replay.js';
 import { undeclaredIn } from './support/wire.js';
-import { clearFolder } from '../../../tools/holders.ts';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 
 /** The space a command is typed after, which keeps it out of a POSIX shell's history; PowerShell, Windows' shell here, keeps none. */
 const HISTORY_SPACE = process.platform === 'win32' ? '' : ' ';
@@ -1019,7 +1019,7 @@ describe('a shell on this machine', () => {
       // Windows keeps a folder a process is in, so the shell goes before the folder.
       await client.handle({ method: 'disposeTerminal', params: { channel: uri } });
     } finally {
-      clearFolder(dir);
+      await clearFolderSoon(dir);
     }
   });
 
@@ -1046,7 +1046,7 @@ describe('a shell on this machine', () => {
       // Windows keeps a folder a process is in, so the shell goes before the folder.
       await client.handle({ method: 'disposeTerminal', params: { channel: uri } });
     } finally {
-      clearFolder(dir);
+      await clearFolderSoon(dir);
     }
   });
 
