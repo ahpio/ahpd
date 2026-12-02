@@ -439,6 +439,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       byChat.delete(chatUri);
       ctx.chatRelaunches.delete(chatUri);
       madeFrom.delete(chatUri);
+      ctx.withoutSourceContext.delete(chatUri);
       ctx.chatInteractivity.delete(chatUri);
       ctx.chatTools.delete(chatUri);
       ctx.links.forgetChat(chatUri);

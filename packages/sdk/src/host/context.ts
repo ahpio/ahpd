@@ -300,6 +300,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   sessionEvents: SessionEvents;
   /** The chats made out of another, by URI, naming the source chat as this host holds it. */
   madeFrom: Map<string, Bag>;
+  /** The side chats asked to leave the source turn's text out of their first prompt, by URI. */
+  withoutSourceContext: Set<string>;
   /** How a person may use each chat whose maker said, by URI. A chat with no entry is `full`. */
   chatInteractivity: Map<string, 'full' | 'read-only' | 'hidden'>;
   /** The opt-in host tools each chat was asked to be offered beside its session's, by URI. */
@@ -480,6 +482,13 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * read at each agent turned off.
    */
   agentOffSessions: 'sleep' | 'finish';
+  /**
+   * Whether a side chat's first prompt carries the text of the selection it
+   * was made with: `send`, VS Code's, under a "Selected text:" line, or
+   * `omit`. A daemon key that takes hold while the daemon runs, read as each
+   * side chat is made.
+   */
+  sideChatSelection: 'send' | 'omit';
   /**
    * What disposing a session whose agent is not loaded does: `refuse` it, as
    * VS Code's host does, or `dispose` the row with what this host made for it.

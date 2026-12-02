@@ -663,6 +663,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And what an agent turned off does to its sessions, read at the next one.
         const off = theirs['agentOffSessions'];
         if (off === 'sleep' || off === 'finish') ctx.agentOffSessions = off;
+        // And whether a side chat carries its selection, read as the next one is made.
+        const picked = theirs['sideChatSelection'];
+        if (picked === 'send' || picked === 'omit') ctx.sideChatSelection = picked;
         // And what a dispose does with a row whose agent is not loaded, read at the next one.
         const orphan = theirs['orphanSessions'];
         if (orphan === 'refuse' || orphan === 'dispose') ctx.orphanSessions = orphan;
