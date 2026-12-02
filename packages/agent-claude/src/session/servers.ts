@@ -890,13 +890,17 @@ export function createServers(ctx: SessionContext): Servers {
      * published, drawn `authRequired` with reason `expired` until a token
      * arrives. Only a server of that resource that a token signed in, or one
      * already waiting for it again, takes the expiry.
+     *
+     * A session with no CLI yet keeps the header off the set its first CLI
+     * starts with: there is nothing to re-declare to, and the server is drawn
+     * from what that first CLI reports.
      */
     expired: async (resource, server) => {
       const named = serverNamed(server);
       const to = ctx.query;
       const published = named === undefined ? undefined : signedIn.get(named) ?? wanted.get(named);
       const config = named === undefined ? undefined : ctx.mcpServers[named];
-      if (named === undefined || published?.resource !== resource || config === undefined || to === undefined) return false;
+      if (named === undefined || published?.resource !== resource || config === undefined) return false;
       const headers = typeof config.headers === 'object' && config.headers !== null
         ? { ...config.headers as Record<string, string> }
         : {};
@@ -906,6 +910,7 @@ export function createServers(ctx: SessionContext): Servers {
       signedIn.delete(named);
       wanted.set(named, published);
       lapsed.add(named);
+      if (to === undefined) return true;
       try {
         await to.setMcpServers(ctx.mcpServers as never);
       }

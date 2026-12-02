@@ -245,6 +245,24 @@ it('keeps a token sent before the CLI starts, and starts its CLI with it', async
   await session.close();
 });
 
+it('drops a token that expired before the CLI starts, and starts its CLI without it', async () => {
+  const session = await beforeFirstSend();
+  await expect(session.authenticated?.(RESOURCE, 'before', SERVER)).resolves.toBe(true);
+  await expect(session.expired?.(RESOURCE, SERVER)).resolves.toBe(true);
+  // The session has no CLI to re-declare the set to yet.
+  expect(sdk.built).toEqual([]);
+
+  session.sendMessage('t1', 'go');
+  await settle();
+
+  expect(sdk.built).toHaveLength(1);
+  const declared = (sdk.built[0]?.mcpServers as Record<string, Bag> | undefined)?.docs;
+  expect((declared?.headers as Bag | undefined)?.Authorization).toBeUndefined();
+  expect(session.awaiting?.()).toEqual([RESOURCE]);
+  expect(stateOf(session)).toMatchObject({ kind: 'authRequired', reason: 'expired', resource: { resource: RESOURCE } });
+  await session.close();
+});
+
 it('draws an expired token as the server asking again, until a token signs it in', async () => {
   const { session } = await signingIn();
   sdk.mcp = [{ name: 'docs', status: 'connected' }];

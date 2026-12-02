@@ -969,12 +969,15 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
        * to revoke authentication" - and the reference host deletes what
        * it held on one. This answered `-32602`, which left a client that
        * had signed out with no way to say so: its next session here would
-       * have started on a credential it no longer meant to lend. Nothing
-       * running is told; a token is spent at start, and what is already
-       * running has it in its environment and no way to give it back.
+       * have started on a credential it no longer meant to lend.
        *
        * With a target, the token kept for that server is the one that goes:
-       * the protocol limits a revocation to its target.
+       * the protocol limits a revocation to its target. The session's backend
+       * is told, as it is told of an expiry, so it drops its copy and draws
+       * the server needing a sign-in again. A revoke with no target tells
+       * nothing running: a backend's own credential was spent at start, and
+       * what is already running has it in its environment and no way to give
+       * it back.
        */
       if (token === '') {
         const had = connection.tokens.delete(key);
@@ -987,6 +990,9 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
         }
         const at = target === undefined ? '' : ` at ${target.customizationId} in ${target.session}`;
         log(`${connection.clientId || 'a client'} ${had ? 'revoked' : 'had no'} token for ${resource}${at}${signedOut ? ' and signed out' : ''}`);
+        // The backend's answer is ignored: a client that revoked its own token
+        // already knows, so nothing here sends it `auth/required`.
+        if (had && target !== undefined) void expiredOnServer(resource, target);
         return {};
       }
       /*
