@@ -1,7 +1,7 @@
 /** What git says a directory has changed, as a host's `ChangesetSource`. */
 
 import { createHash } from 'node:crypto';
-import { watch, type FSWatcher } from 'node:fs';
+import { statSync, watch, type FSWatcher } from 'node:fs';
 import { lstat, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3194,6 +3194,64 @@ export function gitChanges(): ChangesetSource {
         closed = true;
         stop?.();
       }, { ready });
+    },
+
+    /*
+     * The whole working tree, while a turn runs and the host is told to watch
+     * rather than poll.
+     *
+     * A command an agent runs writes files this host hears nothing about, and
+     * a recursive watch is the other way to read them before the turn ends.
+     * The host's own checkpoints sit under `.git/refs/agents` and change no
+     * file a changeset lists, so an event there is dropped before the debounce
+     * rather than after it.
+     * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentHostFileMonitorService.ts#L22
+     */
+    watchTree: (dir, onChange) => {
+      let closed = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const excluded = join('.git', 'refs', 'agents');
+      const leftOut = (name: string | null): boolean =>
+        name !== null && (name === excluded || name.startsWith(`${excluded}${sep}`));
+      let watcher: FSWatcher;
+      try {
+        // `fs.watch` reports a missing folder asynchronously on Linux, where a
+        // watch that fails must answer `undefined`, so the folder is read first.
+        if (!statSync(dir).isDirectory()) return undefined;
+        watcher = watch(dir, { recursive: true }, (_event, name) => {
+          if (closed || leftOut(typeof name === 'string' ? name : null)) return;
+          // A command writes many files and the system reports each write more
+          // than once, so a folder is read again once its events go quiet, as
+          // the Git-directory watch coalesces them.
+          if (timer !== undefined) clearTimeout(timer);
+          timer = setTimeout(() => {
+            timer = undefined;
+            if (!closed) onChange();
+          }, 150);
+        });
+      }
+      catch {
+        // A tree this process may not watch: the host reads it again when the
+        // turn ends, and tries the watch again at the next turn's start or end.
+        return undefined;
+      }
+      /*
+       * A failed watcher takes its handle and the read it queued, as the
+       * Git-directory watch does; an `error` with no listener would end the
+       * process instead.
+       */
+      watcher.on('error', () => {
+        closed = true;
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        watcher.close();
+      });
+      return () => {
+        closed = true;
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        watcher.close();
+      };
     },
   };
 }
