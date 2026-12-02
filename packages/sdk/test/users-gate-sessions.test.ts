@@ -16,7 +16,7 @@ import type { Owner } from '../src/types/usage.js';
 
 it('reads a session held under its provider\'s scheme as a session, and a file as a file', async () => {
   const made = host({
-    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], m: ['session:read'], g: ['file:read'] }),
+    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], m: ['session:read', 'session:others'], g: ['file:read'] }),
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'claude', displayName: 'Claude' }],
   });
   const admin = made.accept(peer());
@@ -91,7 +91,7 @@ it('refuses another person\'s chat a workspace, and moves nothing', async () => 
 
 it('needs a session\'s write group to drive one, and the act it is refused is the one it did', async () => {
   const made = host({
-    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], w: ['session:write'], g: ['file:read'] }),
+    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], w: ['session:write', 'session:others'], g: ['file:read'] }),
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'claude', displayName: 'Claude' }],
   });
   const admin = await withRole(made, 'a');
@@ -118,7 +118,7 @@ it('needs a session\'s write group to drive one, and the act it is refused is th
 
 it('reads and drives a changeset of a session held under its provider\'s scheme as the session\'s', async () => {
   const made = host({
-    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], r: ['session:read', 'session:write'], g: ['file:read'] }),
+    users: directory({ a: ['file:read', 'file:write', 'session:read', 'session:write'], r: ['session:read', 'session:write', 'session:others'], g: ['file:read'] }),
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'claude', displayName: 'Claude' }],
   });
   const admin = await withRole(made, 'a');
@@ -169,7 +169,7 @@ it('needs session:changes as well as file:write to run an operation on a session
 
 it('asks a session\'s grants for a row a backend keeps on disk, and for a name that is no session here', async () => {
   const { agent } = listingOne();
-  const made = host({ users: directory({ r: ['session:read', 'session:write'], g: ['file:read'] }), agents: [agent] });
+  const made = host({ users: directory({ r: ['session:read', 'session:write', 'session:others'], g: ['file:read'] }), agents: [agent] });
   const member = await withRole(made, 'r');
   expect(await call(member.client, 'subscribe', { channel: 'ahp-session:/disk' })).toMatchObject({ result: { snapshot: { resource: 'ahp-session:/disk' } } });
   // The row is listed as `ahp-session:/disk`, and the same id in a scheme this
@@ -197,7 +197,7 @@ const settle = async (times = 20): Promise<void> => {
 
 it('finds a session a backend wrote to disk after the last listing', async () => {
   const { agent, rows } = listingOne();
-  const made = host({ users: directory({ r: ['session:read'] }), agents: [agent] });
+  const made = host({ users: directory({ r: ['session:read', 'session:others'] }), agents: [agent] });
   const member = await withRole(made, 'r');
   await call(member.client, 'listSessions', { channel: ROOT });
   rows.push(onDisk('late'));
@@ -206,7 +206,7 @@ it('finds a session a backend wrote to disk after the last listing', async () =>
 
 it('finds a session written between two subscribes, however close together', async () => {
   const { agent, rows } = listingOne();
-  const made = host({ users: directory({ r: ['session:read'] }), agents: [agent] });
+  const made = host({ users: directory({ r: ['session:read', 'session:others'] }), agents: [agent] });
   const member = await withRole(made, 'r');
 
   // The first subscribe is for an id nobody has, and answering it is what
@@ -221,7 +221,7 @@ it('finds a session written between two subscribes, however close together', asy
 
 it('finds a session written while a listing was already out', async () => {
   const { agent, counted, rows, holdNextList } = listingOne();
-  const made = host({ users: directory({ r: ['session:read'] }), agents: [agent] });
+  const made = host({ users: directory({ r: ['session:read', 'session:others'] }), agents: [agent] });
   const member = await withRole(made, 'r');
   await call(member.client, 'listSessions', { channel: ROOT });
   await settle();
@@ -250,7 +250,7 @@ it('finds a session written while a listing was already out', async () => {
 });
 
 it('reads a channel it cannot place as a session\'s, and a file as a file', async () => {
-  const made = host({ users: directory({ r: ['session:read'], w: ['session:write'], g: ['file:read'] }) });
+  const made = host({ users: directory({ r: ['session:read', 'session:others'], w: ['session:write', 'session:others'], g: ['file:read'] }) });
   const reader = await withRole(made, 'r');
   const writer = await withRole(made, 'w');
   const guest = await withRole(made, 'g');
@@ -288,7 +288,7 @@ it('still asks a session\'s grants for a session that was disposed', async () =>
 
 it('shares one listing among subscribes to sessions nobody has, asked at once', async () => {
   const { agent, counted } = listingOne();
-  const made = host({ users: directory({ r: ['session:read'] }), agents: [agent] });
+  const made = host({ users: directory({ r: ['session:read', 'session:others'] }), agents: [agent] });
   const member = await withRole(made, 'r');
   await settle();
   const before = counted.lists;
@@ -306,7 +306,7 @@ it('shares one listing among subscribes to sessions nobody has, asked at once', 
 it('keeps config for a channel that names no session out of the store', async () => {
   const { agent } = listingOne();
   const store = memorySessions();
-  const made = host({ users: directory({ a: ['file:read', 'session:read', 'session:write'] }), agents: [agent], sessions: store });
+  const made = host({ users: directory({ a: ['file:read', 'session:read', 'session:write', 'session:others'] }), agents: [agent], sessions: store });
   const admin = await withRole(made, 'a');
   await admin.send('zzz:/nothing', { type: 'session/configChanged', config: { voice: 'shouty' } });
   await admin.send('ahp-session:/disk', { type: 'session/configChanged', config: { voice: 'shouty', isolation: 'worktree' } });

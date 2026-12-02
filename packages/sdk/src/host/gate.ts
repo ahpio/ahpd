@@ -4,6 +4,8 @@ import { computerSource } from '../machines/computers.js';
 import type { Connection } from '../types/host.js';
 import { idOf } from '../sessions/catalog.js';
 import type { Grant, Principal } from '../types/users.js';
+import type { Owner } from '../types/usage.js';
+import { covers } from '../usage/scopes.js';
 import { ROOT, AUTOMATIONS, SHARED_SCHEME, annotatedResourceOf, isRootChannel, schemeOf, spaceOf } from './channels.js';
 import type { HostContext } from './context.js';
 import type { ChannelKind } from './channels.js';
@@ -571,3 +573,41 @@ export const ownAgentExcused = (
   const provider = ctx.sessions.get(session)?.agent.provider ?? ctx.owners.get(session)?.provider ?? ctx.kept.provider(idOf(session));
   return provider !== undefined && ctx.options.agentStarts?.[provider]?.by === plugin;
 };
+
+/**
+ * Whether a principal owns a session, from the owner its record names.
+ *
+ * Own is the session's `user:<id>`, a `team:` or `project:` the principal
+ * belongs to through `covers`, a plugin's own `plugin:<name>`, and any `root:` session, which is the host's
+ * own and has no person whose privacy a read would cross. A session with no
+ * owner record, or whose owner is not this principal, is somebody else's:
+ * unknown never becomes open.
+ */
+export const ownsSession = (owner: Owner | undefined, principal: Principal | undefined): boolean => {
+  if (owner === undefined || principal === undefined) return false;
+  if (owner === `user:${principal.id}`) return true;
+  if (owner.startsWith('root:')) return true;
+  // A plugin's own session, recorded as `plugin:<name>`, is that plugin's.
+  if (principal.plugin !== undefined && owner === `plugin:${principal.plugin}`) return true;
+  const memberships = principal.memberships ?? [];
+  if (owner.startsWith('team:')) return covers(memberships, owner.slice('team:'.length));
+  if (owner.startsWith('project:')) return covers(memberships, owner.slice('project:'.length));
+  return false;
+};
+
+/** The owner's kind a refusal names: what it is, never who. */
+export const sessionOwnerKind = (owner: Owner | undefined): string => {
+  if (owner === undefined) return 'nobody this host records';
+  if (owner.startsWith('user:')) return 'another person';
+  if (owner.startsWith('team:')) return 'a team';
+  if (owner.startsWith('project:')) return 'a project';
+  if (owner.startsWith('plugin:')) return 'a plugin';
+  return 'another owner';
+};
+
+/**
+ * The refusal for a session the caller does not own, which names the owner's
+ * kind and never the owner.
+ */
+export const sessionOthersRefusal = (owner: Owner | undefined): string =>
+  `@gate/session-others This session is owned by ${sessionOwnerKind(owner)}; reading, changing or ending it needs session:others`;
