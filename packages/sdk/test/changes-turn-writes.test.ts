@@ -1,6 +1,6 @@
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -40,7 +40,7 @@ afterEach(async () => {
   // Windows refuses to remove a folder that is watched (EBUSY).
   for (const host of hosts) await host.close();
   hosts = [];
-  for (const dir of made) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const dir of made) await clearFolderSoon(dir);
   made = [];
 });
 
@@ -325,7 +325,11 @@ it('skips a tick while the read before it is still running', async () => {
   await client.handle({ method: 'subscribe', params: { channel: chat } });
   await client.handle(started(chat));
   await waitFor(() => channelActions(p, chat).some((one) => one.type === 'chat/turnStarted'));
+  // The reads the subscribe and the turn's start began end first: one still
+  // running when the counts start again would end inside the case's own count,
+  // which is what a slow Windows runner did.
   await settle(20);
+  await waitFor(() => reads.started === reads.finished);
   reads.started = 0;
   reads.finished = 0;
 
@@ -419,6 +423,10 @@ it('reads nothing for a checkpoint written under .git/refs/agents, and reads a w
   const checkpoints = join(dir, '.git', 'refs', 'agents', 's', 'checkpoints', 'turn');
   mkdirSync(checkpoints, { recursive: true });
   writeFileSync(join(checkpoints, '1'), 'checkpoint\n');
+  // Nor for what VS Code's watch leaves out of `.git`: objects and a lock file.
+  mkdirSync(join(dir, '.git', 'objects', 'ab'), { recursive: true });
+  writeFileSync(join(dir, '.git', 'objects', 'ab', 'cdef'), 'object\n');
+  writeFileSync(join(dir, '.git', 'index.lock'), '');
   await new Promise((r) => { setTimeout(r, 400); });
   expect(fired).not.toHaveBeenCalled();
 

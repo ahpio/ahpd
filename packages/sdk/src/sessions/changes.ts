@@ -3210,9 +3210,28 @@ export function gitChanges(): ChangesetSource {
     watchTree: (dir, onChange) => {
       let closed = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const excluded = join('.git', 'refs', 'agents');
-      const leftOut = (name: string | null): boolean =>
-        name !== null && (name === excluded || name.startsWith(`${excluded}${sep}`));
+      /*
+       * VS Code's own list of what a working-tree watch leaves out, which
+       * includes the host's checkpoints under `.git/refs/agents`. `.git` and
+       * `.git/refs` themselves are left out too: on Windows a recursive watch
+       * also reports the folder that holds a new entry, so a checkpoint would
+       * otherwise arrive as a change of `.git/refs`, and a real ref's change
+       * still arrives as its own file.
+       * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentHostFileMonitorService.ts#L17-L28
+       */
+      const leftOut = (name: string | null): boolean => {
+        if (name === null) return false;
+        const parts = name.split(/[\\/]/u);
+        const last = parts[parts.length - 1] ?? '';
+        if (last.includes('.watchman-cookie-')) return true;
+        const at = parts.indexOf('.git');
+        if (at < 0) return false;
+        const inner = parts.slice(at + 1);
+        if (inner.length === 0) return true;
+        if (['lfs', 'logs', 'objects', 'subtree-cache'].includes(inner[0] ?? '')) return true;
+        if (inner[0] === 'refs' && (inner.length === 1 || inner[1] === 'agents')) return true;
+        return last.endsWith('.lock') || last === 'FETCH_HEAD' || inner.includes('fsmonitor--daemon');
+      };
       let watcher: FSWatcher;
       try {
         // `fs.watch` reports a missing folder asynchronously on Linux, where a
