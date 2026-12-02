@@ -994,12 +994,13 @@ A session has two settings for where its work runs. Its `computer` setting is th
 | `computer` | The session's, which this plugin declares | Where the session runs: this host, a machine, a disposable profile or a folder's dev container |
 | `sandboxEnabled` | Each chat's: VS Code's platform property, `SANDBOX_ENABLED_PROPERTY` in `@ahpd/sdk`, `sessionMutable` and `chatMutable`, which a backend whose commands start through `Start.computers.sandboxed` puts in its session schema | `default` follows the root settings, `on` and `off` set the sandbox; a chat reads it from the values it runs on, its own where it has them and its session's otherwise |
 | `sandbox` | The host's root setting, which this plugin declares | VS Code's sandbox settings, which VS Code's window forwards to a host whose root config declares the property |
+| `sandboxProfile` | The host's root setting, which this plugin declares | A profile a client assigned to the host: its `id`, `name` and `sandbox`. Its `sandbox` keys replace the root `sandbox`'s, and `{}` clears it |
 
-This plugin declares the root `sandbox` property with VS Code's own schema, through `registerProviderConfiguration`, and no other sandbox setting.
+This plugin declares the root `sandbox` and `sandboxProfile` properties with VS Code's own schema, through `registerProviderConfiguration`, and no other sandbox setting. A client writes `sandboxProfile` with the profile it assigned, and the last write wins. `{}` clears the assignment. The profile's `sandbox` keys replace the root `sandbox`'s, and the keys it omits keep the root's. Writing it needs `config:change`, and a change applies to every running chat at once, as a change of the root `sandbox` does.
 
 ### How a chat's sandbox is resolved
 
-The host resolves a chat's sandbox as VS Code's `getSessionSandboxConfig` does. The root `sandbox` settings come first, then the chat's selection over them, all within the session's floor. The floor is the operator's `managedSettingsSandbox`, in VS Code's floor shape, and every session publishes it in its `_meta` as `vscode.resolvedSandboxPolicy`. Each chat's applied enablement, and a failure met applying it, is in the session's `_meta` as `vscode.sandboxState`, under `chats` by chat, the default chat's also at the top, which older clients read.
+The host resolves a chat's sandbox as VS Code's `getSessionSandboxConfig` does. The root `sandbox` settings, with the assigned profile laid over them, come first, then the chat's selection over them, all within the session's floor. The floor is the operator's `managedSettingsSandbox`, in VS Code's floor shape, and every session publishes it in its `_meta` as `vscode.resolvedSandboxPolicy`. Each chat's applied enablement, and a failure met applying it, is in the session's `_meta` as `vscode.sandboxState`, under `chats` by chat, the default chat's also at the top, which older clients read.
 
 The floor decides what a selection of `off` comes to, as VS Code's host does:
 
@@ -1010,7 +1011,7 @@ The floor decides what a selection of `off` comes to, as VS Code's host does:
 | `enabled` without `allowBypass` | It becomes `on` |
 | `failClosed` | It stays as selected and the sandbox stays on; a client's `off` is refused in the words VS Code reads as its runtime's refusal, and put back |
 
-A client sets a chat's own selection with `chat/configChanged` on the chat, and the session's with `session/configChanged`, which reaches the chats that set none of their own; a new chat starts with its default chat's selection as its own. The host applies a chat's sandbox at each start of the chat, at each change of the selection the chat takes, and at each change of the root `sandbox` settings, and a selection of `off` the floor moves to `on` is moved where it was made, on the chat or on the session.
+A client sets a chat's own selection with `chat/configChanged` on the chat, and the session's with `session/configChanged`, which reaches the chats that set none of their own; a new chat starts with its default chat's selection as its own. The host applies a chat's sandbox at each start of the chat, at each change of the selection the chat takes, and at each change of the root `sandbox` settings or the assigned profile, and a selection of `off` the floor moves to `on` is moved where it was made, on the chat or on the session.
 
 A backend reads its chat's resolved sandbox from `Start.computers.sandbox(chat)`, and a runtime with a sandbox of its own applies it there.
 
