@@ -45,6 +45,15 @@ export const NON_REPOSITORY_FOLDERS_META = 'vscode.nonRepositoryFolders';
 /** A session's `_meta` key: the repositories found in each folder, by folder key. */
 export const SESSION_REPOSITORIES_META = 'vscode.sessionRepositories';
 
+/** A session's `_meta` key: the repositories each changeset of several could not read, by changeset URI. */
+export const CHANGESET_FOLDER_FAILURES_META = 'vscode.changesetFolderFailures';
+
+/**
+ * The most repositories one changeset of a session reads, as VS Code bounds a
+ * changeset's folders.
+ */
+const MAX_CHANGESET_REPOSITORIES = 16;
+
 /**
  * The most session folders one discovery looks at, and the most repositories
  * it finds, as VS Code's host bounds a discovery.
@@ -94,6 +103,12 @@ export interface Facts {
   readFacts(dir: string): Promise<boolean>;
   refreshFacts(dir: string): void;
   sessionMetaChanged(uri: string): void;
+  /**
+   * The directories a session's changesets read, at most 16: each folder that
+   * is in a repository as the folder itself, and each repository found one
+   * level inside a folder that is not, as that repository's root.
+   */
+  changesDirectoriesOf(uri: string): Promise<string[]>;
   /**
    * Set every plugin's `changed` on the entry it closes over.
    *
@@ -288,6 +303,28 @@ export function createFacts(ctx: HostContext): Facts {
   };
 
   /**
+   * The directories a session's changesets read.
+   *
+   * A folder that is in a repository is read as the folder, so its rows stay
+   * inside it and a folder below its repository's root changes nothing. A
+   * folder that is not in one is read as each repository found one level
+   * inside it. The order is the order discovery found them, and the list is
+   * bounded as VS Code bounds a changeset's folders.
+   */
+  const changesDirectoriesOf = async (uri: string): Promise<string[]> => {
+    if (!discovered.has(uri)) await discoverRepositories(uri);
+    const found = discovered.get(uri);
+    const repositories = found?.repositories ?? {};
+    const dirs: string[] = [];
+    for (const one of foldersOf(uri)) {
+      const entries = repositories[folderKeyOf(one.uri)] ?? [];
+      if (entries.some((entry) => entry.kind === 'folder')) dirs.push(one.path);
+      else for (const entry of entries) dirs.push(localPath(entry.root));
+    }
+    return [...new Set(dirs)].slice(0, MAX_CHANGESET_REPOSITORIES);
+  };
+
+  /**
    * The session's `_meta`, whole.
    *
    * `git` is the port's answer plus the one fact only this host knows - the
@@ -431,6 +468,7 @@ export function createFacts(ctx: HostContext): Facts {
         git,
       });
     }
+    const folderFailures = ctx.folderFailuresOf(uri);
     return {
       // A plugin's keys first, so the directory's facts win a collision: the
       // plugin's key is its own name and this host's answer about where the
@@ -464,6 +502,11 @@ export function createFacts(ctx: HostContext): Facts {
        */
       ...(repositories === undefined ? {} : { [SESSION_REPOSITORIES_META]: repositories }),
       ...(nonRepository.length === 0 ? {} : { [NON_REPOSITORY_FOLDERS_META]: nonRepository }),
+      // The repositories each changeset of a session of several could not
+      // read, by changeset URI, as the window names them beside the rows that
+      // did load. Empty when every repository answered, or when the owner has
+      // one repository and the changeset itself failed.
+      ...(Object.keys(folderFailures).length === 0 ? {} : { [CHANGESET_FOLDER_FAILURES_META]: folderFailures }),
       // The session's own, beside the directory's: what the agent recorded
       // as worth coming back to, under the key the reference client reads.
       ...(artifacts !== undefined && artifacts.length > 0 ? { [ARTIFACTS_META]: artifacts } : {}),
@@ -1311,6 +1354,7 @@ export function createFacts(ctx: HostContext): Facts {
 
   return {
     describes, setArtifacts, captureBaseline, recordPullRequest, metaChanged, dirOfFile, wroteThrough,
+    changesDirectoriesOf,
     refreshWatched, startWatchingDir, stopUnwatched, refreshPullRequests, readFacts, refreshFacts,
     sessionMetaChanged, wireSessionMeta, wireCanvases,
   };
