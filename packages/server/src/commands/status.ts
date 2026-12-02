@@ -10,10 +10,27 @@
 import { output } from '@cofold/commands';
 import type { Command, Registry } from '@cofold/commands';
 import { running, statusLine } from '../daemon.js';
+import { readPluginFailures } from '../pluginfailures.js';
 import { checkingUpdates, updateLine } from '../update.js';
 import { manifest } from '../version.js';
 import { conflict, optionsFrom, flagFields } from './options.js';
 import type { ServedFacts } from './served.js';
+
+/**
+ * The plugins the last load skipped, as the lines `status` prints, or nothing
+ * when the record does not read.
+ *
+ * A record that does not read is what `ahpd doctor` diagnoses: a status that
+ * failed because of it would hide the daemon it was asked about.
+ */
+const skippedOnDisk = (): string[] | undefined => {
+  try {
+    return readPluginFailures()?.failures.map((one) => `${one.plugin}: ${one.line}`);
+  }
+  catch {
+    return undefined;
+  }
+};
 
 export const declareStatus = (registry: Registry<object>, served?: ServedFacts): Command => registry.action({
   id: 'daemon.status',
@@ -41,6 +58,8 @@ export const declareStatus = (registry: Registry<object>, served?: ServedFacts):
     // Absent from a record written by an older daemon, which is the one case
     // where saying nothing is better than guessing which store it was given.
     if (found.automations !== undefined) text += `automations ${found.automations}\n`;
+    const skipped = 'skipped' in found ? found.skipped : served === undefined ? skippedOnDisk() : undefined;
+    if (skipped !== undefined) for (const line of skipped) text += `skipped: ${line}\n`;
     if (served === undefined) {
       const options = optionsFrom(context.input as Readonly<Record<string, unknown>>);
       if (checkingUpdates(options.updateCheck)) text += updateLine(manifest()) ?? '';
@@ -52,6 +71,7 @@ export const declareStatus = (registry: Registry<object>, served?: ServedFacts):
       ...(found.startFolder === undefined ? {} : { startFolder: found.startFolder }),
       startedAt: found.startedAt,
       ...(found.automations === undefined ? {} : { automations: found.automations }),
+      ...(skipped === undefined || skipped.length === 0 ? {} : { skipped }),
       ...(found.service === undefined ? {} : { service: found.service }),
     }, text);
   },

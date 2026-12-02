@@ -32,12 +32,14 @@ import { check, type JsonSchema } from '@cofold/commands';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { alertList, checkIcons, holds, loggerOf, foldHostOptions, frozenCopy, gapLine, grantProblem, grantsRequiredBy, isRecord, isRecordSlug, pluginHost, readSecret, reason, RECORD_SLUG, runtime, schemaGaps, sdkVersion, secretRef, viewDataAt, withViewData } from '@ahpd/sdk';
 import type { Agent, AgentOwner, Alert, AlertList, Catalogs, InstallAnswer, Contribution, FoldedOptions, Grant, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
+import { SET } from './commands/config.js';
 import { fetchIcons, ICON_LIMIT, resolveIcons } from './icons.js';
 import type { IconBounds } from './icons.js';
 import { readCatalogs } from './i18n.js';
 import { satisfies } from './compat.js';
 import { run as runProgram } from './install.js';
 import type { Runner } from './install.js';
+import { redactSecretsInText, redactToken } from './redaction.js';
 
 /** One spec, turned into a URL to import. */
 export interface Resolved {
@@ -1299,6 +1301,45 @@ export const schemaOf = (schema: Record<string, unknown>, key: string): Record<s
 };
 
 /**
+ * The values among a spec's options that its schema marks `writeOnly` or `secret`.
+ *
+ * A plugin's own error can quote what it was handed, and an option marked
+ * either way is a credential. Each such value is collected here so a load
+ * problem, an alert or a log line can take it out: a reference is a name
+ * rather than a value, so it is not one.
+ */
+const secretsOf = (schema: Record<string, unknown> | undefined, value: unknown, found: string[]): void => {
+  if (schema === undefined || secretRef(value) !== undefined) return;
+  if (Array.isArray(value)) {
+    const items = isRecord(schema['items']) ? schema['items'] : undefined;
+    for (const one of value) secretsOf(items, one, found);
+    return;
+  }
+  if (isRecord(value)) {
+    for (const [key, one] of Object.entries(value)) secretsOf(schemaOf(schema, key), one, found);
+    return;
+  }
+  const marked = schema['writeOnly'] === true || schema['secret'] === true;
+  if (marked && typeof value === 'string' && value !== '') found.push(value);
+};
+
+/**
+ * An alert, a log line or a load problem text as it is kept.
+ *
+ * Each write-only option value the plugin's own error quoted is masked, and
+ * then the text is cleared as VS Code's agent host clears a text before a
+ * person or a log reads it: an absolute URL's query, any URL's userinfo, a
+ * signed-URL parameter and a connection token (`redaction.ts`).
+ */
+export const loadProblemOf = (line: string, spec: PluginSpec, schema: Record<string, unknown> | undefined): string => {
+  const found: string[] = [];
+  if (typeof spec !== 'string') secretsOf(schema, spec.options, found);
+  let text = line;
+  for (const secret of found) text = text.split(secret).join(SET);
+  return redactToken(redactSecretsInText(text));
+};
+
+/**
  * What one value carries, and what it is checked against.
  *
  * The two are one value everywhere except where a schema node says
@@ -2372,6 +2413,10 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
 
   const load = async (entry: Planned): Promise<StagedPlugin> => {
     const { spec, id, resolved, named, unresolved } = entry;
+    // The schema is read from the manifest before the import, so a line the
+    // plugin's own error quotes a credential into is masked where it is made.
+    const schema = named !== undefined && !('refused' in named) ? named.found.manifest?.optionsSchema : undefined;
+    const masked = (line: string): string => loadProblemOf(line, spec, schema);
     // A load starts a clean row: a reload replaces what the last one said, and
     // keys the last run minted name nobody now.
     alerted.delete(id);
@@ -2379,7 +2424,7 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
     answered.delete(id);
     personKeys.delete(id);
     if (resolved === undefined || named === undefined) {
-      const line = unresolved ?? `plugin ${id} did not resolve`;
+      const line = masked(unresolved ?? `plugin ${id} did not resolve`);
       addAlert(id, { level: 'error', text: line });
       answered.add(id);
       return { id, problems: [line] };
@@ -2399,7 +2444,7 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       paths,
       version,
       configDir: options.configDir,
-      log: options.log,
+      log: (line, level) => options.log(masked(line), level),
       ...(options.say === undefined ? {} : { say: options.say }),
       agents: () => [...known, ...served],
       ...(options.base.agentOwners === undefined ? {} : { agentOwners: options.base.agentOwners }),
@@ -2419,8 +2464,9 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       // this call, so a plugin that kept its host still reaches its own row.
       alert: (alert) => {
         if (current.get(id) !== self) return;
-        if (!answered.has(id)) raised.push(alert.text);
-        addAlert(id, alert);
+        const text = masked(alert.text);
+        if (!answered.has(id)) raised.push(text);
+        addAlert(id, text === alert.text ? alert : { ...alert, text });
       },
       clearAlert: (ref) => { if (current.get(id) === self) dropAlert(id, ref); },
       // The plugin's own view, held the same way an alert is: a host that
@@ -2448,8 +2494,13 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       for (const gap of schemaGaps(optionsSchema)) one.problems.push(gapLine(id, 'options', gap));
     }
     for (const [at, line] of one.problems.entries()) {
-      if (raised.includes(line)) continue;
-      addAlert(id, { level: refused && at === one.problems.length - 1 ? 'error' : 'warning', text: line });
+      // Masked in place, so the answer's problems, the row and every line
+      // stamped from them hold the one masked text; the comparison is against
+      // the masked alert the plugin raised, so a line it said shows once.
+      const text = masked(line);
+      one.problems[at] = text;
+      if (raised.includes(text)) continue;
+      addAlert(id, { level: refused && at === one.problems.length - 1 ? 'error' : 'warning', text });
     }
     answered.add(id);
     if (one.loaded === undefined || one.contribution === undefined) {

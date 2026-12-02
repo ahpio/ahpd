@@ -295,6 +295,43 @@ describe('the Plugins check', () => {
     expect(one.line).not.toContain('hunter2');
     expect(one.line).toContain('<set>@example.com');
   });
+
+  it('says fail for a plugin the running start skipped', async () => {
+    const one = await pluginCheck(facts({
+      record: () => record(),
+      pluginFailures: () => ({
+        at: '2026-12-02T01:42:00.000Z',
+        failures: [{ plugin: 'broken', line: 'plugin broken failed: no port' }],
+      }),
+    }));
+    expect(one.result).toBe('fail');
+    expect(one.line).toBe('the start at 2026-12-02T01:42:00.000Z skipped 1 plugin: broken: plugin broken failed: no port');
+    fixed(one);
+  });
+
+  it('says warn for the last start\'s skipped plugins when no daemon runs', async () => {
+    const one = await pluginCheck(facts({
+      pluginFailures: () => ({
+        at: '2026-12-02T01:42:00.000Z',
+        failures: [
+          { plugin: 'broken', line: 'plugin broken failed: no port' },
+          { plugin: 'other', line: 'plugin other failed: no name' },
+        ],
+      }),
+    }));
+    expect(one.result).toBe('warn');
+    expect(one.line).toBe('the start at 2026-12-02T01:42:00.000Z skipped 2 plugins: broken: plugin broken failed: no port; other: plugin other failed: no name');
+    expect(one.fix).toContain('the next start tries it again');
+  });
+
+  it('says fail, naming the file, when what the last start skipped does not read', async () => {
+    const file = join(configFolder, 'plugin-failures.json');
+    writeFileSync(file, '{ not json');
+    const one = await pluginCheck(facts());
+    expect(one.result).toBe('fail');
+    expect(one.line).toContain(`${file} is not a plugin failure record`);
+    expect(one.fix).toContain(file);
+  });
 });
 
 describe('the Agents check', () => {
