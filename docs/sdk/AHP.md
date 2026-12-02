@@ -845,6 +845,16 @@ answered, every one discarded on arrival, and nothing anywhere reporting an
 error. The client's own reader notes that `argumentHint` may be promoted to a
 first-class attachment field later; until then the bag is the contract.
 
+A skill whose file the host knows is the exception. It is answered in [VS
+Code's resource shape](https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentHostSkillCompletionProvider.ts#L71-L87):
+`{ type: 'resource', uri, label: '/name', displayKind: 'skill' }`, its
+`SKILL.md` as the `uri`, `description` and `argumentHint` in `_meta` when it
+has them, and an insert text that always ends in a space. The window draws it
+as a link that opens the file. A skill with no file, such as one the CLI ships,
+keeps the command shape, and the old `_meta.uri` is never sent. A
+`displayKind: 'skill'` attachment on a sent message names a skill, not a file
+to hand the agent, so the host does not read it as one.
+
 ### Customizations are containers
 
 A top-level `Customization` is a **container** - a plugin or a directory -
