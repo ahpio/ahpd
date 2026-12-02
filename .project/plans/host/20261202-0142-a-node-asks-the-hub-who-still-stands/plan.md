@@ -89,7 +89,7 @@ person queues on the hub -> hub relays to the node, keeps the message's source -
 ## Resume state
 
 - **Done so far:** tasks 01, 02 and 03. The hub offers the check in `initialize` and answers it from the source it kept; the node asks before a relayed queued or steering message starts, starts it on `admit`, ends it `rejected` on a named refusal, holds it with the waiting activity until the hub answers or a drain time comes, and refuses queued work from a hub that did not offer the check. `packages/sdk/test/nested-standing.test.ts` passes, and v0.17's notes name the update-together rule.
-- **Next action:** Softov's review. The reviewer ran the sdk, server and computer suites on 2026-12-02, and all pass; the review classified the new read of `options.users` in `users-read-census.test.ts`.
+- **Next action:** Softov's review. The reviewer ran the sdk, server and computer suites on 2026-12-02, and all pass; the review classified the new read of `options.users` in `users-read-census.test.ts`. Merged as #588; main's `check-windows` then failed at `93186faff` on "the hub introducing itself again drains work it held", whose wait counted 600 tries of 5 ms and ran out after 8.9 s. The file's wait is now `WAIT_MS`, 15 s on every system.
 - **Open questions:** none.
 - **Watch out for:** a computer's nested host runs the same transport as a joined node; both get the check.
 
