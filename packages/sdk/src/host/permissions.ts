@@ -272,6 +272,31 @@ const inside = (path: string, folder: string, ignoreCase: boolean): boolean => {
   return at === parent || at.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
 };
 
+/**
+ * Whether a path is one the owner's ask rules name, by realpath: a `file:`
+ * entry the path itself, a `folder:` entry the path or something under it. A
+ * link that leaves a folder is outside it and one that enters is inside, since
+ * both sides are resolved; an entry that does not resolve is read as written.
+ */
+export const asksFor = (rules: readonly string[] | undefined, path: string): boolean => {
+  if (rules === undefined) return false;
+  const ignoreCase = process.platform === 'win32' || process.platform === 'darwin';
+  const real = realPathOf(path) ?? path;
+  for (const rule of rules) {
+    const at = rule.indexOf(':');
+    if (at <= 0) continue;
+    const kind = rule.slice(0, at);
+    const target = realPathOf(rule.slice(at + 1)) ?? rule.slice(at + 1);
+    if (kind === 'file') {
+      if (real === target) return true;
+    }
+    else if (kind === 'folder' && inside(real, target, ignoreCase)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The request's own name for a shell rule's language. */
 const shellOf = (approval: ToolApproval): 'bash' | 'powershell' => approval.request.shellLanguage ?? 'bash';
 

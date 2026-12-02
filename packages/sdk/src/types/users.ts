@@ -156,6 +156,17 @@ export interface Principal {
    */
   readonly memberships?: readonly string[];
   /**
+   * The ask rules their roles, teams, projects and own record hold, as
+   * written: each `folder:<path>` or `file:<path>`. A tool call on a path one
+   * of them names asks a person, Allow Once and Skip alone, and Allow All and
+   * the session's `autoApprove` cannot answer it.
+   *
+   * Read on every question, as `can` reads the file, so a rule written on the
+   * file is in force at the next command. Absent for a principal built by
+   * hand, a plugin and a team key.
+   */
+  readonly askRules?: readonly string[];
+  /**
    * The membership work that names no scope of its own is charged to.
    */
   readonly primary?: string | undefined;
@@ -218,6 +229,18 @@ export interface Me {
 export interface Named {
   id: string;
   title?: string;
+  /**
+   * The folders this team or project names, each an absolute path.
+   *
+   * Declared here and read by the plan that bounds file access; nothing here
+   * grants or refuses, and the ask rules are the `ask` list beside this one.
+   */
+  folders?: string[];
+  /**
+   * The ask rules of this team or project, each `folder:<path>` or
+   * `file:<path>`.
+   */
+  ask?: string[];
 }
 
 /**
@@ -302,6 +325,18 @@ export interface UserRecord {
    * `team` or `team:project`, never `*`, and one of their memberships.
    */
   primary?: string;
+  /**
+   * The folders this person names, each an absolute path.
+   *
+   * Declared here and read by the plan that bounds file access; nothing here
+   * grants or refuses, and the ask rules are the `ask` list beside this one.
+   */
+  folders?: string[];
+  /**
+   * The ask rules of this person's own record, each `folder:<path>` or
+   * `file:<path>`.
+   */
+  ask?: string[];
 }
 
 /**
@@ -446,8 +481,8 @@ export interface Issuer {
 
 /** What the file holds: the roles this install defines, and the people. */
 export interface UserFile {
-  /** A role's grants, overriding a built-in of the same name. */
-  roles?: Record<string, Grant[]>;
+  /** The roles, each overriding a built-in of the same id. */
+  roles?: Role[];
   /** The teams this install names, which a membership spells before its colon. */
   teams?: Named[];
   /** The projects this install names, which a membership spells after its colon. */
@@ -460,10 +495,22 @@ export interface UserFile {
  *
  * A name and the grants, with no title: nothing anywhere shows one, and a
  * record's `roles` holds names, so a role is only ever what its grants are.
+ * The `folders` it names and the `ask` rules it holds ride beside the grants.
  */
 export interface Role {
   id: string;
   grants: Grant[];
+  /**
+   * The folders this role names, each an absolute path.
+   *
+   * Declared here and read by the plan that bounds file access; nothing here
+   * grants or refuses.
+   */
+  folders?: string[];
+  /**
+   * The ask rules of this role, each `folder:<path>` or `file:<path>`.
+   */
+  ask?: string[];
 }
 
 /**
@@ -548,6 +595,8 @@ export interface Users {
       rolesFrom?: string | null;
       memberships?: string[];
       primary?: string | null;
+      folders?: string[];
+      ask?: string[];
     },
   ): Promise<void>;
   /**
@@ -555,7 +604,8 @@ export interface Users {
    *
    * The file's own and not the built-ins beside them: what is editable is what
    * is written down, and a role the file overrides is answered with the grants
-   * that override says.
+   * that override says. The `folders` and `ask` a role holds ride beside its
+   * grants.
    */
   roles(): Promise<Role[]>;
   /**
@@ -568,9 +618,11 @@ export interface Users {
    * Name a role, or set the grants of one already named.
    *
    * A role in the file overrides a built-in of the same name, which is the
-   * whole of what naming one that is already there does.
+   * whole of what naming one that is already there does. The `folders` and
+   * `ask` options replace what the role holds, and name none when they are
+   * not given.
    */
-  addRole(id: string, grants: readonly Grant[]): Promise<void>;
+  addRole(id: string, grants: readonly Grant[], options?: { folders?: string[]; ask?: string[] }): Promise<void>;
   /**
    * Take a role out. `true` when one was there.
    *
@@ -583,9 +635,9 @@ export interface Users {
   /** The projects this directory names, in the order the file lists them. */
   projects(): Promise<Named[]>;
   /** Name a team, or set the title of one that is already named. */
-  addTeam(id: string, title?: string): Promise<void>;
+  addTeam(id: string, title?: string, options?: { folders?: string[]; ask?: string[] }): Promise<void>;
   /** Name a project, or set the title of one that is already named. */
-  addProject(id: string, title?: string): Promise<void>;
+  addProject(id: string, title?: string, options?: { folders?: string[]; ask?: string[] }): Promise<void>;
   /**
    * Take a team out. `true` when one was there.
    *

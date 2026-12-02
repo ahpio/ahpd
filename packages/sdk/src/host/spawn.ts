@@ -24,7 +24,7 @@ import { findMcpChildId } from '../vscode/mcpcustomizations.js';
 import { CLOSING, withSenderOn } from './common.js';
 import { commandTurnKey, sessionFlag, startsRead } from './chatactions.js';
 import {
-  alwaysAsks, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
+  alwaysAsks, asksFor, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
   permissionRulesOf,
 } from './permissions.js';
 import { permissionRuleProblem } from '../access/permissionrules.js';
@@ -164,6 +164,27 @@ export interface Spawn {
 const restrictedAt = (policy: SchemaPolicy, restricted: boolean): SchemaPolicy => {
   const { autoApprovePolicyRestricted: _host, ...rest } = policy;
   return restricted ? { ...rest, autoApprovePolicyRestricted: true } : rest;
+};
+
+/**
+ * The managed `Read` and `Write` rules one ask entry names, in VS Code's
+ * managed grammar: a `folder:` entry the path and everything under it, a
+ * `file:` entry the path alone. The path is already absolute, so it is
+ * anchored at the root with `//`.
+ */
+const managedAskRulesOf = (rules: readonly string[] | undefined): string[] => {
+  if (rules === undefined) return [];
+  const made: string[] = [];
+  for (const rule of rules) {
+    const at = rule.indexOf(':');
+    if (at <= 0) continue;
+    const kind = rule.slice(0, at);
+    const path = rule.slice(at + 1);
+    const anchored = path.startsWith('/') ? `//${path.slice(1)}` : path;
+    if (kind === 'folder') made.push(`Read(${anchored}/**)`, `Write(${anchored}/**)`);
+    else if (kind === 'file') made.push(`Read(${anchored})`, `Write(${anchored})`);
+  }
+  return made;
 };
 
 /**
@@ -583,6 +604,12 @@ export function createSpawn(ctx: HostContext): Spawn {
     return person === undefined ? undefined : personRules?.read(person);
   };
 
+  /** The ask rules of a session's owner, from their roles, teams, projects and record. */
+  const ownerAskRules = (session: string): readonly string[] | undefined => {
+    const owner = kept.owner(idOf(session));
+    return owner === undefined ? undefined : ctx.principalFor(owner)?.askRules;
+  };
+
   /** The approval settings the session's owner keeps, which come before the host's; none for a session no person owns. */
   const personSettingsOf = (session: string): Bag => {
     const person = personOf(kept.owner(idOf(session)));
@@ -707,7 +734,17 @@ export function createSpawn(ctx: HostContext): Spawn {
       ctx.boundTools(session, chat, serving?.provider).filter((one) => one.owner === undefined).map((one) => one.definition.name),
       contributor, ctx.stateOf(session)?.customizations);
     const managedSays = checked ? managedDecision(managedSettings, approval, subCommands) : undefined;
-    const managed = signal.managedApprovalRequired === true || managedSays === 'ask' || !eligible;
+    /*
+     * An ask rule of the session owner's outranks every Allow All: a path one
+     * of their `folder:` or `file:` rules names is a question for a person, so
+     * it is answered here as a managed ask - Allow Once and Skip, with no grant
+     * kept - rather than left to `autoApprovalOf`, which a global or session
+     * Allow All would otherwise answer. A deny still refuses first, and the
+     * check rides the managed rules, so under `managedRules: handed` the host
+     * checks none of it.
+     */
+    const pathAsks = checked && approval.request.path !== undefined && asksFor(ownerAskRules(session), approval.request.path);
+    const managed = signal.managedApprovalRequired === true || managedSays === 'ask' || pathAsks || !eligible;
     if (managedSays === 'deny' || isForbiddenSnapshotWrite(approval) || isDeniedByPermissions(approval, subCommands)) {
       queueMicrotask(() => { backend()?.confirm(toolCallId, false, undefined, 'host_policy'); });
       return undefined;
@@ -1458,6 +1495,21 @@ export function createSpawn(ctx: HostContext): Spawn {
     let reported = false;
     // Whose work the session is, as the store keeps it.
     const ownerOfSession = kept.owner(idOf(uri));
+    /*
+     * The operator's policy as it stands at the start: managed settings, and
+     * the auto-approval restriction a window forwarded, the owner's own where
+     * they keep one. The owner's ask rules join the managed `ask` rules after
+     * the operator's, so a runtime that enforces them asks for a read or a
+     * write there that it would otherwise allow by itself.
+     */
+    const startPolicy = (() => {
+      const policy = restrictedAt(ctx.schemaPolicy(), approvalSetting(options, ctx.rootConfig, ownerOfSession, 'autoApprovePolicyRestricted') === true);
+      const own = managedAskRulesOf(ctx.principalFor(ownerOfSession)?.askRules);
+      if (own.length === 0) return policy;
+      const managed = policy.managedSettings ?? {};
+      const permissions = managed.permissions ?? {};
+      return { ...policy, managedSettings: { ...managed, permissions: { ...permissions, ask: [...(permissions.ask ?? []), ...own] } } };
+    })();
     const wired: Start = {
       uri,
       chatUri,
@@ -1468,10 +1520,7 @@ export function createSpawn(ctx: HostContext): Spawn {
           ctx.boundTools(uri, chatUri, agent.provider).filter((one) => one.owner === undefined).map((one) => one.definition.name),
           contributor, ctx.stateOf(uri)?.customizations),
       }),
-      // The operator's policy as it stands at the start: managed settings, and
-      // the auto-approval restriction a window forwarded, the owner's own where
-      // they keep one.
-      ...restrictedAt(ctx.schemaPolicy(), approvalSetting(options, ctx.rootConfig, ownerOfSession, 'autoApprovePolicyRestricted') === true),
+      ...startPolicy,
       ...(userSettings === undefined ? {} : { userSettings }),
       ...(sender?.principal === undefined ? {} : { reader: sender.principal }),
       ...(ownerOfSession === undefined ? {} : { owner: ownerOfSession }),
