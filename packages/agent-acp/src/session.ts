@@ -154,6 +154,9 @@ export function acpSession(
     cumulative: undefined,
     live: undefined,
     acpSessionId: undefined,
+    openedMeta: undefined,
+    hostTools: undefined,
+    droppedUpdates: 0,
     closes: false,
     loads: false,
     resumes: false,
@@ -278,6 +281,18 @@ export function acpSession(
       const needed = [...ctx.permissions.values(), ...ctx.elicitations.values()]
         .flatMap((one) => (one.entry === undefined ? [] : [one.entry]))
         .concat(ctx.calls.entries());
+      /*
+       * What the conversation was given: the `_meta` of the ACP answer that
+       * opened it, then what this bridge knows itself. A key of its own wins
+       * over the same key from the server, because the server cannot know
+       * either answer. Left out whole while there is nothing to say, as
+       * `inputNeeded` is.
+       */
+      const meta: Record<string, unknown> = {
+        ...ctx.openedMeta,
+        ...(ctx.hostTools === undefined ? {} : { 'ahpd.hostTools': ctx.hostTools }),
+        ...(ctx.droppedUpdates > 0 ? { 'ahpd.droppedUpdates': ctx.droppedUpdates } : {}),
+      };
       return {
         // No `resource`: it is declared on `SessionSummary` and not on
         // `SessionState`, and a client subscribed to this channel named it.
@@ -290,6 +305,7 @@ export function acpSession(
         workingDirectories: [uriOf(cwd)],
         customizations: ctx.published(),
         ...(needed.length > 0 ? { inputNeeded: needed } : {}),
+        ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
         // The schema *and* what is in force: a client reads
         // `config.schema.properties` for the controls and `config.values` for
         // where each one sits. The schema carries the server's modes once they

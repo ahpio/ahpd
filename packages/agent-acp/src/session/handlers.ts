@@ -231,7 +231,15 @@ export function createHandlers(ctx: SessionContext): Handlers {
    */
   const sessionUpdate = (sessionId: string, update: SessionUpdate): void => {
     if (ctx.disposed) return;
-    if (ctx.acpSessionId !== undefined && sessionId !== ctx.acpSessionId) return;
+    if (ctx.acpSessionId !== undefined && sessionId !== ctx.acpSessionId) {
+      /*
+       * An update for another conversation is not this session's. Counted, so
+       * a client can see that some of what the server said was not drawn.
+       */
+      ctx.droppedUpdates += 1;
+      if (ctx.record !== undefined) emit('session', { type: 'session/metaChanged' });
+      return;
+    }
     /*
      * When this arrived, which is what a tool call's start and end are: ACP
      * carries no time of its own, so the times are the ones this plugin read
