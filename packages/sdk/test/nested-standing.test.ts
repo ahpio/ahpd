@@ -352,8 +352,11 @@ it('a message the hub does not answer holds with the waiting activity, then star
 });
 
 it('the hub introducing itself again drains work it held', async () => {
-  // The holds are long, so only the hub coming back can drain this.
-  const node = innerHost(backend(), { standingCheck: { askAfterMs: [0], askLimitMs: 20, drainAfterMs: [60_000, 120_000] } }, { root: true });
+  // The holds are long, so only the hub coming back can drain this. The one
+  // ask gets a second: the first hub never answers it, and the hub that comes
+  // back must answer inside it, which 20 ms is not on Windows, whose timers
+  // fire every 15 ms or so.
+  const node = innerHost(backend(), { standingCheck: { askAfterMs: [0], askLimitMs: 1_000, drainAfterMs: [60_000, 120_000] } }, { root: true });
   const { chat } = await openOnNode(node);
 
   queueOnNode(node, chat, 'q1');
