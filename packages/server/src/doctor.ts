@@ -31,6 +31,8 @@ import { run as runProgram } from './install.js';
 import type { Runner } from './install.js';
 import { describePlugin } from './plugins.js';
 import type { PluginRow } from './plugins.js';
+import { pluginFailuresPath, readPluginFailures } from './pluginfailures.js';
+import type { PluginFailures } from './pluginfailures.js';
 import { fileRecords } from './records.js';
 import { installFile, serviceOn } from './service.js';
 import { updateLine } from './update.js';
@@ -82,6 +84,8 @@ export interface DoctorFacts {
   exists?(file: string): boolean;
   /** The configuration as it was read. Defaults to `loadConfig`. */
   config?(): LoadedConfig;
+  /** What the last load skipped, or nothing. Defaults to `readPluginFailures`. */
+  pluginFailures?(): PluginFailures | undefined;
   /** This ahpd's name and version. Defaults to `manifest`. */
   self?(): { name: string; version: string };
 }
@@ -306,6 +310,39 @@ export const pluginCheck = async (facts: DoctorFacts): Promise<Check> => {
       fix: 'fix the configuration, then run ahpd doctor again',
     };
   }
+  // What the load now running skipped, read before the configuration: a file
+  // is written by a load and removed by the next one that skips nothing, so it
+  // describes the daemon in a way the file a person may have edited does not.
+  let kept: PluginFailures | undefined;
+  try {
+    kept = (facts.pluginFailures ?? readPluginFailures)();
+  }
+  catch (error) {
+    return {
+      name: 'Plugins',
+      result: 'fail',
+      line: reason(error),
+      fix: `fix or remove ${pluginFailuresPath()}, then run ahpd doctor again`,
+    };
+  }
+  if (kept !== undefined && kept.failures.length > 0) {
+    const count = kept.failures.length;
+    const line = `the start at ${kept.at} skipped ${String(count)} ${count === 1 ? 'plugin' : 'plugins'}: ${kept.failures.map((one) => `${one.plugin}: ${one.line}`).join('; ')}`;
+    if ((facts.record ?? running)() !== undefined) {
+      return {
+        name: 'Plugins',
+        result: 'fail',
+        line,
+        fix: 'fix the configuration or the plugin the line names, then run ahpd restart',
+      };
+    }
+    return {
+      name: 'Plugins',
+      result: 'warn',
+      line,
+      fix: 'fix the configuration or the plugin the line names; the next start tries it again',
+    };
+  }
   if (plugins.length === 0) {
     return { name: 'Plugins', result: 'ok', line: 'no plugin is configured' };
   }
@@ -481,5 +518,6 @@ export const realFacts = (): DoctorFacts => ({
   open: openSocket,
   exists: existsSync,
   config: loadConfig,
+  pluginFailures: readPluginFailures,
   self: manifest,
 });
