@@ -656,6 +656,188 @@ describe('a chat made out of another', () => {
     expect(state.turns).toEqual([]);
     expect(state.origin?.kind).not.toBe('fork');
   });
+
+  /*
+   * A side chat may be asked to start without the text of the turn it was
+   * made from: the selection and the plugins' preamble are its own, and the
+   * source turn is what the person chose not to carry.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/chatContributions/sideChat/sideChatContribution.ts#L42-L56
+   */
+  it('starts a flagged side chat without the source turn\'s text, and keeps the preamble', async () => {
+    const { client, uri, chatUri } = await running({ chatPreambles: [async () => 'You are Motion.'] });
+    client.handle({
+      method: 'dispatchAction',
+      params: { channel: chatUri, action: { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text: 'the weather' } } },
+    });
+    await settle();
+
+    expect(await client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1' },
+        _meta: { 'vscode.sideChatWithoutContext': true },
+        initialMessage: { text: 'and tomorrow?', origin: { kind: 'user' } },
+      },
+    })).toBeNull();
+    await settle();
+
+    const prompt = sdk.said.at(-1) ?? '';
+    expect(prompt).toContain('You are Motion.');
+    expect(prompt).not.toContain('the weather');
+    expect(prompt).toContain('and tomorrow?');
+  });
+
+  it('refuses a side-chat context flag that is not a boolean', async () => {
+    const { client, uri, chatUri } = await running();
+    await expect(client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1' },
+        _meta: { 'vscode.sideChatWithoutContext': 'yes' },
+      },
+    })).rejects.toMatchObject({ code: -32602, message: 'Invalid createChat side-chat context metadata' });
+  });
+
+  it('refuses a side-chat context flag on a chat made with no source', async () => {
+    const { client, uri } = await running();
+    await expect(client.handle({
+      method: 'createChat',
+      params: { channel: uri, chat: 'ahp-chat:/plain', _meta: { 'vscode.sideChatWithoutContext': true } },
+    })).rejects.toMatchObject({ code: -32602, message: 'Invalid createChat side-chat context metadata' });
+  });
+
+  it('keeps the choice to leave the source context out in the chat\'s record', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ahpd-side-context-'));
+    try {
+      const dir = join(root, 'sessions');
+      const { client, uri, chatUri } = await running({ sessions: fileSessions({ dir }) });
+      await oneTurn(client, chatUri);
+      await client.handle({
+        method: 'createChat',
+        params: {
+          channel: uri, chat: 'ahp-chat:/side',
+          source: { kind: 'sideChat', chat: chatUri, turnId: 't1' },
+          _meta: { 'vscode.sideChatWithoutContext': true },
+        },
+      });
+      await settle();
+      // The store writes on the tick after the change, so the read is of a
+      // folder that holds all of it rather than of a race.
+      await new Promise((tick) => { setTimeout(tick, 5); });
+      // A store read back from the folder, as a restart reads it.
+      const record = fileSessions({ dir }).chats(idOf(uri)).find((one) => one.uri === 'ahp-chat:/side');
+      expect(record?.withoutSourceContext).toBe(true);
+    }
+    finally {
+      clearFolder(root);
+    }
+  });
+
+  /*
+   * The selection a person made is carried into the side chat's first prompt
+   * under its own line, as VS Code's host joins it.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/chatContributions/sideChat/sideChatContext.ts#L82-L111
+   */
+  it('sends a side chat the selection it was made with, under send', async () => {
+    const { client, uri, chatUri } = await running();
+    client.handle({
+      method: 'dispatchAction',
+      params: { channel: chatUri, action: { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text: 'the source turn' } } },
+    });
+    await settle();
+    await emit({ type: 'result', session_id: 'sdk-1', subtype: 'success', is_error: false, duration_ms: 1 });
+
+    await client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1', selection: { text: 'the selected part' } },
+        initialMessage: { text: 'and tomorrow?', origin: { kind: 'user' } },
+      },
+    });
+    await settle();
+
+    const prompt = sdk.said.at(-1) ?? '';
+    expect(prompt).toContain('the source turn');
+    expect(prompt).toContain('Selected text:\n\nthe selected part');
+    expect(prompt).toContain('and tomorrow?');
+    // The selection comes before the source, as VS Code's injectSideChatContext orders them.
+    expect(prompt.indexOf('Selected text:')).toBeLessThan(prompt.indexOf('the source turn'));
+  });
+
+  it('sends a flagged side chat only the preamble and the selection, under send', async () => {
+    const { client, uri, chatUri } = await running({ chatPreambles: [async () => 'You are Motion.'] });
+    client.handle({
+      method: 'dispatchAction',
+      params: { channel: chatUri, action: { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text: 'the source turn' } } },
+    });
+    await settle();
+    await emit({ type: 'result', session_id: 'sdk-1', subtype: 'success', is_error: false, duration_ms: 1 });
+
+    await client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1', selection: { text: 'the selected part' } },
+        _meta: { 'vscode.sideChatWithoutContext': true },
+        initialMessage: { text: 'and tomorrow?', origin: { kind: 'user' } },
+      },
+    });
+    await settle();
+
+    const prompt = sdk.said.at(-1) ?? '';
+    expect(prompt).toContain('You are Motion.');
+    expect(prompt).toContain('Selected text:\n\nthe selected part');
+    expect(prompt).not.toContain('the source turn');
+    expect(prompt).toContain('and tomorrow?');
+  });
+
+  it('leaves the selection out of a side chat under omit', async () => {
+    const { client, uri, chatUri } = await running({ sideChatSelection: 'omit' });
+    client.handle({
+      method: 'dispatchAction',
+      params: { channel: chatUri, action: { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text: 'the source turn' } } },
+    });
+    await settle();
+    await emit({ type: 'result', session_id: 'sdk-1', subtype: 'success', is_error: false, duration_ms: 1 });
+
+    await client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1', selection: { text: 'the selected part' } },
+        initialMessage: { text: 'and tomorrow?', origin: { kind: 'user' } },
+      },
+    });
+    await settle();
+
+    const prompt = sdk.said.at(-1) ?? '';
+    expect(prompt).toContain('the source turn');
+    expect(prompt).not.toContain('Selected text:');
+    expect(prompt).not.toContain('the selected part');
+    expect(prompt).toContain('and tomorrow?');
+  });
+
+  it('adds no Selected text line for an empty selection', async () => {
+    const { client, uri, chatUri } = await running();
+    await oneTurn(client, chatUri);
+
+    await client.handle({
+      method: 'createChat',
+      params: {
+        channel: uri, chat: 'ahp-chat:/side',
+        source: { kind: 'sideChat', chat: chatUri, turnId: 't1', selection: { text: '' } },
+        initialMessage: { text: 'and tomorrow?', origin: { kind: 'user' } },
+      },
+    });
+    await settle();
+
+    const prompt = sdk.said.at(-1) ?? '';
+    expect(prompt).not.toContain('Selected text:');
+    expect(prompt).toContain('and tomorrow?');
+  });
 });
 
 describe('more than one chat in a session', () => {

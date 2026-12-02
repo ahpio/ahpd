@@ -1057,6 +1057,16 @@ export interface HostOptions {
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**
+   * Whether a side chat's first prompt carries the text of the selection it
+   * was made with.
+   *
+   * `send`, which is the default, adds the selection under a "Selected text:"
+   * line, as VS Code's `injectSideChatContext` does, and a chat asked to
+   * leave the source turn's text out still carries it. `omit` adds nothing
+   * for the selection.
+   */
+  sideChatSelection?: 'send' | 'omit';
+  /**
    * What disposing a session whose recorded agent this host is not serving
    * does.
    *

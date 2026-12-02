@@ -410,6 +410,14 @@ export interface Config {
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**
+   * Whether a side chat's first prompt carries the text of the selection it
+   * was made with.
+   *
+   * `send`, the default, adds it under a "Selected text:" line. `omit` leaves
+   * it out.
+   */
+  sideChatSelection?: 'send' | 'omit';
+  /**
    * What disposing a session whose recorded agent this host is not serving
    * does.
    *
