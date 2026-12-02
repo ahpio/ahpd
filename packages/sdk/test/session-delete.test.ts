@@ -423,11 +423,12 @@ it('refuses a person who does not own a row whose agent is not loaded', async ()
   const { store, rows } = waitingRow('orphan');
   const { client } = await signedInAsBob(recording(order, deleted, rows), { sessions: store, orphanSessions: 'dispose' });
 
-  // Bob holds `session:write`, so the gate admits him, and the row is nobody's:
-  // an orphan records no owner, so only `session:*` could end it.
+  // Bob holds `session:write`, but the row is not his: an orphan records no
+  // owner, so ending it needs `session:others`, and the gate refuses him
+  // before anything is removed.
   await expect(dispose(client, 'retired:/orphan')).rejects.toMatchObject({
     code: -32009,
-    message: "Only the session's owner can delete it.",
+    message: expect.stringMatching(/^@gate\/session-others This session is owned by .+; reading, changing or ending it needs session:others$/),
   });
 
   expect(order).toEqual([]);
