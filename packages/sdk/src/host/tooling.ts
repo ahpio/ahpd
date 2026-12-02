@@ -21,6 +21,8 @@ import { groupOf } from '../access/users.js';
 import { teamsOf } from '../usage/scopes.js';
 import { enablementKeyOf } from '../plugins/enablement.js';
 import { chatIdFor, schemeOf } from './channels.js';
+import { newChatScratchFolder, removeScratchFolder } from './chatworkspace.js';
+import type { ChatWorkspace } from './chatworkspace.js';
 import { chatUriFormatOf, mintPeerChatUri } from '../vscode/chatminting.js';
 import { withCustomizationSourceUri } from '../vscode/customizationsourceuri.js';
 import { filterChatConfigValues } from './chatconfig.js';
@@ -479,6 +481,8 @@ interface ChatStart {
   modelOptions?: CreatedModelOptions;
   provider?: string;
   config?: Record<string, unknown>;
+  /** A folder of the new chat's own, which the session gains and other chats do not work in. */
+  workspace?: ChatWorkspace;
   prompt?: string;
   from?: Bag;
   /** What the chat was made from; `user` where absent. A `tool` origin names a chat of the same session. */
@@ -2459,6 +2463,59 @@ export function createTooling(ctx: HostContext): Tooling {
       if (asked.title !== undefined) persistChatTitle(at, chatUri, asked.title);
       // The default chat takes its own title from here, before the new chat is said.
       snapshotDefaultChatTitle(at);
+      /*
+       * The folder it was asked for, entered before the chat is said so a
+       * client that hears of it draws it there. The folder joins the session
+       * and only this chat works in it, as a client's `createChat` with
+       * `vscode.chatWorkspace` moves a chat. The window that sent the calling
+       * turn is asked about a folder the session did not have; one it already
+       * held was vouched for then. Nothing continues: the first prompt is sent
+       * after this.
+       */
+      if (asked.workspace !== undefined) {
+        const workspace = asked.workspace;
+        const directory = workspace.kind === 'scratch' ? await newChatScratchFolder() : workspace.folder;
+        const known = [held.workingDirectory, ...(held.additional ?? [])].filter((one): one is string => one !== undefined);
+        const turn = calling === undefined ? undefined : activeTurnOf(calling.chatUri);
+        const sender = turn === undefined ? undefined : sentBy.get(turn);
+        try {
+          await ctx.moveChatWorkspace(at, {
+            chat: chatUri,
+            directory,
+            isolation: workspace.kind === 'folder' && workspace.isolation === 'worktree',
+            ...(sender === undefined ? {} : { sender }),
+            continuation: false,
+            trust: workspace.kind === 'folder' && !known.includes(workspace.folder),
+            ...(workspace.kind === 'folder' && workspace.isolation === 'worktree' && workspace.baseBranch !== undefined
+              ? { baseBranch: workspace.baseBranch }
+              : {}),
+          });
+        }
+        catch (error) {
+          if (workspace.kind === 'scratch') await removeScratchFolder(directory);
+          // The chat the failed move took away is not one a client was told
+          // about, so nothing it kept stays behind.
+          const current = byChat.get(chatUri);
+          if (current !== undefined) {
+            try { await current.chat.close('dispose'); }
+            catch { /* the failure that got here is the one to report */ }
+            byChat.delete(chatUri);
+          }
+          held.chats.delete(chatUri);
+          ctx.chatRelaunches.delete(chatUri);
+          ctx.madeFrom.delete(chatUri);
+          ctx.chatInteractivity.delete(chatUri);
+          ctx.chatTools.delete(chatUri);
+          kept.setChatTitle(idOf(at), chatUri, '');
+          ctx.dropChat(at, chatUri);
+          ctx.forgetChatOutputs(at, chatUri);
+          ctx.forgetChatLocalTurns(at, chatUri);
+          ctx.closeState(chatUri);
+          throw error;
+        }
+        // The move started the chat again, and that is the one to say.
+        chat = held.chats.get(chatUri) ?? chat;
+      }
       dispatch(at, { type: 'session/chatAdded', summary: chatSummary(at, chatUri, chat) });
       // And the row: a client listing sessions reads a session's chats there.
       markSummaryDirty(at);
@@ -2677,6 +2734,8 @@ export function createTooling(ctx: HostContext): Tooling {
       return ownsSession(kept.owner(idOf(session)), person);
     },
     chats: chatsOf,
+    multipleDirectories: () =>
+      (sessions.get(uri)?.agent ?? (provider === undefined ? undefined : ctx.agents.get(provider)))?.multipleDirectories === true,
     models: modelsKnown,
     providers: providersKnown,
     agents: () => {
@@ -3048,6 +3107,8 @@ export function createTooling(ctx: HostContext): Tooling {
         return ownsSession(kept.owner(idOf(session)), caller.principal);
       },
       chats: chatsOf,
+      // A call with no session has no chat to keep a folder of its own.
+      multipleDirectories: () => false,
       models: modelsKnown,
       providers: providersKnown,
       agents: () => usableAgents(caller.principal, caller.root === true),
