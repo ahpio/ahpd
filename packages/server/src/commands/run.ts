@@ -126,6 +126,17 @@ type Place = 'daemon' | 'api' | 'model';
 const notFound = async (): Promise<Response> => new Response(null, { status: 404 });
 
 /**
+ * The origins of the windows this host's own desktop clients run under, on
+ * every deployment.
+ *
+ * VS Code's desktop window, and ahp-desk on each scheme it uses. These are not
+ * names this daemon answers to - two of their schemes are not `http` - so they
+ * are origins alone, never authorities. They are admitted so a client pointed
+ * at whatever host it was can reach its socket.
+ */
+const clientOrigins = ['vscode-file://vscode-app', 'ahpw://localhost', 'http://ahpw.localhost'] as const;
+
+/**
  * The names the API answers to.
  *
  * The loopback names at the bound port are always the daemon's own, because a
@@ -137,13 +148,14 @@ const notFound = async (): Promise<Response> => new Response(null, { status: 404
  * names, so its hostname is one of them too, alone, at the bound port, and with
  * the port the resource names when it names one. Each of `extra`,
  * the origins a deployment named, adds exactly its origin and its host, which
- * are what a browser that reached it there sends.
+ * are what a browser that reached it there sends. The host's own clients are
+ * admitted whatever the bind, from `clientOrigins`.
  */
 export function apiOrigins(host: string, resource: string | undefined, port: number, extra: readonly string[] = []): ApiOrigins {
   const names = ['127.0.0.1', 'localhost', '[::1]'];
   if (host !== '0.0.0.0' && host !== '::') names.push(urlHost(host));
   const authorities = names.map((one) => `${one}:${port}`);
-  const origins = names.map((one) => `http://${one}:${port}`);
+  const origins = [...names.map((one) => `http://${one}:${port}`), ...clientOrigins];
   if (resource !== undefined) {
     const at = new URL(resource);
     authorities.push(at.hostname, `${at.hostname}:${port}`, ...(at.port === '' ? [] : [at.host]));
@@ -2290,6 +2302,18 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
         host: options.host,
         ...door,
         tap,
+        // The origins the socket admits: the API's allow list at the bound
+        // port, read per handshake because the port is known only after the
+        // bind and a tunnel's URL only once its plugin announces it. A
+        // tunnel's URL is one of them only when `tunnelHosts` turns it on, as
+        // for the API.
+        origins: (port) => [
+          ...apiOrigins(options.host, options.resource, port, options.origins).origins,
+          ...(options.tunnelHosts ? (tunnelLists?.urls() ?? []).flatMap((url) => {
+            try { return [new URL(url).origin]; }
+            catch { return []; }
+          }) : []),
+        ],
         // The plain requests beside the upgrade.
         ...plainRequests(daemonRequest),
       },

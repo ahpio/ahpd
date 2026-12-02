@@ -243,11 +243,13 @@ const challengeFor = (url: string | undefined, authorization: string | null): st
 const SPEAKS_AHP = 'ahpd speaks the Agent Host Protocol over WebSocket';
 
 /**
- * The headers of a plain request's answer.
+ * The headers of a plain answer, and of the 403 that refuses a foreign origin.
  *
- * Any origin may read it, so a page served from anywhere can test a token.
+ * `content-type` alone, with no `access-control-allow-origin`, so a page of
+ * another site may not read the body: it cannot test a token, nor find a local
+ * host.
  */
-const PLAIN_HEADERS = { 'content-type': 'text/plain', 'access-control-allow-origin': '*' } as const;
+const PLAIN_HEADERS = { 'content-type': 'text/plain' } as const;
 
 /**
  * The status, the body and the headers of a plain request's answer: 401 with
@@ -269,6 +271,37 @@ export const plainAnswer = async (door: Door, request: Request): Promise<Respons
   const { status, body, headers } = plainVerdict(await door(request.url, authorization), challengeFor(request.url, authorization));
   return new Response(body, { status, headers });
 };
+
+/**
+ * The origins a socket admits, whichever way the caller gave them.
+ *
+ * A list as it is; a function read per handshake, because the bound port is
+ * known only after the bind. Left out, the loopback names at the bound port,
+ * over `http` and `https`: a client on this machine reaches the socket by one
+ * of them.
+ */
+const originsOf = (options: ListenOptions, port: number): readonly string[] => {
+  const given = options.origins;
+  if (given !== undefined) return typeof given === 'function' ? given(port) : given;
+  const names = ['127.0.0.1', 'localhost', '[::1]'];
+  return names.flatMap((name) => [`http://${name}:${port}`, `https://${name}:${port}`]);
+};
+
+/**
+ * Why a handshake's `Origin` is not one this socket admits, or nothing.
+ *
+ * A page of another site is refused before the token, so it cannot even test
+ * a token against this port. No `Origin` is a caller outside a browser, and
+ * goes on to the door.
+ */
+const foreignOrigin = (origin: string | null, allowed: readonly string[]): string | undefined => {
+  if (origin === null) return undefined;
+  return allowed.includes(origin) ? undefined : origin;
+};
+
+/** The 403 a refused origin is answered with. */
+const foreignSentence = (origin: string): string =>
+  `@gate/ws-foreign-origin: this host does not answer a web page at ${origin}`;
 
 export async function listen(options: ListenOptions, onConnect: OnConnect): Promise<Listener> {
   const here = runtime();
@@ -299,6 +332,12 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
         // answered in full there and never signed in at this door. Without
         // one, it is answered by its token.
         if (!upgrading(request)) return options.request === undefined ? plainAnswer(identityOf, request) : options.request(request);
+        // Refused before the token, so a page of another site is told in HTTP
+        // and never reaches the door.
+        const foreign = foreignOrigin(request.headers.get('origin'), originsOf(options, server.port));
+        if (foreign !== undefined) {
+          return new Response(foreignSentence(foreign), { status: 403, headers: PLAIN_HEADERS });
+        }
         // Refused before the upgrade, so an unauthorised client is told in
         // HTTP rather than handed a socket that closes on its first message.
         const identity = await identityOf(request.url, request.headers.get('authorization'));
@@ -399,6 +438,12 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
     const sockets = new Set<DenoSocket>();
     const server = Deno.serve({ port: options.port, hostname: host }, async (request, info) => {
       if (!upgrading(request)) return options.request === undefined ? plainAnswer(identityOf, request) : options.request(request);
+      // Refused before the token, so a page of another site is told in HTTP
+      // and never reaches the door.
+      const foreign = foreignOrigin(request.headers.get('origin'), originsOf(options, server.addr.port));
+      if (foreign !== undefined) {
+        return new Response(foreignSentence(foreign), { status: 403, headers: PLAIN_HEADERS });
+      }
       const identity = await identityOf(request.url, request.headers.get('authorization'));
       if (!identity.admitted) {
         return new Response(TOKEN_REQUIRED, {
@@ -488,6 +533,13 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
     info: { req: NodeRequest },
     accept: (allow: boolean, code?: number, message?: string, headers?: Record<string, string>) => void,
   ): void => {
+    // Refused before the token, so a page of another site is told in HTTP and
+    // never reaches the door.
+    const foreign = foreignOrigin(info.req.headers.origin ?? null, originsOf(options, server.address()?.port ?? options.port));
+    if (foreign !== undefined) {
+      accept(false, 403, foreignSentence(foreign), { 'Content-Type': 'text/plain' });
+      return;
+    }
     void identityOf(info.req.url, info.req.headers.authorization ?? null).then((identity) => {
       if (identity.admitted) {
         decided.set(info.req, { principal: identity.principal, root: identity.root, node: identity.node });
@@ -549,6 +601,10 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
       take(connected, peer, text);
     });
     socket.on('close', () => { alive.stop(); peer.close(); connected.close(); });
+    // A frame the receiver cannot take, such as a bad UTF-8 text frame, is an
+    // `error` with no listener, which ends the process. This closes that socket
+    // alone, and the daemon goes on.
+    socket.on('error', () => { alive.stop(); peer.close(); connected.close(); });
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -843,4 +899,5 @@ interface NodeSocket {
   bufferedAmount: number;
   on(event: 'message', handler: (raw: string | Buffer) => void): void;
   on(event: 'close', handler: () => void): void;
+  on(event: 'error', handler: (error: Error) => void): void;
 }
