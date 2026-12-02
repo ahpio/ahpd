@@ -1140,6 +1140,14 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       }
       // The last thing before the new backend: the old one's process is gone.
       await Promise.all(stopping);
+      /*
+       * The folders each chat comes back in: its own where its record keeps a
+       * subset, which a session's folder change does not widen. Only the
+       * session's default chat is handed the session's set the restart was
+       * for.
+       */
+      const leadFolders = ctx.recordedChat(idOf(uri), held.defaultChat)?.workingDirectories;
+      const sessionBeside = keeping?.additional ?? held.additional;
       await spawn(
         getProviderForChat(held, held.defaultChat),
         uri,
@@ -1147,12 +1155,17 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
         chatIdOf(uri, held.defaultChat, lead?.agentId()),
         backendsOwn(chatConfig(uri, held, held.defaultChat)),
         talking,
-        to,
+        leadFolders?.[0] ?? to,
         credentialsOf(held.defaultChat),
-        keeping?.additional ?? held.additional,
+        leadFolders === undefined ? sessionBeside : leadFolders.slice(1),
         undefined,
         undefined,
-        { agent: held.agent, config: backendsOwn(held.config) },
+        {
+          agent: held.agent,
+          config: backendsOwn(held.config),
+          ...(to === undefined ? {} : { workingDirectory: to }),
+          ...(sessionBeside === undefined ? {} : { additional: sessionBeside }),
+        },
       );
       /*
        * And every other chat of the session, which comes back with it.
@@ -1171,6 +1184,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       for (const [chatUri, chat] of held.chats) {
         if (chatUri === held.defaultChat) continue;
         const own = chat.agentId();
+        const ownFolders = ctx.recordedChat(idOf(uri), chatUri)?.workingDirectories;
         await spawn(
           getProviderForChat(held, chatUri),
           uri,
@@ -1181,9 +1195,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
           chatIdOf(uri, chatUri, own),
           backendsOwn(chatConfig(uri, held, chatUri)),
           own === undefined ? undefined : { resume: own, seed: chat.allTurns() },
-          to,
+          ownFolders?.[0] ?? to,
           credentialsOf(chatUri),
-          beside.get(chatUri) ?? keeping?.additional ?? held.additional,
+          ownFolders === undefined ? beside.get(chatUri) ?? sessionBeside : ownFolders.slice(1),
         );
       }
     }
