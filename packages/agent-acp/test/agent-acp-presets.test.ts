@@ -324,7 +324,7 @@ it('refuses a record whose base names no shipped row, naming the rows it ships',
   expect(kind.open(viewOf('codex', () => ({}))).provider).toBe('codex');
 });
 
-it('applies a row\'s sign-in once the daemon\'s own environment has its variable', async () => {
+it('applies a row\'s sign-in once the record\'s own env has its variable, and not the daemon\'s', async () => {
   delete process.env.CODEX_API_KEY;
   delete process.env.OPENAI_API_KEY;
   const { kind } = await load();
@@ -332,13 +332,14 @@ it('applies a row\'s sign-in once the daemon\'s own environment has its variable
   expect(without.signedIn).toBeUndefined();
   expect(without.ended).toEqual(['chat/error']);
 
+  // A key in the daemon's environment does not reach the server and does not sign it in.
   process.env.OPENAI_API_KEY = 'sk-daemon';
-  const withIt = await turnOf(kind, 'codex', {}, { flags: ['--signin'] });
+  const daemon = await turnOf(kind, 'codex', {}, { flags: ['--signin'] });
   delete process.env.OPENAI_API_KEY;
-  expect(withIt.signedIn).toMatchObject({ params: { methodId: 'api-key' } });
-  expect(withIt.ended).toEqual(['chat/turnComplete']);
+  expect(daemon.signedIn).toBeUndefined();
+  expect(daemon.ended).toEqual(['chat/error']);
 
-  // And with none of the daemon's, a record that carries the variable itself.
+  // A record that carries the variable itself.
   const carried = await turnOf(kind, 'codex', { env: { CODEX_API_KEY: 'sk-record' } }, { flags: ['--signin'] });
   expect(carried.signedIn).toMatchObject({ params: { methodId: 'api-key' } });
 
@@ -355,9 +356,7 @@ it('sends no sign-in for a row that needs none', async () => {
   const cursor = await turnOf(kind, 'cursor', {}, { flags: ['--signin'] });
   expect(cursor.signedIn).toBeUndefined();
 
-  process.env.CURSOR_API_KEY = 'key-cursor';
-  const signed = await turnOf(kind, 'cursor', {}, { flags: ['--signin'] });
-  delete process.env.CURSOR_API_KEY;
+  const signed = await turnOf(kind, 'cursor', { env: { CURSOR_API_KEY: 'key-cursor' } }, { flags: ['--signin'] });
   // The row's method is chosen; this fixture offers only api-key, so the turn
   // says which one the row wanted rather than sending it.
   expect(signed.said.join('\n')).toContain('cursor offers api-key, not cursor_login');
@@ -369,9 +368,7 @@ it('signs devin in with its one method when its key is set', async () => {
   const without = await turnOf(kind, 'devin', {}, { flags: ['--signin'] });
   expect(without.signedIn).toBeUndefined();
 
-  process.env.WINDSURF_API_KEY = 'key-devin';
-  const signed = await turnOf(kind, 'devin', {}, { flags: ['--signin'] });
-  delete process.env.WINDSURF_API_KEY;
+  const signed = await turnOf(kind, 'devin', { env: { WINDSURF_API_KEY: 'key-devin' } }, { flags: ['--signin'] });
   expect(signed.said.join('\n')).toContain('devin offers api-key, not devin-browser');
 });
 

@@ -6,7 +6,7 @@ import { isIPv6 } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { resolveConfig, type ResolvedConfig } from '@cofold/config';
-import { isManagedDomainBoundaryRule, isShellName, issuerKind, managedRuleOf, reason, type Icon, type IssuerVerify, type ManagedSettingsPermissions, type ConfiguredMcpServer, type PluginContracts, type PluginLink, type PluginSpec, type SessionSandboxPolicy, type ShellEnv, type StandingCheck } from '@ahpd/sdk';
+import { isManagedDomainBoundaryRule, knownAgents, isShellName, issuerKind, managedRuleOf, reason, type Icon, type IssuerVerify, type ManagedSettingsPermissions, type ConfiguredMcpServer, type PluginContracts, type PluginLink, type PluginSpec, type SessionSandboxPolicy, type ShellEnv, type StandingCheck } from '@ahpd/sdk';
 import type { ProxySetting } from './proxy/providers.js';
 
 /**
@@ -541,6 +541,12 @@ export interface Config {
    * and this is the operator's decision for the whole daemon.
    */
   shellEnv?: ShellEnv;
+  /**
+   * What is added to, and removed from, the names an agent program inherits:
+   * `NAME`, `NAME*` and `!NAME`. File only, like `shellEnv`, because it is the
+   * operator's decision for the whole daemon.
+   */
+  childEnvPass?: string[];
   /**
    * The rules a session's shell commands are matched against when the window
    * that started it pushed none.
@@ -1284,4 +1290,35 @@ export const urlHost = (host: string): string => (isIPv6(host) ? `[${host}]` : h
 export const personalUrl = (secret: string, host: string, port: number, machine: string): string => {
   const wildcard = host === '' || host === '0.0.0.0' || host === '::';
   return `ws://${wildcard ? machine : urlHost(host)}:${port}/?tkn=${encodeURIComponent(secret)}`;
+};
+
+/**
+ * The agent records whose key the base no longer carries, one line each.
+ *
+ * A record that relied on a key in the daemon's own environment signed in
+ * through it; the base holds it back now. The key variables are the secret ones
+ * of the shipped row the record is (by its id or its `base`), or
+ * `ANTHROPIC_API_KEY` for a Claude record. A record that names the variable in
+ * its own `env` is not told: it already carries it. Names only, never a value.
+ */
+export const childEnvWarnings = (
+  records: readonly { id: string; engine?: unknown; config?: unknown }[],
+  daemon: Readonly<Record<string, string | undefined>>,
+  base: Readonly<Record<string, string>>,
+): string[] => {
+  const lines: string[] = [];
+  for (const record of records) {
+    const config = typeof record.config === 'object' && record.config !== null ? record.config as Record<string, unknown> : {};
+    const own = typeof config['env'] === 'object' && config['env'] !== null ? config['env'] as Record<string, unknown> : {};
+    const baseRow = typeof config['base'] === 'string' ? config['base'] : undefined;
+    const row = knownAgents[record.id] ?? (baseRow === undefined ? undefined : knownAgents[baseRow]);
+    const names = row !== undefined
+      ? row.variables.filter((one) => one.secret).map((one) => one.name)
+      : record.engine === 'claude' ? ['ANTHROPIC_API_KEY'] : [];
+    for (const name of names) {
+      if (daemon[name] === undefined || base[name] !== undefined || Object.hasOwn(own, name)) continue;
+      lines.push(`agent ${record.id}: ${name} is set on the daemon but no longer reaches this agent; put { "fromEnv": "${name}" } under the record's env`);
+    }
+  }
+  return lines;
 };

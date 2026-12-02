@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalFromCli, check, createRegistry, optionTable, optionsOf, tokenize } from '@cofold/commands';
 import type { Command, JsonSchema, Registry } from '@cofold/commands';
+import { childEnvironment } from '@ahpd/sdk';
 import type { Agent, Alert, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import {
@@ -78,7 +79,7 @@ import { controlIn, controlServer } from '../control.js';
 import type { ControlServer } from '../control.js';
 import { here } from '../ask.js';
 import { offerConfigure, askToServe } from './configure.js';
-import { agentPluginsDir, automationsDir, automationsPath, automationStatePath, configDir, configPath, customizationStatePath, daemonLog, hostId, isIdentifier, namedIssuer, policiesPath, rootConfigPath, sessionsDir, sessionsPath, signInIdentifier, urlHost, vaultPath, worktreeRemovalsPath } from '../config.js';
+import { agentPluginsDir, childEnvWarnings, automationsDir, automationsPath, automationStatePath, configDir, configPath, customizationStatePath, daemonLog, hostId, isIdentifier, namedIssuer, policiesPath, rootConfigPath, sessionsDir, sessionsPath, signInIdentifier, urlHost, vaultPath, worktreeRemovalsPath } from '../config.js';
 import { API_PREFIX, PROXY_PREFIX, apiHandler, isUnder, json, listenApi, plainRequests, pluginRoutes, withoutApi, type ApiListener, type ApiOrigins } from '../http.js';
 import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
@@ -1346,6 +1347,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     configDir: configDir(),
     hostId: hostId(),
     ...(users === undefined ? {} : { hasUsers: true }),
+    childEnv: () => childEnvironment(process.env, options.childEnvPass).env,
     log: loggerOf(stamp),
     say: stamp,
     parseYaml: (text: string) => parseYaml(text),
@@ -1412,6 +1414,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     terminals: shellTerminals({
       ...terminalBinding,
       ...(options.shellEnv === undefined ? {} : { shellEnv: options.shellEnv }),
+      // The base a shell starts from: the allowlist and the operator's pass entries.
+      childEnv: childEnvironment(process.env, options.childEnvPass).env,
       /*
        * VS Code's scripts, beside the pseudoterminal they need: a shell under
        * pipes has no prompt to mark, and the store asks the port only for one
@@ -1614,6 +1618,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * `Start`, so an agent's own shell gets it too.
      */
     ...(options.shellEnv === undefined ? {} : { shellEnv: options.shellEnv }),
+    // What an agent program inherits beyond the default names; the host builds the base from it.
+    ...(options.childEnvPass === undefined ? {} : { childEnvPass: options.childEnvPass }),
     /*
      * The rules a session's commands are matched against when its window
      * pushed none.
@@ -2277,6 +2283,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * turn finds the agent in the root list already.
    */
   await agentLists.openAll();
+  /*
+   * A record that signed in with a key the daemon holds is told here: the base
+   * an agent starts from no longer carries it, and the record has to name it.
+   */
+  for (const line of childEnvWarnings(await agentRecords.list(), process.env, childEnvironment(process.env, options.childEnvPass).env)) stamp(line);
   /*
    * Every stored connector of an adapter a plugin registered, opened before
    * the listener answers: a call that arrives in the first turn after the

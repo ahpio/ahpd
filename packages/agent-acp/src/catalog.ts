@@ -17,7 +17,7 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, SessionInfo, SessionUpdate } from '@agentclientprotocol/sdk';
 import { isAbsolute } from 'node:path';
-import { bag, uriOf } from '@ahpd/sdk';
+import { bag, machineBase, uriOf } from '@ahpd/sdk';
 import type { Bag, Listed, SessionMachine } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
 import { replayedTurns } from './transcript.js';
@@ -483,6 +483,7 @@ async function serverIn(options: AcpOptions, machine: SessionMachine, handlers: 
     command: spawn.command,
     args: spawn.args,
     ...(spawn.env === undefined ? {} : { env: spawn.env }),
+    base: machineBase(options.childEnv?.()),
     ...(spawn.cwd === undefined ? {} : { cwd: spawn.cwd }),
     handlers,
     ...(options.log === undefined ? {} : { log: options.log }),
@@ -555,6 +556,7 @@ const server = (options: AcpOptions, handlers: AcpHandlers): AcpConnection => co
   command: options.command,
   ...(options.args === undefined ? {} : { args: options.args }),
   ...(options.env === undefined ? {} : { env: options.env }),
+  ...(options.childEnv === undefined ? {} : { base: options.childEnv() }),
   ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
   handlers,
   ...(options.log === undefined ? {} : { log: options.log }),

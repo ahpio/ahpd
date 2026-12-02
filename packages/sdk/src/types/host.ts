@@ -1088,6 +1088,17 @@ export interface HostOptions {
    */
   shellEnv?: ShellEnv;
   /**
+   * What the operator adds to, and removes from, the names an agent program
+   * inherits from this host's environment.
+   *
+   * An entry is `NAME`, `NAME*` or `!NAME`: the first two pass a name or a
+   * family of names, and `!NAME` removes a name of the default list. A name a
+   * prefix selects is skipped when it looks like a credential. The host builds
+   * the base once with `childEnvironment` and hands it to each backend as
+   * `Start.childEnv`.
+   */
+  childEnvPass?: readonly string[];
+  /**
    * The rules a session's shell commands are matched against when its owner's
    * window pushed none.
    *

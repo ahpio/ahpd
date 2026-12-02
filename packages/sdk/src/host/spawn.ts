@@ -6,6 +6,7 @@ import { CommandAutoApprover, DEFAULT_TERMINAL_AUTO_APPROVE_RULES, splitCommand 
 import type { CommandSplit, CommandSplitter, SensitiveEditLocation, TerminalAutoApprovePatterns, TerminalAutoApproveRules } from '../access/commandautoapprover.js';
 import { RpcError, INTERNAL_ERROR } from '../rpc.js';
 import { bag, isRecord, reason } from '../utils/values.js';
+import { childEnvironment } from '../machines/childenv.js';
 import { computerId, computersFor } from '../machines/computers.js';
 import { localPath, uriOf } from '../resources/fileuri.js';
 import { deepFreeze, frozenCopy } from '../utils/frozen.js';
@@ -1276,7 +1277,9 @@ export function createSpawn(ctx: HostContext): Spawn {
      * process in a machine cannot. A host inside a machine gives its own when
      * its own setting is on.
      */
-    const helperEnv = machine === undefined ? ctx.shellAuth.envFor(chatUri) : {};
+    // The base an agent program is spawned from, built once for this session.
+    const childBase = childEnvironment(process.env, options.childEnvPass);
+    const helperEnv = machine === undefined ? ctx.shellAuth.envFor(chatUri, childBase.env) : {};
     /*
      * A machine whose port can hand over a socket, which is a node that dialled
      * this host: the host inside it is reached over that socket instead of a
@@ -1631,6 +1634,12 @@ export function createSpawn(ctx: HostContext): Spawn {
        * never heard of the key, and the answer to either is the same.
        */
       ...(options.shellEnv === undefined ? {} : { shellEnv: frozenCopy(options.shellEnv) }),
+      /*
+       * The base an agent program is spawned from: the allowlist and the
+       * operator's pass entries. A backend lays its record's `env` over it and
+       * never reads `process.env`.
+       */
+      childEnv: frozenCopy(childBase.env),
       /*
        * The helper's variables, on this host only, and only while the setting
        * is on: `envFor` answers nothing otherwise.
