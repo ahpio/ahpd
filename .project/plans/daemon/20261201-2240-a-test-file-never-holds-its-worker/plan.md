@@ -55,8 +55,8 @@ The facts were checked at `7d7140c21`.
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-install-cases-run-pwsh-async](task-01-the-install-cases-run-pwsh-async.md) | todo | - |
-| [02 - a-held-worker-fails-its-file](task-02-a-held-worker-fails-its-file.md) | todo | 01 |
+| [01 - the-install-cases-run-pwsh-async](task-01-the-install-cases-run-pwsh-async.md) | implemented | - |
+| [02 - a-held-worker-fails-its-file](task-02-a-held-worker-fails-its-file.md) | implemented | 01 |
 
 ## Risks and tradeoffs
 
@@ -65,8 +65,8 @@ The facts were checked at `7d7140c21`.
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-install-cases-run-pwsh-async.md](task-01-the-install-cases-run-pwsh-async.md).
+- **Done so far:** tasks 01 and 02 are implemented; every task is built.
+- **Next action:** review the final verification checklist, then close the plan.
 - **Open questions:** none.
 - **Watch out for:** `pwsh` is on Windows runners and not on most Linux ones, so the install cases are skipped there.
 
