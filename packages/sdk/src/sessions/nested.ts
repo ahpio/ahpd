@@ -54,6 +54,8 @@ import { canvasResource, chatOfCanvas } from '../host/channels.js';
 import { STOP_FLAG } from '../host/background.js';
 import { ANSWER_TIMEOUT } from '../rpc.js';
 import { computerId } from '../machines/computers.js';
+import { NESTED_CLIENT_PREFIX, pendingId, STANDING_CHECK, standingAnswer } from '../queued-standing.js';
+import type { QueuedSource } from '../queued-standing.js';
 import type { Agent, Start } from '../types/agent.js';
 import type { BackgroundTask } from '../types/background.js';
 import type { Bag } from '../types/common.js';
@@ -426,6 +428,17 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
   /** The provider the inner host serves this session as. */
   let innerProvider = provider;
   let client: AhpClient | undefined;
+  /**
+   * The source of each pending message this host relayed to the node, by the
+   * message's id.
+   *
+   * Kept for the transport that carries the messages and no other: a session
+   * opened again on a new socket inherits nothing from the old one, because a
+   * message relayed there is not one the node can be told about.
+   */
+  let queuedSources = new Map<string, QueuedSource>();
+  /** The pending message each relayed turn took up, by the turn's id, until the turn ends. */
+  const queuedTurns = new Map<string, string>();
   let host: NestedHost | undefined;
   /** Whether the inner host's process has gone, so it is not signalled again. */
   let exited = false;
@@ -540,7 +553,7 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
    * one change twice, and a turn of the host's the host inside would not start
    * ends in an error out here.
    */
-  const clientId = `ahpd-nested-${id}`;
+  const clientId = `${NESTED_CLIENT_PREFIX}${id}`;
   /** The client out here each relayed action answers, by the clientSeq it was carried inside under. */
   const answers = new Map<number, { channel: 'session' | 'chat'; origin: ActionOrigin }>();
   /** A changeset or a canvas of the host inside that a client out here subscribed to. */
@@ -685,6 +698,8 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
    */
   const lost = (why: string): void => {
     if (ended !== undefined || closed) return;
+    queuedSources.clear();
+    queuedTurns.clear();
     if (!ready) {
       fail(`${provider}'s host inside computer://${id} ended before its session started${why === '' ? '' : ` (${why})`}.${lastWords()}`);
       return;
@@ -1162,9 +1177,17 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
           }
         }
         if (channel === 'chat') {
-          if (action.type === 'chat/turnStarted') turn = action.turnId;
+          if (action.type === 'chat/pendingMessageRemoved' && action.kind === 'queued') queuedSources.delete(action.id);
+          if (action.type === 'chat/turnStarted') {
+            turn = action.turnId;
+            // A queued message the host inside took up is kept until its turn ends.
+            if (action.queuedMessageId !== undefined) queuedTurns.set(action.turnId, action.queuedMessageId);
+          }
           else if (action.type === 'chat/turnComplete' || action.type === 'chat/turnCancelled' || action.type === 'chat/error') {
             if (turn === action.turnId) turn = undefined;
+            const item = queuedTurns.get(action.turnId);
+            queuedTurns.delete(action.turnId);
+            if (item !== undefined && chat?.queuedMessages?.some((message) => message.id === item) !== true) queuedSources.delete(item);
           }
         }
         const shown = served(channel, action as unknown as Bag);
@@ -1317,19 +1340,40 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
     );
     const held = new AhpClient(transport, { requestTimeoutMs: timeoutMs });
     client = held;
+    // A transport of its own, and no source of the one before it.
+    queuedSources = new Map<string, QueuedSource>();
+    queuedTurns.clear();
     for (const one of expiring.values()) one.settle?.(false);
     expiring.clear();
     /*
-     * The host inside may ask its client for what it serves; this host
-     * publishes nothing to it, and says so rather than leaving the request
-     * unanswered or unknown.
+     * The host inside may ask whether the sender of a queued or steering
+     * message still stands, and may ask for what this host serves. Nothing is
+     * published to it, so every other request is refused in a sentence.
+     *
+     * A source is answered only for the session this transport serves and only
+     * while this client is the current one: a request from a session opened
+     * again on another socket is answered from nothing, because the messages
+     * that socket relayed are not the ones this one knows.
      */
-    held.setServerRequestHandler(async (method: string) => {
+    const answerInnerRequest = async (method: string, params: unknown): Promise<unknown> => {
+      if (method === STANDING_CHECK) {
+        const request = (typeof params === 'object' && params !== null ? params : {}) as Bag;
+        const source = closed || ended !== undefined || client !== held || request.session !== innerSession || typeof request.id !== 'string'
+          ? undefined
+          : queuedSources.get(request.id);
+        return standingAnswer(source);
+      }
       log(`${provider} in computer://${id}: the host inside asked for ${method}, which this host does not serve it`, 'warn');
       throw new Error(`this host publishes no resources to the host inside computer://${id}, so ${method} is not answered`);
-    });
+    };
+    held.setServerRequestHandler(answerInnerRequest as Parameters<AhpClient['setServerRequestHandler']>[0]);
     held.connect();
-    const hello = await held.initialize({ clientId, protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS] });
+    const hello = await held.request('initialize', {
+      channel: ROOT,
+      clientId,
+      protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
+      _meta: { [STANDING_CHECK]: true },
+    });
     if (!SUPPORTED_PROTOCOL_VERSIONS.includes(hello.protocolVersion)) {
       throw new Error(`the host inside computer://${id} speaks ${hello.protocolVersion}, and this host offered ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}`);
     }
@@ -1611,7 +1655,7 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
      * out here; a host's own, with no client behind it, carried as it is. A
      * start reopens a session that stopped, as a send does.
      */
-    relay: (channel: 'session' | 'chat', action: Bag, origin?: ActionOrigin): void => {
+    relay: (channel: 'session' | 'chat', action: Bag, origin?: ActionOrigin, source?: QueuedSource): void => {
       if (closed || ended !== undefined) {
         if (origin !== undefined) start.answer?.(channel, action, origin, ended ?? `${provider}'s session in computer://${id} has closed`);
         return;
@@ -1625,6 +1669,9 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
         }
       }
       gate(() => {
+        // The source is kept here, beside the transport that carries the message, so the host inside can ask about it.
+        const item = pendingId(action);
+        if (item !== undefined && source !== undefined) queuedSources.set(item, source);
         try {
           const sent = client?.dispatch(channel === 'chat' ? innerChat : innerSession, action as unknown as StateAction);
           if (origin !== undefined && sent !== undefined) answers.set(sent.clientSeq, { channel, origin });
@@ -1692,6 +1739,8 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
     /* Taken only while the inner chat has a turn running. */
     sendSteeringMessage: ({ id: steerId, text, from }: SteeringMessage): boolean => {
       if (chat?.activeTurn === undefined) return false;
+      // Steering this host hands the inner chat is its own work, which stands as long as this host does.
+      queuedSources.set(steerId, 'host');
       carry('chat', {
         type: 'chat/pendingMessageSet',
         kind: 'steering',
@@ -1903,6 +1952,8 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
     close: (reason = 'dispose'): Promise<void> => {
       closing ??= (async () => {
         closed = true;
+        queuedSources.clear();
+        queuedTurns.clear();
         const removing = reason === 'dispose';
         for (const relay of relays.values()) relay.refuse?.(`${provider}'s session in computer://${id} has closed`);
         /*

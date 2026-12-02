@@ -17,9 +17,12 @@
 
 import { holdsTheQueue, idOf } from '../sessions/catalog.js';
 import { agentRefusal } from './common.js';
+import { checkPendingStanding, canCheckStanding, isNestedHub, standingTimesOf } from '../queued-standing.js';
+import type { StandingFailure } from '../queued-standing.js';
+import type { QueuedSource } from '../queued-standing.js';
 import type { Bag } from '../types/common.js';
 import type { Connection } from '../types/host.js';
-import type { Chosen, MessageAttachment, MessageFrom } from '../types/session.js';
+import type { Chosen, MessageAttachment, MessageFrom, Session } from '../types/session.js';
 import type { Owner } from '../types/usage.js';
 import type { Principal } from '../types/users.js';
 import type { Origin } from './state.js';
@@ -42,8 +45,29 @@ interface Sender {
   principal?: Principal | undefined;
 }
 
+/** What the chat's activity says while the hub has not answered for a message. */
+const WAITING_FOR_STANDING = 'Waiting for the hub to confirm standing';
+
+/** The sentence a named refusal ends a pending message with. */
+const standingMessages = {
+  'principal-removed': REMOVED_TURN,
+  'queued-origin-unknown': 'The hub no longer holds the sender of this queued item.',
+  'hub-no-standing-capability': 'The hub does not support checking queued work. Upgrade the hub.',
+} satisfies Record<Exclude<StandingFailure, { detail: string }>['reason'], string>;
+
+/** A pending message held because the hub did not answer, and the timers that drain it again. */
+interface StandingHold {
+  id: string;
+  sender: Sender;
+  timers: ReturnType<typeof setTimeout>[];
+}
+
 /** What the drain keeps of one chat. */
 interface Kept {
+  /** The admission this chat's head waits for, so one ask runs at a time. */
+  checking?: symbol;
+  /** The message held while the hub's answer is unknown. */
+  standingHold?: StandingHold;
   /** Who sent each pending message, by its id. */
   senders: Map<string, Sender>;
   /** The steering messages the chat's backend was handed and has not given back. */
@@ -69,6 +93,8 @@ export interface QueueDrain {
   pendingRemoved(chat: string, id: string, kind: 'queued' | 'steering'): void;
   /** The queue reordered by a client, said already. */
   queueReordered(chat: string): void;
+  /** Ask the hub again about work it held after it initialized again, on the connection it came back on. */
+  standingHubInitialized(connection: Connection): void;
   /** A message this host queues itself, said as the host's, sent by `by` where it names one. */
   enqueue(
     chat: string, id: string, text: string, from: MessageFrom | undefined,
@@ -110,61 +136,158 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       || (Array.isArray(state?.queuedMessages) && (state.queuedMessages as Bag[]).some((one) => one.id === id));
   };
 
+  /** Write what the hub answered about one pending message, refused or held. */
+  const reportStanding = (hub: Connection, chat: string, id: string, failure: StandingFailure): void => {
+    const disposition = 'detail' in failure ? `held: ${failure.detail}` : 'refused';
+    log(`@gate/${failure.reason} ${chat}: pending item ${id} ${disposition} (hub protocol ${hub.protocolVersion ?? 'unknown'})`, 'warn');
+  };
+
+  /** Let go of a hold, and the waiting activity it put on the chat. */
+  const clearStandingHold = (chat: string, kept: Kept, id?: string): void => {
+    const hold = kept.standingHold;
+    if (hold === undefined || (id !== undefined && id !== hold.id)) return;
+    for (const timer of hold.timers) clearTimeout(timer);
+    delete kept.standingHold;
+    if (ctx.stateOf(chat)?.activity === WAITING_FOR_STANDING) dispatch(chat, { type: 'chat/activityChanged' });
+  };
+
+  /** Hold the message where it waits, say so, and drain again after each `drainAfterMs`. */
+  const holdStanding = (chat: string, kept: Kept, id: string, sender: Sender): void => {
+    const existing = kept.standingHold;
+    if (existing?.id === id && existing.sender === sender) {
+      if (ctx.stateOf(chat)?.activity !== WAITING_FOR_STANDING) {
+        dispatch(chat, { type: 'chat/activityChanged', activity: WAITING_FOR_STANDING });
+      }
+      return;
+    }
+    clearStandingHold(chat, kept);
+    const hold: StandingHold = { id, sender, timers: [] };
+    kept.standingHold = hold;
+    for (const wait of standingTimesOf(ctx.options.standingCheck).drainAfterMs) {
+      const timer = setTimeout(() => {
+        if (chats.get(chat) !== kept || kept.standingHold !== hold || kept.senders.get(id) !== sender || !pending(chat, id)) return;
+        handSteering(chat);
+        tryConsume(chat);
+      }, wait);
+      timer.unref?.();
+      hold.timers.push(timer);
+    }
+    dispatch(chat, { type: 'chat/activityChanged', activity: WAITING_FOR_STANDING });
+  };
+
   /**
    * The chat's pending steering handed to its backend while a turn is active:
    * taken, not yet, or handed back unsent, which steers the turn that runs
    * then or runs next once the chat is idle. A handoff settled while the chat
    * is idle and steering still waits drains again.
+   *
+   * A message the hub relayed is asked about first: the node has no principal
+   * of its own to read, so the hub's answer is what admits it or refuses it.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/chatContributions/queueDrain/queueDrainContribution.ts#L175-L243
    */
   const handSteering = (chat: string): void => {
     if (relayed(chat)) return;
     const state = ctx.stateOf(chat);
     const steering = state?.steeringMessage as Bag | undefined;
-    const kept = chats.get(chat);
-    if (kept !== undefined) for (const id of [...kept.submitted]) if (steering?.id !== id) kept.submitted.delete(id);
-    const session = byChat.get(chat)?.chat;
+    const existing = chats.get(chat);
+    if (existing !== undefined) for (const id of [...existing.submitted]) if (steering?.id !== id) existing.submitted.delete(id);
+    const owner = byChat.get(chat);
+    const session = owner?.chat;
     if (state?.activeTurn === undefined || steering === undefined || session?.sendSteeringMessage === undefined) return;
     const id = String(steering.id ?? '');
-    const { submitted, senders } = keptOf(chat);
-    if (submitted.has(id)) return;
-    submitted.add(id);
+    const held = keptOf(chat);
+    const { submitted, senders } = held;
+    if (submitted.has(id) || held.checking !== undefined) return;
+    const sender = senders.get(id);
     const message = (steering.message ?? {}) as Bag;
     const from = ctx.messageFrom(message);
     // The message as the chat holds it, as the reference host hands steering on.
     const attachments = Array.isArray(message.attachments) ? message.attachments as MessageAttachment[] : undefined;
-    const handoff = session.sendSteeringMessage({
-      id,
-      text: String(message.text ?? ''),
-      ...(attachments === undefined ? {} : { attachments }),
-      ...(from === undefined ? {} : { from }),
-    });
-    if (handoff === false) submitted.delete(id);
-    else if (handoff instanceof Promise) {
-      handoff.then(
-        (sent) => {
-          const now = ctx.stateOf(chat);
-          if (sent) {
-            if (now !== undefined && now.activeTurn === undefined && now.steeringMessage !== undefined) tryConsume(chat);
-            return;
-          }
-          if ((now?.steeringMessage as Bag | undefined)?.id !== id) return;
-          chats.get(chat)?.submitted.delete(id);
-          if (now?.activeTurn !== undefined) handSteering(chat);
-          else tryConsume(chat);
-        },
-        (error: unknown) => { log.error(`${chat}: steering ${id} was not handed on: ${error instanceof Error ? error.message : String(error)}`); },
-      );
+    const deliver = (): void => {
+      submitted.add(id);
+      const handoff = session.sendSteeringMessage?.({
+        id,
+        text: String(message.text ?? ''),
+        ...(attachments === undefined ? {} : { attachments }),
+        ...(from === undefined ? {} : { from }),
+      });
+      if (handoff === false) submitted.delete(id);
+      else if (handoff instanceof Promise) {
+        handoff.then(
+          (sent) => {
+            const now = ctx.stateOf(chat);
+            if (sent) {
+              if (now !== undefined && now.activeTurn === undefined && now.steeringMessage !== undefined) tryConsume(chat);
+              return;
+            }
+            if ((now?.steeringMessage as Bag | undefined)?.id !== id) return;
+            chats.get(chat)?.submitted.delete(id);
+            if (now?.activeTurn !== undefined) handSteering(chat);
+            else tryConsume(chat);
+          },
+          (error: unknown) => { log.error(`${chat}: steering ${id} was not handed on: ${error instanceof Error ? error.message : String(error)}`); },
+        );
+      }
+    };
+    if (sender?.connection === undefined || !isNestedHub(sender.connection) || owner === undefined) {
+      deliver();
+      return;
     }
+    const hub = sender.connection;
+    /*
+     * A hub that did not offer the check cannot be asked about the person, so
+     * the steering message never reaches the turn it was meant for.
+     */
+    if (!canCheckStanding(hub)) {
+      reportStanding(hub, chat, id, { reason: 'hub-no-standing-capability' });
+      clearStandingHold(chat, held, id);
+      senders.delete(id);
+      dispatch(chat, { type: 'chat/pendingMessageRemoved', kind: 'steering', id });
+      return;
+    }
+    const reservation = Symbol();
+    held.checking = reservation;
+    const turnId = (state.activeTurn as Bag).id;
+    const current = (): boolean => {
+      const now = ctx.stateOf(chat);
+      return chats.get(chat) === held && held.checking === reservation && byChat.get(chat) === owner
+        && now?.steeringMessage === steering && (now.activeTurn as Bag | undefined)?.id === turnId && senders.get(id) === sender;
+    };
+    void checkPendingStanding(hub, owner.uri, id, standingTimesOf(ctx.options.standingCheck), current,
+      (why) => { reportStanding(hub, chat, id, why); }).then((failure) => {
+        const stillPending = current();
+        if (held.checking === reservation) delete held.checking;
+        if (!stillPending) {
+          handSteering(chat);
+          tryConsume(chat);
+          return;
+        }
+        if (failure === undefined) {
+          clearStandingHold(chat, held, id);
+          deliver();
+          return;
+        }
+        if ('detail' in failure) {
+          holdStanding(chat, held, id, sender);
+          return;
+        }
+        // The turn that runs is not the message's: only the pending steering goes.
+        clearStandingHold(chat, held, id);
+        senders.delete(id);
+        dispatch(chat, { type: 'chat/pendingMessageRemoved', kind: 'steering', id });
+      }, (error: unknown) => {
+        if (held.checking === reservation) delete held.checking;
+        log.error(`${chat}: steering ${id} could not be checked: ${error instanceof Error ? error.message : String(error)}`);
+        handSteering(chat);
+      });
   };
 
   /**
    * The head of the queue as a turn of this host's, once the chat runs
    * nothing: steering first, nothing while the backend holds steering it has
    * not started, nothing behind a failure a client can resume, and nothing
-   * on an agent turned off or paused. The start is said with the message as
-   * the chat holds it and the queued message's id, and the turn is then
-   * admitted and sent as a client's start is.
+   * on an agent turned off or paused. A message the hub relayed is asked about
+   * first, and starts only once the hub admits it.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/chatContributions/queueDrain/queueDrainContribution.ts#L245-L326
    */
   const tryConsume = (chat: string): void => {
@@ -174,6 +297,7 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     if (state === undefined || owner === undefined || state.activeTurn !== undefined) return;
     const steering = state.steeringMessage as Bag | undefined;
     const kept = keptOf(chat);
+    if (kept.checking !== undefined) return;
     if (steering !== undefined && kept.submitted.has(String(steering.id ?? ''))) return;
     if (holdsTheQueue(Array.isArray(state.turns) ? (state.turns as Bag[]).at(-1) : undefined)) return;
     const head = steering ?? (Array.isArray(state.queuedMessages) ? (state.queuedMessages as Bag[])[0] : undefined);
@@ -184,8 +308,77 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     // chat's state, through a sleep, and runs when the agent is on again.
     if (agentRefusal(ctx.options.disabledAgents?.(), ctx.options.pausedAgents?.(), provider) !== undefined) return;
     const id = String(head.id ?? '');
-    const message = (head.message ?? {}) as Bag;
     const sender = kept.senders.get(id);
+    if (sender?.connection === undefined || !isNestedHub(sender.connection)) {
+      consume(chat, owner, kept, head, sender);
+      return;
+    }
+    /*
+     * The message came from the hub, as its root client, so the person who
+     * queued it is not on this host to read. The hub kept them beside the
+     * message it relayed and is asked about this one; until it answers, the
+     * message waits where it is, with the waiting activity if the asks run out.
+     */
+    const hub = sender.connection;
+    if (!canCheckStanding(hub)) {
+      reportStanding(hub, chat, id, { reason: 'hub-no-standing-capability' });
+      clearStandingHold(chat, kept, id);
+      consume(chat, owner, kept, head, sender, 'hub-no-standing-capability');
+      return;
+    }
+    const reservation = Symbol();
+    kept.checking = reservation;
+    const current = (): boolean => {
+      const now = ctx.stateOf(chat);
+      return chats.get(chat) === kept && kept.checking === reservation && byChat.get(chat) === owner
+        && now?.activeTurn === undefined && kept.senders.get(id) === sender
+        && (now?.steeringMessage === head || (Array.isArray(now?.queuedMessages) && (now.queuedMessages as Bag[])[0] === head));
+    };
+    void checkPendingStanding(hub, owner.uri, id, standingTimesOf(ctx.options.standingCheck), current,
+      (why) => { reportStanding(hub, chat, id, why); }).then((failure) => {
+        const stillPending = current();
+        if (kept.checking === reservation) delete kept.checking;
+        if (!stillPending) {
+          queueMicrotask(() => { handSteering(chat); tryConsume(chat); });
+          return;
+        }
+        if (failure === undefined) {
+          clearStandingHold(chat, kept, id);
+          consume(chat, owner, kept, head, sender);
+          return;
+        }
+        if ('detail' in failure) {
+          holdStanding(chat, kept, id, sender);
+          return;
+        }
+        if (failure.reason !== 'principal-removed' && failure.reason !== 'queued-origin-unknown') {
+          holdStanding(chat, kept, id, sender);
+          return;
+        }
+        clearStandingHold(chat, kept, id);
+        consume(chat, owner, kept, head, sender, failure.reason);
+      }, (error: unknown) => {
+        if (kept.checking === reservation) delete kept.checking;
+        log.error(`${chat}: the hub could not be asked about ${id}: ${error instanceof Error ? error.message : String(error)}`);
+        queueMicrotask(() => { handSteering(chat); tryConsume(chat); });
+      });
+  };
+
+  /**
+   * Start a message the drain admitted as a turn of this host's: its start,
+   * then the turn itself. A `refusal` names the hub's answer, so the turn is
+   * said and ended rejected with that reason, which leaves the message out of
+   * the queue and lets the next one be asked about.
+   */
+  const consume = (
+    chat: string, owner: { uri: string; chat: Session; say(action: Bag): void },
+    kept: Kept, head: Bag, sender: Sender | undefined,
+    refusal?: keyof typeof standingMessages,
+  ): void => {
+    const id = String(head.id ?? '');
+    const message = (head.message ?? {}) as Bag;
+    const lead = sessions.get(owner.uri);
+    const provider = lead === undefined ? 'This provider' : ctx.getProviderForChat(lead, chat).provider;
     kept.senders.delete(id);
     const turnId = crypto.randomUUID();
     const since = Date.now();
@@ -241,6 +434,16 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       ended('rejected', gone ? 'principal-removed' : 'rejected', why);
       if (gone) queueMicrotask(() => { tryConsume(chat); });
     };
+    /*
+     * The hub's answer, which is not this host's to second-guess: its start
+     * was said above, so a refusal ends it rejected under the hub's own name
+     * and the queue goes on.
+     */
+    if (refusal !== undefined) {
+      ended('rejected', refusal, standingMessages[refusal]);
+      queueMicrotask(() => { handSteering(chat); tryConsume(chat); });
+      return;
+    }
     if (sender?.principal?.standing?.() === false) {
       rejected(REMOVED_TURN);
       return;
@@ -279,7 +482,10 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       const hooks = kept.hooks.get(id);
       kept.hooks.delete(id);
       hooks?.withdrawn?.();
-      if (!pending(chat, id)) kept.senders.delete(id);
+      if (!pending(chat, id)) {
+        kept.senders.delete(id);
+        clearStandingHold(chat, kept, id);
+      }
       // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/chatContributions/queueDrain/queueDrainContribution.ts#L165-L173
       if (kind === 'steering' && kept.submitted.delete(id)) byChat.get(chat)?.chat.withdrawSteeringMessage?.(id);
       handSteering(chat);
@@ -288,6 +494,24 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     queueReordered: (chat) => {
       handSteering(chat);
       tryConsume(chat);
+    },
+    standingHubInitialized: (connection) => {
+      for (const [chat, kept] of chats) {
+        const hold = kept.standingHold;
+        if (hold === undefined) continue;
+        /*
+         * The hub that held this message introduced itself again. A host
+         * answers one `initialize` on a connection, so a hub that went and
+         * came back does it on a new one under the same client id: that
+         * connection is the one to ask from now on.
+         */
+        if (hold.sender.connection !== connection && hold.sender.connection?.clientId === connection.clientId) {
+          hold.sender.connection = connection;
+        }
+        if (hold.sender.connection !== connection) continue;
+        handSteering(chat);
+        tryConsume(chat);
+      }
     },
     enqueue: (chat, id, text, from, by, queued) => {
       const kept = keptOf(chat);
@@ -298,7 +522,17 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       if (queued?.taken !== undefined || queued?.withdrawn !== undefined) kept.hooks.set(id, queued);
       const action = { type: 'chat/pendingMessageSet', kind: 'queued', id, message: ctx.messageOf(text, queued?.model, from) };
       dispatch(chat, action);
-      if (relayed(chat)) byChat.get(chat)?.chat.relay?.('chat', action);
+      if (relayed(chat)) {
+        /*
+         * The hub keeps where the message came from. A person the host knows
+         * by owner alone has no principal to ask about, so their message is
+         * relayed with no source and the node is told the origin is unknown.
+         */
+        const source: QueuedSource | undefined = isNestedHub(connection)
+          ? undefined
+          : principal ?? (owner?.startsWith('user:') === true ? undefined : 'host');
+        byChat.get(chat)?.chat.relay?.('chat', action, undefined, source);
+      }
     },
     dequeue: (chat, id) => {
       const kept = chats.get(chat);
@@ -349,6 +583,7 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       if (origin === undefined && type === 'chat/pendingMessageSet' && action.kind === 'queued') tryConsume(chat);
     },
     forgetChatQueue: (chat) => {
+      for (const timer of chats.get(chat)?.standingHold?.timers ?? []) clearTimeout(timer);
       chats.delete(chat);
     },
   };
