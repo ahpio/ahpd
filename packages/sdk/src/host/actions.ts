@@ -648,6 +648,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And what archive does with a dirty tree, read the same way: when a tree is given back.
         const dirtyTree = theirs['archiveDirtyWorktree'];
         if (dirtyTree === 'keep' || dirtyTree === 'commit') ctx.archiveDirtyWorktree = dirtyTree;
+        // And which base Branch Changes diffs against when nobody set one, read as each changeset is composed.
+        const baseMode = theirs['branchChangesBase'];
+        if (baseMode === 'ref' || baseMode === 'cut') ctx.branchChangesBase = baseMode;
         // And how the merged sessions pass looks a pull request up, read at its next pass.
         const lookup = theirs['pullRequestLookup'];
         if (lookup === 'url' || lookup === 'branch') ctx.pullRequestLookup = lookup;

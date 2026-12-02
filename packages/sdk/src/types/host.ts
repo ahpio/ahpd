@@ -92,9 +92,11 @@ export interface DirectoryFacts {
    *
    * Asked once per served directory at startup and again whenever a turn
    * ends. Only a true answer reaches a client, so a directory that has not
-   * changed costs nothing but the look.
+   * changed costs nothing but the look. A `baseRef` is the full ref a
+   * session's Branch Changes compares against, handed over so commits ahead
+   * are counted against it rather than the branch's upstream.
    */
-  refresh?(dir: string): Promise<boolean>;
+  refresh?(dir: string, baseRef?: string): Promise<boolean>;
 }
 
 /** The files under a working directory, as a listing answers them. */
@@ -997,6 +999,15 @@ export interface HostOptions {
    * back. A commit that fails keeps the tree.
    */
   archiveDirtyWorktree?: 'keep' | 'commit';
+  /**
+   * Which base Branch Changes diffs against when nobody set one.
+   *
+   * `ref`, the default, diffs against the full ref recorded when the session's
+   * tree was cut, as VS Code does. `cut` diffs against the commit the tree was
+   * cut from, which is what this host did before a base could be picked. A
+   * base a person set wins over both.
+   */
+  branchChangesBase?: 'ref' | 'cut';
   /**
    * How the pass that archives and deletes merged sessions learns the state
    * of a pull request.
