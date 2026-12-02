@@ -418,6 +418,15 @@ export interface Config {
    */
   sideChatSelection?: 'send' | 'omit';
   /**
+   * What a backend's own cancel does to the chat's queue.
+   *
+   * `wait`, the default, starts nothing behind it, as a person's stop does.
+   * `start` starts the head of the queue, as a turn that completed does. A
+   * cancel a person asked for starts nothing under either value, as does a
+   * stop this host asked a backend for.
+   */
+  queueAfterOwnCancel?: 'wait' | 'start';
+  /**
    * What disposing a session whose recorded agent this host is not serving
    * does.
    *

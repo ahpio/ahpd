@@ -1222,7 +1222,7 @@ export function createHost(options: HostOptions): Host {
     }
     // What the chat's queue drain does with it: a turn's end, or any other action of the chat.
     if (ending) {
-      ctx.turnEnded(channel, action);
+      ctx.turnEnded(channel, action, origin);
       // And Agent Merge, whose repair turn ran in the chat: a review reply
       // left unpublished stops the folder's watch, and any other end asks the
       // pull request again.
@@ -1787,6 +1787,8 @@ export function createHost(options: HostOptions): Host {
   ctx.sideChatSelection = options.sideChatSelection ?? 'send';
   // And what a dispose does with a row whose agent is not loaded, read at each one.
   ctx.orphanSessions = options.orphanSessions ?? 'refuse';
+  // And what a backend's own cancel does with the queue, read at each turn's end.
+  ctx.queueAfterOwnCancel = options.queueAfterOwnCancel ?? 'wait';
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
