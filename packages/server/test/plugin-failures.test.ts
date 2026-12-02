@@ -7,6 +7,7 @@
  * the shape and the mode are the ones a reader gets, not the ones a writer
  * meant.
  */
+import { posix } from '../../../tools/posix.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,7 +59,8 @@ it('writes one entry for a plugin that did not load, with its masked line, at 06
 
   const file = pluginFailuresPath();
   expect(file).toBe(join(home, 'ahpd', PLUGIN_FAILURES_FILE));
-  expect(statSync(file).mode & 0o777).toBe(0o600);
+  // Windows keeps no POSIX mode bits: a file there reads 0666 whatever was asked.
+  if (posix) expect(statSync(file).mode & 0o777).toBe(0o600);
   const record = readPluginFailures();
   expect(record?.at).toBe(at.toISOString());
   expect(record?.failures).toHaveLength(1);
