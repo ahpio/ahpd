@@ -1891,8 +1891,10 @@ it('removes an environment\'s containers, volumes and cached configuration on a 
   const scratch = join(dir, 'tmp');
   mkdirSync(scratch);
   const cache = join(scratch, `ahpd-devcontainer-environments-${String(process.getuid?.() ?? 'user')}`, 'env-1');
-  const before = process.env.TMPDIR;
-  process.env.TMPDIR = scratch;
+  // `os.tmpdir()` reads `TMPDIR` on POSIX and `TEMP`, then `TMP`, on Windows.
+  const names = ['TMPDIR', 'TEMP', 'TMP'] as const;
+  const before = names.map((name) => process.env[name]);
+  for (const name of names) process.env[name] = scratch;
   try {
     writeFileSync(devState, JSON.stringify({ calls: [] }));
     writeFileSync(dockerState, JSON.stringify({ machines: [], volumes: {}, calls: [], passthrough: [] }));
@@ -1930,8 +1932,11 @@ it('removes an environment\'s containers, volumes and cached configuration on a 
     }, silent)).rejects.toThrow("Dev Container 'Box' was deleted.");
   }
   finally {
-    if (before === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = before;
+    names.forEach((name, at) => {
+      const was = before[at];
+      if (was === undefined) delete process.env[name];
+      else process.env[name] = was;
+    });
   }
 });
 
