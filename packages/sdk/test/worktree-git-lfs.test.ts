@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { gitSync } from '../../../tools/git.ts';
 import { echo } from '../../../examples/echo/agent.js';
@@ -21,6 +21,27 @@ import type { Peer } from '../src/types/rpc.js';
  */
 
 let made: string[] = [];
+
+/*
+ * A machine with git-lfs installed, as every CI runner is, has
+ * `filter.lfs.process` in its system or global git config, which git runs
+ * before a repository's own `clean` and `smudge`. Each fixture here stands in
+ * its own filter, so the machine's config is kept out of this file: no system
+ * config, and an empty global one.
+ */
+const savedGitConfig = { nosystem: process.env.GIT_CONFIG_NOSYSTEM, global: process.env.GIT_CONFIG_GLOBAL };
+beforeAll(() => {
+  const empty = join(mkdtempSync(join(tmpdir(), 'ahpd-lfs-config-')), 'gitconfig');
+  writeFileSync(empty, '');
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  process.env.GIT_CONFIG_GLOBAL = empty;
+});
+afterAll(() => {
+  for (const [key, value] of [['GIT_CONFIG_NOSYSTEM', savedGitConfig.nosystem], ['GIT_CONFIG_GLOBAL', savedGitConfig.global]] as const) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 const hosts: ReturnType<typeof openHost>[] = [];
 const createHost = (options: HostOptions): ReturnType<typeof openHost> => {
