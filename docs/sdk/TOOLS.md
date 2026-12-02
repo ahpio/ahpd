@@ -97,7 +97,7 @@ A client whose connections all close keeps its place in the session, and the cal
 | `command` | `stdio` | The program to run. Required |
 | `args` | `stdio` | Its arguments, as an argv |
 | `cwd` | `stdio` | The directory to start it in |
-| `env` | `stdio` | Variables for the process, over the host's own |
+| `env` | `stdio` | Variables for the process, over the host's own, each a value or a vault reference (`{ "$secret": "host:NAME" }`) |
 | `url` | `http` | The endpoint to reach. Required |
 | `headers` | `http` | Headers to send with every request, each a value or a vault reference |
 
