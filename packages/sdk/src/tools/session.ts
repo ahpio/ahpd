@@ -1047,10 +1047,12 @@ export const sessionTools = (): HostTool[] => [
       /*
        * The chat's own folder was not passed, so the chat stays where it is
        * and only the folders take worktrees. The move is kept with the chat's
-       * first folder, which is the one it does not move from.
+       * first folder, which is the one it does not move from: spelt as the
+       * folder list spells it, as the move above names it, where the list has
+       * it.
        */
       const chatFolder = at.workingDirectories()[0];
-      at.setWorkspace(chatFolder === undefined ? '' : localPath(chatFolder), false, resolved);
+      at.setWorkspace(primary ?? (chatFolder === undefined ? '' : localPath(chatFolder)), false, resolved);
       return `Moving ${resolved.map((folder) => JSON.stringify(folder)).join(', ')} into worktrees of their own is scheduled. End this turn now without calling more tools or replying. The host will move the folders, update the session workspace, and continue the original task automatically, telling you each folder's new path; from then on, make every change to those folders there only.`;
     },
   },
