@@ -624,10 +624,11 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   markRestart: () => void;
   /** What this host has learned about a backend, made on first asking. */
   about: (provider: string) => Learned;
-  /** The isolation schema and defaults for a session created in a directory. */
+  /** The isolation schema and defaults for a session created in a directory, and how many folders it starts with. */
   isolating: (
     where: string | undefined,
     chosen?: string,
+    folderCount?: number,
   ) => Promise<{ schema: Bag; defaults: Record<string, unknown>; repository?: string }>;
   /** A token any connected client authenticated for a resource and the scopes asked for, unexpired, for the host's own work. */
   getAuthToken: (resource: string, scopes?: readonly string[]) => string | undefined;

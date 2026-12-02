@@ -118,6 +118,7 @@ The properties come in the order VS Code's agent host composes them, which is th
 | `worktreeBranchPrefix` | a string | empty | Prepended to the branch the worktree creates |
 | `worktreeIncludeFiles` | a list of patterns, in `.gitignore` syntax | none | Git-ignored files to copy into a worktree, such as `.env` |
 | `worktreeSymlinkFolders` | the same | none | Git-ignored folders to link into a worktree, such as `node_modules` |
+| `worktreeFolders` | `primary` or `all` | `primary` | With worktree isolation, whether the first send cuts a tree for the main folder alone, or for every other Git checkout the session starts with too. Offered unless the session is known to start with fewer than two folders. A folder whose tree fails stays in place |
 | `worktreeCreateNewBranch` | `true` or `false` | `true` | Make a branch for the worktree, or check out the chosen one as it is |
 | `worktreeBranchTrack` | `true` or `false` | `false` | Whether the branch it creates tracks the upstream of the one it started from |
 | `scope` | one of the person's memberships | their primary | Which team and project the session charges its work to. Offered only when there is a person to ask |
