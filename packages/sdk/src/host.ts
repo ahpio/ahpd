@@ -1780,6 +1780,8 @@ export function createHost(options: HostOptions): Host {
   ctx.silentClients = options.silentClients ?? 'close';
   // And what an agent turned off does to its sessions, read at each one.
   ctx.agentOffSessions = options.agentOffSessions ?? 'sleep';
+  // And what a dispose does with a row whose agent is not loaded, read at each one.
+  ctx.orphanSessions = options.orphanSessions ?? 'refuse';
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
