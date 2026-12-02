@@ -417,9 +417,14 @@ const nestedOf = (value: unknown): NestedRecord | undefined => {
  */
 const automationOriginOf = (value: unknown): AutomationOrigin | undefined => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const held = value as { kind?: unknown; automation?: unknown; run?: unknown };
+  const held = value as { kind?: unknown; automation?: unknown; run?: unknown; purpose?: unknown };
   if (held.kind !== 'automation' || typeof held.automation !== 'string' || typeof held.run !== 'string') return undefined;
-  return { kind: 'automation', automation: held.automation, run: held.run };
+  return {
+    kind: 'automation',
+    automation: held.automation,
+    run: held.run,
+    ...(held.purpose === 'scheduledChat' ? { purpose: 'scheduledChat' } : {}),
+  };
 };
 
 /**
