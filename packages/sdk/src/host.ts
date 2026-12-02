@@ -2074,28 +2074,48 @@ export function createHost(options: HostOptions): Host {
   wirePlugins();
 
   /*
-   * The users directory, watched while a plugin listens for its change or the
-   * host is told whose agents are.
+   * The users directory, watched while a plugin listens for its change, the
+   * host is told whose agents are, or a signed-in connection stands on it.
    *
    * A change to the directory is a change to who may use what: a person who
    * joined a team, or left one, may use a different set of agents from that
    * moment. The agent list is sent again, and `projectActionForClient` filters it for each
    * connection, so a membership change reaches the callers it alters.
    *
-   * Whether a plugin listens for it is what a live fold can change, so the
-   * condition is asked again by `replace` rather than read once here.
+   * A signed-in connection keeps the watch open for the other direction of the
+   * same change: a person the file no longer holds answers `standing()` false,
+   * and their socket is closed rather than left reading what they may no
+   * longer see.
+   *
+   * Whether a plugin listens for it, and who is connected, is what a live fold
+   * and a connection can change, so the condition is asked again by
+   * `updateUsersWatch` rather than read once here.
    */
   const listeningForUsers = (): boolean => (options.events?.users_changed?.length ?? 0) > 0;
-  const watchingUsers = (): boolean => listeningForUsers() || options.agentOwners !== undefined;
+  const watchingUsers = (): boolean => listeningForUsers() || options.agentOwners !== undefined
+    || [...connections].some((one) => one.root !== true && one.principal?.standing !== undefined);
   const openUsersWatch = (): { close(): void } | undefined => watchingUsers()
     ? options.users?.watch?.(() => {
+      for (const connection of connections) {
+        if (connection.root !== true && connection.principal?.standing?.() === false) {
+          connection.peer.close(4403, 'principal-removed');
+        }
+      }
       if (listeningForUsers()) void fire({ type: 'users_changed' });
-      // Said whatever the list holds: what each connection is shown of it
-      // follows its person's grants, which the directory has just moved.
-      dispatch(ROOT, { type: 'root/agentsChanged', agents: descriptors() });
+      // Said only where the list follows grants: with neither a listener nor
+      // agent owners, a connection keeps the watch open to be closed from it,
+      // and the agents a client is shown have not moved.
+      if (listeningForUsers() || options.agentOwners !== undefined) {
+        dispatch(ROOT, { type: 'root/agentsChanged', agents: descriptors() });
+      }
     })
     : undefined;
   let usersWatch = openUsersWatch();
+  /** Open the watch while somebody needs it, and close it when nobody does. */
+  const updateUsersWatch = (): void => {
+    if (watchingUsers()) usersWatch ??= openUsersWatch();
+    else if (usersWatch !== undefined) { usersWatch.close(); usersWatch = undefined; }
+  };
 
   /** Whether a session still runs on one backend, by the id it was served under. */
   const runningOn = (provider: string): boolean => {
@@ -2258,8 +2278,7 @@ export function createHost(options: HostOptions): Host {
       ctx.contributing = permitted([...ctx.contributed, ...ctx.actionTools]);
       wireChannels();
       wirePlugins();
-      if (watchingUsers() && usersWatch === undefined) usersWatch = openUsersWatch();
-      else if (!watchingUsers() && usersWatch !== undefined) { usersWatch.close(); usersWatch = undefined; }
+      updateUsersWatch();
       unwatchProbes(false);
       for (const provider of fresh) {
         const agent = agents.get(provider);
@@ -2514,6 +2533,7 @@ export function createHost(options: HostOptions): Host {
        */
       if (principal !== undefined) principals.set(ownerOfPrincipal(principal), principal);
       connections.add(connection);
+      updateUsersWatch();
 
       const conn = {
         connection, alive: true, containers: new Map(), subscriptions: new Map(), windows: new Map(), imports: noStagedImports(),
@@ -2768,7 +2788,11 @@ export function createHost(options: HostOptions): Host {
               && !(fixed === ROOT && isRootChannel(named))) {
               throw new RpcError(INVALID_PARAMS, `${request.method} is answered on ${fixed}, not on ${named}`);
             }
-            return await handler(request.params, defer);
+            const result = await handler(request.params, defer);
+            // A sign-in or a sign-out moves the connection onto or off the
+            // directory, and the watch it then depends on.
+            if (request.method === 'authenticate') updateUsersWatch();
+            return result;
           } catch (error) {
             connection.refused = (connection.refused ?? 0) + 1;
             throw error;
@@ -2811,6 +2835,7 @@ export function createHost(options: HostOptions): Host {
             }
           }
           const departed = connections.delete(connection);
+          if (departed) updateUsersWatch();
           // Said once, however often the close is asked for.
           if (departed && connection.socket !== undefined) clientsChanged({ socket: connection.socket, joined: false });
           // A client with no connection left is gone from now, which its
