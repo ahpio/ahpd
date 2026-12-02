@@ -1,8 +1,8 @@
 /** The commits a session's turns leave in its folder, under a ref of its own. */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { BASELINE_TURN } from '../types/changes.js';
 import { runGit } from '../repo/hardened.js';
 
@@ -80,15 +80,101 @@ const inOrder = async (key: string, work: () => Promise<void>): Promise<void> =>
   if (capturing.get(key) === next) capturing.delete(key);
 };
 
+/** A submodule `.gitmodules` registers and the working tree has checked out. */
+export interface Submodule {
+  /** Its path from the outer repository's root, as `.gitmodules` spells it. */
+  path: string;
+  /** Where it is on disk. */
+  root: string;
+}
+
 /**
- * The working tree, written as a commit of the session's own.
+ * The submodules of the repository holding `dir` that are checked out.
+ *
+ * Read from the repository's own `.gitmodules`, so a directory that happens
+ * to hold a repository of its own is not one. A path is kept only when it
+ * stays inside the outer repository after its symlinks are followed, and only
+ * when it holds a `.git` of its own - a registered submodule that was never
+ * checked out has no files to read.
+ *
+ * Listed in the order `.gitmodules` gives them, which is the order a person
+ * wrote.
+ * https://github.com/microsoft/vscode/blob/db2dbefa9dbf/src/vs/platform/agentHost/node/agentHostGitService.ts#L920-L952
+ */
+export const submodulesOf = async (dir: string): Promise<Submodule[]> => {
+  const top = (await git(dir, ['rev-parse', '--show-toplevel']))?.trim();
+  if (top === undefined || top === '') return [];
+  if (await lstat(join(top, '.gitmodules')).catch(() => undefined) === undefined) return [];
+  const listed = await git(top, ['config', '-z', '--file', join(top, '.gitmodules'), '--get-regexp', '^submodule\\..*\\.path$']);
+  if (listed === undefined || listed === '') return [];
+  const real = await realpath(top).catch(() => undefined);
+  const found: Submodule[] = [];
+  for (const entry of listed.split('\0')) {
+    // `key\nvalue`, with each entry NUL-terminated by `-z`.
+    const newline = entry.indexOf('\n');
+    if (newline < 0) continue;
+    const path = entry.slice(newline + 1);
+    if (path === '') continue;
+    const root = resolve(top, path);
+    const rel = relative(top, root);
+    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) continue;
+    if (real === undefined) continue;
+    // The place `.gitmodules` names, with the links followed: git checks a
+    // submodule out there and nowhere else, so a registered path that leads
+    // anywhere else is not one of this repository's.
+    const shown = await realpath(root).catch(() => undefined);
+    if (shown === undefined || relative(join(real, path), shown) !== '') continue;
+    if (await lstat(join(shown, '.git')).catch(() => undefined) === undefined) continue;
+    found.push({ path, root });
+  }
+  return found;
+};
+
+/**
+ * The working tree of one repository, written as a commit under the session's ref.
  *
  * Three commands and an index of this call's own: `add -A` fills it from the
  * working tree, `write-tree` turns it into a tree object, and `commit-tree`
  * makes a commit of that tree with no parent. Nothing moves the person's
  * branch, index or working tree - the index `add` writes is `GIT_INDEX_FILE`'s,
  * `commit-tree` writes to no ref, and `update-ref` writes under `refs/agents/`,
- * which is nobody's branch.
+ * which is nobody's branch. Answers whether the commit was written.
+ */
+const writeTreeAt = async (dir: string, session: string, turn: string, staging: string, author: NodeJS.ProcessEnv): Promise<boolean> => {
+  try {
+    const env = { GIT_INDEX_FILE: join(staging, 'index') };
+    // A directory that is not a repository fails at the first command, and
+    // that is the answer rather than a problem: it has no trees to write.
+    if (await git(dir, ['add', '-A'], env) === undefined) return false;
+    const tree = (await git(dir, ['write-tree'], env))?.trim();
+    if (tree === undefined || tree === '') return false;
+    const commit = (await git(dir, ['commit-tree', tree, '-m', `checkpoint: turn ${turn}`], { ...env, ...author }))?.trim();
+    if (commit === undefined || commit === '') return false;
+    return await git(dir, ['update-ref', refFor(session, turn), commit]) !== undefined;
+  }
+  catch {
+    return false;
+  }
+};
+
+/**
+ * A tree and every checked-out submodule's tree, under the session's ref of
+ * this turn.
+ *
+ * A submodule is a repository of its own, so the outer tree records only the
+ * commit it has checked out. A file changed inside it and not committed is in
+ * no outer tree at all, so the submodule is written where it lives - and its
+ * own submodules after it, down to the innermost checked out.
+ */
+const writeTreeIn = async (dir: string, session: string, turn: string, staging: string, author: NodeJS.ProcessEnv): Promise<void> => {
+  if (!await writeTreeAt(dir, session, turn, staging, author)) return;
+  for (const sub of await submodulesOf(dir)) {
+    await writeTreeIn(sub.root, session, turn, staging, author);
+  }
+};
+
+/**
+ * The working tree, written as a commit of the session's own.
  *
  * A commit with no parent, because the refs are the history: a checkpoint is a
  * tree that was, rather than a step somebody might walk from one to the next.
@@ -97,25 +183,13 @@ const writeTree = async (dir: string, session: string, turn: string): Promise<vo
   const staging = await mkdtemp(join(tmpdir(), 'ahpd-checkpoint-')).catch(() => undefined);
   if (staging === undefined) return;
   try {
-    const env = { GIT_INDEX_FILE: join(staging, 'index') };
     // A checkpoint is this host's, not the person's, so it is signed as this
     // host: `commit-tree` refuses to run where no identity is configured.
     const author = {
       GIT_AUTHOR_NAME: 'ahpd', GIT_AUTHOR_EMAIL: 'ahpd@localhost',
       GIT_COMMITTER_NAME: 'ahpd', GIT_COMMITTER_EMAIL: 'ahpd@localhost',
     };
-    // A directory that is not a repository fails at the first command, and
-    // that is the answer rather than a problem: it has no trees to write.
-    if (await git(dir, ['add', '-A'], env) === undefined) return;
-    const tree = (await git(dir, ['write-tree'], env))?.trim();
-    if (tree === undefined || tree === '') return;
-    const commit = (await git(dir, ['commit-tree', tree, '-m', `checkpoint: turn ${turn}`], { ...env, ...author }))?.trim();
-    if (commit === undefined || commit === '') return;
-    await git(dir, ['update-ref', refFor(session, turn), commit]);
-  }
-  catch {
-    // A temporary directory this process may not make is the one failure that
-    // reaches here, and a session without a checkpoint is still a session.
+    await writeTreeIn(dir, session, turn, staging, author);
   }
   finally {
     await rm(staging, { recursive: true, force: true }).catch(() => undefined);
@@ -276,13 +350,19 @@ export const latestOf = async (dir: string, session: string): Promise<string | u
  */
 export const removeAll = async (dir: string, session: string): Promise<void> => {
   const said = await git(dir, ['for-each-ref', '--format=%(refname)', refsOf(session)]);
-  if (said === undefined) return;
-  for (const ref of said.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
-    await git(dir, ['update-ref', '-d', ref]);
+  if (said !== undefined) {
+    for (const ref of said.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
+      await git(dir, ['update-ref', '-d', ref]);
+    }
+    // The kept tree is beside the checkpoints rather than under their prefix,
+    // and it goes with them: no session, no contents to keep.
+    await git(dir, ['update-ref', '-d', keptRefFor(session)]);
   }
-  // The kept tree is beside the checkpoints rather than under their prefix,
-  // and it goes with them: no session, no contents to keep.
-  await git(dir, ['update-ref', '-d', keptRefFor(session)]);
+  // A checkpoint of a submodule is a ref in the submodule's own repository,
+  // and it is this session's wherever it was written.
+  for (const sub of await submodulesOf(dir)) {
+    await removeAll(sub.root, session);
+  }
 };
 
 /**
