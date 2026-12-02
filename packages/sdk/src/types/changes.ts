@@ -402,6 +402,16 @@ export type ChangesetWatch = (() => void) & { ready?: Promise<void> };
 export const BASELINE_TURN = '0';
 
 /**
+ * The scope a peer chat's own Session Changes is read under.
+ *
+ * The protocol names that catalogue entry `session`. For the session itself
+ * that is its cumulative work; for a chat other than the default it is the
+ * edits tracked in that chat, and the chat's id follows this prefix so a
+ * source can tell the two apart.
+ */
+export const CHAT_SESSION_SCOPE = 'chat-session/';
+
+/**
  * Where a host's file changes come from.
  *
  * A port, like the filesystem and the shell, and for the sharpest version of
@@ -573,8 +583,13 @@ export interface ChangesetSource {
    * a file the agent says it changed has already been written, and what it
    * held before is only in the diff the agent sent. The promise is what a
    * caller waits for, so a `before` is read before the write that follows it.
+   *
+   * `chat` is the id of the chat whose tool made the edit, when it is not the
+   * session's default chat. A source that answers a chat's own Session Changes
+   * records the turn under that id as well, which is how the two chats of one
+   * session keep their edits apart.
    */
-  observe?(dir: string, session: string, turnId: string, path: string, phase: 'before' | 'after', text?: string): Promise<void> | void;
+  observe?(dir: string, session: string, turnId: string, path: string, phase: 'before' | 'after', text?: string, chat?: string): Promise<void> | void;
   /**
    * The host's store for a keep, where the folder is not a repository.
    *

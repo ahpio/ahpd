@@ -219,7 +219,7 @@ Not possible here, as Pass 4 found: discovery and adoption read the Copilot CLI 
 - [x] **Background shell output is kept and readable after the turn.** Upstream `57b4202903e`. `packages/agent-claude/src/session.ts`. Done: the output terminal outlives its row (`packages/agent-claude/src/session/workers.ts` `outputs`).
 - [x] **Read-only config values survive a config push.** Upstream `b9573ffde95`. `packages/sdk/src/host/actions.ts`. Done: a push that changes a read-only property is refused (`packages/sdk/src/host/actions.ts`).
 - [ ] **The commit action takes only uncommitted changes.** Upstream `880f8d903e7`. `packages/sdk/src/sessions/changes.ts`.
-- [ ] **A nested session's Session Changes defaults to its own chat.** Upstream `88ff9e3b9f5`. `packages/sdk/src/sessions/changes.ts`.
+- [x] **A nested session's Session Changes defaults to its own chat.** Upstream `88ff9e3b9f5`. `packages/sdk/src/sessions/changes.ts`. Done: a peer chat advertises its own Session Changes, scoped to the edits tracked in that chat (`packages/sdk/src/host/changesets.ts`, `packages/sdk/src/sessions/changes.ts`).
 
 ### Not host
 

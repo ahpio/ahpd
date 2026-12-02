@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type {
   ChangesetFile, ChangesetKeeps, ChangesetOperation, ChangesetOperationContext, ChangesetOperationResult, ChangesetOperationTarget, ChangesetScope, ChangesetSource, ChangesetState, ChangesSummary, ChangeWords,
 } from '../types/changes.js';
+import { CHAT_SESSION_SCOPE } from '../types/changes.js';
 import type { PullRequests } from '../types/github.js';
 import { commitPrompt, cutDiff, pullRequestPrompt, splitWords } from './changewords.js';
 import { baselineOf, capture, keptTreeOf, latestOf, removeAll, writeKeptTree } from './checkpoints.js';
@@ -1042,6 +1043,19 @@ export function gitChanges(): ChangesetSource {
     fold([...(seen.get(session) ?? new Map()).values()]);
 
   /**
+   * The chat a chat-scoped Session Changes scope names, when it is one.
+   *
+   * A chat's entry is the protocol's `session` scope, so the host asks the
+   * source for the chat's id after this prefix instead. The edits under that
+   * id are the ones tracked in that chat alone.
+   */
+  const chatOfScope = (scope: string): string | undefined => {
+    if (!scope.startsWith(CHAT_SESSION_SCOPE)) return undefined;
+    const chat = scope.slice(CHAT_SESSION_SCOPE.length);
+    return chat === '' ? undefined : chat;
+  };
+
+  /**
    * The turns from one to another, inclusive.
    *
    * Insertion order is turn order - a turn is first seen when its first tool
@@ -1205,6 +1219,9 @@ export function gitChanges(): ChangesetSource {
    * else that survives - git only ever knows what the tree looks like now.
    */
   const capturedFor = (session: string, scope: string): Map<string, Captured> | undefined => {
+    // A chat's own Session Changes holds the edits tracked in that chat.
+    const chat = chatOfScope(scope);
+    if (chat !== undefined) return across(chat);
     // The checkpoints where they have been read, since a file a terminal
     // command wrote is in one of them and in nothing the tracker was told.
     if (scope === 'session') return fromCheckpoints.get(session)?.files ?? across(session);
@@ -2044,6 +2061,15 @@ export function gitChanges(): ChangesetSource {
       if (files.size === 0) return { status: 'ready', files: [] };
       return { status: 'ready', files: rowsOf(session, 'session', files) };
     }
+    // A chat's own Session Changes reads the edits tracked in that chat, not
+    // the session's checkpoints: a checkpoint is the shared working tree and
+    // attributes nothing to one chat.
+    const chat = chatOfScope(scope);
+    if (chat !== undefined) {
+      const files = across(chat);
+      if (files.size === 0) return { status: 'ready', files: [] };
+      return { status: 'ready', files: rowsOf(chat, 'session', files) };
+    }
     if (scope.startsWith('compare/')) {
       const [from, to] = scope.slice('compare/'.length).split('/');
       if (!from || !to) return undefined;
@@ -2158,24 +2184,31 @@ export function gitChanges(): ChangesetSource {
      * because by the time an agent says it changed a file the only copy of
      * what it held is the diff it sent.
      */
-    observe: (dir, session, turnId, path, phase, given) => {
+    observe: (dir, session, turnId, path, phase, given, chat) => {
       const id = uriOf(path);
       if (phase === 'before') editing.set(id, (editing.get(id) ?? new Set()).add(editKey(session, turnId)));
       return (async () => {
         const text = given ?? await readFile(path, 'utf8').catch(() => undefined);
-        const turns = seen.get(session) ?? new Map<string, Map<string, Captured>>();
-        seen.set(session, turns);
-        const files = turns.get(turnId) ?? new Map<string, Captured>();
-        turns.set(turnId, files);
-        const sides = files.get(path) ?? {};
-        // The side this call found, which says whether the edit is still the
-        // same turn's work or a person's change came between two turns.
-        const previous = sides.after;
-        // The first `before` wins: a turn that edits one file twice found it
-        // in one state, and the second read is already its own work.
-        if (phase === 'before' && sides.before === undefined) sides.before = text ?? '';
-        if (phase === 'after') sides.after = text ?? '';
-        files.set(path, sides);
+        const record = (key: string): { sides: Captured; previous: string | undefined } => {
+          const turns = seen.get(key) ?? new Map<string, Map<string, Captured>>();
+          seen.set(key, turns);
+          const files = turns.get(turnId) ?? new Map<string, Captured>();
+          turns.set(turnId, files);
+          const sides = files.get(path) ?? {};
+          // The side this call found, which says whether the edit is still the
+          // same turn's work or a person's change came between two turns.
+          const previous = sides.after;
+          // The first `before` wins: a turn that edits one file twice found it
+          // in one state, and the second read is already its own work.
+          if (phase === 'before' && sides.before === undefined) sides.before = text ?? '';
+          if (phase === 'after') sides.after = text ?? '';
+          files.set(path, sides);
+          return { sides, previous };
+        };
+        const { sides, previous } = record(session);
+        // A chat other than the default keeps its own turns, so its own
+        // Session Changes is the edits made in that chat alone.
+        if (chat !== undefined && chat !== session) record(chat);
 
         /*
          * The file's unkept edit, built as the turn runs.
@@ -2218,10 +2251,12 @@ export function gitChanges(): ChangesetSource {
          * `before` is the state a tick was about.
          */
         if (phase === 'after') {
-          for (const scope of [turnId, 'session', 'branch']) {
-            // The same builder the row was minted with, or the tick keeps
-            // standing against a URI the tick was never made under.
-            reviewed.get(reviewKey(session, scope))?.delete(uriOf(path));
+          for (const key of chat !== undefined && chat !== session ? [session, chat] : [session]) {
+            for (const scope of [turnId, 'session', 'branch']) {
+              // The same builder the row was minted with, or the tick keeps
+              // standing against a URI the tick was never made under.
+              reviewed.get(reviewKey(key, scope))?.delete(uriOf(path));
+            }
           }
         }
       })().catch(() => {}).finally(() => { if (phase === 'after') editOver(id, editKey(session, turnId)); });
@@ -2423,7 +2458,14 @@ export function gitChanges(): ChangesetSource {
     review: (_dir, session, scope, files, isReviewed) => {
       if (scope === 'uncommitted')
         return 'The working tree is not reviewable: a file in it may be rewritten under a tick at any time';
-      const key = reviewKey(session, scope.startsWith('turn/') ? scope.slice('turn/'.length) : scope);
+      // A chat's Session Changes is ticked under the chat, as its rows are
+      // minted: the scope the host asks about names the chat after a prefix.
+      const chat = chatOfScope(scope);
+      const owner = chat ?? session;
+      const named = chat === undefined
+        ? scope.startsWith('turn/') ? scope.slice('turn/'.length) : scope
+        : 'session';
+      const key = reviewKey(owner, named);
       const ticked = reviewed.get(key) ?? new Set<string>();
       reviewed.set(key, ticked);
       let moved = false;
