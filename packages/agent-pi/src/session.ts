@@ -31,7 +31,7 @@ import type {
 } from '@ahpd/sdk';
 import type { AgentSessionEvent, ToolCallEvent, ToolCallEventResult } from '@earendil-works/pi-coding-agent';
 import type { AssistantMessage, ImageContent } from '@earendil-works/pi-ai';
-import { openPi } from './backend.js';
+import { openPi, ownToolsActive } from './backend.js';
 import type { BackendOptions, PiBackend } from './backend.js';
 import { watch } from './catalog.js';
 import { piCustomizations, switchedOffPaths } from './customizations.js';
@@ -1039,6 +1039,9 @@ export function piSession(
       ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
       ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
       ...(tools.length > 0 ? { tools } : {}),
+      // A record that turned pi's own tools off: the backend builds no
+      // built-ins and no shell tool of its own.
+      ...(options.builtinTools === false ? { builtinTools: false } : {}),
       /*
        * The host's shell authentication variables, for the shell pi runs
        * commands in: pi is in this process, so there is no agent process to
@@ -1062,6 +1065,23 @@ export function piSession(
       // What this session switched off, left out of what pi loads.
       ...(found === undefined || off.size === 0 ? {} : { switchedOff: switchedOffPaths(found, off) }),
     });
+    /*
+     * A record that turned pi's own tools off is refused where one is still
+     * active: the model would be offered a tool the record said no to. The
+     * tools pi did offer are logged, so the line names what to fix; a host tool
+     * standing in for one of pi's own has that name and is not one of pi's.
+     */
+    if (options.builtinTools === false) {
+      const active = backend.activeTools?.();
+      if (active !== undefined) {
+        const left = ownToolsActive(active, tools);
+        if (left.length > 0) {
+          options.log?.(`${provider}: session ${backend.id} active tools: ${active.join(', ') || '(none)'}`, 'warn');
+          backend.dispose();
+          throw new Error(`pi is built without its own tools, but ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} active`);
+        }
+      }
+    }
     live = backend;
     /*
      * What pi loaded, listed and said where it moved, as the CLI's own list is

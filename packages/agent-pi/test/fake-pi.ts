@@ -109,6 +109,8 @@ export function fakePi() {
   let steers: Error | undefined;
   /** What pi's loader found for the session. */
   let found: PiResources = { skills: [], prompts: [], extensions: [] };
+  /** The tools the fake reports as active, as pi's `getActiveToolNames` says. */
+  let active: string[] = [];
   const backend: PiBackend = {
     id: 'pi-session-1',
     file: '/tmp/pi/pi-session-1.jsonl',
@@ -166,6 +168,7 @@ export function fakePi() {
     useEnv: async (env) => { asked.push({ kind: 'useEnv', env: { ...env } }); },
     leaf: () => leaf,
     promptAfter: (entryId) => { asked.push({ kind: 'promptAfter', entryId }); return prompted; },
+    activeTools: () => [...active],
     dispose: () => { asked.push({ kind: 'dispose' }); },
   };
   return {
@@ -187,6 +190,8 @@ export function fakePi() {
     failSteer: (error: Error) => { steers = error; },
     /** What pi's loader finds for the session from here on. */
     find: (next: PiResources) => { found = next; },
+    /** The tools the fake reports as active, by name. */
+    keepsActive: (names: string[]) => { active = [...names]; },
     open: (async (options: BackendOptions) => { opens.push(options); return backend; }) as OpenPi,
   };
 }
