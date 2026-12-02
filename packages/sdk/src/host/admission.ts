@@ -1,10 +1,20 @@
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerSource } from '../machines/computers.js';
-import { isRootChannel, methodIn, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
-import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, refusalReason } from './gate.js';
+import { isRootChannel, methodIn, ownerUriOf, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
+import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
+import { idOf } from '../sessions/catalog.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
+
+/**
+ * The methods that act on one session by name, and so ask who owns it.
+ *
+ * Reading a session or one of its chats, and ending it, are the acts that give
+ * a caller somebody else's session. Every other session method makes a
+ * session, reads the list of them, or names none.
+ */
+const SESSION_SCOPED = new Set(['subscribe', 'fetchTurns', 'disposeSession']);
 
 /** What one connection's gate answers for a command. */
 export interface Admission {
@@ -352,6 +362,42 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
   };
 
   /**
+   * Whether this command acts on a session the caller does not own.
+   *
+   * A session records its owner; reading, changing or ending one is that
+   * owner's, and anybody else's needs `session:others`, which no group grants.
+   * A session owned by the host itself is exempt, and so is a plugin reading a
+   * session of an agent it registered. A session this host has no owner for is
+   * somebody else's, not nobody's, and a record whose person has since left is
+   * still that person's. The refusal says what kind of owner it is and never
+   * who.
+   */
+  const ownerOfSession = (method: string, params: Record<string, unknown>, who: Principal, needed: readonly Grant[]): void => {
+    if (!SESSION_SCOPED.has(method)) return;
+    // A host with no users directory has nobody to name, so its sessions record
+    // no owner and there is no second person whose privacy a read would cross.
+    // The owner rule is a directory rule, exactly like the gate above.
+    if (ctx.options.users === undefined) return;
+    // Only a session's (or a chat's, which lives in one) act is the owner's: a
+    // subscribe to a terminal, a file or a plugin's channel names no session.
+    if (!needed.some((one) => one.startsWith('session:') || one.startsWith('chat:'))) return;
+    const channel = typeof params.channel === 'string' ? params.channel : '';
+    // A session-scoped command that names no session cannot have its owner
+    // checked, so it is refused rather than waved through: unknown is never
+    // open, the same rule an unknown owner follows.
+    if (channel === '') {
+      throw new RpcError(-32009, `@gate/session-others ${method} names no session, so its owner cannot be checked`);
+    }
+    // A plugin reading a session of an agent it registered is excused its
+    // grants there, and the owner rule is the same question.
+    if (ownAgentExcused(ctx, who, channel, 'session:read')) return;
+    const session = ownerUriOf(ctx.sessionFor(channel));
+    const owner = ctx.kept.owner(idOf(session));
+    if (ownsSession(owner, who) || who.can('session:others')) return;
+    throw new RpcError(-32009, sessionOthersRefusal(owner));
+  };
+
+  /**
    * The users gate for one command, which throws what the client is told.
    *
    * Asked of every command at the boundary, and of each channel an
@@ -391,8 +437,12 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
     const excused = ownRecord(method, params, who)
       ? new Set<Grant>(['user:get'])
       : excusedBy(method, params, who);
-    if (excused instanceof Promise) return excused.then((held) => { denied(who, needed, new Set([...held, ...own])); });
+    if (excused instanceof Promise) return excused.then((held) => {
+      denied(who, needed, new Set([...held, ...own]));
+      ownerOfSession(method, params, who, needed);
+    });
     denied(who, needed, new Set([...excused, ...own]));
+    ownerOfSession(method, params, who, needed);
   };
 
   return { admit };
