@@ -489,6 +489,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
           for (const key of Object.keys(rootConfig)) delete rootConfig[key];
         }
         into(rootConfig, ours);
+        // Turning the limits off ends every question they asked: a call
+        // waiting on one goes ahead, as it would where they were never on.
+        if (ours['agentOrchestrationLimits'] === 'off') ctx.orchestrationLimitsOff();
         // The shell authentication setting moved: a socket that was open is
         // closed, and one that was closed opens, before anything new starts.
         if (Object.hasOwn(config, 'shellAuthentication') || action.replace === true) void ctx.shellAuth.update();
