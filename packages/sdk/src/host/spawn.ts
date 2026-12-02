@@ -1989,38 +1989,11 @@ export function createSpawn(ctx: HostContext): Spawn {
           raiseTurnEnd({ session: uri, channel: chatUri, turnId: turn, reason: endingOf(chatUri, action), ...(sender === undefined ? {} : { sender }) });
         }
         /*
-         * The harness a transcript is written under, kept as soon as the
-         * backend has said what that id is.
-         *
-         * Claude names the transcript from the stream, so a fork, and a
-         * session whose id the host chose and the backend did not, have no id
-         * of their own until a turn has run - and a fork has none at all,
-         * because `recordSessionProvider` is called before anything is said. Only when
-         * the store does not already say it: a row rewritten on every turn is
-         * a store written to for nothing.
-         *
-         * And the chat's own record, from the same answer: a chat whose URI
-         * names no id the backend took, and a fork that was asked for a copy
-         * under a name of its own, run under an id this host never chose. What
-         * a restart resumes is read from the record, so a record holding the
-         * name that was asked for instead is a resume of a conversation that
-         * does not exist.
+         * The name the backend keeps the conversation under, kept wherever the
+         * backend says it: at the handshake and at every turn's end.
          */
-        if (action.type === 'chat/turnComplete' || action.type === 'chat/turnCancelled') {
-          const own = byChat.get(chatUri)?.chat.agentId();
-          /*
-           * A chat of another backend's transcript is that backend's: the
-           * session's provider is not what a resume of that id reads, and the
-           * folder under it is the session's. The chat's own backend is on
-           * `Held.backends` and its row, which is where a start reads it.
-           */
-          if (!foreign && own !== undefined && own !== '') {
-            if (kept.provider(own) !== agent.provider) kept.setProvider(own, agent.provider);
-            keepFolder(own, sessions.get(uri)?.workingDirectory);
-          }
-          if (own !== undefined && own !== '' && ctx.recordedChat(idOf(uri), chatUri)?.backendId !== own) {
-            ctx.keepChat(uri, chatUri, own, false);
-          }
+        if (action.type === 'chat/turnComplete' || action.type === 'chat/turnCancelled' || action.type === 'chat/error') {
+          keepNamedId(uri, chatUri);
         }
         /*
          * The title the backend derived, when it moved on the session's default
@@ -2245,6 +2218,7 @@ export function createSpawn(ctx: HostContext): Spawn {
       onHandshake: () => {
         reported = true;
         setAgentModels(uri);
+        keepNamedId(uri, chatUri);
       },
       /*
        * The account the running CLI is signed in as, which is the only way this
@@ -2269,6 +2243,41 @@ export function createSpawn(ctx: HostContext): Spawn {
      */
     const existing = sessions.get(uri);
     const foreign = existing !== undefined ? agent !== existing.agent : own !== undefined && agent !== own.agent;
+    /*
+     * The name the backend keeps this conversation under, written down as soon
+     * as the backend says it.
+     *
+     * The backend names the transcript from the stream, so a fork, and a
+     * session whose id the host chose and the backend did not, have no id of
+     * their own until a turn has run - and a fork has none at all, because
+     * `recordSessionProvider` is called before anything is said. Only when the
+     * store does not already say it: a row rewritten on every turn is a store
+     * written to for nothing.
+     *
+     * A chat whose URI names no id the backend took, and a fork that was asked
+     * for a copy under a name of its own, run under an id this host never
+     * chose. What a restart resumes is read from the record, so a record
+     * holding the name that was asked for instead is a resume of a
+     * conversation that does not exist.
+     *
+     * A chat this host does not hold yet - a handshake inside `create`, before
+     * the chat is kept - writes nothing, and the turn's end writes the id.
+     */
+    const keepNamedId = (sessionUri: string, chat: string): void => {
+      const own = byChat.get(chat)?.chat.agentId();
+      if (own === undefined || own === '') return;
+      /*
+       * A chat of another backend's transcript is that backend's: the
+       * session's provider is not what a resume of that id reads, and the
+       * folder under it is the session's. The chat's own backend is on
+       * `Held.backends` and its row, which is where a start reads it.
+       */
+      if (!foreign) {
+        if (kept.provider(own) !== agent.provider) kept.setProvider(own, agent.provider);
+        keepFolder(own, sessions.get(sessionUri)?.workingDirectory);
+      }
+      if (ctx.recordedChat(idOf(sessionUri), chat)?.backendId !== own) ctx.keepChat(sessionUri, chat, own, false);
+    };
     /*
      * A backend answers its session at once, and the rest of this start runs in
      * the same tick it was asked in; or it answers a promise, for a step to
@@ -2350,12 +2359,14 @@ export function createSpawn(ctx: HostContext): Spawn {
      *
      * The store is what knows a session's chats: which session a chat's own
      * URI belongs to, which of them a client gets when it names none, and what
-     * a restart starts again. The backend id is the one this start was handed,
-     * and the session's own id for the chat that is the session - until the
-     * backend answers with its own, which the chat's own emit records.
+     * a restart starts again. A row that is already there keeps the id it
+     * holds, which is the backend's own once the backend has named it; a row
+     * that is new starts with the id this start was handed, and the session's
+     * own id for the chat that is the session. The store answers both from
+     * what it holds, so only an id a caller actually named is passed here.
      */
     ctx.keepChat(
-      uri, chatUri, chatId ?? idOf(uri), held.defaultChat === chatUri,
+      uri, chatUri, chatId, held.defaultChat === chatUri,
       foreign ? agent.provider : undefined, foreign ? config : undefined,
     );
     // And the folder it works in, which is where a backend is told to look for

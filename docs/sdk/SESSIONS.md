@@ -23,7 +23,7 @@ A session made fresh is provisional until its first message, as VS Code's host k
 
 The session is stored under the id the client named and the backend is told that name, so its transcript is written where this host can find it again. Left to itself the backend invents an id, and a host that did not pass the client's own down answers to two names while it runs and loses the client's the moment it restarts - `No agent for session`, about a session that is still there.
 
-An ACP server may assign its own conversation id rather than accept the client's. The host records that id on the chat and uses it to discover and read the conversation after a restart, while keeping the session and chat URIs the client already holds. A chat's backend conversation is not also listed as a separate session.
+An ACP server may assign its own conversation id rather than accept the client's. The host records that id on the chat and uses it to discover and read the conversation after a restart, while keeping the session and chat URIs the client already holds. A record that still holds the host's session id, from before the server named its own, names a conversation the server does not have: a load or a resume of that id opens a new conversation, and the host's turns stay on screen. A chat's backend conversation is not also listed as a separate session.
 
 `disposeSession` checks first, then tears the running half down, then asks the backend for its own copy, then drops the row and tells every client with `root/sessionRemoved`. A session this host only lists has nothing to tear down and goes straight to the same delete.
 
