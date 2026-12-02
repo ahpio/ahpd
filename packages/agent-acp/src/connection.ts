@@ -12,6 +12,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
+import { childEnvironment, heldBackLog } from '@ahpd/sdk';
 import { PROTOCOL_VERSION, RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import type {
   AuthenticateRequest,
@@ -214,10 +215,14 @@ const exited = (command: string, code: number | null, signal: NodeJS.Signals | n
 /**
  * Spawn one ACP server and speak the protocol to it.
  *
- * The environment is the daemon's with the package's own over the top, the way
- * a subprocess is given its parent's: a server finds its own `PATH` and its
- * own credentials unless something named one, which is the whole reason a
- * token does not have to be repeated in a configuration.
+ * The environment is the base the host built - an allowlist of the names a
+ * program needs to run, with the operator's `childEnvPass` over it - with the
+ * server's own over the top. It is never the daemon's whole environment: a
+ * provider key the daemon holds does not reach a server whose tool calls can
+ * print their environment, and a key the server needs is named by its record
+ * (`{ "fromEnv": "NAME" }` moves one). A connection handed no base takes the
+ * default list, so a caller that built none is held to the same rule. The names
+ * held back are logged once per command, names only.
  */
 export function connectAcp(options: AcpConnectionOptions): AcpConnection {
   const exitGraceMs = options.exitGraceMs ?? EXIT_GRACE_MS;
@@ -227,8 +232,15 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
   // A second early, as a process's own start time is read back to the
   // millisecond and the two clocks need not agree on the last one.
   const spawnedAt = Date.now() - 1000;
+  const base = options.base ?? childEnvironment(process.env).env;
+  const environment = { ...base, ...options.env };
+  heldBackLog(
+    options.command,
+    Object.keys(process.env).filter((name) => environment[name] === undefined).sort(),
+    options.log,
+  );
   const child = spawn(options.command, options.args ?? [], {
-    env: { ...process.env, ...options.env },
+    env: environment,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     /*
      * A group of its own, led by the server.

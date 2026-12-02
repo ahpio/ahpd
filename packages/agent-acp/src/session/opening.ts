@@ -1,6 +1,6 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
-import { bag, machineAsked, machinePathOf, mcpServerCustomization, protectedResource } from '@ahpd/sdk';
+import { bag, childEnvironment, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource } from '@ahpd/sdk';
 import type { Bag, ProxyEndpoint, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
@@ -682,6 +682,7 @@ export function createOpening(ctx: SessionContext): Opening {
           : (options.env === undefined && start.env === undefined
             ? {}
             : { env: { ...(options.env ?? {}), ...(start.env ?? {}) } })),
+        base: moved === undefined ? (start.childEnv ?? options.childEnv?.() ?? childEnvironment(process.env).env) : machineBase(start.childEnv ?? options.childEnv?.()),
         ...(moved?.cwd !== undefined ? { cwd: moved.cwd } : moved === undefined ? { cwd } : {}),
         handlers: {
           /*

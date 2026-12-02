@@ -56,6 +56,8 @@ export { mcpServerCustomization, protectedResource } from './tools/mcpserver.js'
 export { shellTerminals } from './machines/terminals.js';
 export { isShellName, shellEnvOf } from './machines/shellenv.js';
 export type { ShellEnv } from './machines/shellenv.js';
+export { DEFAULT_CHILD_ENV, childEnvPassProblems, childEnvironment, heldBackLog, looksLikeCredentialName, machineBase } from './machines/childenv.js';
+export type { ChildEnvironment } from './machines/childenv.js';
 export { isManagedDomainBoundaryRule } from './vscode/managedrules.js';
 export { normalizeDomainPattern } from './vscode/domainmatcher.js';
 export {
