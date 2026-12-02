@@ -299,9 +299,63 @@ const refusingExpiry = () => {
   };
 };
 
+/** The Claude agent whose sessions' `expired` calls are kept, as `[resource, server]`. */
+const recordingExpiry = (heard: [string, string][]) => {
+  const inner = claude({ paths: [DIR] });
+  return {
+    ...inner,
+    create: (start: Parameters<typeof inner.create>[0]) => {
+      const made = inner.create(start);
+      const own = made.expired?.bind(made);
+      return Object.assign(made, {
+        expired: async (resource: string, server: string) => {
+          heard.push([resource, server]);
+          return await own?.(resource, server) ?? false;
+        },
+      });
+    },
+  };
+};
+
 /** The `auth/required` notifications with reason `expired` a client was sent. */
 const expiredNotes = (wire: ReturnType<typeof peer>) => wire.notes.filter((one) => one.method === 'auth/required'
   && (one.params as { reason?: unknown }).reason === 'expired');
+
+it('tells the backend of a targeted revoke, and sends its client no auth/required', async () => {
+  const heard: [string, string][] = [];
+  const { client, wire } = await twoSessions(recordingExpiry(heard));
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'tickets-token', target: at(TWO, serverId('tickets')) },
+  });
+  await settle(8);
+  await expect(client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: '', target: at(TWO, serverId('tickets')) },
+  })).resolves.toEqual({});
+  await settle(8);
+  // The target's own server, in the session the target names.
+  expect(heard).toEqual([[DESK, serverId('tickets')]]);
+  // The client that revoked already knows, so nothing is told.
+  expect(expiredNotes(wire)).toEqual([]);
+});
+
+it('tells no backend of an untargeted revoke, and sends no auth/required', async () => {
+  const heard: [string, string][] = [];
+  const { client, wire } = await twoSessions(recordingExpiry(heard));
+  await client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: 'both' },
+  });
+  await settle(8);
+  await expect(client.handle({
+    method: 'authenticate',
+    params: { channel: ROOT, resource: DESK, token: '' },
+  })).resolves.toEqual({});
+  await settle(8);
+  expect(heard).toEqual([]);
+  expect(expiredNotes(wire)).toEqual([]);
+});
 
 it('draws an expired targeted token on its server, and sends the client no auth/required', async () => {
   const { client, wire, two } = await twoSessions();
