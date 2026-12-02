@@ -11,6 +11,8 @@ import { autoApproved, requireTrust, requireWorktreeTrust } from './trust.js';
 import { readAgentPermissionResponseMeta } from '../vscode/agentpermissionresponsemeta.js';
 import { filterChatConfigValues, validateChatConfigWrite } from './chatconfig.js';
 import { heldToGrants } from './gate.js';
+import { isNestedHub, pendingId } from '../queued-standing.js';
+import type { QueuedSource } from '../queued-standing.js';
 import type { ConfigSchema } from './chatconfig.js';
 import type { Bag } from '../types/common.js';
 import type { Connection } from '../types/host.js';
@@ -554,7 +556,18 @@ export function chatAction(
   if (relaying?.relay !== undefined) {
     const kind = byChat.has(channel) ? 'chat' : 'session';
     if (type !== 'chat/turnStarted') {
-      relaying.relay(kind, action, origin);
+      /*
+       * Who a relayed pending message came from, kept by the hub so its node
+       * can ask whether they still stand. The hub itself (`host`) is work that
+       * stands as long as it does; a person is kept as they are now. A message
+       * from another hub's nested client has no source here, because the person
+       * is on the far side of a hop this host cannot read.
+       */
+      const queuedSource: QueuedSource | undefined = pendingId(action) === undefined || isNestedHub(connection)
+        ? undefined
+        : connection.root === true ? 'host'
+          : connection.principal ?? (heldToGrants(connection, ctx.options.users !== undefined) ? undefined : 'host');
+      relaying.relay(kind, action, origin, queuedSource);
       return;
     }
     if ((kept.flags(idOf(relaying.uri)) & Status.IsArchived) !== 0) {

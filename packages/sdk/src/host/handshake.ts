@@ -4,6 +4,7 @@ import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { multipleChatProvidersOn } from '../vscoderootconfig.js';
 import { uriOf } from '../resources/fileuri.js';
 import { bag, str } from '../utils/values.js';
+import { rememberStandingCapability, STANDING_CHECK } from '../queued-standing.js';
 import { keyOf, normalizeScopes, tokensForConnection } from './auth.js';
 import { AUTOMATIONS_TEMPLATE, ownerUriOf, ROOT, spaceOf } from './channels.js';
 import { acceptFlowControl, createWindow, deliver, hold, release } from './windowed.js';
@@ -373,6 +374,8 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
        */
       connection.protocolVersion = agreed;
       connection.arrival = 'initialize';
+      // A hub that offers the standing check is one a node may ask before relayed work starts.
+      const standingCheck = rememberStandingCapability(connection, params._meta);
       clientVersions.set(connection.clientId, agreed);
       // Met, so a later `reconnect` under this id is answerable.
       known.add(connection.clientId);
@@ -477,6 +480,8 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
       // between two of its subscribes.
       ctx.reconcile();
       log(`${connection.clientId} connected, speaking ${agreed}`);
+      // A hub that answers the check reached this node again: work it held is asked about once more.
+      if (standingCheck) queueMicrotask(() => { ctx.standingHubInitialized(connection); });
       return {
         protocolVersion: agreed,
         serverSeq: ctx.serverSeq,
@@ -576,6 +581,8 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
          * worktree five are its dev container flow.
          */
         _meta: {
+          // The node answers this check, and says so, so a hub knows it can relay work that depends on a person.
+          ...(standingCheck ? { [STANDING_CHECK]: true } : {}),
           'vscode.removeSessionArtifact': true,
           'vscode.detachedWorktrees': true,
           // The worktree cleanup four, where this host makes worktrees at all.

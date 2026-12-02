@@ -59,6 +59,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/lifecycle.ts', 'const checked = { hasDirectory: ctx.options.users !== undefined };', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/owners.ts', 'if (options.users === undefined) return undefined;', 'identity', 'a session records no owner with no directory'],
   ['host/owners.ts', 'const nobody = answer === undefined && principal === undefined && options.users !== undefined;', 'identity', 'an owner nobody signed in as'],
+  ['host/chatactions.ts', ": connection.principal ?? (heldToGrants(connection, ctx.options.users !== undefined) ? undefined : 'host');", 'grant', 'whose standing a relayed queued message waits on, through heldToGrants'],
   ['host/relay.ts', 'if (ctx.options.users === undefined || one.root === true) return true;', 'identity', 'claimsId: who answers for a client id'],
   ['host/root.ts', '(options.users !== undefined && connection !== undefined && connection.root !== true ? connection.principal?.id : undefined);', 'identity', 'the person a connection is'],
   ['host/root.ts', 'const directory = options.users !== undefined;', 'grant', 'fed to seesConfig and seesAccount, which ask heldToGrants'],
