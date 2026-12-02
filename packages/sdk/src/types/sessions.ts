@@ -63,6 +63,14 @@ export interface AutomationOrigin {
   kind: 'automation';
   automation: string;
   run: string;
+  /**
+   * The run was a scheduled chat, as VS Code says it on the origin.
+   *
+   * The protocol's automation origin has no `_meta`, so VS Code carries this
+   * extra member instead.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/meta/vscode/agentHostAutomationsMeta.ts#L141-L157
+   */
+  purpose?: 'scheduledChat';
 }
 
 /**
