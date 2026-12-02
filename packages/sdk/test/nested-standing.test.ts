@@ -6,6 +6,7 @@ import { createPeer, receive } from '../src/rpc.js';
 import { nestedAgent } from '../src/sessions/nested.js';
 import { STANDING_CHECK } from '../src/queued-standing.js';
 import { echo } from '../../../examples/echo/agent.js';
+import { WAIT_MS } from '../../../tools/wait.ts';
 import type { Agent, Start } from '../src/types/agent.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { NestedHost } from '../src/sessions/nested.js';
@@ -32,13 +33,18 @@ const INNER_SESSION = 'ahp-session:/outer';
 
 type Bag = Record<string, any>;
 
-/** Wait for something the proxy does asynchronously, without a fixed sleep. */
-const until = async (check: () => boolean, times = 600): Promise<void> => {
-  for (let i = 0; i < times; i++) {
+/**
+ * Wait for something the proxy does asynchronously, without a fixed sleep, for
+ * the same time on every system: a count of tries is three times as long on
+ * Windows, whose timers fire every 15 ms or so.
+ */
+const until = async (check: () => boolean, ms = WAIT_MS): Promise<void> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
     if (check()) return;
     await new Promise((resolve) => { setTimeout(resolve, 5); });
   }
-  throw new Error(`still waiting after ${times} tries`);
+  throw new Error(`still waiting after ${ms} ms`);
 };
 
 function listeners() {
@@ -162,7 +168,7 @@ let sequence = 0;
 const askNode = async (node: ReturnType<typeof innerHost>, method: string, params: unknown): Promise<Bag> => {
   const id = ++request;
   toNode(node, { id, method, params });
-  await until(() => node.out.some((one) => one.id === id && (one.result !== undefined || one.error !== undefined)), 400);
+  await until(() => node.out.some((one) => one.id === id && (one.result !== undefined || one.error !== undefined)));
   const answer = node.out.find((one) => one.id === id) as Bag;
   if (answer.error !== undefined) throw new Error(`${method}: ${String((answer.error as Bag).message)}`);
   return answer.result as Bag;
@@ -191,7 +197,7 @@ const answerAll = (node: ReturnType<typeof innerHost>, answered: Set<unknown>, r
 const askWire = async (wire: Dialed, method: string, params: unknown): Promise<Bag> => {
   const id = ++request;
   wire.send({ id, method, params });
-  await until(() => wire.out.some((one) => one.id === id && (one.result !== undefined || one.error !== undefined)), 400);
+  await until(() => wire.out.some((one) => one.id === id && (one.result !== undefined || one.error !== undefined)));
   const answer = wire.out.find((one) => one.id === id) as Bag;
   if (answer.error !== undefined) throw new Error(`${method}: ${String((answer.error as Bag).message)}`);
   return answer.result as Bag;
