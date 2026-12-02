@@ -1,3 +1,4 @@
+import { posix } from '../../../tools/posix.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { createHash } from 'node:crypto';
@@ -497,7 +498,10 @@ describe('what GitHub knows about the branch', () => {
    * VS Code's `URI.toString` encodes: `(`, `@` and `:`. The window derives a
    * key for the folder, and the facts have to sit under that key.
    */
-  it('keys a folder whose name VS Code encodes by the key it derives', async () => {
+  // A `:` is not a file name character on Windows, so the folder this case
+  // names cannot be a working directory there; `folder-keys.test.ts` checks the
+  // same encoding on every system.
+  it.skipIf(!posix)('keys a folder whose name VS Code encodes by the key it derives', async () => {
     const { port } = lookup(() => []);
     const served = createHost({
       path: WORK, agents: [claude({ paths: [WORK] })], ...machine(),
