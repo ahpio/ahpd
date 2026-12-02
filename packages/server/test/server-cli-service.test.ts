@@ -10,8 +10,12 @@ import { posix } from '../../../tools/posix.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { alive, BACKEND, cli, config, fakeSystemctl, gone, home, MAIN, put, recordOf, recordWithin, REPO, spawned, systemctlAsked } from './cli.js';
+
+// An install starts the daemon from this file, so every case here names the
+// explicit open host unless its own configuration names a token instead.
+beforeEach(() => { put({ withoutConnectionToken: true }); });
 
 /** Where a unit goes, under the configuration home a case is given: the plain one unless another is named. */
 const unitPath = (unit = 'ahpd'): string => join(home, 'systemd', 'user', `${unit}.service`);
@@ -52,7 +56,7 @@ describe.skipIf(!posix)('service install', () => {
     expect({ code: did.code, stderr: did.stderr }).toEqual({ code: 0, stderr: '' });
     expect(did.stdout).toBe([
       'ahpd service successfully started under systemd; ahpd status says where it listens',
-      'no token: loopback only',
+      'no token: any connection is accepted',
       '',
     ].join('\n'));
     // The daemon the manager started writes its own record once it is up.
@@ -84,7 +88,7 @@ describe.skipIf(!posix)('service install', () => {
   }, 60000);
 
   it('installs the service the configuration names, beside the plain one', async () => {
-    put({ service: { name: 'two' } });
+    put({ service: { name: 'two' }, withoutConnectionToken: true });
     const unit = unitPath('ahpd@two');
     const did = await cli(['service', 'install', '--config-file', config], { env: fakeSystemctl(started(unit)) });
     expect({ code: did.code, stderr: did.stderr }).toEqual({ code: 0, stderr: '' });
@@ -105,7 +109,7 @@ describe.skipIf(!posix)('service install', () => {
     spawned.push((await recordWithin()).pid);
     const before = systemctlAsked();
 
-    put({ service: { name: 'two' } });
+    put({ service: { name: 'two' }, withoutConnectionToken: true });
     const did = await cli(['service', 'install', '--config-file', config], { env: fakeSystemctl(started(unitPath('ahpd@two'))) });
     expect(did.code).toBe(1);
     expect(did.stderr).toBe(`ahpd: The daemon in ${join(home, 'ahpd')} runs under systemd as ahpd. Take that service out with ahpd service uninstall, then install this one.\n`);
@@ -179,7 +183,7 @@ describe.skipIf(!posix)('service uninstall', () => {
   }, 90000);
 
   it('takes out the service that holds the daemon, by the name it was installed under', async () => {
-    put({ service: { name: 'two' } });
+    put({ service: { name: 'two' }, withoutConnectionToken: true });
     const unit = unitPath('ahpd@two');
     const installed = await cli(['service', 'install', '--config-file', config], { env: fakeSystemctl(started(unit)) });
     expect(installed.code).toBe(0);
@@ -188,7 +192,7 @@ describe.skipIf(!posix)('service uninstall', () => {
 
     // The name the record holds, and not the file's: a name changed while the
     // service runs is not the service that holds the daemon.
-    put({ service: { name: 'three' } });
+    put({ service: { name: 'three' }, withoutConnectionToken: true });
     const took = await cli(['service', 'uninstall', '--config-file', config, '--yes'], { env: fakeSystemctl(`kill -TERM ${String(record.pid)}`) });
     expect({ code: took.code, stderr: took.stderr }).toEqual({ code: 0, stderr: '' });
     expect(took.stdout).toBe(`Stopped ${record.url} (pid ${String(record.pid)}).\nTook the service out: ${unit}.\n`);
@@ -198,7 +202,7 @@ describe.skipIf(!posix)('service uninstall', () => {
   }, 90000);
 
   it('takes out the service the configuration names when no daemon runs', async () => {
-    put({ service: { name: 'two' } });
+    put({ service: { name: 'two' }, withoutConnectionToken: true });
     const unit = unitPath('ahpd@two');
     const installed = await cli(['service', 'install', '--config-file', config], { env: fakeSystemctl(started(unit)) });
     expect(installed.code).toBe(0);

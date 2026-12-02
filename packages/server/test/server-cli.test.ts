@@ -268,10 +268,10 @@ describe('the flags of a run', () => {
     expect(said.code).toBe(2);
   });
 
-  it('refuses a bind address that exposes it with no token', async () => {
-    const said = await cli(['--stdio', '--host', '0.0.0.0', '--config-file', config]);
+  it('refuses a bind address that listens with no credential', async () => {
+    const said = await cli(['--host', '0.0.0.0', '--config-file', config]);
     expect(said.code).toBe(2);
-    expect(said.stderr).toContain('exposes this host');
+    expect(said.stderr).toContain('Network startup requires --connection-token');
   });
 
   it('refuses a --resource that is not the identifier the record wants', async () => {
@@ -342,20 +342,20 @@ describe('reaching a daemon elsewhere', () => {
 
 describe('a daemon that binds a port', () => {
   it('binds the port and host a person passed', async () => {
-    const url = await foreground(['--port', '0', '--host', 'localhost', '--plugin', BACKEND, '--no-update-check']);
+    const url = await foreground(['--port', '0', '--host', 'localhost', '--plugin', BACKEND, '--no-update-check', '--without-connection-token']);
     expect(url.startsWith('ws://localhost:')).toBe(true);
     expect(url).not.toBe('ws://localhost:9187');
   }, 30000);
 
   it('binds the port and host the configuration names', async () => {
     writeFileSync(join(home, 'ahpd', 'config.json'), JSON.stringify({ port: 0, host: 'localhost', plugins: [BACKEND] }));
-    const url = await foreground([]);
+    const url = await foreground(['--without-connection-token']);
     expect(url.startsWith('ws://localhost:')).toBe(true);
     expect(url).not.toBe('ws://localhost:9187');
   }, 30000);
 
   it('starts, reports and stops the daemon the record names', async () => {
-    const began = await cli(['start', '--port', '0', '--plugin', BACKEND, '--automations', 'memory', '--sessions', 'memory', '--no-update-check']);
+    const began = await cli(['start', '--port', '0', '--plugin', BACKEND, '--automations', 'memory', '--sessions', 'memory', '--no-update-check', '--without-connection-token']);
     expect(began.code).toBe(0);
     expect(began.stdout).toContain('ahpd on ws://127.0.0.1:');
     const record = JSON.parse(readFileSync(join(home, 'ahpd', 'daemon.json'), 'utf8')) as { pid: number; url: string };

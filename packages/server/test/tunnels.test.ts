@@ -60,11 +60,11 @@ interface Daemon {
  * the tunnels the start added, so a case that reads the list here reads what
  * the start left.
  */
-const daemon = (value: unknown): Promise<Daemon> => new Promise((resolve, reject) => {
+const daemon = (value: unknown, args: string[] = []): Promise<Daemon> => new Promise((resolve, reject) => {
   put(value);
   const child = spawn(
     process.execPath,
-    [MAIN, '--config-file', config, '--port', '0', '--no-update-check'],
+    [MAIN, '--config-file', config, '--port', '0', '--no-update-check', ...args],
     {
       cwd: REPO,
       env: daemonEnv({ AHPD_TUNNEL_LOG: join(home, 'tunnel-calls.log') }),
@@ -183,7 +183,7 @@ const systemOf = (state: Bag): Bag => {
 it('adds the kind\'s system tunnel after listening, and starts only the enabled records', async () => {
   seed('kept', { kind: 'fixture', plugin: 'tunnel-fixture', purpose: 'person', enabled: true, port: 8081 });
   seed('off', { kind: 'fixture', plugin: 'tunnel-fixture', purpose: 'person', enabled: false, port: 8082 });
-  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' });
+  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' }, ['--without-connection-token']);
 
   const state = await stateOf(one);
   const system = systemOf(state);
@@ -204,7 +204,7 @@ it('adds the kind\'s system tunnel after listening, and starts only the enabled 
 });
 
 it('answers a route to a tunnel\'s URL, which was never configured', async () => {
-  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' });
+  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' }, ['--without-connection-token']);
   const system = systemOf(await stateOf(one));
   const host = new URL(String(system['url'])).hostname;
 
@@ -246,7 +246,7 @@ it('opens a socket from a tunnel\'s page with tunnelHosts on', async () => {
 
 // Sends SIGTERM, which Windows delivers as a kill: the daemon never runs its stop.
 it.skipIf(!posix)('stops every running tunnel before the plugins hear stopping', async () => {
-  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' });
+  const one = await daemon({ plugins: [FIXTURE], sessions: 'memory', automations: 'memory' }, ['--without-connection-token']);
   const system = systemOf(await stateOf(one));
 
   one.child.kill('SIGTERM');
