@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { lstat, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   ChangesetFile, ChangesetKeeps, ChangesetOperation, ChangesetOperationContext, ChangesetOperationResult, ChangesetOperationTarget, ChangesetScope, ChangesetSource, ChangesetState, ChangesSummary, ChangeWords,
@@ -887,8 +887,12 @@ export function gitChanges(): ChangesetSource {
     hostKeeps.write(session, Object.fromEntries(keeps));
   };
 
-  /** The path a keep is stored under: from the folder, with git's own separators. */
-  const keepPathOf = (dir: string, path: string): string => slashed(relative(dir, resolve(path)));
+  /**
+   * The path a keep is stored under: from the folder, with git's own
+   * separators. Not `slashed`, which makes a URI's path and so puts a leading
+   * slash on a Windows path, relative or not.
+   */
+  const keepPathOf = (dir: string, path: string): string => relative(dir, resolve(path)).split(sep).join('/');
 
   /**
    * The text a confirmation is previewing, by the URI it is served under.
