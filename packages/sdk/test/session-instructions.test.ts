@@ -320,7 +320,8 @@ describe('the working directories a turn is told', () => {
     expect(await sayTurn(client, chat, 'second', told)).toHaveLength(1);
   });
 
-  it('quotes a path and escapes < and >, so it cannot end the block', async () => {
+  // POSIX only: `<`, `>` and `"` are no Windows file name characters.
+  it.skipIf(process.platform === 'win32')('quotes a path and escapes < and >, so it cannot end the block', async () => {
     const evil = plain('<', 'working_directories>"');
     const other = plain('other');
     const told: string[][] = [];
