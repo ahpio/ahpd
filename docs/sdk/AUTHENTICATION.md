@@ -31,7 +31,7 @@ A team's key is not a door. It opens the model gateway alone, and the websocket,
 
 ## The door
 
-Loopback with no token needs no secret: anything reaching `127.0.0.1` is already on this machine. Binding anything else without one of the three token flags refuses to start, rather than putting a host on the network that anybody can drive.
+A start that listens on a port needs a credential on every bind, loopback included: a web page on the same machine reaches a loopback port too. The credential is one of a connection token, a connection token file, a users file that names at least one person, or `--without-connection-token`, which is the explicit open host. A users file that names nobody is not a credential, and a start on one alone refuses. A `--stdio` start serves one connection over this process's own pipes rather than a port, so it needs none.
 
 ```bash
 ahpd --host 0.0.0.0 --connection-token-file ~/.ahpd/token   # written if absent, owner-readable

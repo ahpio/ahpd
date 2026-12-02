@@ -154,7 +154,7 @@ afterAll(async () => {
 describe('a route with http off', () => {
   let one: Daemon;
 
-  beforeAll(async () => { one = await daemon({ plugins: [BACKEND, ROUTE] }); }, 40000);
+  beforeAll(async () => { one = await daemon({ plugins: [BACKEND, ROUTE] }, ['--without-connection-token']); }, 40000);
 
   it('answers a form body with no Origin, which the API would refuse', async () => {
     const answer = await hook(one.port, `${PREFIX}/hook`, 'id=x&name=y');
@@ -269,7 +269,7 @@ describe('a route with httpApi on', () => {
 describe('a route on a daemon that names an origin', () => {
   let one: Daemon;
 
-  beforeAll(async () => { one = await daemon({ plugins: [BACKEND, ROUTE], origins: ['http://203.0.113.5:37537'] }); }, 40000);
+  beforeAll(async () => { one = await daemon({ plugins: [BACKEND, ROUTE], origins: ['http://203.0.113.5:37537'] }, ['--without-connection-token']); }, 40000);
 
   it('answers the host of that origin, with its port and no other', async () => {
     expect(status(await raw(one.port, 'Host: 203.0.113.5:37537\r\n'))).toBe(200);
@@ -287,7 +287,7 @@ const routesPortOf = (one: Daemon): number => {
 
 describe('the routes option', () => {
   it('stops a daemon whose routes.host has no routes.port, naming both keys', async () => {
-    const failed = await daemon({ routes: { host: '127.0.0.1' }, plugins: [BACKEND, ROUTE] }).then(() => '', (error: unknown) => String(error));
+    const failed = await daemon({ routes: { host: '127.0.0.1' }, plugins: [BACKEND, ROUTE] }, ['--without-connection-token']).then(() => '', (error: unknown) => String(error));
     expect(failed).toContain('routes.host');
     expect(failed).toContain('routes.port');
   }, 40000);

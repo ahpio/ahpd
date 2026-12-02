@@ -1675,6 +1675,27 @@ const noCwd = input['noCwd'] === true;
 const CONNECTION_TOKEN = /^[0-9A-Za-z_-]+$/;
 
 /**
+ * How many people a users file names, and zero for one this cannot read.
+ *
+ * A start on a users file alone counts the people in it as its credential, so
+ * a file that is missing, unreadable, malformed or names nobody counts for
+ * nothing.
+ */
+const peopleIn = (path: string): number => {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 0;
+    const list = (parsed as { users?: unknown }).users;
+    if (!Array.isArray(list)) return 0;
+    return list.filter((one): boolean =>
+      typeof one === 'object' && one !== null && typeof (one as { id?: unknown }).id === 'string').length;
+  }
+  catch {
+    return 0;
+  }
+};
+
+/**
  * The secret this host will require, and where it came from.
  *
  * A token file that is not there is written rather than refused: the flag is
@@ -1716,13 +1737,12 @@ export function secret(options: Options): { token?: string; from: string } {
     writeFileSync(options.tokenFile, `${made}\n`, { mode: 0o600 });
     return { token: made, from: `token: written to ${options.tokenFile}` };
   }
-  // Loopback needs no secret - anything reaching it is already on this
-  // machine. Any other address does, and starting without one there would be
-  // a host on the network that anybody can drive.
-  const loopback = options.host === '127.0.0.1' || options.host === '::1' || options.host === 'localhost';
-  if (!loopback) {
-    stop(`Binding ${options.host} exposes this host beyond this machine.\n`
-      + 'Pass --connection-token, --connection-token-file, or --without-connection-token.');
+  // A stdio start serves one connection over this process's own pipes rather
+  // than a port, so the rule a listening start is held to does not apply.
+  if (options.stdio) return { from: 'no token: loopback only' };
+  // A users file that names at least one person is a credential on any bind.
+  if (options.users !== undefined && peopleIn(options.users) > 0) {
+    return { from: `users: from ${options.users}` };
   }
-  return { from: 'no token: loopback only' };
+  stop('Network startup requires --connection-token, --connection-token-file, or a nonempty --users file. For local development, explicitly pass --without-connection-token.');
 }

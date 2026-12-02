@@ -74,3 +74,40 @@ describe('a token outside 0-9, a-z, A-Z, _ and -', () => {
     expect(() => secret(options(tokenFile))).toThrow(`The connection token in '${tokenFile}' does not adhere to the characters 0-9, a-z, A-Z, _, or -.`);
   });
 });
+
+/*
+ * A start that listens needs a credential on every bind, loopback included: a
+ * web page on the same machine reaches a loopback port too. A users file that
+ * names somebody is one, and `--without-connection-token` is the explicit open
+ * host. A `--stdio` start binds no port and is not held to the rule.
+ */
+describe('a start that listens has a credential', () => {
+  const words = 'Network startup requires --connection-token, --connection-token-file, or a nonempty --users file. For local development, explicitly pass --without-connection-token.';
+
+  it('stops on loopback with no token key, naming the flags', () => {
+    expect(() => secret(optionsFrom({ configFile, host: '127.0.0.1' }))).toThrow(words);
+    expect(() => secret(optionsFrom({ configFile, host: '0.0.0.0' }))).toThrow(words);
+  });
+
+  it('counts a users file that names a person on any bind', () => {
+    const users = join(root, 'users.json');
+    writeFileSync(users, JSON.stringify({ users: [{ id: 'someone' }] }));
+    expect(secret(optionsFrom({ configFile, users, host: '127.0.0.1' })).from).toBe(`users: from ${users}`);
+    expect(secret(optionsFrom({ configFile, users, host: '0.0.0.0' })).from).toBe(`users: from ${users}`);
+  });
+
+  it('stops on a users file that names nobody, or one that is not there', () => {
+    const empty = join(root, 'empty.json');
+    writeFileSync(empty, JSON.stringify({ users: [] }));
+    expect(() => secret(optionsFrom({ configFile, users: empty }))).toThrow(words);
+    expect(() => secret(optionsFrom({ configFile, users: join(root, 'missing.json') }))).toThrow(words);
+  });
+
+  it('runs with --without-connection-token', () => {
+    expect(secret(optionsFrom({ configFile, withoutConnectionToken: true })).from).toBe('no token: any connection is accepted');
+  });
+
+  it('does not hold a --stdio start to the rule, even on a network bind', () => {
+    expect(secret(optionsFrom({ configFile, stdio: true, host: '0.0.0.0' })).token).toBeUndefined();
+  });
+});

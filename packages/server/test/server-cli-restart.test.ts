@@ -48,7 +48,7 @@ describe('start, stop and status', () => {
   it('prints the successor\'s skips when it restarts from the terminal', async () => {
     const began = await cli([
       'start', '--port', '0', '--plugin', BACKEND, '--plugin', SKIPS,
-      '--sessions', 'memory', '--automations', 'memory', '--no-update-check',
+      '--sessions', 'memory', '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ]);
     expect(began.code).toBe(0);
     const before = recordOf() as { pid: number };
@@ -73,7 +73,7 @@ describe('start, stop and status', () => {
 
   it('restarts a started daemon from the terminal with the line it was started with', async () => {
     const began = await cli([
-      'start', '--port', '0', '--plugin', BACKEND, '--sessions', 'memory', '--automations', 'memory', '--no-update-check',
+      'start', '--port', '0', '--plugin', BACKEND, '--sessions', 'memory', '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ]);
     expect(began.code).toBe(0);
     const before = recordOf() as { pid: number; argv?: string[] };
@@ -119,7 +119,7 @@ describe('start, stop and status', () => {
   it('refuses a restart whose line cannot run over the file as it is now, and the daemon runs on', async () => {
     put({ plugins: [BACKEND] });
     const began = await cli([
-      'start', '--config-file', config, '--port', '0', '--sessions', 'memory', '--automations', 'memory', '--no-update-check',
+      'start', '--config-file', config, '--port', '0', '--sessions', 'memory', '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ]);
     expect(began.code).toBe(0);
     const before = recordOf();
@@ -136,7 +136,7 @@ describe('start, stop and status', () => {
 
   it('refuses a restart whose recorded line this code does not take, and the daemon runs on', async () => {
     const began = await cli([
-      'start', '--port', '0', '--plugin', BACKEND, '--sessions', 'memory', '--automations', 'memory', '--no-update-check',
+      'start', '--port', '0', '--plugin', BACKEND, '--sessions', 'memory', '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ]);
     expect(began.code).toBe(0);
     const before = recordOf();
@@ -164,7 +164,7 @@ describe('start, stop and status', () => {
   it('restarts on a fixed port at the same URL, and a session made before is listed after', async () => {
     const port = await freePort();
     const began = await cli([
-      'start', '--port', String(port), '--path', home, '--plugin', KEPT, '--automations', 'memory', '--no-update-check',
+      'start', '--port', String(port), '--path', home, '--plugin', KEPT, '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ]);
     expect(began.code).toBe(0);
     const before = recordOf();
@@ -186,7 +186,7 @@ describe('start, stop and status', () => {
   it('lets a stop sent while a restart is stopping win, and leaves no daemon running', async () => {
     const release = join(home, 'release');
     const began = await cli([
-      'start', '--port', '0', '--plugin', BACKEND, '--plugin', SLOW_STOP, '--sessions', 'memory', '--automations', 'memory', '--no-update-check',
+      'start', '--port', '0', '--plugin', BACKEND, '--plugin', SLOW_STOP, '--sessions', 'memory', '--automations', 'memory', '--no-update-check', '--without-connection-token',
     ], { env: { AHPD_RELEASE: release } });
     expect(began.code).toBe(0);
     const before = recordOf();
