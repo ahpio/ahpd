@@ -136,6 +136,8 @@ export interface Options {
   readyTimeoutMs: number;
   /** How long a call a client runs may wait, absent when the deployment said nothing. */
   clientToolTimeoutMs?: number;
+  /** The most one event-stream answer through an MCP pass-through may run, absent when the deployment said nothing. */
+  mcpStreamMaxMs?: number;
   /** How long a gone client keeps its place and its calls, absent when the deployment said nothing. */
   clientToolCallDisconnectTimeoutMs?: number;
   /** The environment every shell this host starts is given, absent when the deployment named none. */
@@ -389,6 +391,8 @@ export const mcpServerSchema: Record<string, unknown> = {
         writeOnly: true,
       },
     },
+    timeoutMs: { type: 'integer', minimum: 0 },
+    streamMaxMs: { type: 'integer', minimum: 0 },
   },
   required: ['type'],
 };
@@ -850,6 +854,12 @@ export const serverFields = {
     type: 'integer',
     minimum: 0,
     description: 'How long a call a client runs may wait. Default ten minutes; 0 waits for ever.',
+    cli: { value: 'MS' },
+  },
+  mcpStreamMaxMs: {
+    type: 'integer',
+    minimum: 0,
+    description: 'The most one event-stream answer through an MCP pass-through may run. Default 0, no maximum.',
     cli: { value: 'MS' },
   },
   clientToolCallDisconnectTimeoutMs: {
@@ -1559,6 +1569,7 @@ const noCwd = input['noCwd'] === true;
   const issuerVerify = given('issuerVerify');
   const wire = given('wire');
   const clientToolTimeoutMs = given('clientToolTimeoutMs');
+  const mcpStreamMaxMs = given('mcpStreamMaxMs');
   const clientToolCallDisconnectTimeoutMs = given('clientToolCallDisconnectTimeoutMs');
   const shellEnv = given('shellEnv');
   const managedSettingsPermissions = given('managedSettingsPermissions');
@@ -1624,6 +1635,7 @@ const noCwd = input['noCwd'] === true;
     iconTimeoutMs: given('iconTimeoutMs') ?? ICON_TIMEOUT_MS,
     readyTimeoutMs: given('readyTimeoutMs') ?? READY_TIMEOUT_MS,
     ...(clientToolTimeoutMs === undefined ? {} : { clientToolTimeoutMs }),
+    ...(mcpStreamMaxMs === undefined ? {} : { mcpStreamMaxMs }),
     ...(clientToolCallDisconnectTimeoutMs === undefined ? {} : { clientToolCallDisconnectTimeoutMs }),
     ...(shellEnv === undefined ? {} : { shellEnv }),
     terminalAutoApproveDefaults: given('terminalAutoApproveDefaults') ?? 'vscode',

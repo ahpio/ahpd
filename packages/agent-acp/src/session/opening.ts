@@ -275,7 +275,7 @@ const holdCall = async (
  * call is never marked `auth-required` before the server's requirement is on
  * its customization.
  */
-const proxyOf = (ctx: SessionContext, name: string, server: { url: string; headers?: Record<string, string> }): ProxyEndpoint | undefined => {
+const proxyOf = (ctx: SessionContext, name: string, server: { url: string; headers?: Record<string, string>; timeoutMs?: number; streamMaxMs?: number }): ProxyEndpoint | undefined => {
   const held = ctx.proxies.get(name);
   if (held !== undefined) return held;
   let telling: Promise<void> | undefined;
@@ -285,7 +285,10 @@ const proxyOf = (ctx: SessionContext, name: string, server: { url: string; heade
   };
   const opened = ctx.start.proxyServer?.({
     url: server.url,
+    name,
     ...(server.headers === undefined ? {} : { headers: server.headers }),
+    ...(server.timeoutMs === undefined ? {} : { timeoutMs: server.timeoutMs }),
+    ...(server.streamMaxMs === undefined ? {} : { streamMaxMs: server.streamMaxMs }),
     tokenNow: () => ctx.serverTokens.get(name),
     refused: (said) => {
       // The token that was refused is not sent again.
@@ -315,7 +318,7 @@ const serversFor = async (
   machine: string | undefined,
   say: (line: string) => void,
   leftOut: (name: string, why: string) => void = () => {},
-  proxied: (name: string, server: { url: string; headers?: Record<string, string> }) => ProxyEndpoint | undefined = () => undefined,
+  proxied: (name: string, server: { url: string; headers?: Record<string, string>; timeoutMs?: number; streamMaxMs?: number }) => ProxyEndpoint | undefined = () => undefined,
 ): Promise<AcpMcpServer[]> => {
   const taken: AcpMcpServer[] = [];
   const mcp = capabilities?.mcpCapabilities;

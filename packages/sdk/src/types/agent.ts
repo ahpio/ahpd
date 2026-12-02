@@ -44,6 +44,15 @@ export interface HttpMcpServer {
   type: 'http';
   url: string;
   headers?: Record<string, string>;
+  /**
+   * How long one request that carries a body may wait for the answer, and
+   * between two events of a stream, in milliseconds.
+   *
+   * Unset is the host's `clientToolTimeoutMs`; zero is no bound.
+   */
+  timeoutMs?: number;
+  /** The most one event-stream answer may run in total, in milliseconds: zero is no maximum. */
+  streamMaxMs?: number;
 }
 
 /**
@@ -66,6 +75,15 @@ export interface ConfiguredHttpMcpServer {
   type: 'http';
   url: string;
   headers?: Record<string, string | SecretRef>;
+  /**
+   * How long one request that carries a body may wait for the answer, and
+   * between two events of a stream, in milliseconds.
+   *
+   * Unset is the host's `clientToolTimeoutMs`; zero is no bound.
+   */
+  timeoutMs?: number;
+  /** The most one event-stream answer may run in total, in milliseconds: zero is no maximum. */
+  streamMaxMs?: number;
 }
 
 /** One of the host's own MCP servers, as it is configured rather than as a session is handed it. */

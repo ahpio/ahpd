@@ -129,8 +129,30 @@ export interface UpstreamRefusal {
 export interface ProxyUpstream {
   /** The upstream server's URL, from the session's own configuration. */
   url: string;
+  /**
+   * What the server is called, as its configuration names it.
+   *
+   * A failure of the pass-through names it, or the host of its URL when this is
+   * absent.
+   */
+  name?: string;
   /** Headers its configuration names, sent on every request. */
   headers?: Record<string, string>;
+  /**
+   * How long one request that carries a body may wait for the answer, and
+   * between two events of a stream, in milliseconds.
+   *
+   * Unset is the host's own `clientToolTimeoutMs`; zero is no bound. A `GET`
+   * asks for the server's stream, which is silent between events by design, so
+   * it has no bound past its headers.
+   */
+  timeoutMs?: number;
+  /**
+   * The most one event-stream answer may run in total, in milliseconds.
+   *
+   * Unset is the host's own `mcpStreamMaxMs`; zero is no maximum.
+   */
+  streamMaxMs?: number;
   /** The token to send now, in place of a configured Authorization while it answers one. */
   tokenNow?: () => string | undefined;
   /** Told when the upstream refuses the token it was sent. */
@@ -169,6 +191,14 @@ export interface ToolsServerOptions {
    * zero is no limit.
    */
   timeoutMs?: number;
+  /**
+   * The most one event-stream answer through a pass-through may run in total,
+   * in milliseconds, from `mcpStreamMaxMs`.
+   *
+   * Zero is no maximum, which is the default. A pass-through's own `streamMaxMs`
+   * wins over this.
+   */
+  streamMaxMs?: number;
   /** Where a call that ran out is said, once. */
   onProblem?: (message: string) => void;
 }
@@ -222,6 +252,8 @@ interface Proxied extends ProxyUpstream {
   inflight: Set<AbortController>;
   /** How long one call may run before it is aborted, in milliseconds: zero is no limit. */
   timeoutMs: number;
+  /** The most one event-stream answer may run in total, in milliseconds: zero is no maximum. */
+  streamMaxMs: number;
 }
 
 /** One parameter of a `WWW-Authenticate` challenge: `scope` (RFC 6750 §3) or `resource_metadata` (RFC 9728 §5.1). */
@@ -255,6 +287,42 @@ const callIdIn = (body: ArrayBuffer | undefined): string | undefined => {
 };
 
 /**
+ * The id the request a body carries asks an answer for.
+ *
+ * `undefined` for a notification, a batch and a body this proxy cannot read:
+ * none of them asks for an answer, so there is no id to put on an error either.
+ */
+const requestIdIn = (body: ArrayBuffer | undefined): unknown => {
+  if (body === undefined || body.byteLength === 0) return undefined;
+  let said: unknown;
+  try {
+    said = JSON.parse(new TextDecoder().decode(body));
+  }
+  catch {
+    return undefined;
+  }
+  if (typeof said !== 'object' || said === null || Array.isArray(said)) return undefined;
+  return (said as { id?: unknown }).id;
+};
+
+/**
+ * What a failure of the pass-through calls the upstream.
+ *
+ * Its configured name, or the host of its URL when it has none. A URL this
+ * cannot read is said as it is, because a failure may be the reason it was
+ * never read.
+ */
+const upstreamLabel = (proxied: Proxied): string => {
+  if (proxied.name !== undefined) return proxied.name;
+  try {
+    return new URL(proxied.url).host;
+  }
+  catch {
+    return proxied.url;
+  }
+};
+
+/**
  * Forward one request to the endpoint's upstream and stream its answer back.
  *
  * The upstream is the one the endpoint opened with, never one the request
@@ -277,18 +345,52 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
   const abort = new AbortController();
   proxied.inflight.add(abort);
-  let timer: ReturnType<typeof setTimeout> | undefined;
   /*
-   * Let go of the bound of the `send` under way, once its answer's headers came.
+   * The bound of a request that carries a body, and the cap of an event-stream
+   * answer, run on a controller of their own.
    *
-   * The body is not under the bound: an MCP server's `GET` stream or a tool
-   * call that streams may run long after its headers.
+   * A call that runs out is answered with a JSON-RPC error, where an endpoint
+   * that closes is only let go of. The two are told apart by which controller
+   * aborted.
    */
-  const unbound = (): void => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
+  const expiry = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let capTimer: ReturnType<typeof setTimeout> | undefined;
+  let capStarted = false;
+  /** Which bound ran out, for the sentence the call is answered with. */
+  let expired: 'idle' | 'cap' | undefined;
+  const expire = (why: 'idle' | 'cap'): void => {
+    expired = why;
+    expiry.abort();
+  };
+  /*
+   * Start, or restart, the bound of the answer under way.
+   *
+   * A request that carries a body is bound until the answer's last byte, and an
+   * event stream starts the bound again at each event that passes through. A
+   * `GET` asks for the server's stream, which is silent between events by
+   * design, so it is unbound once its headers came.
+   */
+  const arm = (): void => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    idleTimer = proxied.timeoutMs > 0 ? setTimeout(() => { expire('idle'); }, proxied.timeoutMs) : undefined;
+  };
+  /**
+   * Start the cap of an event-stream answer, once, from its first byte.
+   *
+   * Only the answer to a request that carries a body is capped: a `GET` stream
+   * is meant to last, and it keeps no bound past its headers (Softov,
+   * 2026-12-02).
+   */
+  const startCap = (): void => {
+    if (capStarted) return;
+    capStarted = true;
+    if (body !== undefined && proxied.streamMaxMs > 0) capTimer = setTimeout(() => { expire('cap'); }, proxied.streamMaxMs);
+  };
+  /** Let go of the bound while a person is asked for a token. */
+  const pause = (): void => {
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    idleTimer = undefined;
   };
   /*
    * Let go of the call, once: its answer ended, or it ended here.
@@ -297,13 +399,30 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
    * cleanly, errored or was cancelled.
    */
   const done = (): void => {
-    unbound();
+    pause();
+    if (capTimer !== undefined) clearTimeout(capTimer);
+    capTimer = undefined;
     proxied.inflight.delete(abort);
   };
   const failed = (message: string): Response => {
     done();
     return json(502, failure(null, -32001, message));
   };
+  /** The sentence a call that ran out is answered with. */
+  const runOutMessage = (): string => expired === 'cap'
+    ? `${upstreamLabel(proxied)} ran past its ${proxied.streamMaxMs} ms stream maximum`
+    : `${upstreamLabel(proxied)} did not answer within ${proxied.timeoutMs} ms`;
+  /**
+   * The answer to a call that ran out: its own JSON-RPC error, where it asked
+   * for one, and nothing where it was a notification.
+   */
+  const runOutAnswer = (): Response => {
+    const id = requestIdIn(body);
+    return id === undefined
+      ? new Response(null, { status: 202 })
+      : json(200, failure(id, -32001, runOutMessage()));
+  };
+  const signal = AbortSignal.any([abort.signal, expiry.signal]);
   const send = async (token: string | undefined): Promise<Response> => {
     const headers = new Headers(base);
     if (token !== undefined) headers.set('authorization', `Bearer ${token}`);
@@ -312,15 +431,16 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
      * The bound a client's tool call has, so an upstream that does not answer
      * with headers is let go of rather than held until the endpoint closes.
      */
-    if (proxied.timeoutMs > 0) timer = setTimeout(() => { abort.abort(); }, proxied.timeoutMs);
+    arm();
     const answer = await fetch(proxied.url, {
       method: request.method,
       headers,
       ...(body === undefined ? {} : { body }),
       redirect: 'manual',
-      signal: abort.signal,
+      signal,
     });
-    unbound();
+    // A `GET` is the stream itself, and it is silent between events by design.
+    if (body === undefined) pause();
     return answer;
   };
   let answer: Response;
@@ -328,18 +448,20 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     answer = await send(proxied.tokenNow?.());
   }
   catch {
-    return failed('The upstream MCP server could not be reached');
+    return failed(`${upstreamLabel(proxied)} could not be reached`);
   }
   /*
    * One retry at most: a 401 held for a token is sent again once, and a second
    * 401 from that retry is passed on rather than held again.
    */
   let mayHold = true;
+  /** Told when a hold took the bound off the answer, so it can be put back. */
+  let paused = false;
   for (;;) {
     if (answer.status >= 300 && answer.status < 400) {
       done();
       await answer.body?.cancel();
-      return json(502, failure(null, -32001, `The upstream MCP server answered ${answer.status}, a redirect this proxy does not follow`));
+      return json(502, failure(null, -32001, `${upstreamLabel(proxied)} answered ${answer.status}, a redirect this proxy does not follow`));
     }
     if (answer.status !== 401 && answer.status !== 403) break;
     const challenge = answer.headers.get('www-authenticate');
@@ -354,15 +476,19 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     const callId = mayHold && answer.status === 401 ? callIdIn(body) : undefined;
     if (callId === undefined || proxied.hold === undefined) break;
     mayHold = false;
+    // The wait is on a person, not on the upstream, so the bound is not its end.
+    pause();
+    paused = true;
     const token = await proxied.hold(callId, refusal, abort.signal);
     if (token === undefined) break;
     // The refused answer is not read: the same request goes again with the new token.
     await answer.body?.cancel();
     try {
       answer = await send(token);
+      paused = false;
     }
     catch {
-      return failed('The upstream MCP server could not be reached');
+      return failed(`${upstreamLabel(proxied)} could not be reached`);
     }
   }
   const back = new Headers();
@@ -370,16 +496,88 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     const value = answer.headers.get(name);
     if (value !== null) back.set(name, value);
   }
-  let streamed: ReadableStream<Uint8Array> | null = null;
-  if (answer.body === null) done();
-  else {
-    const transform = new TransformStream<Uint8Array, Uint8Array>({ flush: done, cancel: done });
-    // A source that errors aborts the writable side and never runs `flush`, so
-    // the pipe's rejection is the other way the call ends.
-    void answer.body.pipeTo(transform.writable).catch(done);
-    streamed = transform.readable;
+  if (answer.body === null) {
+    done();
+    return new Response(null, { status: answer.status, headers: back });
   }
-  return new Response(streamed, { status: answer.status, headers: back });
+  // A hold left the final answer unbound; the answer it is passed on is bound again.
+  if (paused && body !== undefined) arm();
+  const events = (answer.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
+  /*
+   * Pass an event stream through, bounded: each chunk restarts the idle bound,
+   * and the first starts the cap. A bound that runs out ends the stream with
+   * one last event carrying the JSON-RPC error; an endpoint that closes only
+   * errors it, because there is nobody left to answer.
+   */
+  const boundedStream = (source: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
+    const reader = source.getReader();
+    let gone = false;
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        let part: Awaited<ReturnType<typeof reader.read>>;
+        try {
+          part = await reader.read();
+        }
+        catch (problem) {
+          done();
+          if (gone) return;
+          if (!abort.signal.aborted && expiry.signal.aborted) {
+            // The headers are already the agent's, so the refusal is one last event.
+            const id = requestIdIn(body);
+            if (id !== undefined) controller.enqueue(ENCODER.encode(`data: ${JSON.stringify(failure(id, -32001, runOutMessage()))}\n\n`));
+            controller.close();
+            return;
+          }
+          controller.error(problem);
+          return;
+        }
+        if (gone) return;
+        if (part.done) {
+          done();
+          controller.close();
+          return;
+        }
+        // An event arrives as one chunk in an MCP stream, so the bound starts again here.
+        // A `GET` stream is silent between events by design, and keeps no bound.
+        if (body !== undefined) arm();
+        startCap();
+        controller.enqueue(part.value);
+      },
+      cancel() {
+        gone = true;
+        done();
+        void reader.cancel();
+      },
+    });
+  };
+  /*
+   * A JSON answer is read whole within the bound rather than streamed through:
+   * a body cut off in the middle is a parse error the agent can do nothing
+   * with, where the JSON-RPC error is the call's own answer.
+   */
+  if (!events && body !== undefined && proxied.timeoutMs > 0) {
+    let whole: ArrayBuffer | undefined;
+    try {
+      whole = await answer.arrayBuffer();
+    }
+    catch {
+      whole = undefined;
+    }
+    done();
+    if (whole === undefined) {
+      if (!abort.signal.aborted && expiry.signal.aborted) return runOutAnswer();
+      return json(502, failure(null, -32001, `${upstreamLabel(proxied)} stopped before it answered`));
+    }
+    return new Response(whole.byteLength === 0 ? null : whole, { status: answer.status, headers: back });
+  }
+  if (events && body !== undefined && (proxied.timeoutMs > 0 || proxied.streamMaxMs > 0)) {
+    return new Response(boundedStream(answer.body), { status: answer.status, headers: back });
+  }
+  const transform = new TransformStream<Uint8Array, Uint8Array>({ flush: done, cancel: done });
+  // A source that errors aborts the writable side and never runs `flush`, so
+  // the pipe's rejection is the other way the call ends.
+  void answer.body.pipeTo(transform.writable).catch(done);
+  return new Response(transform.readable, { status: answer.status, headers: back });
 };
 
 /** A JSON-RPC message as it arrives, which is checked before it is read. */
@@ -674,7 +872,9 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
         ...upstream,
         token,
         inflight: new Set(),
-        timeoutMs: options.timeoutMs ?? DEFAULT_CLIENT_TOOL_TIMEOUT_MS,
+        // The server's own limits win over the host's, which are the defaults.
+        timeoutMs: upstream.timeoutMs ?? options.timeoutMs ?? DEFAULT_CLIENT_TOOL_TIMEOUT_MS,
+        streamMaxMs: upstream.streamMaxMs ?? options.streamMaxMs ?? 0,
       });
       return {
         url: `${origin.replace(/\/$/, '')}${path}`,
