@@ -1,6 +1,6 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
-import { bag, childEnvironment, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource } from '@ahpd/sdk';
+import { bag, childEnvironment, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource, withMcpServerLogs } from '@ahpd/sdk';
 import type { Bag, ProxyEndpoint, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
@@ -139,10 +139,17 @@ const addressOf = (url: string): string => {
  */
 export const publishServers = (ctx: SessionContext, names: readonly string[], stateOf: (name: string, was: Bag) => Bag): void => {
   const before = new Map(ctx.servers.map((one) => [String(one.name), (one.state ?? { kind: 'starting' }) as Bag]));
-  ctx.servers = names.map((name) => mcpServerCustomization(
-    `acp-internal:/mcp/${encodeURIComponent(name)}`,
+  // The name goes on the customization as its log channel, because a client
+  // needs it to subscribe to what this server did - and this bridge is where
+  // the name is known.
+  ctx.servers = names.map((name) => withMcpServerLogs(
+    mcpServerCustomization(
+      `acp-internal:/mcp/${encodeURIComponent(name)}`,
+      name,
+      stateOf(name, before.get(name) ?? { kind: 'starting' }),
+    ),
+    ctx.start.uri,
     name,
-    stateOf(name, before.get(name) ?? { kind: 'starting' }),
   ));
   ctx.emit('session', { type: 'session/customizationsChanged', customizations: ctx.published() });
 };
@@ -546,6 +553,9 @@ export function createOpening(ctx: SessionContext): Opening {
       endpoint = start.toolsServer?.({
         runClient: ctx.ranByClient,
         toolsChanged: options.toolsChanged ?? 'notify',
+        // The name the server is published under, so its log is the channel a
+        // client subscribes to when it opens that server's output channel.
+        name: HOST_TOOLS,
       });
       asked = true;
     }
@@ -871,9 +881,14 @@ export function createOpening(ctx: SessionContext): Opening {
        * The configured servers as customizations, so a targeted token can name
        * one (the host looks a target up among them). `starting` until the
        * server answers the open, `error` for one this server could not take.
-       * The host's own tools are not among them: their token is the host's.
+       * The host's tools join them where they were handed over: their own log
+       * is a channel a client opens like any other server's.
        */
-      publishServers(ctx, Object.keys(start.mcpServers ?? {}), (name) => left.has(name)
+      const configured = Object.keys(start.mcpServers ?? {});
+      // Handed over exactly where the answer the state carries says so.
+      const hostTools = ctx.hostTools?.available === true;
+      const published = hostTools && !configured.includes(HOST_TOOLS) ? [...configured, HOST_TOOLS] : configured;
+      publishServers(ctx, published, (name) => left.has(name)
         ? { kind: 'error', error: { errorType: 'mcpServerFailed', message: left.get(name) } }
         : { kind: 'starting' });
       /*

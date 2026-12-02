@@ -26,6 +26,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { INVALID_PARAMS } from '../rpc.js';
 import { toMcpContent } from './mcpcontent.js';
+import type { LogLevel } from '../log.js';
 import type { BoundTool } from '../types/agent.js';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS, type ClientCallAnswer } from './clientcalls.js';
 
@@ -79,6 +80,31 @@ export type MayRunTool = (
   input: Record<string, unknown>,
   meta: Record<string, unknown> | undefined,
 ) => Promise<boolean> | boolean;
+
+/**
+ * One line a served MCP server writes to its own log.
+ *
+ * The message is what a client reads in that server's output channel, and the
+ * level says which subscriptions it reaches. A request's headers never go into
+ * one: the authorization header is the token that reaches the upstream.
+ */
+export interface McpTrafficLine {
+  level: LogLevel;
+  message: string;
+}
+
+/** Where a served server's log is written as its traffic passes. */
+export type McpTraffic = (line: McpTrafficLine) => void;
+
+/** Tell the log a line, never letting a log that throws fail the traffic. */
+const told = (traffic: McpTraffic | undefined, line: McpTrafficLine): void => {
+  try {
+    traffic?.(line);
+  }
+  catch {
+    // A record is worth less than the request it describes.
+  }
+};
 
 /** One session's endpoint, as a backend is handed it. */
 export interface ToolsEndpoint {
@@ -226,12 +252,16 @@ export interface ToolsServers {
     runClient?: RunClientTool,
     toolsChanged?: ToolsChanged,
     mayRun?: MayRunTool,
+    traffic?: McpTraffic,
   ): ToolsEndpoint | undefined;
   /**
    * Open a pass-through to one upstream MCP server, under a path and a token
    * of its own. Undefined where nothing can be served, as for `open`.
+   *
+   * `traffic` is told about each request and answer the pass-through carries,
+   * for the server's own log. It is never told a request header.
    */
-  openProxy(upstream: ProxyUpstream): ProxyEndpoint | undefined;
+  openProxy(upstream: ProxyUpstream, traffic?: McpTraffic): ProxyEndpoint | undefined;
   /** Answer a request for one of the endpoints open here, or nothing for a path that is not one. */
   request(request: Request): Promise<Response | undefined>;
 }
@@ -250,6 +280,8 @@ const RETURNED = ['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cac
 interface Proxied extends ProxyUpstream {
   token: string;
   inflight: Set<AbortController>;
+  /** Where this server's log is written as its traffic passes, where a log was given. */
+  traffic?: McpTraffic | undefined;
   /** How long one call may run before it is aborted, in milliseconds: zero is no limit. */
   timeoutMs: number;
   /** The most one event-stream answer may run in total, in milliseconds: zero is no maximum. */
@@ -284,6 +316,21 @@ const callIdIn = (body: ArrayBuffer | undefined): string | undefined => {
   if (typeof meta !== 'object' || meta === null) return undefined;
   const callId = (meta as { callId?: unknown }).callId;
   return typeof callId === 'string' && callId !== '' ? callId : undefined;
+};
+
+/** The JSON-RPC method a request body names, where it names one. */
+const methodIn = (body: ArrayBuffer | undefined): string | undefined => {
+  if (body === undefined || body.byteLength === 0) return undefined;
+  let said: unknown;
+  try {
+    said = JSON.parse(new TextDecoder().decode(body));
+  }
+  catch {
+    return undefined;
+  }
+  if (typeof said !== 'object' || said === null || Array.isArray(said)) return undefined;
+  const method = (said as { method?: unknown }).method;
+  return typeof method === 'string' ? method : undefined;
 };
 
 /**
@@ -343,6 +390,17 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     if (value !== null) base.set(name, value);
   }
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.arrayBuffer();
+  /*
+   * The server's own log: the request as the agent made it, and the answer the
+   * upstream gave. The body may carry a tool's arguments, which is why this
+   * traffic never reaches the host's log or its telemetry - and the headers are
+   * left out entirely, because one of them is the token the upstream wants.
+   */
+  const bodyText = body === undefined || body.byteLength === 0 ? undefined : new TextDecoder().decode(body);
+  told(proxied.traffic, {
+    level: 'debug',
+    message: `request ${methodIn(body) ?? request.method}${bodyText === undefined ? '' : ` ${bodyText}`}`,
+  });
   const abort = new AbortController();
   proxied.inflight.add(abort);
   /*
@@ -406,6 +464,7 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
   };
   const failed = (message: string): Response => {
     done();
+    told(proxied.traffic, { level: 'error', message });
     return json(502, failure(null, -32001, message));
   };
   /** The sentence a call that ran out is answered with. */
@@ -418,6 +477,7 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
    */
   const runOutAnswer = (): Response => {
     const id = requestIdIn(body);
+    told(proxied.traffic, { level: 'error', message: runOutMessage() });
     return id === undefined
       ? new Response(null, { status: 202 })
       : json(200, failure(id, -32001, runOutMessage()));
@@ -461,6 +521,10 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     if (answer.status >= 300 && answer.status < 400) {
       done();
       await answer.body?.cancel();
+      told(proxied.traffic, {
+        level: 'error',
+        message: `${upstreamLabel(proxied)} answered ${answer.status}, a redirect this proxy does not follow`,
+      });
       return json(502, failure(null, -32001, `${upstreamLabel(proxied)} answered ${answer.status}, a redirect this proxy does not follow`));
     }
     if (answer.status !== 401 && answer.status !== 403) break;
@@ -491,6 +555,12 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
       return failed(`${upstreamLabel(proxied)} could not be reached`);
     }
   }
+  // The final answer, after any refusal a person answered by signing in: one
+  // request has one answer, and a 4xx or 5xx is the server reporting an error.
+  told(proxied.traffic, {
+    level: answer.status >= 400 ? 'error' : 'trace',
+    message: `answer ${answer.status}`,
+  });
   const back = new Headers();
   for (const name of RETURNED) {
     const value = answer.headers.get(name);
@@ -524,6 +594,7 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
           if (!abort.signal.aborted && expiry.signal.aborted) {
             // The headers are already the agent's, so the refusal is one last event.
             const id = requestIdIn(body);
+            told(proxied.traffic, { level: 'error', message: runOutMessage() });
             if (id !== undefined) controller.enqueue(ENCODER.encode(`data: ${JSON.stringify(failure(id, -32001, runOutMessage()))}\n\n`));
             controller.close();
             return;
@@ -566,7 +637,9 @@ const forward = async (request: Request, proxied: Proxied): Promise<Response> =>
     done();
     if (whole === undefined) {
       if (!abort.signal.aborted && expiry.signal.aborted) return runOutAnswer();
-      return json(502, failure(null, -32001, `${upstreamLabel(proxied)} stopped before it answered`));
+      const why = `${upstreamLabel(proxied)} stopped before it answered`;
+      told(proxied.traffic, { level: 'error', message: why });
+      return json(502, failure(null, -32001, why));
     }
     return new Response(whole.byteLength === 0 ? null : whole, { status: answer.status, headers: back });
   }
@@ -628,6 +701,8 @@ export interface ToolsServing {
   toolsChanged?: ToolsChanged | undefined;
   /** Asked before a call is run, for a backend that cannot be in the path. */
   mayRun?: MayRunTool | undefined;
+  /** Where this server's own log is written as its requests and answers pass. */
+  traffic?: McpTraffic | undefined;
   /** The `GET` streams open for this serving, where it holds any. */
   streams?: Set<ReadableStreamDefaultController<Uint8Array>> | undefined;
   /** How long a host tool may run, in milliseconds: unset is ten minutes, zero is no limit. */
@@ -795,7 +870,19 @@ export const answerTools = async (request: Request, serving: ToolsServing, info:
   // A notification is answered with the fact that it was heard, which is
   // `notifications/initialized` and nothing else this server expects.
   if (said.id === undefined) return new Response(null, { status: 202 });
-  return json(200, await answered(serving, said, info));
+  const method = typeof said.method === 'string' ? said.method : 'a request';
+  told(serving.traffic, {
+    level: 'debug',
+    message: `request ${method}${said.params === undefined ? '' : ` ${JSON.stringify(said.params)}`}`,
+  });
+  const out = await answered(serving, said, info);
+  const outcome = out.result;
+  const wentWrong = 'error' in out || (typeof outcome === 'object' && outcome !== null && (outcome as { isError?: unknown }).isError === true);
+  told(serving.traffic, {
+    level: wentWrong ? 'error' : 'trace',
+    message: `answer ${method}${wentWrong ? ': failed' : ''}`,
+  });
+  return json(200, out);
 };
 
 /**
@@ -827,7 +914,7 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
   const info = { name: options.name ?? 'ahpd', version: options.version ?? '0' };
 
   return {
-    open: (tools, runClient, toolsChanged, mayRun) => {
+    open: (tools, runClient, toolsChanged, mayRun, traffic) => {
       const origin = options.origin();
       if (origin === undefined) return undefined;
       const path = `${TOOLS_PREFIX}/${crypto.randomUUID()}`;
@@ -838,6 +925,7 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
         runClient,
         toolsChanged: toolsChanged ?? 'list',
         mayRun,
+        traffic,
         streams: new Set(),
         timeoutMs: options.timeoutMs,
         onProblem: options.onProblem,
@@ -863,7 +951,7 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
         },
       };
     },
-    openProxy: (upstream) => {
+    openProxy: (upstream, traffic) => {
       const origin = options.origin();
       if (origin === undefined) return undefined;
       const path = `${TOOLS_PREFIX}/${crypto.randomUUID()}`;
@@ -871,6 +959,7 @@ export const toolServers = (options: ToolsServerOptions): ToolsServers => {
       proxies.set(path, {
         ...upstream,
         token,
+        traffic,
         inflight: new Set(),
         // The server's own limits win over the host's, which are the defaults.
         timeoutMs: upstream.timeoutMs ?? options.timeoutMs ?? DEFAULT_CLIENT_TOOL_TIMEOUT_MS,

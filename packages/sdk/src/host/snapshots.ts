@@ -5,6 +5,7 @@ import { RpcError } from '../rpc.js';
 import { uriOf } from '../resources/fileuri.js';
 import { runState } from './automations.js';
 import { ROOT, isRootChannel, isAutomations, automationOwner, queryOf, sessionOfAnnotations, chatUriFor, servedIn, schemeOf, spaceOf, toolCallOfSubagentChat } from './channels.js';
+import { parseMcpServerLogsChannel } from './mcplogs.js';
 import { ownerFilter } from '../utils/values.js';
 import { filterChatConfigValues } from './chatconfig.js';
 import { annotationsSummaryOf } from './annotationssummary.js';
@@ -391,7 +392,8 @@ export function createSnapshots(ctx: HostContext): Snapshots {
      * https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/docs/specification/telemetry-channel.md#L43
      * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/protocolServerHandler.ts#L2143-L2150
      */
-    if (channel === LOGS || channel.startsWith(`${LOGS}/`) || channel === TRACES || channel === METRICS) {
+    if (channel === LOGS || channel.startsWith(`${LOGS}/`) || channel === TRACES || channel === METRICS
+      || parseMcpServerLogsChannel(channel) !== undefined) {
       return undefined;
     }
     if (isAutomations(channel)) {
