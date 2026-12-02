@@ -21,8 +21,10 @@ import type { Bag } from '../types/common.js';
 import type { Connection } from '../types/host.js';
 import type { Chosen, MessageAttachment, MessageFrom } from '../types/session.js';
 import type { Owner } from '../types/usage.js';
+import type { Principal } from '../types/users.js';
 import type { Origin } from './state.js';
 import type { HostContext } from './context.js';
+import { REMOVED_TURN } from './common.js';
 
 /**
  * Who sent a pending message, kept by this host beside the chat's state and
@@ -33,6 +35,11 @@ import type { HostContext } from './context.js';
 interface Sender {
   connection?: Connection | undefined;
   owner?: Owner | undefined;
+  /**
+   * The person the message was queued by, kept because a connection's own
+   * principal may be gone by the time the message starts.
+   */
+  principal?: Principal | undefined;
 }
 
 /** What the drain keeps of one chat. */
@@ -225,6 +232,20 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
       });
     };
     /*
+     * A refusal, told apart from every other by its words: a person removed
+     * before their message started is what `ended` says, and the queue goes on
+     * with the next message once the error is out.
+     */
+    const rejected = (why: string): void => {
+      const gone = why === REMOVED_TURN;
+      ended('rejected', gone ? 'principal-removed' : 'rejected', why);
+      if (gone) queueMicrotask(() => { tryConsume(chat); });
+    };
+    if (sender?.principal?.standing?.() === false) {
+      rejected(REMOVED_TURN);
+      return;
+    }
+    /*
      * The chats the message attaches, read out as the turn is sent, as a
      * client's start's are: one that cannot be read ends the turn, as the
      * reference host's send resolves a turn's attachments.
@@ -238,15 +259,18 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     // Its start is the drain's, said above, so nothing more is said for it.
     ctx.beginTurn(
       () => ctx.beginOrRun(owner.chat, provider, turnId, String(message.text ?? ''), ctx.modelIn(message.model), ctx.messageFrom(message),
-        sender?.connection, attached.attachments, () => undefined, () => ctx.cancelledTurns.get(chat)?.has(turnId) === true),
-      (why) => { ended('rejected', 'rejected', why); },
+        sender?.connection, attached.attachments, () => undefined, () => ctx.cancelledTurns.get(chat)?.has(turnId) === true,
+        undefined, sender?.principal),
+      rejected,
       (why) => { ended('error', 'sendFailed', why); },
     );
   };
 
   return {
     pendingSet: (chat, id, connection) => {
-      keptOf(chat).senders.set(id, { connection });
+      const owner = connection === undefined ? undefined : ctx.ownerFor(connection);
+      const principal = connection?.root === true ? undefined : connection?.principal;
+      keptOf(chat).senders.set(id, { connection, owner, principal });
       handSteering(chat);
       tryConsume(chat);
     },
@@ -267,7 +291,10 @@ export function createQueueDrain(ctx: HostContext): QueueDrain {
     },
     enqueue: (chat, id, text, from, by, queued) => {
       const kept = keptOf(chat);
-      kept.senders.set(id, { connection: by?.connection, owner: by?.owner });
+      const connection = by?.connection;
+      const owner = by?.owner ?? (connection === undefined ? undefined : ctx.ownerFor(connection));
+      const principal = connection?.root === true ? undefined : connection?.principal ?? ctx.principalFor(owner);
+      kept.senders.set(id, { connection, owner, principal });
       if (queued?.taken !== undefined || queued?.withdrawn !== undefined) kept.hooks.set(id, queued);
       const action = { type: 'chat/pendingMessageSet', kind: 'queued', id, message: ctx.messageOf(text, queued?.model, from) };
       dispatch(chat, action);

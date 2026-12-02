@@ -52,6 +52,14 @@ export const served = <T>(operation: T | undefined, name: string, uri: string): 
 export const CLOSING = 'This host is closing, so nothing new starts on it';
 
 /**
+ * The queued principal no longer has standing when its turn would start.
+ *
+ * The drain answers a refusal in these words, so it can tell this one from
+ * every other and end the turn `principal-removed`.
+ */
+export const REMOVED_TURN = 'principal-removed: Sign in again before starting a turn.';
+
+/**
  * What a session start hears for a provider this host does not hold, in the
  * reference host's words, the provider named or `(none)`.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L6180

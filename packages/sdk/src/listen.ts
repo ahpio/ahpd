@@ -367,7 +367,7 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
           const seen = tapping(options.tap, number);
           const peer = createPeer({
             send: (text) => { seen.out(text); ws.send(text); },
-            close: () => ws.close(),
+            close: (code, reason) => ws.close(code, reason),
             isOpen: () => ws.readyState === 1,
             buffered: () => ws.getBufferedAmount(),
           }, bounding);
@@ -465,7 +465,7 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
         const seen = tapping(options.tap, number);
         const peer = createPeer({
           send: (text) => { seen.out(text); socket.send(text); },
-          close: () => socket.close(),
+          close: (code, reason) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
           buffered: () => socket.bufferedAmount,
         }, bounding);
@@ -578,7 +578,7 @@ export async function listen(options: ListenOptions, onConnect: OnConnect): Prom
     const seen = tapping(options.tap, number);
     const peer = createPeer({
       send: (text) => { seen.out(text); socket.send(text); },
-      close: () => socket.close(),
+      close: (code, reason) => socket.close(code, reason),
       isOpen: () => socket.readyState === 1,
       buffered: () => socket.bufferedAmount,
     }, bounding);
@@ -893,7 +893,7 @@ interface NodeServer {
 
 interface NodeSocket {
   send(text: string): void;
-  close(): void;
+  close(code?: number, reason?: string): void;
   readyState: number;
   /** What `ws` has taken and the client has not read, as `@types/ws` declares it. */
   bufferedAmount: number;
