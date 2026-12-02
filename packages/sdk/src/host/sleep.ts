@@ -205,14 +205,20 @@ export function createSleep(ctx: HostContext): Sleep {
     return state?.steeringMessage !== undefined || (Array.isArray(state?.queuedMessages) && state.queuedMessages.length > 0);
   };
 
-  /** Whether any connection is subscribed to the session or to a channel that keeps it resident. */
-  const watched = (uri: string): boolean => {
+  /**
+   * The first connection subscribed to the session or to a channel that keeps
+   * it resident, as a short text, or nothing where none is.
+   */
+  const watching = (uri: string): string | undefined => {
     for (const connection of connections) {
       for (const channel of connection.activeSubscriptions) {
-        if (channel === uri || residentOf(channel) === uri) return true;
+        if (channel === uri || residentOf(channel) === uri) {
+          const socket = connection.socket === undefined ? '' : ` on socket ${connection.socket}`;
+          return `${channel} watched by client ${connection.clientId}${socket}`;
+        }
       }
     }
-    return false;
+    return undefined;
   };
 
   /**
@@ -245,7 +251,10 @@ export function createSleep(ctx: HostContext): Sleep {
       // it awake for the sweep; an archive stops it all the same.
       if (reason === 'idle' && (chat.agentId() === undefined || chat.allTurns().length === 0)) return `${chatUri} has no conversation yet`;
     }
-    if (!off && watched(uri)) return 'a client watches it';
+    if (!off) {
+      const watcher = watching(uri);
+      if (watcher !== undefined) return `a client watches it: ${watcher}`;
+    }
     return undefined;
   };
 
@@ -429,7 +438,7 @@ export function createSleep(ctx: HostContext): Sleep {
       if (awake(uri, reason) !== undefined) return false;
       void sleep(uri, reason);
     } else {
-      if (watched(uri) || waking.has(id) || holds.has(id)) return false;
+      if (watching(uri) !== undefined || waking.has(id) || holds.has(id)) return false;
       for (const [channel, open] of heldStates) {
         const turn = open.state.activeTurn;
         if (open.kind === 'chat' && sessionFor(channel) === uri && typeof turn === 'object' && turn !== null) return false;
