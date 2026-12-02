@@ -1659,10 +1659,9 @@ export function createHost(options: HostOptions): Host {
    * reference host's key and field names (`ISessionGitHubState`).
    *
    * Per directory, like the git facts, since a pull request is a branch's
-   * and the branch is the directory's. Published under the directory's own
-   * `file://` URI as the folder key, which `metaOf` names in
-   * `_meta.workingDirectoryKeys` so a client looks the key up rather than
-   * derives one that may not match. `pullRequestBranchName` says which
+   * and the branch is the directory's. Published under the folder key VS
+   * Code derives, which `metaOf` names in `_meta.workingDirectoryKeys` from
+   * the folder string a session lists. `pullRequestBranchName` says which
    * branch the URLs were found on, so a row on another branch does not draw
    * them; `pullRequestStateUrl` says which URL the state is of.
    */

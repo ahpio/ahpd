@@ -1975,7 +1975,7 @@ describe("a listed row's _meta", () => {
 
     const listed = await client.handle({ method: 'listSessions', params: { channel: 'ahp-root://' } }) as { items: Row[] };
     expect(listed.items.find((one) => one.resource === 'ahp-session:/one')?._meta)
-      .toEqual({ bot: 'motion', color: 'red', 'vscode.external': true });
+      .toEqual({ bot: 'motion', color: 'red', 'vscode.external': true, 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
   });
 
   it("sends a row's _meta when the row is found rather than listed", async () => {
@@ -1998,12 +1998,13 @@ describe("a listed row's _meta", () => {
     const opened = await client.handle({ method: 'subscribe', params: { channel: 'ahp-session:/late' } }) as {
       snapshot: { state: { _meta?: Record<string, unknown> } };
     };
-    expect(opened.snapshot.state._meta).toEqual({ bot: 'motion' });
+    expect(opened.snapshot.state._meta).toEqual({ bot: 'motion', 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
     // And the row it announced, so a client that never opened it has the keys.
     const added = p.notes
       .filter((one) => one.method === 'root/sessionAdded')
       .map((one) => (one.params as { summary?: Row }).summary);
-    expect(added.find((one) => one?.resource === 'ahp-session:/late')?._meta).toEqual({ bot: 'motion' });
+    expect(added.find((one) => one?.resource === 'ahp-session:/late')?._meta)
+      .toEqual({ bot: 'motion', 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
   });
 
   it("lets the host's keys win a collision with a listed one", async () => {
@@ -2020,7 +2021,7 @@ describe("a listed row's _meta", () => {
 
     const listed = await client.handle({ method: 'listSessions', params: { channel: 'ahp-root://' } }) as { items: Row[] };
     expect(listed.items.find((one) => one.resource === 'ahp-session:/one')?._meta)
-      .toEqual({ git: { branchName: 'main' }, bot: 'motion', 'vscode.external': true });
+      .toEqual({ git: { branchName: 'main' }, bot: 'motion', 'vscode.external': true, 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
   });
 });
 
@@ -2076,7 +2077,7 @@ describe('a session made outside this host', () => {
     expect(await titles('last7Days')).toEqual(['An hour ago', 'Two days ago']);
     expect(await titles('last30Days')).toEqual(['An hour ago', 'Two days ago', 'Ten days ago']);
     expect(await titles('recent')).toEqual(['An hour ago', 'Two days ago']);
-    expect((await listed())[0]?._meta).toEqual({ 'vscode.external': true });
+    expect((await listed())[0]?._meta).toEqual({ 'vscode.external': true, 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
   });
 
   it('keeps recent to the two updated last, none older than the second most recent of this host\'s own', async () => {
@@ -2107,7 +2108,7 @@ describe('a session made outside this host', () => {
     const { mode, listed } = await watching(store);
     expect(await listed()).toEqual([]);
     await mode('last24Hours');
-    expect((await listed()).map((one) => one._meta)).toEqual([{ 'vscode.external': true }]);
+    expect((await listed()).map((one) => one._meta)).toEqual([{ 'vscode.external': true, 'vscode.workingDirectoryKeyPolicy': 'matchCase' }]);
   });
 
   it('adopts one when a person\'s turn goes out in it, announcing it and listing it under every mode', async () => {
@@ -2120,7 +2121,7 @@ describe('a session made outside this host', () => {
     const opened = await client.handle({ method: 'subscribe', params: { channel: 'ahp-session:/older' } }) as {
       snapshot: { state: { _meta?: Record<string, unknown> } };
     };
-    expect(opened.snapshot.state._meta).toEqual({ 'vscode.external': true });
+    expect(opened.snapshot.state._meta).toEqual({ 'vscode.external': true, 'vscode.workingDirectoryKeyPolicy': 'matchCase' });
 
     await client.handle({
       method: 'dispatchAction',
