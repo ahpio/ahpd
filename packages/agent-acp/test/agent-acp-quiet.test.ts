@@ -201,8 +201,10 @@ const running = async (flags: string[], bounds: Partial<AcpOptions>): Promise<{ 
 };
 
 it('fails a session whose server never answers authenticate', async () => {
+  // `initialize` has to answer inside the bound before `authenticate` is
+  // reached, so the bound is the one the cases after the opening take.
   const { session, actions } = await start(backend(['--signin', '--silent=authenticate'], {
-    openingQuietMs: 300,
+    openingQuietMs: AFTER_OPENING_MS,
     authenticate: { methodId: 'api-key' },
   }), 'quiet-authenticate');
   session.sendMessage('t1', 'hello');
