@@ -103,7 +103,7 @@ users file -> fileUsers reads roles, teams, projects, users -> Principal of the 
 - **Done so far:** tasks 01, 02, 03 and 04.
 - **Next action:** Softov's review. The reviewer ran the sdk, agent-claude, server and computer suites on 2026-12-02, and all pass.
 - **Open questions:** none.
-- **Watch out for:** the role list also overrides a built-in role of the same `id`, as the map does today.
+- **Watch out for:** the role list also overrides a built-in role of the same `id`, as the map does today. A Windows path is handed to Claude as written, such as `Read(C:\x/**)`, since `agent-claude/src/managed.ts` reads only POSIX paths; whether Claude on Windows reads that form is not checked, and the host's own check covers Windows either way.
 
 ## Final verification checklist
 
