@@ -82,6 +82,7 @@ import { createSessionConfig } from './host/sessionconfig.js';
 import { accountKey, createRoot, RESTART_KEY } from './host/root.js';
 import { createCatalogue } from './host/catalogue.js';
 import { createSpawn } from './host/spawn.js';
+import { createPendingCheck } from './host/pendingcheck.js';
 import { createBackground } from './host/background.js';
 import { createCanvases } from './host/canvases.js';
 import { createSandbox } from './host/sandbox.js';
@@ -1019,6 +1020,11 @@ export function createHost(options: HostOptions): Host {
     // A root config change leaving the root's values as they are is not said,
     // this host's own included, as VS Code's host emits none.
     if (channel === ROOT && action.type === 'root/configChanged' && ctx.changesNothing(bag(action.config), action.replace === true)) return;
+    // A config change answers the waiting questions it now allows, once the
+    // change is applied; a newer change cancels a check in flight.
+    if (action.type === 'root/configChanged' || action.type === 'session/configChanged' || action.type === 'chat/configChanged') {
+      ctx.pendingCheck?.run();
+    }
     if (origin !== undefined) said.add(origin);
     /*
      * A resumed turn as one turn across its runs, as VS Code's host says it: a
@@ -1073,6 +1079,8 @@ export function createHost(options: HostOptions): Host {
        * waiting on a person a stopped turn no longer has.
        */
       asks.clearTurn(channel, String(action.turnId ?? ''));
+      // And a waiting question of a turn that ended has nobody left to answer it.
+      ctx.pendingCheck?.dropTurn(channel, String(action.turnId ?? ''));
       // And a resumed turn is over, its time with it.
       ctx.resumedTurns.delete(`${channel}\n${String(action.turnId ?? '')}`);
       if (ctx.ownTurns.get(channel) === action.turnId) ctx.ownTurns.delete(channel);
@@ -1822,6 +1830,9 @@ export function createHost(options: HostOptions): Host {
   void ctx.shellAuth.update();
   Object.assign(ctx, createCatalogue(ctx));
   ctx.keepAwake = createKeepAwake(options.keepAwake, () => ctx.rootConfig[KEEP_AWAKE_KEY], () => ctx.activeCount() > 0);
+  // Under its own name, because a config change in `dispatch` starts it, which
+  // is before `createSpawn` keeps the questions it later answers.
+  ctx.pendingCheck = createPendingCheck(ctx);
   Object.assign(ctx, createSpawn(ctx));
   // Under its own name rather than spread flat, because `heldTasks`, `rows`
   // and `forgetSession` are words other areas could reach for.

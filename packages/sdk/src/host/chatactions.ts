@@ -2295,6 +2295,7 @@ export function chatAction(
         typeof action.selectedOptionId === 'string' ? action.selectedOptionId : undefined,
         source === 'host_policy' ? undefined : source,
       );
+      ctx.pendingCheck.drop(toolCallId);
       /*
        * An approval that picked a grant keeps it, as VS Code's host keeps one:
        * a scoped grant's rules, or for "Allow in this Session" the tool's
@@ -2320,6 +2321,7 @@ export function chatAction(
         decided.set(session.uri, { ...decided.get(session.uri), autoApprove: 'autoApprove' });
         dispatch(session.uri, { type: 'session/configChanged', config: { autoApprove: 'autoApprove' } });
         for (const chat of owning.chats.values()) void Promise.resolve(chat.setConfig?.('autoApprove', 'autoApprove'));
+        ctx.pendingCheck.run();
         break;
       }
       const grant = call === undefined || call.status !== 'running' ? undefined
@@ -2332,6 +2334,7 @@ export function chatAction(
         const folder = ctx.options.personPermissionsDir;
         if (ctx.options.users === undefined || folder === undefined || person === undefined) break;
         filePersonRules(folder).grant(person, grant.rules);
+        ctx.pendingCheck.run();
         break;
       }
       /*
@@ -2350,6 +2353,7 @@ export function chatAction(
         // a change of its own makes.
         // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentConfigurationService.ts#L1275-L1282
         ctx.persistRootConfig();
+        ctx.pendingCheck.run();
         break;
       }
       const permissions = withGrant(owning.config.permissions, grant.rules);
@@ -2359,6 +2363,7 @@ export function chatAction(
       decided.set(session.uri, { ...decided.get(session.uri), permissions });
       dispatch(session.uri, { type: 'session/configChanged', config: { permissions } });
       for (const chat of owning.chats.values()) void Promise.resolve(chat.setConfig?.('permissions', permissions));
+      ctx.pendingCheck.run();
       break;
     }
     case 'chat/inputCompleted': {
