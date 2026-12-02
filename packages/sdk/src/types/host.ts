@@ -1038,6 +1038,18 @@ export interface HostOptions {
    */
   pullRequestLookup?: 'url' | 'branch';
   /**
+   * What a backend's own cancel does to the chat's queue.
+   *
+   * `wait`, which is the default, starts nothing behind it, as a person's stop
+   * does and as VS Code's host does. `start` starts the head of the queue once
+   * the chat runs nothing and its agent is on, as a turn that completed does.
+   * A cancel with a client's origin is a person's stop, and starts nothing
+   * under either value, as does a stop this host asked a backend for.
+   *
+   * Read at each turn's end, so a change applies to a running host.
+   */
+  queueAfterOwnCancel?: 'wait' | 'start';
+  /**
    * What becomes of a client that stays silent after a ping.
    *
    * `close`, which is the default, closes it, as VS Code's host does. `keep`

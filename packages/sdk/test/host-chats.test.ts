@@ -15,6 +15,7 @@ import { chatUriFor } from '../src/host/channels.js';
 import { undeclaredIn } from './support/wire.js';
 import { startedNow } from './support/started.js';
 import type { Agent, Bag, HostOptions, Session, Start } from '@ahpd/sdk';
+import type { Grant, Users } from '../src/types/users.js';
 import { WORK } from './support/work.js';
 import { uriOf } from '../src/resources/fileuri.js';
 import { clearFolder } from '../../../tools/holders.ts';
@@ -94,6 +95,90 @@ describe('two people on one chat', () => {
     expect(answer?.rejectionReason).toBeUndefined();
     // The other person on the chat hears it too, under the sender's origin.
     expect(drafts(two).map((e) => e.origin?.clientSeq)).toEqual([1, 2]);
+  });
+});
+
+/*
+ * A start the host refuses is its own end.
+ *
+ * The refused action goes to every subscriber with `rejectionReason`, which is
+ * what tells the client that sent it to put its own state back and the others
+ * not to take it at all. Nothing else follows: a `chat/error` is state, and its
+ * `turnId` is the refused client's to choose, so a subscriber without
+ * `chat:send` could end a turn that is running with one.
+ */
+describe('a refused start', () => {
+  const RECORD = { resource: 'ahpd://users', resource_name: 'ahpd users', authorization_servers: ['https://example.test'], required: false };
+  /** A directory with nothing in it: who each client is comes from the principal it is accepted with. */
+  const directory = (): Users => ({
+    resource: RECORD,
+    verify: async () => undefined,
+    list: async () => [],
+    grantsOfRoles: async () => [],
+    grantsOfPerson: async () => undefined,
+    add: async () => {},
+    roles: async () => [],
+    addRole: async () => {},
+    removeRole: async () => false,
+    teams: async () => [],
+    projects: async () => [],
+    addTeam: async () => {},
+    addProject: async () => {},
+    removeTeam: async () => false,
+    removeProject: async () => false,
+    remove: async () => false,
+    mint: async () => '',
+  });
+  const holding = (host: ReturnType<typeof createHost>, id: string, granted: readonly Grant[]) => {
+    const p = peer();
+    const client = host.accept(p, { id, roles: ['r'], can: (one) => granted.includes(one) });
+    return { client, p };
+  };
+
+  it('reaches every subscriber with its reason, and no `chat/error` follows', async () => {
+    const host = createHost({
+      path: WORK,
+      agents: [echo({ path: WORK, pace: 0 })],
+      ...machine(),
+      users: directory(),
+    });
+    // The guest is the first client: `session:others` lets it watch a chat
+    // that is not theirs, and no `chat:send` means it cannot speak in it.
+    const guest = holding(host, 'g', ['chat:turns', 'session:others']);
+    await guest.client.handle(hello(['0.9.0'], { clientId: 'g' }));
+
+    // The owner makes the chat both of them watch. `session:write` is what a
+    // host agent takes to be started on.
+    const owner = holding(host, 'o', ['session:create', 'session:write', 'session:state', 'chat:turns']);
+    await owner.client.handle(hello(['0.9.0'], { clientId: 'o' }));
+    await owner.client.handle({ method: 'createSession', params: { channel: 'ahp-session:/one', provider: 'echo' } });
+    const chatUri = await defaultChatOf(owner.client, 'ahp-session:/one');
+    await owner.client.handle({ method: 'subscribe', params: { channel: chatUri } });
+    await guest.client.handle({ method: 'subscribe', params: { channel: chatUri } });
+
+    guest.client.handle({
+      method: 'dispatchAction',
+      params: {
+        channel: chatUri,
+        action: { type: 'chat/turnStarted', turnId: 'g1', startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text: 'hello' } },
+      },
+    });
+    await settle();
+
+    // Both clients of the chat, and not only the one that sent it.
+    for (const p of [owner.p, guest.p]) {
+      const starts = actions(p, chatUri).filter((e) => e.action.type === 'chat/turnStarted');
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.rejectionReason).toBe('g may not chat:send here');
+      // Its end is the refusal itself: a `chat/error` would be state.
+      expect(actions(p, chatUri).filter((e) => e.action.type === 'chat/error')).toEqual([]);
+    }
+
+    // And the host kept no turn of it.
+    const opened = await owner.client.handle({ method: 'subscribe', params: { channel: chatUri } }) as {
+      snapshot: { state: { activeTurn?: unknown } };
+    };
+    expect(opened.snapshot.state.activeTurn).toBeUndefined();
   });
 });
 

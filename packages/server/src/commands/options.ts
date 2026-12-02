@@ -128,6 +128,8 @@ export interface Options {
   agentOffSessions: 'sleep' | 'finish';
   /** Whether a side chat's first prompt carries the text of the selection it was made with. */
   sideChatSelection: 'send' | 'omit';
+  /** What a backend's own cancel does to the chat's queue. */
+  queueAfterOwnCancel: 'wait' | 'start';
   /** What disposing a session whose recorded agent this host is not serving does. */
   orphanSessions: 'refuse' | 'dispose';
   /** How the zsh folder shell integration points zsh at is taken when it is there already. */
@@ -853,6 +855,11 @@ export const serverFields = {
     type: 'string',
     enum: ['send', 'omit'],
     description: 'Whether a side chat\'s first prompt carries the text of the selection it was made with: send, the default, adds it under a "Selected text:" line; omit leaves it out.',
+  },
+  queueAfterOwnCancel: {
+    type: 'string',
+    enum: ['wait', 'start'],
+    description: 'What a backend\'s own cancel does to the chat\'s queue: wait, the default, starts nothing behind it, as a person\'s stop does; start starts the head of the queue, as a turn that completed does. A cancel a person asked for starts nothing under either value, as does a stop this host asked a backend for.',
   },
   orphanSessions: {
     type: 'string',
@@ -1692,6 +1699,7 @@ const noCwd = input['noCwd'] === true;
     silentClients: given('silentClients') ?? 'close',
     agentOffSessions: given('agentOffSessions') ?? 'sleep',
     sideChatSelection: given('sideChatSelection') ?? 'send',
+    queueAfterOwnCancel: given('queueAfterOwnCancel') ?? 'wait',
     orphanSessions: given('orphanSessions') ?? 'refuse',
     zshFolder: given('zshFolder') ?? 'owned',
     pluginEntryOutside: given('pluginEntryOutside') ?? 'refuse',

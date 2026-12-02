@@ -669,6 +669,9 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         // And what a dispose does with a row whose agent is not loaded, read at the next one.
         const orphan = theirs['orphanSessions'];
         if (orphan === 'refuse' || orphan === 'dispose') ctx.orphanSessions = orphan;
+        // And what a backend's own cancel does with the queue, read at the next turn's end.
+        const ownCancel = theirs['queueAfterOwnCancel'];
+        if (ownCancel === 'wait' || ownCancel === 'start') ctx.queueAfterOwnCancel = ownCancel;
       });
     }
     /*
