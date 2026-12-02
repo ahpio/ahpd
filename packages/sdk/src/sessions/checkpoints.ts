@@ -1,8 +1,8 @@
 /** The commits a session's turns leave in its folder, under a ref of its own. */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BASELINE_TURN } from '../types/changes.js';
 import { runGit } from '../repo/hardened.js';
 
@@ -53,6 +53,9 @@ const refFor = (session: string, turn: string): string =>
 
 /** The same, as the prefix every ref of one session shares. */
 const refsOf = (session: string): string => `refs/agents/${segment(session)}/checkpoints/`;
+
+/** Where the contents a person kept between the agent's edits live, one tree per session. */
+const keptRefFor = (session: string): string => `refs/agents/${segment(session)}/kept`;
 
 /**
  * The captures of one session, one at a time.
@@ -113,6 +116,77 @@ const writeTree = async (dir: string, session: string, turn: string): Promise<vo
   catch {
     // A temporary directory this process may not make is the one failure that
     // reaches here, and a session without a checkpoint is still a session.
+  }
+  finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+  }
+};
+
+/**
+ * The contents a person kept, by path from the folder.
+ *
+ * One tree, because a keep is a whole file rather than a diff: the Working Set
+ * subtracts these contents from what it lists, and a range keep stores the
+ * file as it would be with the kept hunks applied. Nothing where the session
+ * has kept none, and nothing where the folder is not a repository - a folder
+ * with no git keeps these on the session's own row instead.
+ */
+export const keptTreeOf = async (dir: string, session: string): Promise<Map<string, string> | undefined> => {
+  const ref = keptRefFor(session);
+  if (await git(dir, ['rev-parse', '--verify', '--quiet', ref]) === undefined) return undefined;
+  const listed = await git(dir, ['ls-tree', '-r', '-z', '--name-only', ref]);
+  if (listed === undefined) return undefined;
+  const keeps = new Map<string, string>();
+  for (const path of listed.split('\0')) {
+    if (path === '') continue;
+    const text = await git(dir, ['show', `${ref}:${path}`]);
+    if (text !== undefined) keeps.set(path, text);
+  }
+  return keeps;
+};
+
+/**
+ * Write the kept contents under the session's own ref, answering whether
+ * there was a repository to write them in.
+ *
+ * The files are written to a tree of this call's own and added from there, so
+ * the person's index and working tree are not touched - the same rule the
+ * checkpoints follow. The tree is one commit with no parent, as a checkpoint
+ * is: the ref names a state, not a history.
+ */
+export const writeKeptTree = async (dir: string, session: string, keeps: Map<string, string>): Promise<boolean> => {
+  const gitDir = (await git(dir, ['rev-parse', '--absolute-git-dir']))?.trim();
+  if (gitDir === undefined || gitDir === '') return false;
+  const ref = keptRefFor(session);
+  if (keeps.size === 0) {
+    await git(dir, ['update-ref', '-d', ref]);
+    return true;
+  }
+  const staging = await mkdtemp(join(tmpdir(), 'ahpd-kept-')).catch(() => undefined);
+  if (staging === undefined) return false;
+  try {
+    for (const [path, text] of keeps) {
+      const at = join(staging, path);
+      await mkdir(dirname(at), { recursive: true });
+      await writeFile(at, text, 'utf8');
+    }
+    const env = { GIT_INDEX_FILE: join(staging, 'index') };
+    const repo = ['--git-dir', gitDir, '--work-tree', staging];
+    // `-f` because a kept file may match the repository's ignore rules, and
+    // what a person kept is kept whether or not git would track it.
+    if (await git(staging, [...repo, 'add', '-A', '-f'], env) === undefined) return false;
+    const tree = (await git(staging, [...repo, 'write-tree'], env))?.trim();
+    if (tree === undefined || tree === '') return false;
+    const author = {
+      GIT_AUTHOR_NAME: 'ahpd', GIT_AUTHOR_EMAIL: 'ahpd@localhost',
+      GIT_COMMITTER_NAME: 'ahpd', GIT_COMMITTER_EMAIL: 'ahpd@localhost',
+    };
+    const commit = (await git(staging, [...repo, 'commit-tree', tree, '-m', 'kept'], { ...env, ...author }))?.trim();
+    if (commit === undefined || commit === '') return false;
+    return await git(dir, ['update-ref', ref, commit]) !== undefined;
+  }
+  catch {
+    return false;
   }
   finally {
     await rm(staging, { recursive: true, force: true }).catch(() => undefined);
@@ -206,6 +280,9 @@ export const removeAll = async (dir: string, session: string): Promise<void> => 
   for (const ref of said.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
     await git(dir, ['update-ref', '-d', ref]);
   }
+  // The kept tree is beside the checkpoints rather than under their prefix,
+  // and it goes with them: no session, no contents to keep.
+  await git(dir, ['update-ref', '-d', keptRefFor(session)]);
 };
 
 /**

@@ -86,6 +86,13 @@ export interface Changesets {
 export function createChangesets(ctx: HostContext): Changesets {
   const { options, connections, sessions, leadOf, wheres, worktreeOf, kept, githubFacts, getAuthToken, dispatch } = ctx;
 
+  // A folder with no git keeps what a person accepted on the session's own
+  // row, since there is no ref to write it under.
+  options.changes?.useKeeps?.({
+    read: (session) => kept.keeps?.(session),
+    write: (session, value) => kept.setKeeps?.(session, value),
+  });
+
   /**
    * The directory a session works in, as a path.
    *
@@ -808,9 +815,12 @@ export function createChangesets(ctx: HostContext): Changesets {
    * A chat's own changesets: Branch, Uncommitted, This Turn and Compare
    * Turns, each named under the chat, where the session offers that scope.
    * The session's Session Changes stays off it, since VS Code's window puts
-   * the session's own entry before This Turn.
+   * the session's own entry before This Turn. The Working Set stays off it
+   * too: it is the session's, and VS Code reads it from the session channel
+   * alone.
    * https://github.com/microsoft/vscode/blob/ddbdd50a9ed1/src/vs/platform/agentHost/common/changesetUri.ts#L442-L540
    * https://github.com/microsoft/vscode/blob/ddbdd50a9ed1/src/vs/platform/agentHost/common/changesetUri.ts#L130-L162
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/changesetUri.ts#L139-L146
    */
   const CHAT_ORDER = ['branch', 'uncommitted', 'turn', 'compare-turns'];
   const chatCatalogueOf = (session: string, chat: string, dir: string): Bag[] =>

@@ -158,6 +158,14 @@ The window has five requests of its own for trees it makes for itself, made when
 
 A worktree the host made is trusted when the repository it came from is.
 
+## The Working Set
+
+A session's **Working Set** is the agent's edits that the person has not kept. It is a changeset at `<session>/changeset/working-set`, listed on the session channel beside Session Changes and left out of a chat's catalogue. A folder that is not a git repository has one too, because its rows are not git's: they are the sides captured as the session's tools ran, with the person's own changes folded into each file's baseline.
+
+Its operations are VS Code's `accept-changes` and `discard-changes`, and both take a file or a range of lines. Accept Changes keeps the file, or the hunks a range touches, so a later undo of the session leaves them; a kept file stays listed with the hunks the range did not reach. The kept content is written under `refs/agents/<session>/kept` in a repository, and on the session's own row where there is no git, so a keep survives a restart and goes with the session. Discard Changes reverses the agent's hunks since the last keep on the file as it is now, so a line the person added stays and a hunk already accepted stays; a hunk a later change overlaps is refused. A file the session created is removed, and the agent hears what was undone on its next turn.
+
+Uncommitted offers `discard-changes` beside `discard`, and there both restore the file from Git. `discard` and `revert` stay advertised until ahpapp moves to the new ids: ahpapp shows its revert button only when the operation list holds `revert` (`useSession.ts:588`, ahpapp `edd4e3a`).
+
 ## Commands
 
 There is no `ahpd session` and no `ahpd chat`: a session is driven over the protocol. The verbs are these, and the actions they carry are [AHP.md](AHP.md#session--28-of-28).
