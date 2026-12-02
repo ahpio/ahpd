@@ -498,10 +498,13 @@ export function createSnapshots(ctx: HostContext): Snapshots {
        * All of it was invisible until the next turn finished, so a client that
        * opened a changeset in between was shown a working tree that had moved.
        *
-       * Deliberately not a watcher for this. `fs.watch` recursive costs an
-       * inotify handle per directory, and a host told to serve a home
-       * directory would spend thousands of them before answering anything. A
-       * client that wants to be *told* asks for `createResourceWatch` on a
+       * Deliberately not a watcher for this by default. `fs.watch` recursive
+       * costs an inotify handle per directory, and a host told to serve a home
+       * directory would spend thousands of them before answering anything. The
+       * one exception is `turnWrites: watch`, where a running turn opens a
+       * recursive watch on its own folders to see a command's writes before
+       * the turn ends; the default, `poll`, reads them again every 2 s instead.
+       * A client that wants to be *told* asks for `createResourceWatch` on a
        * path it names, which is what the protocol has for it; this is only
        * about the host's own cache being true at the moment it is read.
        *
