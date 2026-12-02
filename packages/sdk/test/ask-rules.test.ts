@@ -232,9 +232,12 @@ it('hands the owner\'s ask rules to the backend on its start, as Read and Write 
     asking([], note, starts),
   );
   await turn('t1');
+  // A POSIX path is anchored at the root with `//`, as the managed grammar
+  // reads it; a Windows path is handed as it is written.
+  const anchored = (path: string): string => (path.startsWith('/') ? `//${path.slice(1)}` : path);
   expect(starts[0]?.managedSettings?.permissions?.ask).toEqual([
-    `Read(//${vault.slice(1)}/**)`, `Write(//${vault.slice(1)}/**)`,
-    `Read(//${note.slice(1)})`, `Write(//${note.slice(1)})`,
+    `Read(${anchored(vault)}/**)`, `Write(${anchored(vault)}/**)`,
+    `Read(${anchored(note)})`, `Write(${anchored(note)})`,
   ]);
   await host.close();
 });
