@@ -418,6 +418,28 @@ it('remembers it across a restart when the store writes it down', async () => {
   expect(await statusOf(second.client) & ARCHIVED).toBe(ARCHIVED);
 });
 
+it('keeps the times an archive moved a session and each of its chats to', async () => {
+  const dir = join(root, 'sessions');
+  const store = fileSessions({ dir });
+  store.setArchivedAt?.('a', undefined, '2026-12-02T10:00:00.000Z');
+  store.setArchivedAt?.('a', 'ahp-chat:/a/one', '2026-12-02T10:00:01.000Z');
+  store.setArchivedAt?.('a', 'ahp-chat:/a/two', '2026-12-02T10:00:02.000Z');
+  await new Promise((tick) => { setTimeout(tick, 5); });
+
+  const second = fileSessions({ dir });
+  expect(second.archivedAt?.('a', undefined)).toBe('2026-12-02T10:00:00.000Z');
+  expect(second.archivedAt?.('a', 'ahp-chat:/a/one')).toBe('2026-12-02T10:00:01.000Z');
+  expect(second.archivedAt?.('a', 'ahp-chat:/a/two')).toBe('2026-12-02T10:00:02.000Z');
+
+  // One chat's time forgotten leaves its siblings', and the session's own, as they were.
+  second.setArchivedAt?.('a', 'ahp-chat:/a/two', undefined);
+  await new Promise((tick) => { setTimeout(tick, 5); });
+  const third = fileSessions({ dir });
+  expect(third.archivedAt?.('a', 'ahp-chat:/a/two')).toBeUndefined();
+  expect(third.archivedAt?.('a', 'ahp-chat:/a/one')).toBe('2026-12-02T10:00:01.000Z');
+  expect(third.archivedAt?.('a', undefined)).toBe('2026-12-02T10:00:00.000Z');
+});
+
 it('keeps one file per session, and writes only the one that changed', async () => {
   const dir = join(root, 'sessions');
   const store = fileSessions({ dir });

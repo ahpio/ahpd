@@ -519,6 +519,18 @@ export interface SessionStore {
   /** Record it, or forget it with `undefined`. */
   setAutoArchivedAt?(id: string, value: string | undefined): void;
   /**
+   * When this session, or one of its chats, was last archived or restored,
+   * as an ISO time.
+   *
+   * No `chat` names the session's own time; a chat's is kept under its URI.
+   * It is the time the archive or restore moved the row to, kept so a session
+   * that is asleep or listed after a restart answers the same time. Optional:
+   * a store without it forgets every such time when the host stops.
+   */
+  archivedAt?(id: string, chat?: string): string | undefined;
+  /** Record it for the session, or for `chat` where one is named, or forget it with `undefined`. */
+  setArchivedAt?(id: string, chat: string | undefined, value: string | undefined): void;
+  /**
    * The session this one was made by, as a window recorded it, or nothing.
    *
    * Beside the origin rather than part of it: a session is made by another

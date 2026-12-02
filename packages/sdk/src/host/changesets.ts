@@ -10,6 +10,7 @@ import { startsRead } from './chatactions.js';
 import type {
   ChangeWords, ChangeWordsAsk, ChangeWordsMode, ChangeWordsSetting, ChangesetOperationContext, ChangesetState,
 } from '../types/changes.js';
+import { CHAT_SESSION_SCOPE } from '../types/changes.js';
 import type { Bag } from '../types/common.js';
 import type { Session, SessionChannel } from '../types/session.js';
 import type { Held } from './state.js';
@@ -205,11 +206,22 @@ export function createChangesets(ctx: HostContext): Changesets {
   const changesetAt = (channel: string): { owner: string; scope: string; dir: string; base?: string } | undefined => {
     const cut = channel.indexOf('/changeset/');
     if (cut <= 0) return undefined;
-    const owner = sessionOfOwner(channel.slice(0, cut));
+    const named = channel.slice(0, cut);
+    const owner = sessionOfOwner(named);
     const dir = dirOf(owner);
     if (dir === undefined) return undefined;
     const base = changesBaseOf(owner);
-    return { owner, scope: channel.slice(cut + '/changeset/'.length), dir, ...(base === undefined ? {} : { base }) };
+    const scope = channel.slice(cut + '/changeset/'.length);
+    /*
+     * A chat's own Session Changes is read from that chat's tracked edits.
+     * The protocol names the entry `session`, which for the session itself is
+     * its cumulative work, so the chat's id is put in the scope the source is
+     * asked for. The owner stays the session: a chat has no directory of its
+     * own, and the state behind it is still the session's.
+     */
+    const chat = named === owner ? undefined : named;
+    const read = chat !== undefined && scope === 'session' ? `${CHAT_SESSION_SCOPE}${idOf(chat)}` : scope;
+    return { owner, scope: read, dir, ...(base === undefined ? {} : { base }) };
   };
 
   /** Whether a changeset channel is one of a session's: it hangs off the session's URI. */
@@ -812,22 +824,26 @@ export function createChangesets(ctx: HostContext): Changesets {
   };
 
   /**
-   * A chat's own changesets: Branch, Uncommitted, This Turn and Compare
-   * Turns, each named under the chat, where the session offers that scope.
-   * The session's Session Changes stays off it, since VS Code's window puts
-   * the session's own entry before This Turn. The Working Set stays off it
-   * too: it is the session's, and VS Code reads it from the session channel
-   * alone.
-   * https://github.com/microsoft/vscode/blob/ddbdd50a9ed1/src/vs/platform/agentHost/common/changesetUri.ts#L442-L540
-   * https://github.com/microsoft/vscode/blob/ddbdd50a9ed1/src/vs/platform/agentHost/common/changesetUri.ts#L130-L162
+   * A chat's own changesets: Branch, Uncommitted, Session Changes, This Turn
+   * and Compare Turns, each named under the chat, where the session offers
+   * that scope. A chat other than the session's default advertises its own
+   * Session Changes, scoped to the edits made in that chat; the default chat
+   * leaves it off, since the session's cumulative entry is already its own.
+   * The Working Set stays off a chat: it is the session's, and VS Code reads
+   * it from the session channel alone.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/changesetUri.ts#L418-L428
    * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/changesetUri.ts#L139-L146
    */
-  const CHAT_ORDER = ['branch', 'uncommitted', 'turn', 'compare-turns'];
-  const chatCatalogueOf = (session: string, chat: string, dir: string): Bag[] =>
-    catalogueOf(session, dir)
-      .filter((entry) => CHAT_ORDER.includes(String(entry.changeKind)))
-      .sort((a, b) => CHAT_ORDER.indexOf(String(a.changeKind)) - CHAT_ORDER.indexOf(String(b.changeKind)))
+  const CHAT_ORDER = ['branch', 'uncommitted', 'session', 'turn', 'compare-turns'];
+  const chatCatalogueOf = (session: string, chat: string, dir: string): Bag[] => {
+    const defaultChat = sessions.get(session)?.defaultChat;
+    const peer = defaultChat !== undefined && defaultChat !== chat;
+    const order = peer ? CHAT_ORDER : CHAT_ORDER.filter((kind) => kind !== 'session');
+    return catalogueOf(session, dir)
+      .filter((entry) => order.includes(String(entry.changeKind)))
+      .sort((a, b) => order.indexOf(String(a.changeKind)) - order.indexOf(String(b.changeKind)))
       .map((entry) => ({ ...entry, uriTemplate: `${chat}${String(entry.uriTemplate).slice(session.length)}` }));
+  };
 
   const chatChangesetsOf = (session: string, chat: string): Bag => {
     const dir = dirOf(session);

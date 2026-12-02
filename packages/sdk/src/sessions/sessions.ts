@@ -176,6 +176,17 @@ export function memorySessions(): SessionStore & Held {
     setAdditionalWorktrees: (id, value) => { patch(id, { additionalWorktrees: value.length === 0 ? undefined : value }); },
     autoArchivedAt: (id) => rows.get(id)?.autoArchivedAt,
     setAutoArchivedAt: (id, value) => { patch(id, { autoArchivedAt: value === '' ? undefined : value }); },
+    archivedAt: (id, chat) => (chat === undefined ? rows.get(id)?.archivedAt : rows.get(id)?.chatArchivedAt?.get(chat)),
+    setArchivedAt: (id, chat, value) => {
+      if (chat === undefined) {
+        patch(id, { archivedAt: value === '' ? undefined : value });
+        return;
+      }
+      const held = new Map(rows.get(id)?.chatArchivedAt);
+      if (value === undefined) held.delete(chat);
+      else held.set(chat, value);
+      patch(id, { chatArchivedAt: held.size === 0 ? undefined : held });
+    },
     workingDirectory: (id) => rows.get(id)?.workingDirectory,
     setWorkingDirectory: (id, value) => { patch(id, { workingDirectory: value === '' ? undefined : value }); },
     changes: (id) => rows.get(id)?.changes,
@@ -340,6 +351,8 @@ export function memorySessions(): SessionStore & Held {
         ...(held.chatBaseRefs === undefined ? {} : { chatBaseRefs: held.chatBaseRefs }),
         ...(held.additionalWorktrees === undefined ? {} : { additionalWorktrees: held.additionalWorktrees }),
         ...(held.autoArchivedAt === undefined ? {} : { autoArchivedAt: held.autoArchivedAt }),
+        ...(held.archivedAt === undefined ? {} : { archivedAt: held.archivedAt }),
+        ...(held.chatArchivedAt === undefined ? {} : { chatArchivedAt: held.chatArchivedAt }),
         ...(held.changes === undefined ? {} : { changes: held.changes }),
       };
     },
@@ -575,6 +588,10 @@ interface Row {
   keeps?: Record<string, string> | undefined;
   additionalWorktrees?: StoredWorktree[] | undefined;
   autoArchivedAt?: string | undefined;
+  /** When an archive or restore last moved the session's own time. */
+  archivedAt?: string | undefined;
+  /** When an archive or restore last moved each of its chats' times, by chat URI. */
+  chatArchivedAt?: Map<string, string> | undefined;
   changes?: ChangesSummary | undefined;
 }
 
@@ -609,7 +626,8 @@ const empty = (row: Row): boolean =>
   && row.parent === undefined && row.nested === undefined && row.chats === undefined
   && row.remoteOrigin === undefined && row.createdBy === undefined && row.automationOrigin === undefined && row.multiRoot === undefined
   && row.worktree === undefined && row.baseRef === undefined && row.chatBaseRefs === undefined && row.keeps === undefined
-  && row.additionalWorktrees === undefined && row.autoArchivedAt === undefined && row.changes === undefined;
+  && row.additionalWorktrees === undefined && row.autoArchivedAt === undefined
+  && row.archivedAt === undefined && row.chatArchivedAt === undefined && row.changes === undefined;
 
 /**
  * What is persisted for one session: a `Row` as the file holds it.
@@ -678,6 +696,10 @@ interface Saved {
   additionalWorktrees?: StoredWorktree[];
   /** When the host archived the session because its pull requests were merged. */
   autoArchivedAt?: string;
+  /** When an archive or restore last moved the session's own time. */
+  archivedAt?: string;
+  /** When an archive or restore last moved each chat's time, by the chat's URI. */
+  chatArchivedAt?: Record<string, string>;
   /** What this session's own work added and removed, as it was last read. */
   changes?: ChangesSummary;
 }
@@ -835,6 +857,8 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       ...(held.keeps === undefined ? {} : { keeps: held.keeps }),
       ...(held.additionalWorktrees === undefined ? {} : { additionalWorktrees: held.additionalWorktrees }),
       ...(held.autoArchivedAt === undefined ? {} : { autoArchivedAt: held.autoArchivedAt }),
+      ...(held.archivedAt === undefined ? {} : { archivedAt: held.archivedAt }),
+      ...(held.chatArchivedAt === undefined ? {} : { chatArchivedAt: Object.fromEntries(held.chatArchivedAt) }),
       ...(held.changes === undefined ? {} : { changes: held.changes }),
     };
   };
@@ -1129,6 +1153,17 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       if (typeof row.autoArchivedAt === 'string' && !Number.isNaN(Date.parse(row.autoArchivedAt))) {
         inner.setAutoArchivedAt(row.id, row.autoArchivedAt);
       }
+      // The times an archive or restore moved a session or one of its chats
+      // to. A string that is not a time is ignored rather than guessed at, as
+      // every other field here is.
+      if (typeof row.archivedAt === 'string' && !Number.isNaN(Date.parse(row.archivedAt))) {
+        inner.setArchivedAt?.(row.id, undefined, row.archivedAt);
+      }
+      if (typeof row.chatArchivedAt === 'object' && row.chatArchivedAt !== null && !Array.isArray(row.chatArchivedAt)) {
+        for (const [chatUri, value] of Object.entries(row.chatArchivedAt)) {
+          if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) inner.setArchivedAt?.(row.id, chatUri, value);
+        }
+      }
       // What the session's own work was when it was last read, which is what
       // its row carries until something reads it again.
       const changes = countsOf(row.changes);
@@ -1187,6 +1222,8 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     setAdditionalWorktrees: (id, value) => { touched(id, () => { inner.setAdditionalWorktrees(id, value); }); },
     autoArchivedAt: (id) => inner.autoArchivedAt(id),
     setAutoArchivedAt: (id, value) => { touched(id, () => { inner.setAutoArchivedAt(id, value); }); },
+    archivedAt: (id, chat) => inner.archivedAt?.(id, chat),
+    setArchivedAt: (id, chat, value) => { touched(id, () => { inner.setArchivedAt?.(id, chat, value); }); },
     workingDirectory: (id) => inner.workingDirectory(id),
     setWorkingDirectory: (id, value) => { touched(id, () => { inner.setWorkingDirectory(id, value); }); },
     changes: (id) => inner.changes(id),
