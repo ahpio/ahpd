@@ -98,6 +98,25 @@ export interface DirectoryFacts {
    * are counted against it rather than the branch's upstream.
    */
   refresh?(dir: string, baseRef?: string): Promise<boolean>;
+  /**
+   * The repository roots of the immediate subfolders of `dir`, at most
+   * `limit`, or none where `dir` is itself in a repository.
+   *
+   * One level only: a folder that is not a repository is looked into as VS
+   * Code's host looks into it, and nothing deeper.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentHostGitStateService.ts#L876-L890
+   */
+  nestedRepositories?(dir: string, limit: number): Promise<string[]>;
+  /**
+   * The root of the repository `dir` is in - `dir` itself where it is the
+   * root, or the folder above it where `dir` is inside one - or nothing where
+   * it is in no repository.
+   *
+   * Asked once for each folder of a session, so a window can name the folder's
+   * repository, and so a folder whose root is above it is known for one.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentHostGitStateService.ts#L1093-L1133
+   */
+  repositoryRoot?(dir: string): Promise<string | undefined>;
 }
 
 /** The files under a working directory, as a listing answers them. */
