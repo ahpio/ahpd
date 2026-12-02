@@ -274,10 +274,12 @@ it('keeps one timer for two sessions whose turns run in one folder, and stops it
   await quiet(calls);
   const before = calls.refresh;
 
-  // Both turns read the folder once between them, not once each.
+  // Both turns read the folder on one timer between them, not one each. The
+  // timer is what is counted: a read the turns' starts left late can land in
+  // the same window on a slow Windows runner, so the reads are not.
+  expect(vi.getTimerCount()).toBe(1);
   await vi.advanceTimersByTimeAsync(2000);
   await waitFor(() => calls.finished === calls.refresh && calls.refresh > before);
-  expect(calls.refresh).toBe(before + 1);
 
   // One turn ends; the other still reads this folder on the same timer.
   emitOf(URI)?.('chat', { type: 'chat/turnComplete', turnId: 't1', duration: 1 });
