@@ -829,6 +829,74 @@ it('takes an operation of a subject it decides and any operation word of one it 
   expect(grantProblem('plugin:reload')).toBeUndefined();
 });
 
+it('reads a role list with folders and ask, and a team, a project and a user with both', async () => {
+  writeFileSync(path, JSON.stringify({
+    roles: [
+      { id: 'keeper', grants: ['file:read'], folders: ['/srv/app'], ask: ['folder:/srv/app'] },
+    ],
+    teams: [{ id: 'backend', folders: ['/srv/team'], ask: ['folder:/srv/team'] }],
+    projects: [{ id: 'ahpd', folders: ['/srv/proj'], ask: ['folder:/srv/proj'] }],
+    users: [{ id: 'ana', roles: ['keeper'], token: '', folders: ['/srv/own'], ask: ['folder:/srv/own'] }],
+  }));
+  const users = open();
+  expect(await users.roles()).toEqual([
+    { id: 'keeper', grants: ['file:read'], folders: ['/srv/app'], ask: ['folder:/srv/app'] },
+  ]);
+  expect(await users.teams()).toEqual([{ id: 'backend', folders: ['/srv/team'], ask: ['folder:/srv/team'] }]);
+  expect(await users.projects()).toEqual([{ id: 'ahpd', folders: ['/srv/proj'], ask: ['folder:/srv/proj'] }]);
+  const row = (await users.list())[0];
+  expect(row).toMatchObject({ id: 'ana', folders: ['/srv/own'], ask: ['folder:/srv/own'] });
+});
+
+it('drops an ask entry that is not folder: or file: with an absolute path, and says so once', async () => {
+  const said: string[] = [];
+  writeFileSync(path, JSON.stringify({
+    roles: [{ id: 'odd', grants: ['file:read'], ask: ['dir:/x', 'folder:x', 'folder:/ok'] }],
+    users: [{ id: 'o', roles: ['odd'], token: '' }],
+  }));
+  const users = open((one) => said.push(one));
+  const held = await users.verify(await users.mint('o'));
+  expect(held?.askRules).toEqual(['folder:/ok']);
+  expect(said.filter((one) => one.includes('ask rule dir:/x'))).toHaveLength(1);
+  expect(said.filter((one) => one.includes('ask rule folder:x'))).toHaveLength(1);
+  // Said once per record, however often the file is read.
+  await users.verify(await users.mint('o'));
+  expect(said.filter((one) => one.includes('ask rule dir:/x'))).toHaveLength(1);
+  expect(said.filter((one) => one.includes('ask rule folder:x'))).toHaveLength(1);
+});
+
+it('reads the map form of roles, and a role write turns the file into the list form', async () => {
+  writeFileSync(path, JSON.stringify({
+    roles: { keeper: ['file:read'], admin: ['file:write'] },
+    users: [{ id: 'ana', roles: ['keeper'], token: '' }],
+  }));
+  const users = open();
+  expect(await users.roles()).toEqual([
+    { id: 'keeper', grants: ['file:read'] },
+    { id: 'admin', grants: ['file:write'] },
+  ]);
+  // A role write - here naming one - writes the list form.
+  await users.addRole('viewer', ['session:read']);
+  const written = JSON.parse(readFileSync(path, 'utf8')) as { roles: { id: string }[] };
+  expect(Array.isArray(written.roles)).toBe(true);
+  expect(written.roles.map((one) => one.id)).toEqual(['keeper', 'admin', 'viewer']);
+});
+
+it('joins the ask rules of a person\'s roles, teams, projects and own record', async () => {
+  writeFileSync(path, JSON.stringify({
+    roles: [{ id: 'worker', grants: ['file:read'], ask: ['folder:/srv/role'] }],
+    teams: [{ id: 'backend', ask: ['folder:/srv/team'] }],
+    projects: [{ id: 'ahpd', ask: ['folder:/srv/proj'] }],
+    users: [{
+      id: 'luiz', roles: ['worker'], token: '',
+      memberships: ['backend:ahpd'], ask: ['folder:/srv/own'],
+    }],
+  }));
+  const users = open();
+  const held = await users.verify(await users.mint('luiz'));
+  expect(held?.askRules).toEqual(['folder:/srv/role', 'folder:/srv/own', 'folder:/srv/team', 'folder:/srv/proj']);
+});
+
 /*
  * `docs/sdk/USERS.md` against the table it documents.
  *
