@@ -1,6 +1,5 @@
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +11,7 @@ import type { AcpOptions } from '../src/types.js';
 import { anyone, signIn } from './people.js';
 import type { Peer } from '../../sdk/src/types/rpc.js';
 import { checker } from '../../../tools/wire.mjs';
+import { clearFolder } from '../../../tools/holders.ts';
 
 /*
  * A request ahpd owes the server, bounded.
@@ -86,7 +86,7 @@ afterEach(async () => {
   }
   for (const path of made.splice(0)) {
     await listed(join(path, 'requests.jsonl'));
-    await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    clearFolder(path);
   }
 });
 
