@@ -112,6 +112,8 @@ The handshake's `initialize._meta` (and the root state's `_meta`) carries `ahpd.
 
 `operations` are the words a grant is made of, not the provider's method names: `get` is the provider's `read` and `put` is its `write`, so `computer:get` in a role is what `resourceRead` on `computer://` asks for. The `ahpd.grants` key beside it carries every subject the host gates and what each may be granted, this scheme among them: `computer` is listed under its own name with the operations the provider implements, `get` under `read` and `put` under `write`.
 
+`resourceList` on `computer://` holds the environments VS Code's flow makes as well as this host's own machines. An environment has no folder on this host; the host records its container in `computers.json` under the id Docker gave it, with the environment id and the owner its workspace volume names, and lists, meters and reaches it by that record. One whose volume names nobody is charged to the host, `root:<host>`, and only the host's root connection may remove it.
+
 ## A session in one
 
 The plugin adds a `computer` key to the session settings:
