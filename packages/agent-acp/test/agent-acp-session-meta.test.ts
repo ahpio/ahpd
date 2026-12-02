@@ -1,6 +1,6 @@
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { mkdtempSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { clearFolderSoon } from '../../../tools/holders.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,7 @@ const started: Session[] = [];
 
 afterEach(async () => {
   for (const session of started.splice(0)) session.close();
-  for (const path of made.splice(0)) await rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  for (const path of made.splice(0)) await clearFolderSoon(path);
 });
 
 /** A fresh directory under the system temp root, kept for cleanup. */
