@@ -5,7 +5,7 @@ import type { AcpConnection, AcpOptions, AcpTurn, ConfirmationOption, Permission
 import type { ClientCalls } from './clientcalls.js';
 import type { Choice, Config } from './config.js';
 import type { Handlers } from './handlers.js';
-import type { Opening } from './opening.js';
+import type { HostToolsAnswer, Opening } from './opening.js';
 import type { Turn } from './turn.js';
 
 /** A turn handed while the server ran another: what `sendMessage` was handed. */
@@ -198,6 +198,27 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
   live: AcpConnection | undefined;
   /** The server's own id for this conversation, once `session/new` answered. */
   acpSessionId: string | undefined;
+  /**
+   * The `_meta` of the ACP answer that opened this conversation.
+   *
+   * Kept unchanged, and replaced whole by a newer opening answer: a fork, a
+   * resume, a load or a new session is the conversation as it is now.
+   */
+  openedMeta: Record<string, unknown> | undefined;
+  /**
+   * Whether the host's tools were offered to the server, and if not, why.
+   *
+   * Absent for a host with no tools server, whose sessions have no host tools
+   * to say anything about.
+   */
+  hostTools: HostToolsAnswer | undefined;
+  /**
+   * How many ACP updates this bridge dropped since the server process started.
+   *
+   * An update for another ACP session id and one from a server the session let
+   * go of are dropped with nothing else to show for it.
+   */
+  droppedUpdates: number;
   /** Whether the server said it can be asked to close that conversation. */
   closes: boolean;
   /**

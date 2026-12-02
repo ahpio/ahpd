@@ -36,6 +36,23 @@ export interface Opening {
 }
 
 /**
+ * Whether a session's ACP server was offered the host's tools, and if not, why.
+ *
+ * Put on the session's `_meta` as `ahpd.hostTools`, so a client sees what the
+ * session got at its start without reading the daemon's log.
+ */
+export type HostToolsAnswer = { available: true } | { available: false; reason: string };
+
+/** The reason the deployment's `hostTools: false` leaves the host's tools out. */
+const HOST_TOOLS_OFF = 'Host tools are turned off for this agent.';
+
+/** The reason an ACP server that takes no MCP server over HTTP leaves them out. */
+const HOST_TOOLS_NO_HTTP = 'This ACP server takes no MCP server over HTTP.';
+
+/** The reason a host that opened no tools endpoint leaves them out. */
+const HOST_TOOLS_NO_ENDPOINT = 'The host opened no tools endpoint for this session.';
+
+/**
  * The options a spawned server is built from, which an edit is compared on.
  *
  * A model is not here: ACP carries the model choice as a session config the
@@ -319,6 +336,7 @@ const serversFor = async (
   say: (line: string) => void,
   leftOut: (name: string, why: string) => void = () => {},
   proxied: (name: string, server: { url: string; headers?: Record<string, string>; timeoutMs?: number; streamMaxMs?: number }) => ProxyEndpoint | undefined = () => undefined,
+  answer: (hostTools: HostToolsAnswer) => void = () => {},
 ): Promise<AcpMcpServer[]> => {
   const taken: AcpMcpServer[] = [];
   const mcp = capabilities?.mcpCapabilities;
@@ -372,15 +390,25 @@ const serversFor = async (
       env: Object.entries(one.env ?? {}).map(([variable, value]) => ({ name: variable, value })),
     });
   }
-  if (!hostTools || start.toolsServer === undefined) return taken;
+  // A host with no tools server has no host tools to offer, so there is no
+  // answer to say either way.
+  if (start.toolsServer === undefined) return taken;
+  if (!hostTools) {
+    answer({ available: false, reason: HOST_TOOLS_OFF });
+    return taken;
+  }
   // The host's own tools are one HTTP server among the rest, so a server that
   // takes none over HTTP is not told about this one either.
   if (mcp?.http !== true) {
     say(`${HOST_TOOLS}: this ACP server takes no MCP server over HTTP, so it was left out`);
+    answer({ available: false, reason: HOST_TOOLS_NO_HTTP });
     return taken;
   }
   const endpoint = own();
-  if (endpoint === undefined) return taken;
+  if (endpoint === undefined) {
+    answer({ available: false, reason: HOST_TOOLS_NO_ENDPOINT });
+    return taken;
+  }
   /*
    * The URL the machine uses for the daemon, where its port answers one.
    *
@@ -392,6 +420,7 @@ const serversFor = async (
   const url = await reachedFrom(endpoint.url);
   if (url === undefined) {
     say(`host tools: computer://${String(machine)} cannot reach the daemon at ${addressOf(endpoint.url)}, so they were left out`);
+    answer({ available: false, reason: `computer://${String(machine)} cannot reach the host's tools.` });
     return taken;
   }
   // ACP spells an HTTP server as a URL and a list of headers, so the token goes
@@ -402,6 +431,7 @@ const serversFor = async (
     url,
     headers: [{ name: 'authorization', value: `Bearer ${endpoint.token}` }],
   });
+  answer({ available: true });
   return taken;
 };
 
@@ -461,6 +491,19 @@ const AUTH_REQUIRED = RequestError.authRequired().code;
 
 export function createOpening(ctx: SessionContext): Opening {
   const { options, provider, start, cwd, replay } = ctx;
+
+  /** Say the session's `_meta` moved, to a client that already reads it. */
+  const saidMeta = (): void => {
+    if (ctx.record !== undefined) ctx.emit('session', { type: 'session/metaChanged' });
+  };
+
+  /** Keep an opening answer's `_meta`, and say so when it moved. */
+  const keptMeta = (meta: Record<string, unknown> | null | undefined): void => {
+    const next = meta ?? undefined;
+    if (JSON.stringify(ctx.openedMeta) === JSON.stringify(next)) return;
+    ctx.openedMeta = next;
+    saidMeta();
+  };
 
   /**
    * One opening call, failed by name when the server says nothing for longer
@@ -692,7 +735,15 @@ export function createOpening(ctx: SessionContext): Opening {
            * ends.
            */
           update: (sessionId, update) => {
-            if (made !== undefined && ctx.live !== made) return;
+            if (made !== undefined && ctx.live !== made) {
+              // A disposed session has no client to tell, so its last updates
+              // are neither drawn nor counted.
+              if (!ctx.disposed) {
+                ctx.droppedUpdates += 1;
+                saidMeta();
+              }
+              return;
+            }
             ctx.sessionUpdate(sessionId, update);
           },
           permission: ctx.requestPermission,
@@ -731,6 +782,14 @@ export function createOpening(ctx: SessionContext): Opening {
       });
       ctx.live = connection;
       made = connection;
+      /*
+       * A new server process starts the count again: what was dropped belonged
+       * to the server this session no longer has.
+       */
+      if (ctx.droppedUpdates > 0) {
+        ctx.droppedUpdates = 0;
+        saidMeta();
+      }
       // A server that dies between turns is let go, so the next turn spawns
       // another rather than prompting a process that is no longer there. A
       // turn of the agent's own it ran ends with it, as no word from the
@@ -781,7 +840,33 @@ export function createOpening(ctx: SessionContext): Opening {
         (line: string, level?: LogLevel) => options.log?.(line, level),
         (name, why) => left.set(name, why),
         (name, server) => proxyOf(ctx, name, server),
+        (answer) => {
+          const before = JSON.stringify(ctx.hostTools);
+          ctx.hostTools = answer;
+          if (before === JSON.stringify(answer)) return;
+          /*
+           * A session whose tools were left out is said once, and the line
+           * names how many: the deployment that turned the tools off has no
+           * other way to see what its clients lost.
+           */
+          const tools = start.tools?.length ?? 0;
+          if (answer.available === false && tools > 0) {
+            options.log?.(`${provider}: host tools were left out: ${answer.reason} (${tools} tool${tools === 1 ? '' : 's'})`);
+          }
+          saidMeta();
+        },
       );
+      /*
+       * A host that serves no tools endpoint loses the tools a client declared,
+       * and says so like every other reason. There is no answer to put on the
+       * state, so this is the only place the loss is named.
+       */
+      if (start.toolsServer === undefined && ctx.acpSessionId === undefined) {
+        const declared = start.tools?.length ?? 0;
+        if (declared > 0) {
+          options.log?.(`${provider}: host tools were left out: this host serves no tools endpoint (${declared} tool${declared === 1 ? '' : 's'})`);
+        }
+      }
       /*
        * The configured servers as customizations, so a targeted token can name
        * one (the host looks a target up among them). `starting` until the
@@ -835,6 +920,7 @@ export function createOpening(ctx: SessionContext): Opening {
           ...extra,
         }), connection);
         ctx.acpSessionId = copied.sessionId;
+        keptMeta(copied._meta);
         ctx.learnModes(copied.modes);
         ctx.learnConfigOptions(copied.configOptions);
         ctx.learnModels(copied);
@@ -871,6 +957,7 @@ export function createOpening(ctx: SessionContext): Opening {
           ? await quietly('session/resume', connection.resumeSession(request), connection)
           : await quietly('session/load', connection.loadSession(request), connection);
         ctx.acpSessionId = reopen;
+        keptMeta(taken._meta);
         ctx.learnModes(taken.modes);
         ctx.learnConfigOptions(taken.configOptions);
         ctx.learnModels(taken);
@@ -883,6 +970,7 @@ export function createOpening(ctx: SessionContext): Opening {
           ...extra,
         }), connection);
         ctx.acpSessionId = created.sessionId;
+        keptMeta(created._meta);
         ctx.learnModes(created.modes);
         ctx.learnConfigOptions(created.configOptions);
         ctx.learnModels(created);

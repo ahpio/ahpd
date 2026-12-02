@@ -245,6 +245,10 @@
  * the way a server reads a conversation back: each turn's `user_message_chunk`
  * and then what the agent said for it.
  *
+ * `--opening-meta=<json>` puts that map on the `_meta` of every answer that
+ * opens a conversation: `session/new`, `session/load`, `session/resume` and
+ * `session/fork`.
+ *
  * When `ACP_LOG` names a file, every message that arrives is appended to it as
  * one JSON line, so a test can prove what the bridge actually asked for and
  * what it answered - including the `clientCapabilities` it advertised - rather
@@ -431,6 +435,13 @@ const paged = (held, cursor) => (cursor === undefined || cursor === null
 
 /** How a `--cursors=<kind>` server hands back its cursors, when it was started with one. */
 const cursors = process.argv.find((one) => one.startsWith('--cursors='))?.slice('--cursors='.length);
+
+/** The `_meta` a `--opening-meta=<json>` server puts on every opening answer, or nothing. */
+const openingMeta = process.argv.find((one) => one.startsWith('--opening-meta='))?.slice('--opening-meta='.length);
+const OPENED_META = openingMeta === undefined ? undefined : JSON.parse(openingMeta);
+
+/** An opening answer with the `_meta` a test named, if it named one. */
+const opened = (answer) => (OPENED_META === undefined ? answer : { ...answer, _meta: OPENED_META });
 
 /** How many cursors this server has handed back. */
 let handed = 0;
@@ -844,6 +855,13 @@ const promptScript = async (id, params) => {
       sessionUpdate: 'available_commands_update',
       availableCommands: [{ name: 'plan', description: 'Draft a plan', input: { hint: 'What to plan' } }],
     });
+  }
+  /*
+   * `stray` says one update of another conversation, which a bridge has to
+   * drop rather than draw into this session.
+   */
+  if (text.includes('stray')) {
+    write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'another-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'not this one' } } } });
   }
   const reaches = [
     'read', 'write', 'term', 'ask', 'hold', 'jump', 'paint', 'away', 'plan', 'name', 'shift', 'reauth', 'mrep=', 'mreq=',
@@ -2091,9 +2109,9 @@ const onLine = (line) => {
       // cost before any turn, before it answers, the way `session/load`
       // replays a resumed conversation before its response.
       if (process.argv.includes('--books')) notify(charge(0));
-      respond(message.id, process.argv.includes('--legacy')
+      respond(message.id, opened(process.argv.includes('--legacy')
         ? { sessionId: id, modes: modes(), models: listed() }
-        : { sessionId: id, modes: modes(), configOptions: configOptions() });
+        : { sessionId: id, modes: modes(), configOptions: configOptions() }));
       const own = process.argv.find((one) => one.startsWith('--own-after='));
       if (own !== undefined) {
         /** Run `then` once the test has written `<ACP_LOG>.go`. */
@@ -2135,9 +2153,9 @@ const onLine = (line) => {
       hostTools = named(message.params?.mcpServers);
       configured = named(message.params?.mcpServers, 'desk');
       if (process.argv.includes('--replay')) replayed();
-      respond(message.id, process.argv.includes('--legacy')
+      respond(message.id, opened(process.argv.includes('--legacy')
         ? { modes: modes(), models: listed() }
-        : { modes: modes(), configOptions: configOptions() });
+        : { modes: modes(), configOptions: configOptions() }));
       return;
     }
 
@@ -2155,9 +2173,9 @@ const onLine = (line) => {
       if (typeof message.params?.cwd === 'string' && message.params.cwd !== '') cwd = message.params.cwd;
       hostTools = named(message.params?.mcpServers);
       configured = named(message.params?.mcpServers, 'desk');
-      respond(message.id, process.argv.includes('--legacy')
+      respond(message.id, opened(process.argv.includes('--legacy')
         ? { modes: modes(), models: listed() }
-        : { modes: modes(), configOptions: configOptions() });
+        : { modes: modes(), configOptions: configOptions() }));
       return;
     }
 
@@ -2174,7 +2192,7 @@ const onLine = (line) => {
       if (typeof message.params?.cwd === 'string' && message.params.cwd !== '') cwd = message.params.cwd;
       hostTools = named(message.params?.mcpServers);
       configured = named(message.params?.mcpServers, 'desk');
-      respond(message.id, { sessionId: copied, modes: modes(), configOptions: configOptions() });
+      respond(message.id, opened({ sessionId: copied, modes: modes(), configOptions: configOptions() }));
       return;
     }
 
