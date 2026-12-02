@@ -796,7 +796,7 @@ it('asks for the sleep again when an archive is offered again, and says why the 
   await archive(channel, 1);
   await settle();
   expect(knobs.closes).toEqual([]);
-  expect(said).toContain(`${channel} did not sleep for its archive: a client watches it`);
+  expect(said).toContain(`${channel} did not sleep for its archive: a client watches it: ${channel} watched by client window`);
 
   // Nothing said in it, so the residency does not count it and lets nothing go.
   await client.handle({ method: 'unsubscribe', params: { channel } });
@@ -807,6 +807,22 @@ it('asks for the sleep again when an archive is offered again, and says why the 
   await archive(channel, 2);
   await until(() => knobs.closes.length > 0);
   expect(awake()).toBe(0);
+});
+
+it('names the watching client and its socket in a refusal', async () => {
+  const knobs: Knobs = { closes: [] };
+  const said: string[] = [];
+  const { host, draft, archive } = await serving(knobs, { onEvent: (line) => { said.push(line); } });
+  const channel = await draft('watched');
+  // A second client on a socket watches it; the first watches only the root.
+  const other = host.accept(peer(), undefined, undefined, { socket: 7 });
+  await other.handle({ method: 'initialize', params: { clientId: 'second', protocolVersions: ['0.9.0'] } });
+  await other.handle({ method: 'subscribe', params: { channel } });
+  await archive(channel, 1);
+  await settle();
+  expect(knobs.closes).toEqual([]);
+  expect(said).toContain(`${channel} did not sleep for its archive: a client watches it: ${channel} watched by client second on socket 7`);
+  other.close();
 });
 
 /*
