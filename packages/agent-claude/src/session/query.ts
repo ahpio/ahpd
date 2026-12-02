@@ -9,6 +9,7 @@ import { clisOn, closeCli, forgetCli, isClosed, keepCli, ownedBy, processOf, sto
 import { bag, list, str, UUID } from './common.js';
 import type { PendingSdkMessage, SessionContext } from './context.js';
 import { contextOf } from './contextusage.js';
+import { createHookNotices } from './hooknotices.js';
 import { ownSpawn, withStderr } from './ownspawn.js';
 import type { SpawnedProcess } from '../spawn.js';
 import type { OwnCli, SpawnAsked } from './ownspawn.js';
@@ -187,6 +188,7 @@ export function createQuery(ctx: SessionContext): Query {
     };
   };
 
+  const hookNotices = createHookNotices();
   const stopped: Query['stopped'] = { backgroundTasks: [], sessionCrons: [] };
   const keepStopped: HookCallback = async (input) => {
     if (input.hook_event_name !== 'Stop') return {};
@@ -558,6 +560,15 @@ export function createQuery(ctx: SessionContext): Query {
        */
       systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const },
       includePartialMessages: true,
+      /*
+       * What the person's hooks did, which the CLI reports only when asked.
+       *
+       * A `hook_response` says a hook failed and whether it wrote a warning,
+       * and an `informational` says a prompt was blocked. SessionStart and
+       * Setup are sent either way; every other hook event is not. ahpd's own
+       * callback hooks end in `:Callback`, and `hooknotices.ts` leaves them out.
+       */
+      includeHookEvents: true,
       /*
        * Which of the CLI's settings files this session loads.
        *
@@ -1148,6 +1159,31 @@ export function createQuery(ctx: SessionContext): Query {
             ctx.stopAnswers = undefined;
             void mine.interrupt().catch(() => {});
           }
+        }
+
+        /*
+         * What a person's hook did, in the turn it ran in.
+         *
+         * A hook's response and the line that shows it carry no turn of their
+         * own, so they go to the chat of the agent they ran for: the worker a
+         * `parent_tool_use_id` names, the agent that made the call a
+         * `tool_use_id` names, or the lead. A notice with no turn open, such
+         * as a SessionStart hook's, has nowhere to show and is dropped.
+         */
+        if (type === 'system' && (str(message.subtype) === 'hook_response' || str(message.subtype) === 'informational')) {
+          const part = str(message.subtype) === 'hook_response'
+            ? hookNotices.response(message)
+            : hookNotices.informational(message);
+          if (part !== undefined) {
+            const parent = str(message.parent_tool_use_id) ?? '';
+            const call = str(message.tool_use_id);
+            const scope = parent !== ''
+              ? ctx.scopeFor(parent)
+              : call === undefined ? ctx.mainScope : ctx.scopeOfCall(call) ?? ctx.mainScope;
+            ctx.openTurn(scope);
+            ctx.addPart(scope, part);
+          }
+          continue;
         }
 
         // The message stream's own init. Capabilities come from the control
