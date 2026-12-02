@@ -22,6 +22,7 @@ import type { ChatRecord } from './chatrecord.js';
 import type { Routing } from './routing.js';
 import type { Changesets } from './changesets.js';
 import type { Facts } from './facts.js';
+import type { McpLogs } from './mcplogs.js';
 import type { Telemetry } from './telemetry.js';
 import type { Auth } from './auth.js';
 import type { Owners } from './owners.js';
@@ -116,6 +117,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   first: Agent | undefined;
   /** Every connection the host is serving right now. */
   connections: Set<Connection>;
+  /** Each MCP server's own log, written for the connections subscribed to it. */
+  mcpLogs: McpLogs;
   /**
    * Tell the client registry's watchers that a connection joined or left.
    *

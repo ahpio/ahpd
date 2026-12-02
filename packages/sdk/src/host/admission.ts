@@ -4,6 +4,7 @@ import { isRootChannel, methodIn, ownerUriOf, parseResourceWatchChannelUri, sche
 import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import { idOf } from '../sessions/catalog.js';
+import { parseMcpServerLogsChannel } from './mcplogs.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
 
@@ -98,11 +99,21 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
         return [(scheme === '' || scheme === 'file' ? 'file:watch' : `${scheme}:watch`) as Grant];
       }
       /*
+       * A server's own log reads the session it names, because a record can
+       * hold that session's traffic and arguments: subscribed to without that
+       * read, the channel would hand one person's server log to another.
+       */
+      const logs = parseMcpServerLogsChannel(channel);
+      /*
        * What the channel is spelt as and what it resolves to, both: the
        * snapshot is taken of the resolved channel, so the root under another
        * spelling is asked for what the root needs.
        */
-      return [...new Set([readOf(channel), readOf(ctx.meantBy(channel))])];
+      return [...new Set([
+        readOf(channel),
+        readOf(ctx.meantBy(channel)),
+        ...(logs === undefined ? [] : [readOf(logs.session)]),
+      ])];
     }
     /*
      * Completions in a session are the session's commands, so they need
@@ -391,7 +402,10 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
     // A plugin reading a session of an agent it registered is excused its
     // grants there, and the owner rule is the same question.
     if (ownAgentExcused(ctx, who, channel, 'session:read')) return;
-    const session = ownerUriOf(ctx.sessionFor(channel));
+    // A server's log names its session in an encoded segment, so the owner is
+    // read from there rather than from the whole channel.
+    const logs = parseMcpServerLogsChannel(channel);
+    const session = ownerUriOf(ctx.sessionFor(logs === undefined ? channel : logs.session));
     const owner = ctx.kept.owner(idOf(session));
     if (ownsSession(owner, who) || who.can('session:others')) return;
     throw new RpcError(-32009, sessionOthersRefusal(owner));
