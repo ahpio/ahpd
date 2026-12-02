@@ -402,6 +402,17 @@ export interface Config {
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**
+   * What disposing a session whose recorded agent this host is not serving
+   * does.
+   *
+   * `refuse`, the default, refuses it, as VS Code's host refuses to dispose a
+   * session whose provider is not registered. `dispose` removes the row with
+   * the checkpoint refs, the scratch folder and the machine's hold that this
+   * host made, and asks no agent to delete the conversation: the agent is not
+   * loaded. The conversation stays in the agent's own store.
+   */
+  orphanSessions?: 'refuse' | 'dispose';
+  /**
    * How the folder shell integration points zsh at is taken when it is there
    * already: `<tmp>/<user>-ahpd-zsh`, a name known in advance in a folder
    * every user can write.

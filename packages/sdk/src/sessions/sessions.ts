@@ -57,6 +57,8 @@ interface Held {
  */
 export function memorySessions(): SessionStore & Held {
   const rows = new Map<string, Row>();
+  /** The conversation ids disposed here with no agent to delete them. */
+  const unlisted = new Set<string>();
 
   /**
    * Apply one change to a session's row, keeping it only while it still says
@@ -321,6 +323,12 @@ export function memorySessions(): SessionStore & Held {
       };
     },
     forget: (id) => { rows.delete(id); },
+    // A mark is not a row: it says what must not be listed, and it outlives
+    // the row it was made for. Held apart from `rows` for that reason, so a
+    // forget does not take it and no setter can write it into a file.
+    mark: (ids) => { for (const id of ids) if (id !== '') unlisted.add(id); },
+    marked: (id) => unlisted.has(id),
+    unmark: (id) => { unlisted.delete(id); },
     prune: (gone) => {
       // One id per row, since a session is remembered under whichever of the
       // row's fields was written last and nothing else names it.
@@ -542,6 +550,19 @@ interface Row {
 }
 
 /**
+ * The ids disposed here whose conversations are still in a backend's store.
+ *
+ * In one file beside the rows rather than a field on a row, because a mark is
+ * not a session: it says what a listing must not offer, and it outlives the
+ * row it was made for. It is written at once, before that row is forgotten, so
+ * a crash between the two does not bring the conversation back.
+ */
+interface Unlisted {
+  version: 1;
+  ids: string[];
+}
+
+/**
  * Whether a row says nothing at all, and so is not one to keep.
  *
  * The working folder is not counted. It says where a session ran, which is
@@ -637,6 +658,9 @@ const fileNameOf = (id: string): string => `${encodeURIComponent(id)}.json`;
 
 /** The folder the sessions' attachments sit under, one folder per session. */
 const ATTACHMENTS = 'attachments';
+
+/** The one file beside the rows that holds the ids disposed with no agent. */
+const UNLISTED = 'unlisted.json';
 
 /**
  * One session's folder under the attachments root, as a name.
@@ -836,6 +860,28 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
    */
   const damaged = new Map<string, string>();
 
+  /** The ids disposed here with no agent to delete their conversations. */
+  const unlisted = new Set<string>();
+  const unlistedFile = join(dir, UNLISTED);
+  /**
+   * Write the marks now rather than on the next tick.
+   *
+   * A mark is made before the row it belongs to is forgotten, and the point of
+   * that order is a crash between the two: the row must not come back because
+   * a write was still owed. An empty set leaves no file, so a store that never
+   * marked anything reads as it did before there were marks.
+   */
+  const writeUnlisted = (): void => {
+    if (closed) return;
+    try {
+      if (unlisted.size === 0) rmSync(unlistedFile, { force: true });
+      else writeJsonAtomic(unlistedFile, { version: 1, ids: [...unlisted] } as Unlisted, { dirMode: 0o700 });
+    }
+    catch (error) {
+      told(`Could not write ${unlistedFile}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const load = (): void => {
     let names: string[];
     try { names = readdirSync(dir); }
@@ -847,6 +893,22 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       return;
     }
     for (const name of names) {
+      // The marks are one file beside the rows, and not a row of their own.
+      if (name === UNLISTED) {
+        const read = readJson(join(dir, name));
+        if (!read.ok) {
+          if (read.kind !== 'missing') told(`Could not read ${join(dir, name)}: it cannot be read`);
+          continue;
+        }
+        const value = read.value as Partial<Unlisted> | null;
+        if (typeof value !== 'object' || value === null || Array.isArray(value)
+          || value.version !== 1 || !Array.isArray(value.ids)) {
+          told(`Could not read ${join(dir, name)}: it is not a list of disposed sessions this version can read. It is left in place.`);
+          continue;
+        }
+        for (const id of value.ids) if (typeof id === 'string' && id !== '') unlisted.add(id);
+        continue;
+      }
       if (!name.endsWith('.json')) continue;
       // A name that is not an id this version could have written is not one of
       // its files.
@@ -1101,6 +1163,19 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     sessions: () => inner.sessions().filter((id) => !damaged.has(id)),
     damaged: () => damaged,
     attachmentsDir: attachmentsOf,
+    // Written at once, before the row that made them is forgotten, so the two
+    // cannot disagree after a crash.
+    mark: (ids) => {
+      let changed = false;
+      for (const id of ids) {
+        if (id === '' || unlisted.has(id)) continue;
+        unlisted.add(id);
+        changed = true;
+      }
+      if (changed) writeUnlisted();
+    },
+    marked: (id) => unlisted.has(id),
+    unmark: (id) => { if (unlisted.delete(id)) writeUnlisted(); },
     forget: (id) => {
       // A person deleted the session, which is the one thing that removes a
       // damaged file.

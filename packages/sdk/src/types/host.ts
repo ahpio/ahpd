@@ -1026,6 +1026,20 @@ export interface HostOptions {
    */
   agentOffSessions?: 'sleep' | 'finish';
   /**
+   * What disposing a session whose recorded agent this host is not serving
+   * does.
+   *
+   * `refuse`, which is the default, refuses it with `No agent for session`,
+   * as VS Code's host refuses to dispose a session whose provider is not
+   * registered. `dispose` removes the row with the checkpoint refs, the
+   * scratch folder and the machine's hold that this host made for it, and
+   * asks no agent to delete the conversation: the agent is not loaded and
+   * cannot be asked. The conversation stays in the agent's own store.
+   *
+   * Read at each dispose, so a change applies to a running daemon.
+   */
+  orphanSessions?: 'refuse' | 'dispose';
+  /**
    * How long a call a client runs may wait before the host calls it failed.
    *
    * A client's tool call blocks the turn that made it, and a client that has

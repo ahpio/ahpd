@@ -838,8 +838,22 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       log(`deleted the damaged session ${uri}`);
       return;
     }
-    if (!held && !owner)
+    /*
+     * A row whose agent this host is not serving. The store recorded a provider
+     * that is not loaded, so nothing here holds the session and no owner was
+     * recorded for it - the row waits for the agent that can open it, as the
+     * catalogue leaves it.
+     *
+     * `refuse` is the default and the reference host's answer: a dispose this
+     * host cannot carry out completely is refused rather than half done, and
+     * the row is left exactly as it was. Under `dispose` the row goes with
+     * what this host made for it, and no agent is asked to delete the
+     * conversation it can no longer reach.
+     */
+    const waiting = !held && !owner ? ctx.unavailableProvider(idOf(uri)) : undefined;
+    if (!held && !owner && (waiting === undefined || ctx.orphanSessions !== 'dispose'))
       throw new RpcError(AhpErrorCodes.SessionNotFound, `No agent for session: ${uri}`);
+    const orphan = waiting !== undefined;
     const agent = held?.agent ?? (owner as Agent);
     /*
      * The turn's last words before the session that said them goes.
@@ -886,30 +900,52 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       try { await options.changes?.removeCheckpoints?.(directory, idOf(uri)); }
       catch { /* the session goes either way */ }
     }
-    if (held !== undefined) await teardown(held, uri);
-    else await deletedInside(uri);
-    let failure = await deleted(uri, agent, directory, ran);
-    /*
-     * And every chat of it, each a conversation of its own that the backend
-     * keeps under an id of its own. Closed ones included: their conversation
-     * is still in the backend, and it is this session's rather than a row of
-     * its own. Each stays claimed until this runs, so nothing lists one
-     * between the session going and its conversation following it.
-     */
-    for (const chat of chats) {
-      if (chat.backendId === '' || chat.backendId === idOf(uri)) continue;
+    let failure: unknown;
+    if (orphan) {
       /*
-       * The backend that holds this chat's conversation, which is the chat's
-       * own where it ran on one - a transcript belongs to the harness that
-       * wrote it, and a delete handed to another is a delete of nothing. A
-       * session this host is not holding answers it from the record, which is
-       * where it says which backend the chat belonged to.
+       * An orphan asks its agent for nothing: the agent is not here, and
+       * `deleted`, `deletedInside` and every chat's delete all name one. What
+       * this host made for the row goes below, on the same path a listed row
+       * takes, so the row and its chats are forgotten and its machine is let
+       * go exactly as they are for a session no agent can reach.
        */
-      const served = chat.provider !== undefined
-        ? ctx.agents.get(chat.provider) ?? agent
-        : held === undefined ? agent : getProviderForChat(held, chat.uri);
-      const gone = await disposeProviderChat(chat.backendId, served, directory, ran);
-      if (failure === undefined) failure = gone;
+      /*
+       * And the ids its conversation is known by are marked before the row
+       * that names them goes: the session's own, its default chat's backend
+       * id, and every chat's. A loaded agent that lists one of them later
+       * would offer the conversation again as a session nothing here made.
+       */
+      const id = idOf(uri);
+      const gone = new Set<string>([id, ctx.sessionBackendId(id)]);
+      for (const chat of chats) if (chat.backendId !== '') gone.add(chat.backendId);
+      kept.mark?.([...gone]);
+    }
+    else {
+      if (held !== undefined) await teardown(held, uri);
+      else await deletedInside(uri);
+      failure = await deleted(uri, agent, directory, ran);
+      /*
+       * And every chat of it, each a conversation of its own that the backend
+       * keeps under an id of its own. Closed ones included: their conversation
+       * is still in the backend, and it is this session's rather than a row of
+       * its own. Each stays claimed until this runs, so nothing lists one
+       * between the session going and its conversation following it.
+       */
+      for (const chat of chats) {
+        if (chat.backendId === '' || chat.backendId === idOf(uri)) continue;
+        /*
+         * The backend that holds this chat's conversation, which is the chat's
+         * own where it ran on one - a transcript belongs to the harness that
+         * wrote it, and a delete handed to another is a delete of nothing. A
+         * session this host is not holding answers it from the record, which is
+         * where it says which backend the chat belonged to.
+         */
+        const served = chat.provider !== undefined
+          ? ctx.agents.get(chat.provider) ?? agent
+          : held === undefined ? agent : getProviderForChat(held, chat.uri);
+        const gone = await disposeProviderChat(chat.backendId, served, directory, ran);
+        if (failure === undefined) failure = gone;
+      }
     }
     if (held === undefined) {
       // Nothing was held, so nothing was torn down and what this host kept
@@ -961,7 +997,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     }
     activeSessionsChanged();
     if (announced) broadcast(ROOT, 'root/sessionRemoved', { channel: ROOT, session: uri });
-    log(`disposed ${uri}`);
+    log(orphan ? `disposed ${uri}: its agent ${String(waiting)} is not loaded` : `disposed ${uri}`);
     if (failure !== undefined) throw failure;
   };
 
