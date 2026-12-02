@@ -484,6 +484,19 @@ export interface SessionStore {
   /** Record it for the session, or for `chat` where one is named, or forget it with `undefined`. */
   setBaseRef?(id: string, chat: string | undefined, ref: string | undefined): void;
   /**
+   * The contents a person kept of the agent's edits, by path from the
+   * session's folder, for a folder that is not a repository.
+   *
+   * A repository keeps these in a tree under the session's own ref, where the
+   * checkpoints are. A folder with no git has no ref to write, so the keep
+   * goes on the session's record instead, and goes when the session does.
+   *
+   * Optional: a store without it loses a keep made in a folder with no git.
+   */
+  keeps?(id: string): Record<string, string> | undefined;
+  /** Record them, or forget them with `undefined`. */
+  setKeeps?(id: string, value: Record<string, string> | undefined): void;
+  /**
    * The other worktrees the session keeps: each tree it worked in before a
    * move took it to another folder, kept on disk as the session's, and
    * archived, put back and removed with it, as VS Code's host keeps a moved

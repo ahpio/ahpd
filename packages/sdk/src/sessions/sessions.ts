@@ -35,6 +35,8 @@ interface Held {
   setWorktree(id: string, value: StoredWorktree | undefined): void;
   baseRef(id: string, chat?: string): string | undefined;
   setBaseRef(id: string, chat: string | undefined, value: string | undefined): void;
+  keeps(id: string): Record<string, string> | undefined;
+  setKeeps(id: string, value: Record<string, string> | undefined): void;
   additionalWorktrees(id: string): StoredWorktree[];
   setAdditionalWorktrees(id: string, value: StoredWorktree[]): void;
   autoArchivedAt(id: string): string | undefined;
@@ -168,6 +170,8 @@ export function memorySessions(): SessionStore & Held {
       }
       patch(id, { baseRef: value === '' ? undefined : value });
     },
+    keeps: (id) => rows.get(id)?.keeps,
+    setKeeps: (id, value) => { patch(id, { keeps: value === undefined || Object.keys(value).length === 0 ? undefined : value }); },
     additionalWorktrees: (id) => rows.get(id)?.additionalWorktrees ?? [],
     setAdditionalWorktrees: (id, value) => { patch(id, { additionalWorktrees: value.length === 0 ? undefined : value }); },
     autoArchivedAt: (id) => rows.get(id)?.autoArchivedAt,
@@ -567,6 +571,8 @@ interface Row {
   baseRef?: string | undefined;
   /** The base refs a person set for the session's chats, by the chat's URI. */
   chatBaseRefs?: Map<string, string> | undefined;
+  /** The contents a person kept, by path from the folder, where there is no git. */
+  keeps?: Record<string, string> | undefined;
   additionalWorktrees?: StoredWorktree[] | undefined;
   autoArchivedAt?: string | undefined;
   changes?: ChangesSummary | undefined;
@@ -602,7 +608,7 @@ const empty = (row: Row): boolean =>
   && row.chatFlags === undefined && row.chatChanges === undefined && row.chatDrafts === undefined && row.annotations === undefined
   && row.parent === undefined && row.nested === undefined && row.chats === undefined
   && row.remoteOrigin === undefined && row.createdBy === undefined && row.automationOrigin === undefined && row.multiRoot === undefined
-  && row.worktree === undefined && row.baseRef === undefined && row.chatBaseRefs === undefined
+  && row.worktree === undefined && row.baseRef === undefined && row.chatBaseRefs === undefined && row.keeps === undefined
   && row.additionalWorktrees === undefined && row.autoArchivedAt === undefined && row.changes === undefined;
 
 /**
@@ -666,6 +672,8 @@ interface Saved {
   baseRef?: string;
   /** The base refs a person set for the session's chats, by the chat's URI. */
   chatBaseRefs?: Record<string, string>;
+  /** The contents a person kept, by path from the folder, where there is no git. */
+  keeps?: Record<string, string>;
   /** The trees the session worked in before a move, kept as its own. */
   additionalWorktrees?: StoredWorktree[];
   /** When the host archived the session because its pull requests were merged. */
@@ -824,6 +832,7 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       ...(held.worktree === undefined ? {} : { worktree: held.worktree }),
       ...(held.baseRef === undefined ? {} : { baseRef: held.baseRef }),
       ...(held.chatBaseRefs === undefined ? {} : { chatBaseRefs: Object.fromEntries(held.chatBaseRefs) }),
+      ...(held.keeps === undefined ? {} : { keeps: held.keeps }),
       ...(held.additionalWorktrees === undefined ? {} : { additionalWorktrees: held.additionalWorktrees }),
       ...(held.autoArchivedAt === undefined ? {} : { autoArchivedAt: held.autoArchivedAt }),
       ...(held.changes === undefined ? {} : { changes: held.changes }),
@@ -1100,6 +1109,15 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
           if (typeof ref === 'string' && ref !== '') inner.setBaseRef(row.id, chatUri, ref);
         }
       }
+      // A kept file's path and text, each read as a string and anything else
+      // ignored rather than guessed at, as every other field here is.
+      if (typeof row.keeps === 'object' && row.keeps !== null && !Array.isArray(row.keeps)) {
+        const keeps: Record<string, string> = {};
+        for (const [path, text] of Object.entries(row.keeps)) {
+          if (typeof text === 'string' && path !== '') keeps[path] = text;
+        }
+        inner.setKeeps(row.id, keeps);
+      }
       // Each read as the session's own tree is, and one that is not a tree
       // is left out, since this record decides which trees a host takes away.
       if (Array.isArray(row.additionalWorktrees)) {
@@ -1163,6 +1181,8 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     setWorktree: (id, value) => { touched(id, () => { inner.setWorktree(id, value); }); },
     baseRef: (id, chat) => inner.baseRef(id, chat),
     setBaseRef: (id, chat, value) => { touched(id, () => { inner.setBaseRef(id, chat, value); }); },
+    keeps: (id) => inner.keeps(id),
+    setKeeps: (id, value) => { touched(id, () => { inner.setKeeps(id, value); }); },
     additionalWorktrees: (id) => inner.additionalWorktrees(id),
     setAdditionalWorktrees: (id, value) => { touched(id, () => { inner.setAdditionalWorktrees(id, value); }); },
     autoArchivedAt: (id) => inner.autoArchivedAt(id),

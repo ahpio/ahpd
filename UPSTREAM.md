@@ -80,7 +80,7 @@ ahpd serves 22 of the 42 `vscode/*` methods in `common/agentHostExtensionProtoco
 
 ### Changesets
 
-- [ ] **A Working Set changeset, `working-set`, with `accept-changes` and `discard-changes`**, for the window's Keep and Undo (`3ea41c41c1bf`, `74481a315e40`, `6b27fdc47eb5`). ahpd's operation ids are `commit`, `discard`, `stage`, `unstage`, `revert`, `prepare-pull-request`, `create-pr` and `checkout` (`packages/sdk/src/sessions/changes.ts`); upstream's are `merge`, `checkout`, `commit`, `sync`, `discard-changes` and `accept-changes`. Map the names where the act is the same.
+- [x] **A Working Set changeset, `working-set`, with `accept-changes` and `discard-changes`**, for the window's Keep and Undo (`3ea41c41c1bf`, `74481a315e40`, `6b27fdc47eb5`). ahpd's operation ids are `commit`, `discard`, `discard-changes`, `accept-changes`, `stage`, `unstage`, `revert`, `prepare-pull-request`, `create-pr` and `checkout` (`packages/sdk/src/sessions/changes.ts`); upstream's are `merge`, `checkout`, `commit`, `sync`, `discard-changes` and `accept-changes`. `discard-changes` on Uncommitted is `discard`'s act, and `discard` and `revert` stay advertised until ahpapp moves, because ahpapp checks for `revert` before it shows its button (`useSession.ts:588`, ahpapp `edd4e3a`).
 
 ### Root config
 

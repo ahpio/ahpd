@@ -107,6 +107,7 @@ describe('a chat\'s own changesets', () => {
     expect(state.changesets?.map((one) => one.uriTemplate)).toEqual([
       `${session}/changeset/uncommitted`,
       `${session}/changeset/session`,
+      `${session}/changeset/working-set`,
       `${session}/changeset/turn/{turnId}`,
       `${session}/changeset/compare/{originalTurnId}/{modifiedTurnId}`,
     ]);
