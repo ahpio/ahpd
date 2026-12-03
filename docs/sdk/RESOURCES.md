@@ -18,7 +18,15 @@ Terms, one line each:
 
 ## What `file:` serves
 
-The whole filesystem this process can see, as the reference host serves it: any directory may be listed and any file read by a connection the token admits. A window's folder dialog walks the disk through `resourceList` and checks the pick with `resourceResolve`. `paths` says where the catalogue looks and, under the default `workspacelessFolder`, where a session goes when a client names none.
+The file store serves the whole filesystem this process can see. How much of it a connection reaches is the host's answer, and `fileAccess` is the setting: `controlled`, the default on a host with a users file, or `full`.
+
+Under `controlled`, a person reaches the daemon's `paths` and the `folders` their roles, teams, projects and own record name, resolved by realpath and counted once. Root, a plugin's own connection and a host with no users file reach the whole disk, and so does every admitted connection when `fileAccess: full`. `paths` also says where the catalogue looks and, under the default `workspacelessFolder`, where a session goes when a client names none.
+
+The rule holds every `file:` command - `resourceList`, `resourceRead`, `resourceResolve`, `resourceWrite`, `resourceDelete`, `resourceMkdir`, `resourceMove`, `resourceCopy`, `createResourceWatch`, and the subscribe to a watch it made - and every path a person names outside them: a session's working folders, a terminal's `cwd`, a file attached to a message, and a worktree whose disk usage is asked for. A path is resolved through links and `..` before it is compared, so a link out of the folders is refused and a `..` that lands back inside is served. A read opens the final entry with `O_NOFOLLOW`, and a write, a delete, a move and a copy check it without following it. Anything else outside the folders is refused `-32009`, naming the path and saying it is outside the person's folders.
+
+A window's folder dialog walks the disk from a folder the person reaches up to the root, through `resourceList` and `resourceResolve`. `resourceList` of a parent answers only the entries on the way down to a folder the person has, and `resourceResolve` answers that parent and those children; nothing else beside the folders is listed or resolved.
+
+A shell or an agent runs as the daemon's user, not as the person, and reads whatever that user can. `controlled` bounds the paths a person names to the host, not what a process they started opens.
 
 Reading resolves the path through symlinks where it exists, so what is opened is what a listing showed rather than the text that was sent. Writing resolves the *parent* instead, because the thing being written may not be there yet, and the final open carries `O_NOFOLLOW` and refuses a symbolic link rather than following it out of where the write was aimed. A read reports its own encoding: bytes that are valid UTF-8 with no zero byte come back `utf-8`, and anything else comes back `base64` whatever the client asked for, so a client that asked for text and got a PNG is not handed four hundred thousand replacement characters.
 
@@ -78,7 +86,7 @@ Resources have no key of their own. What changes what a client can reach is whic
 
 | Key | Values | Default | What changes |
 | --- | --- | --- | --- |
-| `paths` | list of directories | the directory the daemon was started in | The directories this host serves. The first is the session default, where a session goes when a client names none under the default `workspacelessFolder`; a client reads anywhere this process can, as [What `file:` serves](#what-file-serves) says |
+| `paths` | list of directories | the directory the daemon was started in | The directories this host serves. The first is the session default, where a session goes when a client names none under the default `workspacelessFolder`; each is one of the folders a person reaches under the default `controlled`, as [What `file:` serves](#what-file-serves) says |
 | `plugins` | a list of specs | none | Which plugins are loaded, and so which schemes this host serves |
 
 Everything else about the daemon's keys is [HOST.md](HOST.md#configuration-keys), and a host built from the SDK is given its file store and its schemes directly - [BUILD-A-HOST.md](BUILD-A-HOST.md).
