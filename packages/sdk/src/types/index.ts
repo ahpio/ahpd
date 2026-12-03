@@ -81,4 +81,8 @@ export type {
   ArtifactActor, ArtifactAuthority, ArtifactAutomationConfiguration, ArtifactAutomationDisablement, ArtifactAutomationOption, ArtifactAvailability,
   ArtifactIntegrationState, ArtifactIntegrationStorage, ArtifactJsonValue, ArtifactOrigin, ArtifactPromptReceipt, ArtifactRecord, ArtifactRun,
   ArtifactRunState, ArtifactStoredBinding,
+  ArtifactActionAvailability, ArtifactActionDescriptor, ArtifactActionView, ArtifactAuthenticationRequest, ArtifactContributionSnapshot,
+  ArtifactContributionView, ArtifactDetails, ArtifactDetailsItem, ArtifactDetailsLink, ArtifactDetailsList, ArtifactGroupPresentation,
+  ArtifactIcon, ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate, ArtifactItemActionDescriptor,
+  ArtifactMainPresentation, ArtifactPartPresentation, ArtifactSectionPresentation, ArtifactSnapshot,
 } from './artifactintegrations.js';

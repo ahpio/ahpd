@@ -147,6 +147,8 @@ export interface ArtifactLedger {
   forgetSession(session: string): Promise<void>;
   /** Resolves once every change asked for before it has been written. */
   whenIdle(): Promise<void>;
+  /** Told after each change has been published; returns what stops it. */
+  subscribe(listener: () => void): () => void;
 }
 
 export interface ArtifactLedgerOptions {
@@ -163,6 +165,8 @@ export function createArtifactLedger(options: ArtifactLedgerOptions = {}): Artif
   let initialized: Promise<void> | undefined;
   let writeFailure: Error | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  const listeners = new Set<() => void>();
+  const published = (): void => { for (const listener of [...listeners]) listener(); };
   const problem = (message: string): void => { options.onProblem?.(message); };
 
   const load = async (): Promise<void> => {
@@ -203,11 +207,12 @@ export function createArtifactLedger(options: ArtifactLedgerOptions = {}): Artif
     catch (error) {
       writeFailure = error instanceof Error ? error : new Error(String(error));
       // After the rename the new text is what the file holds, so it is what this host holds.
-      if (error instanceof ArtifactStorageCommitError) state = next;
+      if (error instanceof ArtifactStorageCommitError) { state = next; published(); }
       problem(`Could not write the artifact integration ledger: ${writeFailure.message}`);
       throw error;
     }
     state = next;
+    published();
     return result;
   });
 
@@ -223,6 +228,7 @@ export function createArtifactLedger(options: ArtifactLedgerOptions = {}): Artif
       draft.runs = draft.runs.filter((run) => !going.has(run.bindingId));
     }),
     whenIdle: () => queued(async () => undefined),
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }
 

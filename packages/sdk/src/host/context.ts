@@ -389,6 +389,18 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   resourceAnnotations: ResourceAnnotations;
   /** The artifact integration ledger: bindings and runs, kept in `HostOptions.artifactIntegrationStorage`. */
   artifactLedger: ArtifactLedger;
+  /** The integrations this host reads artifacts with, and what serves a subscription to one. */
+  artifactIntegrations: { registry: import('./artifactintegrations.js').ArtifactRegistry; access: import('./artifactintegrations.js').ArtifactAccess };
+  /**
+   * Told whenever a session's recorded entries were replaced, with its URI.
+   *
+   * What an artifact subscription listens to, since an entry is read from the
+   * session and nothing else announces that one was added, changed or removed.
+   * Returns what stops the listening.
+   */
+  onArtifactsChanged: (listener: (session: string) => void) => () => void;
+  /** Say that a session's recorded entries were replaced; what `onArtifactsChanged` hears. */
+  artifactsChanged: (session: string) => void;
   /**
    * Make one mark on a session, keep it and say it on its annotations channel.
    *
@@ -810,6 +822,15 @@ export interface ConnectionContext {
    * has not sent yet, and the characters they hold.
    */
   imports: StagedImports;
+  /**
+   * This connection's artifact subscriptions, once it has asked for one.
+   *
+   * Per connection, because a subscription ID is the client's own and a
+   * socket that drops releases what it held, as the reference host disposes
+   * its server of a connection.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationProtocol.ts#L112-L113
+   */
+  artifactServer?: import('./artifactintegrations.js').ArtifactServer;
 }
 
 /** See `HostContext.diskUsage`. */

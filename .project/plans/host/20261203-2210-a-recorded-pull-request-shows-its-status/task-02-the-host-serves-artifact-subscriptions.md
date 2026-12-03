@@ -1,6 +1,6 @@
 ---
 title: The host serves artifact subscriptions
-status: todo
+status: done
 depends: [task-01-the-ledger-keeps-bindings-and-runs.md]
 layer: "sdk"
 refs:
@@ -91,4 +91,4 @@ A recorded entry keeps the chat that recorded it, so an integration reads as tha
 - `npm test -w packages/sdk` and `npm run typecheck` pass, the gate's staleness test among them.
 
 ## Resume
-
+The host serves vscode/artifactIntegrations: a per-connection server, an empty integration registry, entry origin, the ledger and entry change signals.

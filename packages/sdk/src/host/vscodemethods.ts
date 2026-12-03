@@ -20,6 +20,7 @@ import {
 } from './chatworkspace.js';
 import { createSessionMover } from './sessionmethods.js';
 import { mustReach } from './reach.js';
+import { createArtifactServer, isArtifactIntegrationRequest } from './artifactintegrations.js';
 import { stageImportChunk } from './sessionimport.js';
 import { requireTrust } from './trust.js';
 import {
@@ -173,6 +174,7 @@ export interface VscodeMethods {
   'vscode/deleteAgentHostDetachedWorktree': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/reconcileAgentHostDetachedWorktrees': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/removeSessionArtifact': (params: Record<string, unknown>) => Promise<unknown>;
+  'vscode/artifactIntegrations': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/stopBackgroundWork': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/answerShellAuthentication': (params: Record<string, unknown>) => Promise<unknown>;
   'x-ahpd/backgroundToolCall': (params: Record<string, unknown>) => Promise<unknown>;
@@ -1242,6 +1244,21 @@ export function createVscodeMethods(ctx: HostContext, conn: ConnectionContext): 
       const left = held.filter((one) => one.id !== artifactId);
       if (left.length !== held.length) setArtifacts(session, left);
       return {};
+    },
+    /*
+     * What a window asks of an artifact: a subscription to one recorded entry,
+     * or to one of its lists, answered whole and then updated as
+     * `vscode/artifactIntegrations/update` on this connection.
+     * An acquire is held to what reading the session is held to, as
+     * subscribing to its channel is, before the server looks at the entry.
+     * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/protocolServerHandler.ts#L3095-L3097
+     */
+    'vscode/artifactIntegrations': async (params) => {
+      if (isArtifactIntegrationRequest(params) && params.kind === 'acquire') await conn.admit('subscribe', { channel: params.session });
+      conn.artifactServer ??= createArtifactServer(ctx.artifactIntegrations.access, (update) => {
+        connection.peer.notify('vscode/artifactIntegrations/update', update);
+      });
+      return await conn.artifactServer.request(params);
     },
     /**
      * Stop a chat's background task.
