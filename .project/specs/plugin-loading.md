@@ -215,6 +215,16 @@ THEN the verb stops with exit code 2.
 WHEN a plugin verb changes what is installed or configured
 THEN it says "Restart the daemon to load the change: ahpd restart".
 
+### A reload runs the plugin's new code
+
+WHEN an operator runs `ahpd plugin reload <name>`, or a client sends `x-ahpd/plugins/reload`
+THEN the daemon imports the plugin's entry from `<url>?reload=<count>`
+AND each relative import under it that is a file outside `node_modules` gets the same count
+AND a package under `node_modules` keeps the copy it has.
+
+The reason: a plugin's entry re-exports its other files, and the runtime answers a URL it already imported with the module it holds.
+The hook that carries the count is registered before the first reload, in [`code://packages/server/src/reloadhook.ts`](../../packages/server/src/reloadhook.ts).
+
 ### A plugin verb over HTTP
 
 WHEN a caller sends a plugin verb other than `list` over HTTP

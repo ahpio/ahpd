@@ -40,6 +40,7 @@ import { satisfies } from './compat.js';
 import { run as runProgram } from './install.js';
 import type { Runner } from './install.js';
 import { redactSecretsInText, redactToken } from './redaction.js';
+import { RELOAD_PARAM, registerReloadHook } from './reloadhook.js';
 
 /** One spec, turned into a URL to import. */
 export interface Resolved {
@@ -1481,7 +1482,8 @@ export type Named = { refused: string } | {
  * because a second `import()` of one URL answers the module the runtime already
  * holds. The old module stays in memory until the daemon restarts: the runtime
  * never lets go of an imported URL, which is the price of loading new code with
- * no restart - and the docs say so.
+ * no restart - and the docs say so. `reloadhook.ts` gives the same count to
+ * each relative import under it, so the plugin's own files load again too.
  *
  * The parameter is not `v`: a test runner that sits on Vite reads `?v=` as its
  * own cache hash for an optimised dependency and drops it, which would hand
@@ -1492,7 +1494,9 @@ export async function namePlugin(resolved: Resolved, version: string, reload = 0
   if ('refused' in found) return found;
   const provisional = provisionalOf(resolved.spec, found);
   const started = Date.now();
-  const at = reload === 0 ? found.url : `${found.url}${found.url.includes('?') ? '&' : '?'}reload=${String(reload)}`;
+  // A reimport carries its count on to the plugin's own files, through the hook.
+  if (reload > 0) registerReloadHook();
+  const at = reload === 0 ? found.url : `${found.url}${found.url.includes('?') ? '&' : '?'}${RELOAD_PARAM}=${String(reload)}`;
   try {
     const module: unknown = await import(at);
     const declared = typeof module === 'object' && module !== null ? (module as Record<string, unknown>).name : undefined;

@@ -1,7 +1,7 @@
 ---
 title: A reimport runs the plugin's new code
 domain: plugin
-status: planned
+status: active
 priority: high
 created: 2026-12-03
 revalidated: 2026-12-03
@@ -74,8 +74,8 @@ x-ahpd/plugins/reload -> changed([id]) -> applyPlugins(reload) -> set.unload(old
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - The dev hook reads a path without its query](task-01-the-dev-hook-ignores-the-query.md) | todo | - |
-| [02 - A reimport loads the plugin's own files](task-02-a-reimport-loads-its-own-files.md) | todo | 01 |
+| [01 - The dev hook reads a path without its query](task-01-the-dev-hook-ignores-the-query.md) | done | - |
+| [02 - A reimport loads the plugin's own files](task-02-a-reimport-loads-its-own-files.md) | done | 01 |
 | [03 - A failed reimport keeps the old code](task-03-a-failed-reimport-keeps-the-old-code.md) | todo | 02 |
 
 ## Risks and tradeoffs
@@ -86,8 +86,8 @@ x-ahpd/plugins/reload -> changed([id]) -> applyPlugins(reload) -> set.unload(old
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-dev-hook-ignores-the-query.md](task-01-the-dev-hook-ignores-the-query.md).
+- **Done so far:** tasks 01 and 02, on 2026-12-03.
+- **Next action:** [task-03-a-failed-reimport-keeps-the-old-code.md](task-03-a-failed-reimport-keeps-the-old-code.md).
 - **Watch out for:** a test plugin of one file passes with or without task 02. The cases need a plugin whose entry re-exports a second file.
 - **Watch out for:** plan 59 found that Vite, under the test runner, handles a plugin's `import()`. A Node resolve hook may not run there. Task 02 checks that first, and uses a spawned daemon if it does not.
 

@@ -1,6 +1,6 @@
 ---
 title: The dev hook reads a path without its query
-status: todo
+status: done
 depends: []
 layer: "scripts"
 refs:
@@ -14,7 +14,7 @@ Under `npm run dev`, a `.ts` module imported as `index.ts?reload=1` resolves its
 ## Files
 
 - `UPDATE: scripts/dev-hooks.mjs:18-34` - test the extension and `node_modules` on the parent URL's pathname.
-- `CREATE: scripts/dev-hooks.test.mjs` - the cases for a parent with and without a query.
+- `CREATE: scripts/dev-hooks.test.ts` - the cases for a parent with and without a query.
 
 ## Steps
 
@@ -26,7 +26,10 @@ Under `npm run dev`, a `.ts` module imported as `index.ts?reload=1` resolves its
 
 ## Validation
 
-- `node --test scripts/dev-hooks.test.mjs` passes.
+- `node tools/test-run.mjs scripts/dev-hooks.test.ts` passes.
 - Under `npm run dev`, a reimport of the webhook plugin imports with no "Cannot find module" line.
 
 ## Resume
+
+- **Done 2026-12-03:** `rewrite` reads the parent by `pathOf`, its URL's pathname, and is exported for the test. Four cases pass.
+- **Departure:** the test is `scripts/dev-hooks.test.ts` on vitest, not `node:test`. vitest collects every `*.test.*` file, and a `node:test` file there fails the suite.
