@@ -267,3 +267,23 @@ it('bounds a server\'s start, and each call by the entry\'s timeoutMs or cofold\
     await mcp.close();
   }
 });
+
+it('names each server\'s log on its row, and writes what the server did there', async () => {
+  const lines: string[] = [];
+  const connect = (async () => ({
+    tools: () => [{ name: 'echo', inputSchema: { type: 'object' } }],
+    call: async () => ({ isError: true, content: [] }),
+    close: async () => undefined,
+  })) as unknown as NonNullable<Parameters<typeof createPiMcp>[0]['connect']>;
+  const mcp = created({ one: { type: 'http', url: 'http://127.0.0.1:1/mcp' } }, {
+    connect, serverLog: (server, line) => { lines.push(`${server} ${line.level} ${line.message}`); },
+  });
+  await mcp.open();
+  expect(String(((mcp.rows()[0] ?? {})._meta as Bag | undefined)?.['vscode.agentHost/mcpServerLogs'])).toMatch(/^ahp-otlp:\/\/mcp-logs\//);
+  await expect(mcp.tools()[0]?.run?.({})).rejects.toThrow();
+  await mcp.stop('one');
+  expect(lines).toEqual(['one info state ready', 'one warn echo answered an error', 'one info state stopped']);
+  // A host that keeps no server logs gets rows that name none.
+  const quiet = created({ one: { type: 'http', url: 'http://127.0.0.1:1/mcp' } }, { connect });
+  expect(((quiet.rows()[0] ?? {})._meta as Bag | undefined)?.['vscode.agentHost/mcpServerLogs']).toBeUndefined();
+});

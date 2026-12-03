@@ -221,6 +221,7 @@ export function piSession(
     baseEnv: start.childEnv ?? childEnvironment(process.env).env,
     cwd: where,
     ...(options.log === undefined ? {} : { log: options.log }),
+    ...(start.mcpServerLog === undefined ? {} : { serverLog: start.mcpServerLog }),
     changed: () => {
       sayCustomizations();
       if (!mcpOpening && mcp.tools().map((one) => one.definition.name).join('\n') !== mcpBuilt && (opening !== undefined || live !== undefined)) stale = true;

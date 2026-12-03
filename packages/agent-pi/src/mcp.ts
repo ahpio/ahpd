@@ -9,8 +9,8 @@
 
 import { connectMcp, effectsOf, inputSchemaOf, McpRefusal, outputOf, toolNameOf } from '@cofold/mcp-client';
 import type { McpConnection, McpServerConfig } from '@cofold/mcp-client';
-import { mcpServerCustomization, protectedResource } from '@ahpd/sdk';
-import type { Bag, BoundTool, LogLevel, McpServer } from '@ahpd/sdk';
+import { bag, mcpServerCustomization, protectedResource, withMcpServerLogs } from '@ahpd/sdk';
+import type { Bag, BoundTool, LogLevel, McpServer, McpTrafficLine } from '@ahpd/sdk';
 
 /** What a server's row says of it, as the protocol's `McpServerState`. */
 type Row = Bag;
@@ -41,6 +41,11 @@ export interface PiMcpOptions {
   /** Called when a row or a tool list changed. */
   changed(): void;
   log?(line: string, level?: LogLevel): void;
+  /**
+   * One record for a server's own log, the host's `Start.mcpServerLog`.
+   * Absent on a host that keeps no server logs, and then the rows name no log.
+   */
+  serverLog?(server: string, line: McpTrafficLine): void;
   /** For a test: how a server is connected. */
   connect?: typeof connectMcp;
   fetch?: typeof fetch;
@@ -120,8 +125,17 @@ export function createPiMcp(options: PiMcpOptions): PiMcp {
   /** The protected resource each `http` server named, found once. */
   const resources = new Map<string, Bag>();
 
+  /** Write one record to a server's own log, never letting a log that throws fail the server. */
+  const said = (one: Held, line: McpTrafficLine): void => {
+    try { options.serverLog?.(one.name, line); }
+    catch { /* a log is never a reason to fail */ }
+  };
+
   const set = (one: Held, state: Row): void => {
+    const was = one.state.kind;
     one.state = state;
+    if (state.kind === 'error') said(one, { level: 'error', message: `state error: ${String(bag(state.error).message ?? '')}` });
+    else if (state.kind !== was) said(one, { level: 'info', message: `state ${state.kind}` });
     options.changed();
   };
 
@@ -159,7 +173,10 @@ export function createPiMcp(options: PiMcpOptions): PiMcp {
       run: async (input) => {
         const answer = await connection.call(tool.name, input, callBound(one.config));
         const text = outputOf(answer);
-        if (answer.isError === true) throw new Error(text === '' ? `The "${one.name}" MCP server failed the call to ${tool.name}` : text);
+        if (answer.isError === true) {
+          said(one, { level: 'warn', message: `${tool.name} answered an error` });
+          throw new Error(text === '' ? `The "${one.name}" MCP server failed the call to ${tool.name}` : text);
+        }
         return text;
       },
     };
@@ -177,7 +194,7 @@ export function createPiMcp(options: PiMcpOptions): PiMcp {
         timeoutMs: STARTUP_MS,
         baseEnv: options.baseEnv as NodeJS.ProcessEnv,
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-        warn: (line) => options.log?.(`@ahpd/agent-pi: ${line}`, 'warn'),
+        warn: (line) => { said(one, { level: 'warn', message: line }); options.log?.(`@ahpd/agent-pi: ${line}`, 'warn'); },
         onRefusal: refused,
       });
       if (one.connecting !== attempt || closed) {
@@ -221,12 +238,16 @@ export function createPiMcp(options: PiMcpOptions): PiMcp {
       await Promise.all([...held.values()].map((one) => connectOne(one)));
     },
 
-    rows: () => [...held.values()].map((one) => mcpServerCustomization(
-      `pi-internal:/mcp/${encodeURIComponent(one.name)}`,
-      one.name,
-      one.state,
-      { enablement: [{ kind: 'session', enabled: one.state.kind !== 'stopped' }] },
-    )),
+    rows: () => [...held.values()].map((one) => {
+      const row = mcpServerCustomization(
+        `pi-internal:/mcp/${encodeURIComponent(one.name)}`,
+        one.name,
+        one.state,
+        { enablement: [{ kind: 'session', enabled: one.state.kind !== 'stopped' }] },
+      );
+      // The channel a client subscribes to for what this server did, on a host that keeps one.
+      return options.serverLog === undefined ? row : withMcpServerLogs(row, options.uri, one.name);
+    }),
 
     tools: () => [...held.values()].flatMap((one) => one.tools),
 
