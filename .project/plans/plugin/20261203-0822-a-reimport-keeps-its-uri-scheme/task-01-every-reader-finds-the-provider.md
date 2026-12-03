@@ -1,6 +1,6 @@
 ---
 title: Every reader finds the provider at each call
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -34,3 +34,7 @@ What keeps one is changed to read at each call.
 - `npm test -w packages/sdk` passes.
 
 ## Resume
+
+- **Done 2026-12-03:** every reader of `resourceProviders` already read `options` at each call: the resource read, the resource commands, the gate, the root and `attachWatch`. `wireChannels` sets a channel's functions again on each `replace`, so a plugin's channel already swapped before this plan.
+- **Found:** a resource watch keeps the watcher its first subscribe started, on the old provider. `moveWatches` in `host.ts` closes each one on a swapped scheme and starts it again on the new provider, for each reader still subscribed.
+- **Departure:** the cases are in `host-replace.test.ts`, beside the other `replace` cases, not in a new file. There is no channel case, because a channel swap is not new here.

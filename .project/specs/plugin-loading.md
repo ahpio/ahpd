@@ -233,6 +233,14 @@ AND the row gets the same alert.
 WHEN a plugin was closed and did not load again
 THEN the host drops what it registered.
 
+WHEN a plugin that serves a URI scheme and holds no port is reloaded or given new options
+AND its new code serves the same schemes
+THEN the host takes the new provider with no restart
+AND a resource watch running on the scheme moves to the new provider.
+
+WHEN its new code serves other schemes
+THEN the new code goes out, the code that ran before is applied again, and the answer is `restart: true`.
+
 The reason: a plugin's entry re-exports its other files, and the runtime answers a URL it already imported with the module it holds.
 The hook that carries the count is registered before the first reload, in [`code://packages/server/src/reloadhook.ts`](../../packages/server/src/reloadhook.ts).
 

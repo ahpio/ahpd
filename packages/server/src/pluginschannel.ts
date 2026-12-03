@@ -747,7 +747,7 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
     grant: 'plugin:options' as Grant,
     describe: () => ({
       title: "Write one of a plugin's options",
-      description: 'Takes `id`, `key` and a `value` checked against the plugin\'s own schema, and writes it as `ahpd plugin config set` does. The daemon applies it at once, unless the plugin holds a port or a URI scheme. A `value` left out takes the option out, as `unset` does.',
+      description: 'Takes `id`, `key` and a `value` checked against the plugin\'s own schema, and writes it as `ahpd plugin config set` does. The daemon applies it at once, unless the plugin holds a port. A `value` left out takes the option out, as `unset` does.',
     }),
     handle: (params) => changed(async () => {
       const name = `${DOMAIN}/options`;
@@ -834,14 +834,15 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
    * Nothing in the file says so: the entry and its options are as they were,
    * and only the module behind them changed. The apply does the unload and the
    * load; this method is the way to say which plugin, since comparing specs
-   * would find nothing to do. A plugin with a port or a URI scheme cannot be
-   * swapped, and answers `restart: true` as the other changes do.
+   * would find nothing to do. A plugin with a port cannot be swapped, and
+   * answers `restart: true` as the other changes do; one with a URI scheme is
+   * swapped when its new code serves the same schemes.
    */
   const reloadMethod: PluginMethod = {
     grant: 'plugin:reload' as Grant,
     describe: () => ({
       title: 'Import a plugin again',
-      description: 'Takes `id`, the plugin whose code changed, and loads it from its module as it is now. Its closers run first, so what it opened is closed before the new code applies. A plugin with a port or a URI scheme answers `restart: true`.',
+      description: 'Takes `id`, the plugin whose code changed, and loads it from its module as it is now. Its closers run first, so what it opened is closed before the new code applies. A plugin with a port, or new code that serves other URI schemes than it did, answers `restart: true`.',
     }),
     handle: async (params) => {
       const name = `${DOMAIN}/reload`;
