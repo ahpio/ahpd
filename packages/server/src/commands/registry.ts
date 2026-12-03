@@ -25,6 +25,7 @@ import { createRegistry } from '@cofold/commands';
 import type { Registry, Runner } from '@cofold/commands';
 import { commandsFrom, httpTransport, loadManifest } from '@cofold/remote';
 import { API_PREFIX } from '../http.js';
+import { declareAudit } from './audit.js';
 import { declareAutomation } from './automation.js';
 import { declareConfig, declareConfigWrite } from './config.js';
 import { declareConfigure } from './configure.js';
@@ -82,6 +83,7 @@ export const cliRegistry = (): Registry<object> => {
   declareUsage(registry);
   declareVault(registry);
   declareAutomation(registry);
+  declareAudit(registry);
   return registry;
 };
 

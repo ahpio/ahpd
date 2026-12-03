@@ -2,11 +2,12 @@ import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerSource } from '../machines/computers.js';
 import { allowed } from '../resources/resources.js';
 import { isRootChannel, methodIn, ownerUriOf, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
-import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal } from './gate.js';
+import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal, sessionOwnerKind } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import { idOf } from '../sessions/catalog.js';
 import { parseMcpServerLogsChannel } from './mcplogs.js';
 import { bounded, outsideFolders, reaches } from './reach.js';
+import { accessLine, actorOfConnection } from './accesslines.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
 
@@ -219,6 +220,7 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
        * instead.
        */
       if (UNGATED.has(method)) return undefined;
+      accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: '-', method, reason: 'unclassified-method' });
       throw new RpcError(-32009, `This host has classified ${method} nowhere, so it serves it to nobody`);
     }
     const at = plain.indexOf(':');
@@ -364,9 +366,10 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
    * whatever asked rather than returned, so a caller that does not await is
    * refused exactly as one that does.
    */
-  const denied = (who: Principal, needed: readonly Grant[], excused: ReadonlySet<Grant>): void => {
+  const denied = (method: string, who: Principal, needed: readonly Grant[], excused: ReadonlySet<Grant>): void => {
     const missing = needed.find((one) => excused.has(one) !== true && !who.can(one));
     if (missing === undefined) return;
+    accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: missing, method, reason: 'no-grant' });
     // No `request` key: a role is not something a client can negotiate,
     // and the protocol says that field is omitted when no grant would
     // resolve the denial. Its absence is what tells a client to stop
@@ -399,6 +402,7 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
     // checked, so it is refused rather than waved through: unknown is never
     // open, the same rule an unknown owner follows.
     if (channel === '') {
+      accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'session:others', method, reason: 'no-channel' });
       throw new RpcError(-32009, `@gate/session-others ${method} names no session, so its owner cannot be checked`);
     }
     // A plugin reading a session of an agent it registered is excused its
@@ -410,6 +414,9 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
     const session = ownerUriOf(ctx.sessionFor(logs === undefined ? channel : logs.session));
     const owner = ctx.kept.owner(idOf(session));
     if (ownsSession(owner, who) || who.can('session:others')) return;
+    accessLine(ctx.log, 'deny', actorOfConnection(connection), {
+      action: 'session:others', method, session, 'owner-kind': sessionOwnerKind(owner), reason: 'not-owner',
+    });
     throw new RpcError(-32009, sessionOthersRefusal(owner));
   };
 
@@ -467,15 +474,18 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
       const scheme = schemeOf(root);
       if (scheme !== '' && scheme !== 'file') return;
       return allowed(root).then((path) => {
-        if (!reaches(who, path)) throw outsideFolders(path, who);
+        if (!reaches(who, path)) {
+          accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'file:watch', resource: path, rule: 'folders', reason: 'outside-folders' });
+          throw outsideFolders(path, who);
+        }
       });
     };
     if (excused instanceof Promise) return excused.then((held) => {
-      denied(who, needed, new Set([...held, ...own]));
+      denied(method, who, needed, new Set([...held, ...own]));
       ownerOfSession(method, params, who, needed);
       return fileWatch();
     });
-    denied(who, needed, new Set([...excused, ...own]));
+    denied(method, who, needed, new Set([...excused, ...own]));
     ownerOfSession(method, params, who, needed);
     return fileWatch();
   };

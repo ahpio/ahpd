@@ -32,6 +32,7 @@ import { agentRefusal, mapAtMost, need, noProvider, pathKey } from './common.js'
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
 import { asksForTool } from './permissions.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
+import { accessLine, actorOfConnection } from './accesslines.js';
 import { bounded } from './reach.js';
 import { HOST_ASK } from './asking.js';
 import { unattended } from './shellauth.js';
@@ -3309,9 +3310,10 @@ export function createTooling(ctx: HostContext): Tooling {
              * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostManagedSettings.ts#L43-L47
              */
             if (options.managedRules !== 'handed' && asksForTool(options.eligibleForAutoApproval, `host/${definition.name}`)) {
+              accessLine(ctx.log, 'deny', actorOfConnection(caller), { action: 'tool', tool: definition.name, rule: 'eligibleForAutoApproval', reason: 'asks-every-time' });
               throw new Error(`${definition.name} asks every time: eligibleForAutoApproval names host/${definition.name}, and /mcp has no session to ask in`);
             }
-            await holdCallToFolders(options, caller, definition.name, one.paths, input);
+            await holdCallToFolders(options, caller, definition.name, one.paths, input, ctx.log);
             const answer = await one.run(input, sessionlessContext(caller));
             void fire({ type: 'tool_call', tool: definition.name, ok: true, ...(person === undefined ? {} : { person }) });
             return answer;
@@ -3507,9 +3509,11 @@ export function createTooling(ctx: HostContext): Tooling {
             if (one.paths !== undefined) {
               const owner = kept.owner(idOf(uri));
               const who = await actingFor(owner);
-              if (who !== undefined) await holdCallToFolders(options, who, definition.name, one.paths, input);
-              else if (bounded(options, {}) && pathsOfCall(one.paths, input).length > 0)
+              if (who !== undefined) await holdCallToFolders(options, who, definition.name, one.paths, input, ctx.log);
+              else if (bounded(options, {}) && pathsOfCall(one.paths, input).length > 0) {
+                accessLine(ctx.log, 'deny', actorOfConnection(undefined), { action: 'folder', tool: definition.name, owner: owner ?? 'nobody', rule: 'folders', reason: 'owner-not-in-users-file' });
                 throw new Error(`${definition.name} acts for ${owner ?? 'nobody'}, whom this host's users file does not name, so it reaches no folder.`);
+              }
             }
             const answer = await one.run(input, toolContext(uri, chatUri, provider, call));
             void fire({ type: 'tool_call', session: uri, chat: chatUri, tool: definition.name, ok: true });
