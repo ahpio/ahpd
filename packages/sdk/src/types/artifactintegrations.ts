@@ -357,3 +357,12 @@ export type ArtifactIntegrationUpdate = { subscription: string; revision: number
 export type ArtifactIntegrationResponse = ArtifactIntegrationUpdate | { kind: 'ok' } | { kind: 'run'; run: ArtifactRun }
   | { kind: 'authentication'; request: ArtifactAuthenticationRequest }
   | { kind: 'history'; runs: readonly ArtifactRun[]; next?: string };
+
+/** An agent-facing summary of an integration, independent of any recorded artifact: what a window offers. */
+// https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegration.ts#L523-L529
+export interface ArtifactIntegrationDescriptor {
+  id: string;
+  label: string;
+  description?: string;
+  automationOptions: { id: string; label: string }[];
+}

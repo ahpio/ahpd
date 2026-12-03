@@ -79,6 +79,7 @@ import { AGENT_CLIENT_SCHEME } from './host/clienturi.js';
 import { createChangesets } from './host/changesets.js';
 import { createFacts } from './host/facts.js';
 import { createArtifactIntegrations } from './host/artifactintegrations.js';
+import { createClientArtifactRegistry } from './host/clientartifactintegrations.js';
 import { createOwners } from './host/owners.js';
 import { createMachines } from './host/machines.js';
 import { createSessionConfig } from './host/sessionconfig.js';
@@ -1766,7 +1767,7 @@ export function createHost(options: HostOptions): Host {
     logs, detached, refuse,
     serverSeq: 0,
     closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
-    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations, artifactLedger,
+    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations, artifactLedger, clientArtifacts: createClientArtifactRegistry(),
     onArtifactsChanged: (listener: (session: string) => void) => { artifactListeners.add(listener); return () => { artifactListeners.delete(listener); }; },
     artifactsChanged: (session: string) => { for (const listener of [...artifactListeners]) listener(session); },
     restartNeeded: false,
@@ -2965,6 +2966,7 @@ export function createHost(options: HostOptions): Host {
           conn.alive = false;
           // Its artifact subscriptions end with it; the ledger and its automations do not.
           conn.artifactServer?.dispose();
+          conn.clientArtifacts?.dispose();
           // A conversation staged for a session this connection never asked
           // for goes with it.
           dropImports(conn.imports);

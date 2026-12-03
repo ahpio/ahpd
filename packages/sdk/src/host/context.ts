@@ -390,6 +390,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   /** The artifact integration ledger: bindings and runs, kept in `HostOptions.artifactIntegrationStorage`. */
   artifactLedger: ArtifactLedger;
   /** The integrations this host reads artifacts with, and what serves a subscription to one. */
+  /** What each connected window offers to coordinate itself, by client ID. */
+  clientArtifacts: import('./clientartifactintegrations.js').ClientArtifactRegistry;
   artifactIntegrations: { registry: import('./artifactintegrations.js').ArtifactRegistry; access: import('./artifactintegrations.js').ArtifactAccess };
   /**
    * Told whenever a session's recorded entries were replaced, with its URI.
@@ -831,6 +833,8 @@ export interface ConnectionContext {
    * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationProtocol.ts#L112-L113
    */
   artifactServer?: import('./artifactintegrations.js').ArtifactServer;
+  /** This connection's offer of the integrations its window coordinates, once it has made one. */
+  clientArtifacts?: import('./clientartifactintegrations.js').ClientArtifactEndpoint;
 }
 
 /** See `HostContext.diskUsage`. */

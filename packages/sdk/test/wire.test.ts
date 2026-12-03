@@ -729,6 +729,8 @@ it('sends nothing the protocol does not declare, and nothing short of what it re
     'vscode/reconcileAgentHostDetachedWorktrees': 'Worktrees the window manages',
     'vscode/removeSessionArtifact': 'Sessions and the catalogue',
     'vscode/artifactIntegrations': 'Sessions and the catalogue',
+    'vscode/clientArtifactIntegrations/register': 'Sessions and the catalogue',
+    'vscode/clientArtifactIntegrations/update': 'Sessions and the catalogue',
     'vscode/detachSessionsFromWorkspace': 'What the window asks a host about itself',
     'vscode/stopBackgroundWork': 'What the window asks a host about itself',
     'x-ahpd/backgroundToolCall': 'What the window asks a host about itself',

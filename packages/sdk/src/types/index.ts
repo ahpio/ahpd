@@ -83,6 +83,6 @@ export type {
   ArtifactRunState, ArtifactStoredBinding,
   ArtifactActionAvailability, ArtifactActionDescriptor, ArtifactActionView, ArtifactAuthenticationRequest, ArtifactContributionSnapshot,
   ArtifactContributionView, ArtifactDetails, ArtifactDetailsItem, ArtifactDetailsLink, ArtifactDetailsList, ArtifactGroupPresentation,
-  ArtifactIcon, ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate, ArtifactItemActionDescriptor,
+  ArtifactIcon, ArtifactIntegrationDescriptor, ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate, ArtifactItemActionDescriptor,
   ArtifactMainPresentation, ArtifactPartPresentation, ArtifactSectionPresentation, ArtifactSnapshot,
 } from './artifactintegrations.js';

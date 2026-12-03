@@ -1,6 +1,6 @@
 ---
 title: A client offers its own integrations
-status: todo
+status: done
 depends: [task-02-the-host-serves-artifact-subscriptions.md]
 layer: "sdk"
 refs:
@@ -61,4 +61,4 @@ Nothing in this plan composes a window's integration into an artifact or the too
 - `npm test -w packages/sdk` and `npm run typecheck` pass, the gate's staleness test among them.
 
 ## Resume
-
+A window offers its integrations with register and update; the host keeps one offer per client ID and asks the window under a 60-second deadline.

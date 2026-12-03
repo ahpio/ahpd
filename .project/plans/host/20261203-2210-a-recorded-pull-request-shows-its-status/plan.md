@@ -144,7 +144,7 @@ agent -> get_artifact_status -> the same artifact model -> JSON status with its 
 | [01 - The ledger keeps bindings and runs](task-01-the-ledger-keeps-bindings-and-runs.md) | done | - |
 | [02 - The host serves artifact subscriptions](task-02-the-host-serves-artifact-subscriptions.md) | done | 01 |
 | [03 - Integrations are advertised and gated](task-03-integrations-are-advertised-and-gated.md) | done | 02 |
-| [04 - A client offers its own integrations](task-04-a-client-offers-its-own-integrations.md) | todo | 02 |
+| [04 - A client offers its own integrations](task-04-a-client-offers-its-own-integrations.md) | done | 02 |
 | [05 - GitHub reads a pull request by fragment](task-05-github-reads-a-pull-request-by-fragment.md) | todo | - |
 | [06 - A pull request polls each fragment](task-06-a-pull-request-polls-each-fragment.md) | todo | 05 |
 | [07 - A pull request shows checks and threads](task-07-a-pull-request-shows-checks-and-threads.md) | todo | 02, 06 |
@@ -163,8 +163,8 @@ agent -> get_artifact_status -> the same artifact model -> JSON status with its 
 
 ## Resume state
 
-- **Done so far:** tasks 01, 02, 03.
-- **Next action:** Task 04: a client offers its own integrations.
+- **Done so far:** tasks 01, 02, 03, 04.
+- **Next action:** Task 05: GitHub reads a pull request by fragment.
 - **Open questions:** none; Softov answered the token and the review rule on 2026-12-03 (*Answers*).
 - **Watch out for:** VS Code's pull request code is split over `platform/github/` and `agentHost/node/artifactIntegrations/`, and each task links the lines to copy.
   The VS Code checkout at `/github/externals/vscode` has no working tree for these files: read them with `git show 9f04a0193e28:<path>`.
