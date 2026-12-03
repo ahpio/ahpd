@@ -1,7 +1,7 @@
 ---
 title: A Claude steer reaches its turn
 domain: claude
-status: planned
+status: active
 priority: high
 created: 2026-12-03
 revalidated: 2026-12-03
@@ -71,7 +71,7 @@ client chat/pendingMessageSet steering -> queuedrain handSteering -> session.sen
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - The steer is captured on CLI 2.1.325](task-01-the-steer-is-captured-on-2-1-325.md) | todo | - |
+| [01 - The steer is captured on CLI 2.1.325](task-01-the-steer-is-captured-on-2-1-325.md) | done | - |
 | [02 - A steer reaches the running turn](task-02-a-steer-reaches-the-running-turn.md) | todo | 01 |
 | [03 - A preempt keeps the turn open](task-03-a-preempt-keeps-the-turn-open.md) | todo | 01 |
 
@@ -82,8 +82,8 @@ client chat/pendingMessageSet steering -> queuedrain handSteering -> session.sen
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-steer-is-captured-on-2-1-325.md](task-01-the-steer-is-captured-on-2-1-325.md), run by the reviewer.
+- **Done so far:** task 01, on 2026-12-03. On CLI 2.1.325 a steer preempts the turn at once. A steer that waits for the turn's end is held before the CLI.
+- **Next action:** [task-02-a-steer-reaches-the-running-turn.md](task-02-a-steer-reaches-the-running-turn.md).
 - **Open questions:** none.
 - **Watch out for:** Softov's development daemon runs uncommitted changes to `packages/agent-claude/src/session/query.ts` and `stream.ts`; build and bisect on `origin/main`, not on that checkout.
 
