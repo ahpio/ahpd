@@ -9,7 +9,7 @@ import { gitWorktrees, worktreesOf } from '../src/repo/worktrees.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { gitSync } from '../../../tools/git.ts';
 import {
-  actions, builtServer, claude, createHost, defaultChatOf, emit, firstMessage, hello, hostTools, machine, peer, resetSdk, sessionQueries, settle, wrote,
+  actions, builtServer, claude, createHost, defaultChatOf, emit, firstMessage, hello, hostTools, machine, peer, resetSdk, sdk, sessionQueries, settle, wrote,
 } from './support/host.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { SessionStore } from '../src/types/sessions.js';
@@ -94,7 +94,11 @@ const opened = async (
   const chat = await defaultChatOf(client, uri);
   await client.handle({ method: 'subscribe', params: { channel: chat } });
   // One turn, ended, so the session's backend is running and it is at rest.
+  // Its result is said once the CLI has read its prompt: one said before that
+  // ends nothing, and the turn stays open.
+  const before = sdk.said.length;
   await firstMessage(client, chat);
+  await until(() => sdk.said.length > before, 'handed the first prompt to the CLI');
   /*
    * A worktree session's tree is cut at its first send, and the turn goes to
    * the backend that restart starts in it: the answer is said once the session
@@ -107,8 +111,32 @@ const opened = async (
     }, 'started the session in its tree');
   }
   await emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1 });
-  await settle(8);
+  /*
+   * Waited for until the chat holds no turn: a result read after a count of
+   * ticks, on a Windows runner, ended the case's own turn instead. A worktree
+   * session's first turn went to the backend its restart started, which this
+   * result does not end, and its cases send no turn of their own.
+   */
+  if (config.isolation === 'worktree') await settle(8);
+  else await held(client, chat, undefined, 'ended the first turn');
   return { client, p, uri, chat };
+};
+
+/**
+ * Waits, by the clock, until the chat's state holds `id` as its active turn,
+ * or holds none for `undefined`. A wait that runs out says what the chat held.
+ */
+const held = async (client: Client, chat: string, id: string | undefined, what: string): Promise<void> => {
+  let seen: unknown;
+  for (const end = Date.now() + WAIT_MS; Date.now() < end;) {
+    const state = (await client.handle({ method: 'subscribe', params: { channel: chat } }) as {
+      snapshot: { state: { activeTurn?: { id?: unknown }; pendingMessages?: unknown[] } };
+    }).snapshot.state;
+    seen = { activeTurn: state.activeTurn?.id, pending: state.pendingMessages?.length ?? 0, said: sdk.said.length };
+    if (state.activeTurn?.id === id) return;
+    await new Promise((r) => { setTimeout(r, 20); });
+  }
+  throw new Error(`the host never ${what}: ${JSON.stringify(seen)}`);
 };
 
 /** The host's `isolate_session`, called as the model calls it. */
@@ -119,7 +147,13 @@ const call = async (name: string, input: unknown): Promise<string> => {
   return (await tool.handler(input)).content[0]?.text ?? '';
 };
 
-/** A turn on the chat, running. */
+/*
+ * A turn on the chat, running.
+ *
+ * Waited for until the chat's state holds it as its active turn, which is
+ * what the tool checks: a count of ticks ran out on a Windows runner before
+ * the turn was the chat's, and the tool answered that it needs an active turn.
+ */
 const startTurn = async (client: Client, chat: string, id: string, text = 'isolate this chat'): Promise<void> => {
   client.handle({
     method: 'dispatchAction',
@@ -127,7 +161,7 @@ const startTurn = async (client: Client, chat: string, id: string, text = 'isola
       channel: chat, action: { type: 'chat/turnStarted', turnId: id, startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text } },
     },
   });
-  await settle();
+  await held(client, chat, id, `started turn ${id}`);
 };
 
 /** Ends the turn the way the backend does, so the move the tool kept runs. */
