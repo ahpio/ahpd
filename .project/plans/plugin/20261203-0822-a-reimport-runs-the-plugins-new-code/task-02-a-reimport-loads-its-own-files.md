@@ -1,6 +1,6 @@
 ---
 title: A reimport loads the plugin's own files
-status: todo
+status: done
 depends: [task-01-the-dev-hook-ignores-the-query.md]
 layer: "server, docs"
 refs:
@@ -44,3 +44,8 @@ A package under `node_modules` keeps the copy it has.
 - `npm run typecheck` passes.
 
 ## Resume
+
+- **Done 2026-12-03:** `reloadhook.ts` holds `reloadHook` and `registerReloadHook`. `namePlugin` registers the hook before its first import with a count above zero. The docs and `plugin-loading.md` say a reload runs the plugin's own files. `reload-hook.test.ts` has four cases of the rule and one end to end. The 26 `plugin-*` files pass, and `pnpm typecheck` passes.
+- **Departure:** the hook is registered by `namePlugin`, not in `main.ts`. Every process that reimports then has it, and a process that never reimports pays nothing.
+- **Departure:** vitest resolves a plugin's imports itself and never calls a Node hook, as a probe showed. The end-to-end case runs a `node` of its own with `scripts/dev.mjs`, and `plugin-live.test.ts` is unchanged.
+- **Verified:** the end-to-end case answers the old word with the hook off, and "Cannot find module .../plugin.js" with task 01 reverted.

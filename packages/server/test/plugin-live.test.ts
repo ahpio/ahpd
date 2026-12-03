@@ -460,6 +460,82 @@ it('imports a plugin again from a new URL when the code it points at changed', a
   await close();
 });
 
+it('keeps a plugin\'s old code running when its new code does not import', async () => {
+  const { host, apply, close } = await daemon();
+  const { said } = await session(host);
+  const file = toolPlugin('live-tool', 'live_tool');
+  configured(spec(file, 'one'));
+  expect((await apply()).restart).toBe(false);
+  await settle();
+
+  writeFileSync(file, 'export const name = ;\n');
+  const answer = await apply(['live-tool']);
+
+  expect(answer.restart).toBe(false);
+  expect(answer.problems.join('\n')).toMatch(/plugin live-tool could not be imported again, so its old code still runs/);
+  expect(answer.loaded.map((one) => one.name)).toEqual(['live-tool']);
+  expect(answer.alerts['live-tool']?.map((one) => one.ref)).toContain('reload');
+  await settle();
+  expect(told(said)).toContain('live_tool');
+  // The old plugin was never closed.
+  expect(marked()).toEqual(['applied one']);
+  await close();
+});
+
+it('applies a plugin\'s old code again when its new code throws in apply', async () => {
+  const { host, apply, close } = await daemon();
+  const { said } = await session(host);
+  const file = toolPlugin('live-tool', 'live_tool');
+  configured(spec(file, 'one'));
+  expect((await apply()).restart).toBe(false);
+  await settle();
+
+  writeFileSync(file, 'export const name = \'live-tool\';\nexport function apply() { throw new Error(\'the new code is broken\'); }\n');
+  const answer = await apply(['live-tool']);
+
+  expect(answer.restart).toBe(false);
+  expect(answer.problems.join('\n')).toMatch(/the new code is broken/);
+  expect(answer.loaded.map((one) => one.name)).toEqual(['live-tool']);
+  const alert = answer.alerts['live-tool']?.find((one) => one.ref === 'reload');
+  expect(alert?.text).toMatch(/new code did not load, so its old code runs again: .*the new code is broken/);
+  await settle();
+  expect(told(said)).toContain('live_tool');
+  // Closed for the new code, then applied again from the old module.
+  expect(marked()).toEqual(['applied one', 'closed one', 'applied one']);
+  await close();
+});
+
+it('takes a plugin that closed and did not load again out of the host', async () => {
+  const { host, apply, close } = await daemon();
+  const { said } = await session(host);
+  const file = pluginFile('live-tool');
+  writeFileSync(file, `
+export const name = 'live-tool';
+export function apply(host, options) {
+  if (options.tag === 'bad') throw new Error('these options are wrong');
+  host.registerTool({
+    definition: { name: 'live_tool', description: 'A tool', inputSchema: { type: 'object', properties: {} } },
+    run: () => 'ran',
+  });
+}
+`);
+  configured(spec(file, 'one'));
+  expect((await apply()).restart).toBe(false);
+  await settle();
+  expect(told(said)).toContain('live_tool');
+
+  configured(spec(file, 'bad'));
+  const answer = await apply();
+
+  expect(answer.restart).toBe(false);
+  expect(answer.changed).toBe(true);
+  expect(answer.loaded).toEqual([]);
+  await settle();
+  // Its closers ran, so the host does not serve what it registered.
+  expect(told(said)).not.toContain('live_tool');
+  await close();
+});
+
 it('asks for a restart when the reload names something the file does not hold', async () => {
   const { apply, close } = await daemon();
   const answer = await apply(['missing']);
