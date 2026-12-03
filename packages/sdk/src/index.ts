@@ -82,7 +82,7 @@ export { toMcpContent } from './tools/mcpcontent.js';
 export { machineAsked, refuseComputer, computersFor, computerId, computerSource, machineRefusal, openComputer } from './machines/computers.js';
 export {
   getSandboxProfileAssignment, normalizeSandboxFileSystemPath, readChatSandboxState, readSessionSandboxPolicy, readSessionSandboxState,
-  resolveSandboxEnabled, rootSandboxConfig, sandboxResolution, sessionSandboxConfig, sessionSandboxOverrides, withChatSandboxState,
+  readSandboxCertificate, resolveSandboxEnabled, rootSandboxConfig, sandboxResolution, sessionSandboxConfig, sessionSandboxOverrides, withChatSandboxState, withSandboxCertificate,
   withSessionSandboxPolicy, withSessionSandboxState,
 } from './sandbox.js';
 export type { SandboxOverrides } from './sandbox.js';

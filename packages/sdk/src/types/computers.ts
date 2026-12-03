@@ -14,7 +14,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgentRecord } from './agents.js';
 import type { MachineNeed } from './machine.js';
-import type { SandboxConfigValue } from './sandbox.js';
+import type { SandboxCertificatePort, SandboxConfigValue } from './sandbox.js';
 import type { Owner } from './usage.js';
 
 /** A command to spawn, and where. */
@@ -595,4 +595,10 @@ export interface ComputerPort {
    * starts. A person's terminal and a `!` command are left as they are.
    */
   sandboxed?(id: string | undefined, options: SandboxedSpawn): Promise<Spawn>;
+  /**
+   * The CA this host signs with for a chat whose sandbox terminates TLS, and
+   * the trust of it in this host's OS store. Absent when the plugin keeps none,
+   * and then no chat has a certificate status.
+   */
+  sandboxCertificate?: SandboxCertificatePort;
 }

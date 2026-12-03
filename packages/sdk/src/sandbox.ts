@@ -1,7 +1,7 @@
 import type { Bag } from './types/common.js';
 import { SANDBOX_PROFILE_KEY, SANDBOX_ROOT_KEY } from './types/sandbox.js';
 import type {
-  SandboxConfigValue, SandboxEnabledValue, SandboxProfile, SandboxUserConfiguredPaths, SessionSandboxPolicy, SessionSandboxState,
+  SandboxCertificateStatus, SandboxConfigValue, SandboxEnabledValue, SandboxProfile, SandboxUserConfiguredPaths, SessionSandboxPolicy, SessionSandboxState,
 } from './types/sandbox.js';
 
 /*
@@ -316,4 +316,41 @@ export const withChatSandboxState = (meta: Bag | undefined, chat: string, state:
   else delete chats[chat];
   slot['chats'] = chats;
   return { ...meta, [STATE_KEY]: slot };
+};
+
+const CERTIFICATE_KEY = 'vscode.sandboxCertificate';
+
+/**
+ * One chat's certificate status from the session's slot, which is a status
+ * with a `scopeId`, one of the five states, both flags and a `detail` that is
+ * a string when it is there; anything else reads as none.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/meta/vscode/agentSandboxCertificate.ts#L41-L61
+ */
+export const readSandboxCertificate = (source: { _meta?: Bag } | undefined, chat: string): SandboxCertificateStatus | undefined => {
+  const slot = source?._meta?.[CERTIFICATE_KEY];
+  const chats = isBag(slot) && slot['version'] === 1 ? slot['chats'] : undefined;
+  const entry = isBag(chats) ? chats[chat] : undefined;
+  if (!isBag(entry)) return undefined;
+  const { scopeId, state, canInstall, requiresRotation, detail } = entry;
+  if (typeof scopeId !== 'string' || scopeId === '' || typeof canInstall !== 'boolean' || typeof requiresRotation !== 'boolean'
+    || (state !== 'notRequired' && state !== 'unsupported' && state !== 'notInstalled' && state !== 'installed' && state !== 'error')
+    || (detail !== undefined && typeof detail !== 'string')) return undefined;
+  return { scopeId, state, canInstall, requiresRotation, ...(detail === undefined ? {} : { detail }) };
+};
+
+/**
+ * One chat's certificate status set, or removed with `undefined`, as
+ * `{version: 1, chats}`; the key is dropped when no chat has one.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/meta/vscode/agentSandboxCertificate.ts#L63-L77
+ */
+export const withSandboxCertificate = (meta: Bag | undefined, chat: string, status: SandboxCertificateStatus | undefined): Bag => {
+  const slot = meta?.[CERTIFICATE_KEY];
+  const held = isBag(slot) && slot['version'] === 1 && isBag(slot['chats']) ? slot['chats'] : {};
+  const chats: Bag = { ...held };
+  if (status) chats[chat] = status;
+  else delete chats[chat];
+  const result: Bag = { ...meta };
+  if (Object.keys(chats).length > 0) result[CERTIFICATE_KEY] = { version: 1, chats };
+  else delete result[CERTIFICATE_KEY];
+  return result;
 };

@@ -28,6 +28,7 @@ import {
 } from './timing.js';
 import type { LogFile } from '../sessions/debuglogs.js';
 import type { Bag } from '../types/common.js';
+import type { SandboxCertificateStatus } from '../types/sandbox.js';
 import { DEV_CONTAINER_ENVIRONMENT_IMAGES, isDevContainerEnvironmentId, type ContainerConnect, type ContainerConnectResult, type ContainerConnectStage, type ContainerEnvironmentConnect, type ContainerSink, type ContainerUserState } from '../types/containers.js';
 import type { Owner } from '../types/usage.js';
 import type { ConnectionContext, DetachedWorktree, HostContext } from './context.js';
@@ -173,6 +174,10 @@ export interface VscodeMethods {
   'vscode/deleteAgentHostDetachedWorktree': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/reconcileAgentHostDetachedWorktrees': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/removeSessionArtifact': (params: Record<string, unknown>) => Promise<unknown>;
+  'vscode/installSandboxCertificate': (params: Record<string, unknown>) => Promise<unknown>;
+  'vscode/rotateSandboxCertificate': (params: Record<string, unknown>) => Promise<unknown>;
+  'vscode/removeSandboxCertificate': (params: Record<string, unknown>) => Promise<unknown>;
+  'vscode/refreshSandboxCertificate': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/stopBackgroundWork': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/answerShellAuthentication': (params: Record<string, unknown>) => Promise<unknown>;
   'x-ahpd/backgroundToolCall': (params: Record<string, unknown>) => Promise<unknown>;
@@ -335,6 +340,55 @@ export function createVscodeMethods(ctx: HostContext, conn: ConnectionContext): 
       return { state: 'unknown' };
     }
     return removals.sessionStatus(session, () => ctx.sessions.has(session));
+  };
+
+  /*
+   * The four sandbox certificate methods, as VS Code's host serves them: a
+   * direct connection only, `{chat, scopeId}` checked as its handler checks
+   * them, the chat's runtime found, the change made, and every running chat's
+   * status read again whether the change worked or not.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/protocolServerHandler.ts#L4438-L4467
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/copilot/copilotAgent.ts#L6014-L6024
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/copilot/copilotSandboxCertificate.ts#L66-L113
+   */
+  const sandboxCertificate = (operation: 'install' | 'rotate' | 'remove' | 'refresh') => async (params: Record<string, unknown>): Promise<unknown> => {
+    const port = options.computers?.sandboxCertificate;
+    if (port === undefined || connection.relayed === true || connection.node !== undefined)
+      throw new RpcError(METHOD_NOT_FOUND, `Method not found: vscode/${operation}SandboxCertificate`);
+    const { chat, scopeId } = params;
+    if (typeof chat !== 'string' || typeof scopeId !== 'string') throw new RpcError(INVALID_PARAMS, 'chat and scopeId must be strings');
+    if (!URL.canParse(chat)) throw new RpcError(INVALID_PARAMS, 'chat must be a valid URI');
+    if (scopeId.trim() === '') throw new RpcError(INVALID_PARAMS, 'chat and scopeId must be non-empty');
+    const live = byChat.get(chat);
+    if (live === undefined) throw new RpcError(INTERNAL_ERROR, 'The chat is no longer running. Reopen it before changing sandbox certificate trust.');
+    const statusOf = async (): Promise<SandboxCertificateStatus> => {
+      const status = await ctx.sandbox.certificateStatus(live.uri, chat);
+      if (status === undefined) throw new RpcError(INTERNAL_ERROR, 'The chat is no longer running. Reopen it before changing sandbox certificate trust.');
+      return status;
+    };
+    try {
+      if ((await statusOf()).scopeId !== scopeId) throw new RpcError(INTERNAL_ERROR, 'The sandbox runtime changed. Review the certificate target and try again.');
+      if (operation === 'refresh') {
+        const status = await statusOf();
+        if (status.state === 'error') throw new RpcError(INTERNAL_ERROR, status.detail ?? 'Could not refresh the sandbox certificate status.');
+      }
+      else if (operation === 'remove') await port.remove();
+      else {
+        const status = await statusOf();
+        if (operation === 'install' && status.state === 'installed') return {};
+        if ((status.state !== 'notInstalled' && status.state !== 'installed') || !status.canInstall)
+          throw new RpcError(INTERNAL_ERROR, status.detail ?? `The sandbox certificate cannot be ${operation === 'install' ? 'installed' : 'rotated'} for this configuration.`);
+        await (operation === 'install' ? port.install() : port.rotate());
+      }
+      return {};
+    }
+    catch (error) {
+      if (error instanceof RpcError) throw error;
+      throw new RpcError(INTERNAL_ERROR, reason(error));
+    }
+    finally {
+      await ctx.sandbox.certificates();
+    }
   };
 
   const listManagedWorktrees = async (params: Record<string, unknown>): Promise<unknown> => {
@@ -1224,6 +1278,10 @@ export function createVscodeMethods(ctx: HostContext, conn: ConnectionContext): 
      * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/protocolServerHandler.ts#L3600-L3612
      * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L2292-L2305
      */
+    'vscode/installSandboxCertificate': sandboxCertificate('install'),
+    'vscode/rotateSandboxCertificate': sandboxCertificate('rotate'),
+    'vscode/removeSandboxCertificate': sandboxCertificate('remove'),
+    'vscode/refreshSandboxCertificate': sandboxCertificate('refresh'),
     'vscode/removeSessionArtifact': async (params) => {
       const session = stringParam(params, 'session', 'a URI string');
       const artifactId = stringParam(params, 'artifactId');

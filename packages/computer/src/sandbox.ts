@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { SANDBOX_PROFILE_KEY, SANDBOX_ROOT_KEY } from '@ahpd/sdk';
+import { sandboxCaPaths, terminates } from './sandboxca.js';
 import type { ProviderConfiguration, SandboxConfigValue, Spawn, SpawnOptions } from '@ahpd/sdk';
 
 /*
@@ -178,6 +179,8 @@ export interface SandboxPlace {
   tempDir: string;
   /** The OS the runtime runs on. */
   platform: NodeJS.Platform;
+  /** The host's CA, which a chat that terminates TLS signs with and no sandbox reads the key of. Absent in a machine. */
+  ca?: { certPath: string; keyPath: string };
 }
 
 /** This host's runtime: the package this plugin depends on, run with this daemon's Node. */
@@ -190,6 +193,7 @@ export const hostSandboxPlace = (scope: string, configDir: string): SandboxPlace
     home: homedir(),
     tempDir: sandboxTempDir(configDir, scope),
     platform: process.platform,
+    ca: sandboxCaPaths(configDir),
   };
 };
 
@@ -211,7 +215,9 @@ const quoted = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
  * sandbox's own folder, reads allowed there and in the runtime's own files,
  * the user's home and the settings file denied, the platform's filesystem
  * lists, the network's domains unless the network is allowed whole, and the
- * advanced runtime settings over all of it.
+ * advanced runtime settings over all of it. A chat that terminates TLS gets
+ * the host's CA in `network.tlsTerminate` over the paths of its own, and the
+ * CA's key is in every sandbox's `denyRead`.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/sandbox/common/terminalSandboxEngine.ts#L623-L679
  */
 export const sandboxSettingsOf = (sandbox: SandboxConfigValue, place: SandboxPlace, cwd: string | undefined, configPath: string): Record<string, unknown> => {
@@ -224,7 +230,7 @@ export const sandboxSettingsOf = (sandbox: SandboxConfigValue, place: SandboxPla
   const runtimeReads = place.appRoot === undefined ? [] : [place.appRoot, place.execPath, dirname(place.execPath)];
   const allowWrite = unique([cwd, place.tempDir, ...(fileSystem.allowWrite ?? []).map(expand)]).filter((one) => one !== configPath);
   const allowRead = unique([...(fileSystem.allowRead ?? []).map(expand), ...runtimeReads, ...allowWrite]);
-  const denyRead = unique([...(fileSystem.denyRead ?? []).map(expand), configPath, place.platform === 'win32' ? undefined : place.home]);
+  const denyRead = unique([...(fileSystem.denyRead ?? []).map(expand), configPath, place.ca?.keyPath, place.platform === 'win32' ? undefined : place.home]);
   const denyWrite = unique((fileSystem.denyWrite ?? []).map(expand));
   const settings: Record<string, unknown> = {
     network: sandbox.allowNetwork === true
@@ -240,6 +246,11 @@ export const sandboxSettingsOf = (sandbox: SandboxConfigValue, place: SandboxPla
     }
   };
   merge(settings, sandbox['advanced.runtime'] ?? {});
+  // A chat that terminates signs with the host's CA, over any paths the advanced settings name.
+  if (place.ca !== undefined && terminates(sandbox) && isObject(settings['network'])) {
+    const held = settings['network']['tlsTerminate'];
+    settings['network']['tlsTerminate'] = { ...(isObject(held) ? held : {}), caCertPath: place.ca.certPath, caKeyPath: place.ca.keyPath };
+  }
   if (place.platform === 'darwin') settings['allowPty'] ??= true;
   return settings;
 };

@@ -2,11 +2,11 @@ import { computerId } from '../machines/computers.js';
 import { idOf } from '../sessions/catalog.js';
 import {
   readChatSandboxState, readSessionSandboxPolicy, readSessionSandboxState, resolveSandboxEnabled, rootSandboxConfig, sessionSandboxConfig,
-  withChatSandboxState, withSessionSandboxPolicy, withSessionSandboxState,
+  readSandboxCertificate, withChatSandboxState, withSandboxCertificate, withSessionSandboxPolicy, withSessionSandboxState,
 } from '../sandbox.js';
 import { SANDBOX_ENABLED_KEY } from '../types/sandbox.js';
 import type { Bag } from '../types/common.js';
-import type { SandboxConfigValue, SessionSandboxState } from '../types/sandbox.js';
+import type { SandboxCertificateStatus, SandboxConfigValue, SessionSandboxState } from '../types/sandbox.js';
 import type { HostContext } from './context.js';
 import type { Origin } from './state.js';
 
@@ -58,6 +58,19 @@ export interface Sandbox {
    * computer's words and a start reports the failure.
    */
   check(session: string, chat: string, origin?: Origin, requested?: unknown): Promise<void>;
+  /**
+   * A chat's certificate status read from the computers port, which is not
+   * kept: absent where the port keeps no CA, or the chat has no session here.
+   */
+  certificateStatus(session: string, chat: string): Promise<SandboxCertificateStatus | undefined>;
+  /**
+   * A chat's certificate status read again and said in its session's `_meta`
+   * as `vscode.sandboxCertificate`, VS Code's `refreshSandboxCertificate` of
+   * one chat. Nothing is said when it did not change.
+   */
+  certificate(session: string, chat: string): Promise<void>;
+  /** Every running chat's certificate status read again, as VS Code does after each change of trust. */
+  certificates(): Promise<void>;
   /** The sandbox's part of a change of a session's config, said once it is checked. */
   configChanged(session: string, config: Bag, origin?: Origin): void;
   /** The sandbox's part of a change of one chat's own config, its `chat/configChanged`, said once it is checked. */
@@ -368,6 +381,37 @@ export function createSandbox(ctx: HostContext): Sandbox {
     if (refused === undefined) applied(session, chat, enabled);
     else if (origin !== undefined) reject(session, chat, requested, origin, refused);
     else conflict(session, chat, refused);
+    await certificate(session, chat);
+  };
+
+  /** The status the computers port reads for a chat, which it asks of the OS store and does not change. */
+  const certificateStatus = async (session: string, chat: string): Promise<SandboxCertificateStatus | undefined> => {
+    const port = ctx.options.computers?.sandboxCertificate;
+    if (port === undefined || !sessions.has(session)) return undefined;
+    const machine = computerId(sessions.get(session)?.config['computer']) !== undefined;
+    return await port.status(config(session, chat), machine);
+  };
+
+  /*
+   * One chat's status said in its session's `_meta`, a failure to read it
+   * logged and the status the session held kept.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/meta/vscode/agentSandboxCertificate.ts#L63-L77
+   */
+  const certificate = async (session: string, chat: string): Promise<void> => {
+    let status: SandboxCertificateStatus | undefined;
+    try {
+      status = await certificateStatus(session, chat);
+    }
+    catch (error) {
+      log.error(`${chat}: the sandbox certificate status was not read: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (status === undefined || !sessions.has(session)) return;
+    const before = metas.get(session);
+    const held = readSandboxCertificate({ _meta: before ?? {} }, chat);
+    if (held !== undefined && JSON.stringify(held) === JSON.stringify(status)) return;
+    metas.set(session, withSandboxCertificate(before, chat, status));
+    said(session);
   };
 
   return {
@@ -378,6 +422,11 @@ export function createSandbox(ctx: HostContext): Sandbox {
     conflict,
     reject,
     check,
+    certificateStatus,
+    certificate,
+    certificates: async () => {
+      await Promise.all([...sessions].flatMap(([session, held]) => [...held.chats.keys()].map(async (chat) => await certificate(session, chat))));
+    },
     configChanged: (session, config, origin) => { changed(session, config, origin, false); },
     chatConfigChanged: (session, chat, config, origin) => { chatChanged(session, chat, config, origin, false); },
 

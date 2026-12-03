@@ -1,6 +1,6 @@
 ---
 title: A chat's certificate status is in the session
-status: todo
+status: done
 depends: [task-01-a-chat-terminates-tls.md]
 layer: "sdk, computer"
 refs:

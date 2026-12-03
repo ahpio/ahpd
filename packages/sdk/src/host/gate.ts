@@ -95,6 +95,11 @@ export const NEEDS: Record<string, Grant> = {
   'vscode/deleteAgentHostDetachedWorktree': 'session:worktree',
   'vscode/reconcileAgentHostDetachedWorktrees': 'session:worktree',
   'vscode/removeSessionArtifact': 'session:artifacts',
+  // A chat's sandbox settings are its session's configuration, and trusting their CA changes what the host's store trusts.
+  'vscode/installSandboxCertificate': 'session:configure',
+  'vscode/rotateSandboxCertificate': 'session:configure',
+  'vscode/removeSandboxCertificate': 'session:configure',
+  'vscode/refreshSandboxCertificate': 'session:configure',
   // Removing a multi-root workspace undoes the folder action that recorded it.
   'vscode/detachSessionsFromWorkspace': 'session:folders',
   /*

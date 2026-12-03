@@ -83,9 +83,9 @@ vscode/refreshSandboxCertificate -> the status read again -> session _meta['vsco
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A chat that terminates signs with the host CA](task-01-a-chat-terminates-tls.md) | todo | - |
-| [02 - A chat's certificate status is in the session](task-02-a-chats-status-is-said.md) | todo | 01 |
-| [03 - The host trusts the CA, rotates it and removes it](task-03-the-host-trusts-the-ca.md) | todo | 02 |
+| [01 - A chat that terminates signs with the host CA](task-01-a-chat-terminates-tls.md) | done | - |
+| [02 - A chat's certificate status is in the session](task-02-a-chats-status-is-said.md) | done | 01 |
+| [03 - The host trusts the CA, rotates it and removes it](task-03-the-host-trusts-the-ca.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -94,15 +94,16 @@ vscode/refreshSandboxCertificate -> the status read again -> session _meta['vsco
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** none until a feature turns termination on: no ahpd setting does today, so every chat would say `notRequired`. [briefs/a-machine-never-holds-the-git-token.md](../../../briefs/a-machine-never-holds-the-git-token.md) is the likely one. Then [task-01-a-chat-terminates-tls.md](task-01-a-chat-terminates-tls.md). Parked on Softov's word, 2026-11-22.
-- **Open questions:** none.
-- **Watch out for:** srt's termination needs Node; it throws on Bun older than 1.4.
+- **Done so far:** tasks 01 to 03 were built on 2026-12-03 on this branch by mistake, while the plan was parked; the reviewer started its builder without reading that it was parked. Softov chose to keep the work here, parked, with no PR ("Keep it on a branch, parked"). The task files say what each built.
+- **Next action:** none until a feature turns termination on (no ahpd setting does today, so every chat says `notRequired`); then rebase this branch on main and open its PR. [briefs/a-machine-never-holds-the-git-token.md](../../../briefs/a-machine-never-holds-the-git-token.md) is the likely feature. Parked on Softov's word, 2026-11-22.
+- **Open questions:**
+  1. Install, rotate and remove change what the host's OS trust store trusts, and the build gates them on `session:configure`, which a member holds. Proposed: `config:change` for those three, `session:configure` for refresh.
+- **Watch out for:** the macOS and Windows store commands ran only against fakes. The two `copilotSandboxCertificate.ts` line refs in `sandboxca.ts` were not checked against VS Code.
 
 ## Final verification checklist
 
-- [ ] A test: a chat whose settings ask for termination gets the scope's CA in `tlsTerminate`, and the key is in its `denyRead`.
-- [ ] A test: the status in `_meta` for each state, for two chats of one scope.
-- [ ] A test: install, rotate and remove run the platform's trust commands, with a fake for each, and refresh after a failure.
-- [ ] A test: the capabilities reach a direct connection and not a relayed one.
-- [ ] The gates pass: typecheck, boundary, and the sdk and computer suites, one at a time.
+- [x] A test: a chat whose settings ask for termination gets the scope's CA in `tlsTerminate`, and the key is in its `denyRead`.
+- [x] A test: the status in `_meta` for each state, for two chats of one scope.
+- [x] A test: install, rotate and remove run the platform's trust commands, with a fake for each, and refresh after a failure.
+- [x] A test: the capabilities reach a direct connection and not a relayed one.
+- [x] The gates pass: typecheck, boundary, and the sdk and computer suites, one at a time.

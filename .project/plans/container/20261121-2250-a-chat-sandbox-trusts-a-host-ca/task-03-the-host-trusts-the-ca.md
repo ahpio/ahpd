@@ -1,6 +1,6 @@
 ---
 title: The host trusts the CA, rotates it and removes it
-status: todo
+status: done
 depends: [task-02-a-chats-status-is-said.md]
 layer: "sdk, computer"
 refs:
