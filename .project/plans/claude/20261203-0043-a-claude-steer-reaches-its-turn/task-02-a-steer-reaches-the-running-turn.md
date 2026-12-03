@@ -1,6 +1,6 @@
 ---
 title: A steer reaches the running turn
-status: todo
+status: done
 depends: [task-01-the-steer-is-captured-on-2-1-325.md]
 layer: "agent-claude, sdk host"
 refs:
@@ -15,8 +15,8 @@ A steer sent while a Claude turn runs tool calls goes to the CLI at once and is 
 ## Files
 
 - `UPDATE: packages/agent-claude/test/agent-claude-late-steer.test.ts` - a case that steers a running turn through the host's handoff, from the task 01 capture.
-- `UPDATE: packages/sdk/src/host/queuedrain.ts` - only if the bisect names a change here.
-- `UPDATE: packages/agent-claude/src/session/turns.ts` - only if the bisect names a change here.
+- `UPDATE: packages/agent-claude/src/session/query.ts` - a result that names no prompt, from a CLI that names the others, ends no turn.
+- `CREATE: packages/agent-claude/test/fixtures/claude-steer-background-2-1-325.jsonl` - a turn with background commands, and the CLI's own command for a notification.
 
 ## Steps
 
@@ -35,3 +35,4 @@ A steer sent while a Claude turn runs tool calls goes to the CLI at once and is 
 
 ## Resume
 
+On 2026-12-03 the host cases built from the tool call, first delta and message start captures, and a second turn of a session, all hand the steer to the CLI at once on `origin/main`: neither the decline in `sendSteeringMessage` nor `handSteering` holds it, and `priority: 'now'` and the SDK 0.3.325 were already in `v0.15.0`. So no bisect was run. The failing case came from the background capture: a `result` that names no prompt, which the CLI sends for a background task's notification, hit "answers every yielded entry" in `query.ts` and ended the host's turn while the CLI went on, and `prompt.turn` then no longer named an active turn, so every steer was declined until the real end. A result that names no prompt, whose command's own `status` frame or first message named none, from a CLI that has named prompts before, is now a command of the CLI's own and ends nothing. A looser rule (any names-none result from a CLI that has named prompts) broke `host-catalogue.test.ts`, whose failed turn's result names nothing, so the rule needs the command's own frames to name none too. The case fails with that put back.

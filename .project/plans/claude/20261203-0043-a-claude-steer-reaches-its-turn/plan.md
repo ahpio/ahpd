@@ -58,7 +58,7 @@ client chat/pendingMessageSet steering -> queuedrain handSteering -> session.sen
 | Plan both steering problems now | Softov, 2026-12-02: "yes. be planned now" | 01, 02, 03 |
 | The reviewer runs the captures with the bundled CLI on `haiku` | Softov, 2026-12-02: "You ran those captures" | 01 |
 | Steering worked in 0.15, so the waiting is a regression to find and undo | Softov, 2026-12-02: "steer was working on the past 0.15 ... now steer keep the message like a queued, it wait for the turn for finish" | 02 |
-| A result during a steering preempt keeps the turn open, and its error is still raised, as VS Code does | Softov, 2026-12-02: "Same as VS Code" | 03 |
+| An `error_during_execution` result with `terminal_reason: aborted_streaming` that names the running turn's prompt, while a steer of that turn is with the CLI, ends nothing and shows nothing, as the `success` preempt does; any other error still fails the turn | Softov, 2026-12-02: "Show nothing", after he withdrew "Same as VS Code" on learning `chat/error` ends the turn in AHP | 03 |
 | The regression is found with a failing case first, then by bisecting `v0.15.0..origin/main` | (defaulted: reading the two files did not find it) | 02 |
 
 ## Proposed architecture
@@ -72,8 +72,8 @@ client chat/pendingMessageSet steering -> queuedrain handSteering -> session.sen
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - The steer is captured on CLI 2.1.325](task-01-the-steer-is-captured-on-2-1-325.md) | done | - |
-| [02 - A steer reaches the running turn](task-02-a-steer-reaches-the-running-turn.md) | todo | 01 |
-| [03 - A preempt keeps the turn open](task-03-a-preempt-keeps-the-turn-open.md) | todo | 01 |
+| [02 - A steer reaches the running turn](task-02-a-steer-reaches-the-running-turn.md) | done | 01 |
+| [03 - A preempt keeps the turn open](task-03-a-preempt-keeps-the-turn-open.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -82,10 +82,10 @@ client chat/pendingMessageSet steering -> queuedrain handSteering -> session.sen
 
 ## Resume state
 
-- **Done so far:** task 01, on 2026-12-03. On CLI 2.1.325 a steer preempts the turn at once. A steer that waits for the turn's end is held before the CLI.
-- **Next action:** [task-02-a-steer-reaches-the-running-turn.md](task-02-a-steer-reaches-the-running-turn.md).
+- **Done so far:** tasks 01, 02 and 03, on 2026-12-03. The steer reached the CLI at once on every capture, so the host's handoff and the decline were not the cause. Two causes were found and fixed in `query.ts`: a result that names no prompt, from a CLI that names the others (a background task's notification), ended the host's turn and left every later steer declined; and the `error_during_execution` abort of a steer sent before the model wrote anything failed the turn. No bisect was run, since no case failed on the steer path itself.
+- **Next action:** the final verification checklist, and the reviewer's run of the bundled CLI.
 - **Open questions:** none.
-- **Watch out for:** Softov's development daemon runs uncommitted changes to `packages/agent-claude/src/session/query.ts` and `stream.ts`; build and bisect on `origin/main`, not on that checkout.
+- **Watch out for:** Softov's development daemon runs uncommitted changes to `packages/agent-claude/src/session/query.ts` and `stream.ts`; the change here to `query.ts` has to be merged with them.
 
 ## Final verification checklist
 

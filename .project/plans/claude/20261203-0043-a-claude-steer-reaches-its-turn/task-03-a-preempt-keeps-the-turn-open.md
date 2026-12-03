@@ -1,6 +1,6 @@
 ---
 title: A preempt keeps the turn open
-status: todo
+status: done
 depends: [task-01-the-steer-is-captured-on-2-1-325.md]
 layer: "agent-claude"
 refs:
@@ -10,7 +10,7 @@ refs:
 
 ## Objective
 
-A `result` that names the running turn's prompt keeps the turn open while a steer of that turn waits. Its error is still raised, as VS Code does.
+A `result` that names the running turn's prompt keeps the turn open while a steer of that turn waits. Nothing is shown for it.
 
 ## Files
 
@@ -22,15 +22,16 @@ A `result` that names the running turn's prompt keeps the turn open while a stee
 
 1. Read the task 01 capture at the first text delta.
 2. Keep the turn open when a result names its prompt while a yielded steer of that turn waits.
-3. Raise the result's error as a chat error part, as VS Code's mapper does.
+3. Show nothing for it, as Softov answered: `chat/error` ends the turn in AHP, so the error cannot be raised inside an open turn.
 4. End the turn at the result that names the steer.
 5. Correct the steering section of the spec.
 
 ## Validation
 
 - The case from the capture: the turn stays open past the abort, and ends at the steer's result.
-- The case raises the abort's error in the turn, as VS Code shows it.
+- The case shows no error for the abort, and any other error result still fails the turn.
 - The late-steer cases on 2.1.301 still pass.
 
 ## Resume
 
+On 2026-12-03, from `claude-steer-message-start-2-1-325.jsonl`: an `error_during_execution` result with `terminal_reason: aborted_streaming` that names the running turn's prompt, while a steer of that turn is yielded or waiting, sets no failure and ends nothing, as the `success` preempt does. The turn ends at the steer's result. Any other error still fails the turn, which a case checks. Both cases fail with the change put back. The spec's steering section says so.
