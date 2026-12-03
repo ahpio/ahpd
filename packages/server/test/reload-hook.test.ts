@@ -72,7 +72,10 @@ writeFileSync(${JSON.stringify(join(home, 'two-file', 'plugin.ts'))}, "export co
 const again = word(await namePlugin(resolved, sdkVersion(), 1));
 console.log(JSON.stringify({ first, again }));
 `);
-  const ran = spawnSync(process.execPath, ['--conditions', 'development', '--import', join(REPO, 'scripts/dev.mjs'), script], { cwd: REPO, encoding: 'utf8' });
-  expect(ran.stderr).toBe('');
-  expect(JSON.parse(ran.stdout.trim().split('\n').at(-1) ?? '{}')).toEqual({ first: 'first', again: 'second' });
+  // `--import` takes a URL: a Windows path is read as one with the scheme `c:`.
+  const ran = spawnSync(process.execPath, ['--conditions', 'development', '--import', pathToFileURL(join(REPO, 'scripts/dev.mjs')).href, script], { cwd: REPO, encoding: 'utf8' });
+  // stderr may hold a Node warning, such as type stripping's on Node 22; it is shown when the answer is wrong.
+  const last = ran.stdout.trim().split('\n').at(-1) ?? '';
+  expect(last, ran.stderr).not.toBe('');
+  expect(JSON.parse(last), ran.stderr).toEqual({ first: 'first', again: 'second' });
 });
