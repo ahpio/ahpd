@@ -15,6 +15,7 @@ import { joinTags } from '../utils/tags.js';
 import { nestedAgent } from '../sessions/nested.js';
 import type { NestedAsked } from '../sessions/nested.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
+import { accessLine, actorOf } from './accesslines.js';
 import { meter } from '../usage/meter.js';
 import { rootServersFor } from './rootservers.js';
 import { linkIn } from '../automations/calllinks.js';
@@ -802,7 +803,15 @@ export function createSpawn(ctx: HostContext): Spawn {
       (approval.request.path !== undefined && asksFor(ownerAsks, approval.request.path))
       || pathsOfCall(hostedTool?.paths, calledWith).some((one) => asksFor(ownerAsks, one.path)));
     const managed = signal.managedApprovalRequired === true || managedSays === 'ask' || pathAsks || !eligible;
-    if (managedSays === 'deny' || isForbiddenSnapshotWrite(approval) || isDeniedByPermissions(approval, subCommands)) {
+    const forbidden = isForbiddenSnapshotWrite(approval);
+    if (managedSays === 'deny' || forbidden || isDeniedByPermissions(approval, subCommands)) {
+      // The host answers this call itself, and no person is asked: one refusal, as the session's owner, who the call acts for.
+      const owner = kept.owner(idOf(session));
+      const person = ctx.principalFor(owner);
+      accessLine(ctx.log, 'deny', person === undefined ? actorOf(owner ?? 'nobody') : actorOf(person.id, { principal: person }), {
+        action: 'tool', resource: approval.request.path, tool: toolName, kind: approval.request.kind, session, chat,
+        rule: managedSays === 'deny' ? 'managed' : forbidden ? 'snapshot' : 'permissions', reason: 'host_policy',
+      });
       queueMicrotask(() => { backend()?.confirm(toolCallId, false, undefined, 'host_policy'); });
       return undefined;
     }

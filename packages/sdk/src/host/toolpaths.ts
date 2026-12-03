@@ -2,6 +2,8 @@ import { isAbsolute } from 'node:path';
 import { localPath } from '../resources/fileuri.js';
 import { bounded, mustReach } from './reach.js';
 import type { Connection, HostOptions } from '../types/host.js';
+import type { Logger } from '../log.js';
+import { accessLine, actorOfConnection } from './accesslines.js';
 
 /**
  * The inputs of a host tool call that name a place on this machine.
@@ -56,11 +58,15 @@ export const holdCallToFolders = async (
   tool: string,
   names: readonly string[] | undefined,
   input: Record<string, unknown>,
+  log?: Logger,
 ): Promise<void> => {
   if (names === undefined || !bounded(options, who)) return;
-  const reach = mustReach(options, who);
+  const reach = mustReach(options, who, log, { tool });
   for (const { name, path } of pathsOfCall(names, input)) {
-    if (!isAbsolute(path)) throw new Error(`Invalid ${tool} input: ${name} must be an absolute path or a file URI.`);
+    if (!isAbsolute(path)) {
+      accessLine(log, 'deny', actorOfConnection(who), { action: 'folder', tool, input: name, rule: 'folders', reason: 'relative-path' });
+      throw new Error(`Invalid ${tool} input: ${name} must be an absolute path or a file URI.`);
+    }
     await reach(path);
   }
 };

@@ -85,6 +85,7 @@ import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
 import { servedRegistry, type ServedFacts } from './served.js';
 import { updateMethod } from './update.js';
+import { writeRefusalsTo } from './scopes.js';
 import { connectorModels, proxyHandler, type ProxyOptions } from '../proxy/listener.js';
 import { modelCatalog } from '../proxy/catalog.js';
 import { hostAdapters } from '../proxy/adapters.js';
@@ -388,6 +389,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const stamp = (line: string, level: LogLevel = 'info'): void => {
     if (written(level, options.logLevel)) process.stderr.write(`${logLine(line, level, options.logTime, process.stderr)}\n`);
   };
+  writeRefusalsTo(loggerOf(stamp));
   for (const warning of options.warnings) stamp(warning, 'warn');
   /** The keep-awake helper's log, which says each kind of failure once. */
   const keepAwakeLog = oncePerProcess({ warn: (line) => { stamp(line, 'warn'); }, debug: (line) => { stamp(line, 'debug'); } });

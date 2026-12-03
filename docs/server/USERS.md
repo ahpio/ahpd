@@ -77,6 +77,26 @@ At a terminal `--user <id>` names whose tokens they are, and `--team <team>` nam
 
 `ahpd token list` shows the id, the label, the team for a team key, the grants, the scope, the meta, the creation date, the expiry and the limits of each token, and never a secret or a hash.
 
+## The access log
+
+Each access decision the host makes is one line in `daemon.log`, with the actor who asked: a refused grant, a path outside a person's folders, a session that is somebody else's, a host tool path outside the folders, and each write that is let through. A refusal is written at `warn`, a write at `info`, so a log level of `warn` keeps the refusals and drops the writes. A line holds ids, paths and the names of rules and grants, never a token, a secret or a file's contents, and a turn's start is one line too, with the actor it runs for.
+
+```
+2026-12-02 10:14:03.221 [warning] access deny actor=ana principal=ana principal-proof=proven:ahpd-auth member=absent member-proof=absent action=file:get method=resourceRead resource=/srv/other/a.txt rule=folders reason=outside-folders
+```
+
+`ahpd audit` reads those lines back from `daemon.log` and the file a start moved aside, oldest first. It reads the file and needs no running daemon.
+
+| Flag | Keeps |
+| --- | --- |
+| `--actor <id>` | Decisions about that actor. `unknown` is a line that names none |
+| `--decision allow\|deny` | Only one way the decision went |
+| `--resource <path or uri>` | An absolute path covers itself and what is under it; any other value matches as written |
+| `--since <span or date>` | Decisions at or after `10m`, `2h`, `1d` or an ISO date |
+| `--limit <n>` | The newest `n` that matched |
+
+`--json` prints one object per line. What `audit` did not show, and the files it read, is said on stderr.
+
 ## Roles
 
 | Role | Can |
