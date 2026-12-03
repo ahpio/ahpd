@@ -1872,6 +1872,19 @@ export interface PluginManifest {
    */
   callerGrants?: string[];
   /**
+   * The grants the plugin's own connection asks for, as `<subject>:<operation>`.
+   *
+   * What its code does on the host as `plugin:<id>`. A manifest never grants
+   * itself: only a person writes a grant into the plugin's entry, with
+   * `ahpd plugin install --grant` or a client's `x-ahpd/plugins/grant`. A
+   * client reads this list to say what a plugin asks for before a person
+   * allows it, and a plugin row's `ungranted` says which of them the entry
+   * does not hold yet.
+   *
+   * Not `callerGrants`, which is what a caller of the plugin needs.
+   */
+  grants?: string[];
+  /**
    * What a client draws beside the plugin's name.
    *
    * An `src` that is a path is relative to the plugin's package, and the host
