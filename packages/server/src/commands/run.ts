@@ -440,6 +440,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     ? undefined
     : fileUsers({
       path: options.users,
+      // The folders this host serves, joined with each record's own when a
+      // principal is asked what it reaches.
+      paths: options.paths,
       // The directory fills `authorization_servers` itself, because the file is
       // where a record's own issuer is written and the directory is what reads
       // it. A record that names none uses the host's name, passed below.
@@ -1356,6 +1359,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
 
   const base: HostOptions = {
     path: options.paths[0] as string,
+    // How much of the disk an admitted connection reaches, as the operator set.
+    fileAccess: options.fileAccess,
     /*
      * The machine's name, which is what a root connection's work is charged to.
      *
@@ -2404,6 +2409,19 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   await startingChecks();
 
   /*
+   * How many folders each person reaches, for the file-access line.
+   *
+   * Read through the directory, so the counts are the same union the host
+   * enforces. `full` names no one below, since the whole disk is not a count.
+   */
+  const folderCounts = users === undefined
+    ? []
+    : await Promise.all((await users.list()).map(async (one) => {
+      const principal = await users.principalOf?.(one.id);
+      return { id: one.id, count: principal?.folders?.length ?? 0 };
+    }));
+
+  /*
    * Where this host says what it is.
    *
    * A socket host says it on stdout, which is a log a person reads. A stdio host
@@ -2455,6 +2473,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     + (users === undefined
       ? ''
       : `sign-in ${advertisedResource()}${issuer === undefined ? '' : ` (issuer ${issuer.id})`}\n`)
+    // How much of the disk a person reaches, and, under `controlled`, how many
+    // folders each person's records and the paths resolve to.
+    + (users === undefined
+      ? ''
+      : `file access: ${options.fileAccess}${options.fileAccess === 'full' || folderCounts.length === 0 ? '' : ` (${folderCounts.map((one) => `${one.id} ${one.count} folder${one.count === 1 ? '' : 's'}`).join(', ')})`}\n`)
     + (options.advancedTools ? 'advanced tools: offered to every session\n' : '')
     // What the session tools are offered to, and nothing where that is every
     // session: on with no provider list is the default, and a line saying so

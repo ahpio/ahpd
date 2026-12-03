@@ -7,15 +7,27 @@ import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import type { Entry, Metadata, Read, ReadRange, ResourceChange, ResourceStore, WatchOptions, Watcher, Write } from '../types/resources.js';
 
 /**
- * The host's filesystem, as the reference host serves it: all of it.
+ * The host's filesystem, as this store serves it: all of it.
  *
- * The connection token is the boundary, not the served directories. A client
- * that may connect may list any directory, which is what the window's folder
+ * The store serves whatever path it is handed and knows nothing about who is
+ * asking. How much of the disk a connection reaches is the host's answer, and
+ * `fileAccess` is where it is set: under `controlled`, the default on a host
+ * with a users file, a person is bounded to their folders and every `file:`
+ * command and every path they name is checked before it gets here. Root, a
+ * plugin's own connection and a host with no users file reach the whole disk,
+ * and `full` turns the question off for every admitted connection. This store
+ * is the same either way, which is what keeps a provider's store from having
+ * to take a principal.
+ *
+ * The connection token is the boundary of the store itself. A client the host
+ * lets through may list any directory, which is what the window's folder
  * dialog does to let somebody pick where a session goes - it walks the disk
  * through `resourceList` and checks the pick with `resourceResolve`, and a
  * host that refused everything outside `--path` left that dialog able to
  * pick nothing. `--path` says where the catalogue looks and where a session
- * goes by default; it never said who may read what.
+ * goes by default; it never said who may read what. Under `controlled` the
+ * dialog is answered the same way, one folder of the person's at a time, and
+ * a parent lists only the entries on the way down to one.
  *
  * `node:fs/promises` and `node:path` are used here because all three
  * supported runtimes provide them.
@@ -212,15 +224,41 @@ function textual(bytes: Buffer): boolean {
  * hundred thousand times, so anything not recognisably textual comes back
  * base64 whatever was asked for - which the protocol allows for exactly this.
  */
-export async function read(uri: string, wanted?: string): Promise<Read> {
+/**
+ * The bytes of one file, read the way the caller asked for.
+ *
+ * `noFollow` opens the final entry as itself: the path has been resolved
+ * through links already, so a link put in its place between that resolution
+ * and this open is refused rather than read. The answer for a file whose
+ * entry is a link is the same one a write through one gets.
+ */
+async function readWith(uri: string, wanted: string | undefined, noFollow: boolean): Promise<Read> {
   const path = await allowed(uri);
-  const bytes = await readFile(path).catch(() => {
-    throw new RpcError(NOT_FOUND, `No file at ${uri}`);
-  });
+  const bytes = await readFile(path, { flag: noFollow ? constants.O_RDONLY | constants.O_NOFOLLOW : 'r' })
+    .catch((error: NodeJS.ErrnoException) => {
+      if (noFollow && error.code === 'ELOOP') throw new RpcError(REFUSED, `${uri} is a symbolic link`);
+      throw new RpcError(NOT_FOUND, `No file at ${uri}`);
+    });
   if (wanted === 'base64' || !textual(bytes)) {
     return { data: bytes.toString('base64'), encoding: 'base64' };
   }
   return { data: bytes.toString('utf8'), encoding: 'utf-8', contentType: 'text/plain' };
+}
+
+/** One file's bytes, resolving what the path names first. */
+export async function read(uri: string, wanted?: string): Promise<Read> {
+  return await readWith(uri, wanted, false);
+}
+
+/**
+ * One file's bytes, with the final entry opened without following a link.
+ *
+ * The host asks for this when it bounds a connection to a person's folders:
+ * the path's target has been checked already, and a link swapped into the last
+ * entry after that check must not lead somewhere else.
+ */
+export async function readNoFollow(uri: string, wanted?: string): Promise<Read> {
+  return await readWith(uri, wanted, true);
 }
 
 /**
@@ -247,9 +285,10 @@ function wholeUtf8(bytes: Buffer): Buffer {
  * not UTF-8 does.
  * https://github.com/microsoft/agent-host-protocol/blob/v1.1.0/types/common/commands.ts#L866-L920
  */
-export async function readRange(uri: string, wanted: string | undefined, range: ReadRange): Promise<Read> {
+export async function readRange(uri: string, wanted: string | undefined, range: ReadRange, noFollow = false): Promise<Read> {
   const path = await allowed(uri);
-  const handle = await open(path, 'r').catch(() => {
+  const handle = await open(path, noFollow ? constants.O_RDONLY | constants.O_NOFOLLOW : 'r').catch((error: NodeJS.ErrnoException) => {
+    if (noFollow && error.code === 'ELOOP') throw new RpcError(REFUSED, `${uri} is a symbolic link`);
     throw new RpcError(NOT_FOUND, `No file at ${uri}`);
   });
   try {
@@ -650,7 +689,7 @@ export async function watch(
  * ```
  */
 export const fileResources = (): ResourceStore => ({
-  list, read, readRange, resolve, complete,
+  list, read, readNoFollow, readRange, resolve, complete,
   write, delete: erase, mkdir, move, copy,
   watch,
 });
