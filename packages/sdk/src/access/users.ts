@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, watch as watchPath } from 'node:fs';
+import { readFileSync, realpathSync, watch as watchPath } from 'node:fs';
 import { basename, dirname, isAbsolute } from 'node:path';
 import { readJson, writeJsonAtomic } from '../utils/jsonfile.js';
 import { same } from '../listen.js';
@@ -452,6 +452,15 @@ export const signInRecord = (
 /** What `fileUsers` is given. */
 export interface FileUserOptions {
   /**
+   * The folders this host serves, which every person reaches in addition to
+   * the folders their records name.
+   *
+   * The daemon's `paths`, with the start folder when none is named. Resolved
+   * and reported by the principal's `folders` question, as a record's own
+   * folders are. Absent, a person reaches only what their records name.
+   */
+  paths?: readonly string[];
+  /**
    * The file.
    *
    * Absent and empty both read as nobody, which is a host with no people in it
@@ -617,6 +626,28 @@ export function fileUsers(options: FileUserOptions): Users {
       else once(`${options.path}: ${who} has ask rule ${one}, which is not folder:<absolute path> or file:<absolute path>`);
     }
     return held.length === 0 ? undefined : held;
+  };
+
+  /**
+   * The `folders` of one record, resolved by realpath.
+   *
+   * A folder that resolves is the target, so a link behind it is what the host
+   * compares against. A folder that does not is kept as written and said once,
+   * with the record that names it, rather than dropped from what the person
+   * reaches.
+   */
+  const resolvedFolders = (who: string, folders: readonly string[]): string[] => {
+    const held: string[] = [];
+    for (const folder of folders) {
+      try {
+        held.push(realpathSync(folder));
+      }
+      catch {
+        once(`${options.path}: ${who} names folder ${folder}, which does not resolve`);
+        held.push(folder);
+      }
+    }
+    return held;
   };
 
   /**
@@ -1285,6 +1316,41 @@ export function fileUsers(options: FileUserOptions): Users {
           }
         }
         return held;
+      },
+      /*
+       * The folders this person reaches: the daemon's paths and the folders of
+       * their roles, teams, projects and own record, resolved by realpath and
+       * without a repeat.
+       *
+       * Read on every question, as `askRules` reads the file, so a folder
+       * written on the file is in force at the next command. A team and a
+       * project are resolved through the memberships, as the ask rules read
+       * them.
+       */
+      get folders(): readonly string[] {
+        const { file } = read();
+        const one = (file.users ?? []).find((now) => now.id === record.id);
+        if (one === undefined) return [];
+        const { teams, projects } = spellingOf(file);
+        const { memberships } = settledOf(one, teams, projects);
+        const held: string[] = [];
+        for (const folder of resolvedFolders('the host', options.paths ?? [])) held.push(folder);
+        for (const role of one.roles) {
+          const defined = fileRole(file.roles, role);
+          if (defined?.folders !== undefined) held.push(...resolvedFolders(`role ${role}`, defined.folders));
+        }
+        if (one.folders !== undefined) held.push(...resolvedFolders(`user ${one.id}`, one.folders));
+        for (const written of memberships) {
+          const parsed = membership(written);
+          if (parsed === undefined) continue;
+          const team = (file.teams ?? []).find((each) => each.id === parsed.team);
+          if (team?.folders !== undefined) held.push(...resolvedFolders(`team ${team.id}`, team.folders));
+          if (parsed.project !== undefined && parsed.project !== '*') {
+            const project = (file.projects ?? []).find((each) => each.id === parsed.project);
+            if (project?.folders !== undefined) held.push(...resolvedFolders(`project ${project.id}`, project.folders));
+          }
+        }
+        return [...new Set(held)];
       },
       /*
        * The team and project the key signed in with is charged to.

@@ -1,7 +1,7 @@
 ---
 title: A person reaches only their folders
 domain: host
-status: planned
+status: active
 priority: high
 created: 2026-12-02
 revalidated: 2026-12-02
@@ -94,8 +94,8 @@ resource* / createSession / createTerminal / attachments / measureWorktreeDiskUs
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a-record-names-its-folders](task-01-a-record-names-its-folders.md) | todo | - |
-| [02 - file-access-is-a-setting](task-02-file-access-is-a-setting.md) | todo | 01 |
+| [01 - a-record-names-its-folders](task-01-a-record-names-its-folders.md) | done | - |
+| [02 - file-access-is-a-setting](task-02-file-access-is-a-setting.md) | done | 01 |
 | [03 - a-file-command-stays-in-its-folders](task-03-a-file-command-stays-in-its-folders.md) | todo | 02 |
 | [04 - a-named-path-stays-in-its-folders](task-04-a-named-path-stays-in-its-folders.md) | todo | 03 |
 | [05 - the-docs-name-file-access](task-05-the-docs-name-file-access.md) | todo | 04 |
@@ -108,8 +108,8 @@ resource* / createSession / createTerminal / attachments / measureWorktreeDiskUs
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-a-record-names-its-folders.md](task-01-a-record-names-its-folders.md).
+- **Done so far:** task 01, a record names its folders; task 02, file access is a setting.
+- **Next action:** [task-03-a-file-command-stays-in-its-folders.md](task-03-a-file-command-stays-in-its-folders.md), from step 4. Its folder-dialog recording was made on 2026-12-02, and its *Resume* holds what the dialog sent.
 - **Open questions:** none.
 - **Watch out for:** task 03 starts with a run of a VS Code window against the host, to record what its folder dialog lists.
 
