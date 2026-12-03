@@ -129,7 +129,7 @@ if (submitted && !submitted.agentMerge) {
 
 ## What the source does not decide
 
-- Softov's answer of 2026-11-30 in the brief says Agent Merge "becomes the pull request integration's repair and merge rules". VS Code does that only at request time, by the agent guidance and the Create PR form. It keeps two stores and migrates nothing. Whether ahpd should go further and turn saved folder entries into integration rules is not in VS Code; it is a question for Softov.
+- Softov's answer of 2026-11-30 in the brief says Agent Merge "becomes the pull request integration's repair and merge rules". VS Code does that only at request time, by the agent guidance and the Create PR form. It keeps two stores and migrates nothing. Whether ahpd should go further and turn saved folder entries into integration rules is not in VS Code. Softov answered on 2026-12-03: "for now it does not", recorded in [specs/git-and-changes.md](../specs/git-and-changes.md).
 - Agent Merge is per folder and branch, and an integration binding is per recorded artifact. No VS Code code maps one to the other, so a folder entry has no defined integration binding.
 - The source does not say what a person sees when a folder's Agent Merge entry and its pull request's Autopilot rules are both on. Only one system runs at a time, so it does not arise at run time.
 - Not checked: how the Agent Merge controller and the pull request integration share the repair prompts.
