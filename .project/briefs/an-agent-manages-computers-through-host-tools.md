@@ -39,15 +39,11 @@ VS Code's agent host starts a dev container from the client: the window asks, an
 
 - The computer plugin offers host tools that list a host's computers and read one's state and sessions.
 - Its host tools also make one from a manifest, start, stop and remove one, and run a command in one.
-- Each tool asks the grant the matching method asks: `computer:put` to make, start or stop, `computer:delete` to remove, and a read grant to list.
+- Each tool asks the grant the matching method asks: `computer:put` to make, start or stop, `computer:delete` to remove, and `computer:get` to list and read, on Softov's answer of 2026-12-03.
 - A person reaches the computers they own, their team's and the host's, as `usable` in `tools.ts` already decides for the three tools.
 - The tools are sessionless, so `/mcp` serves them to a caller with no session.
 - The computer plugin's own option turns its tools on, such as `plugins: [{ "name": "@ahpd/computer", "options": { "tools": true } }]`, off by default, on Softov's answer of 2026-12-03 ("Computer plugin option"). The option names what it turns on, and no other plugin's tool rides on it.
 - That option replaces the daemon key `advancedTools`, the flag `--advanced-tools` and the mark `HostTool.advancedPermission`, which only the computer plugin's three tools carry today.
-
-## Open points
-
-1. Whether listing and reading a computer need the plugin's `tools` option too, or only making and removing one.
-2. Which read grant lists computers: `computer:get`, or the `computer:list` the scheme would derive.
-3. Whether a tool reads a machine's own log, which the runtime does not keep today.
-4. Whether `advancedTools` is read for one release as the old name of the plugin option, or goes at once.
+- Every computer tool is behind the option, the reading ones too, on Softov's answer of 2026-12-03 ("All behind the option").
+- In 0.17 `advancedTools: true` still turns the computer tools on, and the start says to move to the plugin option. 0.18 drops it. Softov's answer of 2026-12-03: "Alias for one release".
+- No tool reads a machine's own log, on Softov's answer of 2026-12-03 ("Not now"): the runtime keeps none.
