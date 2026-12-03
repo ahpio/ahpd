@@ -2,51 +2,81 @@
 title: A plugin asks for its grants, and a person allows them in the client
 created: 2026-11-14
 refs:
-  - git://9b15ce74a - the commit of ahpd the facts were checked at
+  - git://5d00af072 - the commit of ahpd the facts were checked at, on 2026-12-03
+  - git://9b15ce74a - the commit the first version of this brief was checked at
+  - plans/host/20261129-0131-a-manifest-declares-its-grants/implemented.md - built the manifest's `grants` and `callerGrants`, and the install's consent
+  - "[code://packages/server/src/plugins.ts#L557-L567](../../packages/server/src/plugins.ts#L557-L567) - the manifest the loader reads holds `grants` and `callerGrants`"
+  - "[code://packages/server/src/plugins.ts#L877-L893](../../packages/server/src/plugins.ts#L877-L893) - `manifestFields`, the manifest a client is sent: `callerGrants`, and no `grants`"
+  - "[code://packages/server/src/plugins.ts#L1696-L1703](../../packages/server/src/plugins.ts#L1696-L1703) - the grants the manifest asks for and the entry does not hold, said as one line of text"
+  - "[code://packages/server/src/pluginschannel.ts#L276-L336](../../packages/server/src/pluginschannel.ts#L276-L336) - a plugin row: its `spec` with the entry's `grants`, its `manifest`, its alerts"
+  - "[code://packages/server/src/pluginschannel.ts#L451-L902](../../packages/server/src/pluginschannel.ts#L451-L902) - the plugins channel's methods. None of them writes grants"
+  - "[code://packages/server/src/install.ts#L865-L880](../../packages/server/src/install.ts#L865-L880) - the install prints what a manifest asks for, and writes it only on `--grant` or a yes"
+  - "[code://packages/sdk/src/host/root.ts#L59-L64](../../packages/sdk/src/host/root.ts#L59-L64) - `AdvertisedGrant`, one subject of the root's `ahpd.grants`: words for the subject, names for its operations"
+  - "[code://packages/webhook/package.json#L77](../../packages/webhook/package.json#L77) - the webhook manifest asks for six grants"
+  - "[code://docs/plugins/WEBHOOKS.md#L323](../../docs/plugins/WEBHOOKS.md#L323) - the webhook entry in the docs, with four grants that differ from the manifest's"
   - "[code://docs/plugins/PLUGINS.md#L2073](../../docs/plugins/PLUGINS.md#L2073) - a plugin entry with `grants`, and the paragraph after it: none is the default"
-  - "[code://docs/plugins/PLUGINS.md#L1162-L1163](../../docs/plugins/PLUGINS.md#L1162-L1163) - a plugin's connection does what its entry's grants say, and a host with no user directory gates nothing"
-  - "[code://docs/plugins/BOTS.md#L310-L315](../../docs/plugins/BOTS.md#L310-L315) - the bot plugin's entry needs session:read and session:write"
-  - "[code://docs/plugins/WEBHOOKS.md#L323](../../docs/plugins/WEBHOOKS.md#L323) - the webhook plugin's entry needs four grants"
-  - "[code://packages/server/src/pluginschannel.ts#L498-L860](../../packages/server/src/pluginschannel.ts#L498-L860) - the plugins channel's methods: install, remove, write, source, options, apply, reload, update. None of them reads or writes grants"
   - "[code://packages/server/src/rootconfig.ts#L30-L38](../../packages/server/src/rootconfig.ts#L30-L38) - `DAEMON_KEYS`, the keys a client may edit, and why the others are left out"
   - "[code://packages/server/src/commands/options.ts#L1077](../../packages/server/src/commands/options.ts#L1077) - `configSchema`, every key the daemon takes"
+  - file:///github/ahpw/src/resources/plugins/PermissionsList.tsx - ahpw's plugin page draws the entry's `grants` and the manifest's `callerGrants`, uncommitted on 2026-12-03
 ---
 
 # A plugin asks for its grants, and a person allows them in the client
 
 Softov's goal: a person who has never seen a JSON file can install a plugin and use it.
-Today a plugin that acts on sessions works only after somebody writes its `grants` into the configuration file by hand.
-Nothing in a client says that this is needed, and nothing in a client can do it.
+The manifest now says which grants a plugin asks for, and `ahpd plugin install --grant` writes them.
+A client still cannot see that list, and cannot write it.
+On 2026-12-03 the webhook plugin page in ahpw showed the gap only as the text of an alert.
 
 ## What ahpd has now
 
-- A plugin entry in `config.json` can carry `grants`, such as `["session:read", "session:write"]`. None is the default.
-- A plugin's own connection is the principal `plugin:<name>`, and it may do only what its entry's grants say.
-- A host with no user directory does not gate a plugin's connection.
-- A plugin's `session:trust` is gated on every host. `can` reads only the entry's grants, and the host asks for it when a plugin puts a session in a trusted folder.
-- So a bot talk is refused on every host when the bot plugin's entry has no grants: "plugin:bot may not session:trust here". Softov saw it on 2026-11-14, from the new session form.
-- ahpw still offers the bot chat agent and the bots in its picker when the plugin cannot open a talk.
-- Two first-party plugins need grants: `bot` needs `session:read` and `session:write`, and `webhook` needs `session:read`, `session:create`, `session:write` and `chat:create`.
-- The plugins channel can install, remove, update, reload and configure a plugin. No method of it reads or writes `grants`, so ahpw cannot set them.
-- A manifest has `contracts`, which says what a plugin registers. It does not say which grants the plugin needs.
+- A manifest declares `grants`, what the plugin's own connection asks for. It also declares `callerGrants`, what a role must hold to use what the plugin serves.
+- An entry in `config.json` holds the `grants` a person consented to. A manifest never grants itself.
+- `ahpd plugin install` prints both lists, and writes `grants` into the entry only with `--grant` or a yes at a terminal. A served install asks nothing and writes no grants.
+- On a host with no users directory, an entry with no `grants` gets the manifest's list. An entry that names `grants` is held to its own list on any host.
+- A loaded plugin whose entry lacks a grant its manifest asks for still runs. The loader adds one alert: "its manifest asks for session:create, ..., which its entry does not grant; run ahpd plugin install --grant ...".
+- A plugin row carries `spec`, with the entry's `grants`, and `manifest`. `withoutSpecSecrets` keeps `grants`.
+- The row's `manifest` comes from `manifestFields`. It carries `callerGrants` and leaves out `grants`, so a client sees what the plugin asks for only inside the alert's text.
+- The plugins channel can enable, disable, install, remove, write, configure, apply, reload and update a plugin. No method of it writes `grants`.
+- The root's `ahpd.grants` names each subject with a title and a description, and each operation by its name only. It has no words for one operation, such as "Send messages in your sessions".
+- The webhook manifest asks for `session:create`, `session:write`, `session:state`, `chat:create`, `chat:turns` and `chat:send`. `WEBHOOKS.md` shows an entry with `session:read`, `session:create`, `session:write` and `chat:create`.
+
+## What ahpw has now
+
+- The plugin page's *Features* tab draws *Permissions*: the entry's `grants` and the manifest's `callerGrants`, by subject, with the subject's title from `ahpd.grants`.
+- It cannot draw what the plugin asks for, or which of those the entry lacks, because the row does not carry them.
+- It has no button to grant, because no method writes them.
 
 ## Answers
 
 | Question | Answer | Date |
 | --- | --- | --- |
-| The manifest key | `asks`. `grants` reads as if the plugin gives the permission | 2026-11-14 |
+| The manifest key | `grants`, as beorn's fork has it. The 2026-11-14 answer, `asks`, was replaced by [host/20261129-0131](../plans/host/20261129-0131-a-manifest-declares-its-grants/plan.md) | 2026-11-29 |
 | Where to start | The plugin grants, before the other settings | 2026-11-14 |
 | One "Allow" or one for each grant | One "Allow" for every grant the plugin asks for | 2026-11-14 |
 | What the plan covers | Plugin grants only. The feature keys wait for a later plan | 2026-11-14 |
-| When it is planned | Not now. A bot talk needs no grant after [plugin/20261114-1455](../plans/plugin/20261114-1455-a-bot-talk-needs-no-grant/plan.md), which does not use `asks` | 2026-11-14 |
-| An agent of a plugin that cannot work | Not offered. A plugin that lacks a grant it asks for shows an alarm and does not run | 2026-11-14 |
+| An agent of a plugin that cannot work | Not offered. A plugin that lacks a grant it asks for shows an alarm and does not run. Not built: the webhook runs with the alert | 2026-11-14 |
 
-## A first draft, for Softov's review
+## The change
 
-1. **The plugin says what it needs.** The manifest lists the grants the plugin asks for, beside `contracts`, such as `"asks": ["session:read", "session:write"]`.
-2. **The host shows the gap.** A plugin that asks for a grant its entry does not have gets a row state, such as "needs permission". Its agents are not offered in a picker until it has the grant. A person sees the alarm before a refusal.
-3. **A person allows it in the client.** The plugin's row offers an operation, "Allow". It shows each grant in plain words, such as "Read your sessions" and "Send messages in your sessions". The words come from the host's grant catalogue, in the client's language, as the operations of #323 do. The host writes the grants into the plugin's entry.
-4. **Nothing is allowed without a person.** First-party plugins ask too. Only a person who may change plugins can allow, and the operation's grant says who that is.
+1. **The row says what the plugin asks for.** `manifestFields` sends the manifest's `grants`, as it sends `callerGrants`. beorn's fork, git://33683afcd, puts them in `PluginManifest` too.
+2. **The row says what is missing.** A row lists the grants its entry lacks, such as `ungranted: string[]`, beside the alert. A client then needs no copy of `holds`.
+3. **A person allows them in the client.** A method `x-ahpd/plugins/grant` takes `{ id }`. It writes the manifest's grants into the entry and reloads the plugin. It answers `{ id, grants, restart }`.
+4. **Only a person who may install can allow.** The method needs `plugin:install`. A grant widens what the plugin's code may do, as an install does.
+5. **A client shows the request.** ahpw draws "Asks for" on the plugin page and marks each grant the entry lacks. One "Allow" lists every grant before it writes.
+
+## Open points
+
+- Whether "Allow" writes only the missing grants, or the whole list the manifest asks for. The install writes only what the entry does not hold yet.
+- Whether a person can take a grant back from the client, with a method that removes grants from the entry.
+- Plain words for one operation need a field in `ahpd.grants`, or in the subject's `describe`. Until then a client shows the subject's title and the operation's name.
+- Whether a plugin that lacks a grant should stop running, as the 2026-11-14 answer says, or keep running with the alert, as it does now.
+- `WEBHOOKS.md` disagrees with the webhook manifest, and needs the manifest's six grants.
+- How other projects ask for permissions, such as browser extensions, is not researched yet.
+
+## Who writes
+
+- Another session has uncommitted changes in this checkout, among them `docs/plugins/PLUGINS.md`. This brief touches no file it changed.
+- ahpw's *Permissions* section reads `spec.grants` and `manifest.callerGrants` today. Change 1 adds a field and breaks nothing there.
 
 ## Other settings only the file can hold
 
