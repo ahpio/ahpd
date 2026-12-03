@@ -203,6 +203,16 @@ it('lists a folder the person has, and only the way down to it from a parent', a
   expect(await list(client, uriOf(outside))).toMatchObject({ code: -32009 });
 });
 
+it.skipIf(!posix)('lists a parent by its entries\' own names, not by where a link among them points', async () => {
+  // A second name for the person's folder, as Windows' `Documents and
+  // Settings` junction is for `Users`: it leads nowhere new, and is not shown.
+  symlinkSync(join(base, 'app'), join(base, 'alias'));
+  const client = await signedIn();
+
+  const parent = await list(client, uriOf(base));
+  expect((parent.result as { entries: { name: string }[] }).entries.map((one) => one.name)).toEqual(['app']);
+});
+
 it('resolves a parent of the person\'s folder, and refuses one beside it', async () => {
   const client = await signedIn();
 

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { AhpErrorCodes } from '@microsoft/agent-host-protocol';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
-import { allowed, notServed, uriOf, writable } from '../resources/resources.js';
+import { allowed, notServed, writable } from '../resources/resources.js';
 import { Status, idOf } from '../sessions/catalog.js';
 import { need, served } from './common.js';
 import { buildResourceWatchChannelUri, schemeOf } from './channels.js';
@@ -120,9 +120,17 @@ const CONFLICT = -32011;
     throw outsideFolders(path, connection.principal);
   };
 
-  /** Whether an entry of a way-down folder is one the person may see, resolved as everything else is. */
-  const onTheWay = async (folder: string, name: string): Promise<boolean> => {
-    const path = await allowed(uriOf(join(folder, name)));
+  /**
+   * Whether an entry of a way-down folder is one the person may see.
+   *
+   * Read by the entry's own path under the resolved folder, not by where a
+   * link of that name points: the person's folders are resolved paths, and the
+   * folder dialog walks those names. A link that leads to a folder on the way,
+   * such as Windows' `Documents and Settings` junction to `Users`, is a second
+   * name for it, and shows nothing more of the disk by being left out.
+   */
+  const onTheWay = (folder: string, name: string): boolean => {
+    const path = join(folder, name);
     return reaches(connection.principal, path) || wayDown(connection.principal, path);
   };
 
@@ -138,7 +146,7 @@ const CONFLICT = -32011;
       const folder = await allowed(uri);
       const shown: Entry[] = [];
       for (const entry of entries) {
-        if (await onTheWay(folder, entry.name)) shown.push(entry);
+        if (onTheWay(folder, entry.name)) shown.push(entry);
       }
       return { entries: shown };
     },
