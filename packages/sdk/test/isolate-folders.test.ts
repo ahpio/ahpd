@@ -122,19 +122,28 @@ const call = async (name: string, input: unknown): Promise<string> => {
 /*
  * A turn on the chat, running.
  *
- * Waited for until its prompt reaches the CLI, by the clock: a count of ticks
- * ran out on a Windows runner before the turn was the chat's, and the tool
- * then answered that it needs an active turn.
+ * Waited for, by the clock, until the chat's state holds it as its active
+ * turn, which is what the tool checks: a count of ticks ran out on a Windows
+ * runner before the turn was the chat's, and the tool then answered that it
+ * needs an active turn. A wait that runs out says the turn the chat holds.
  */
 const startTurn = async (client: Client, chat: string, id: string, text = 'isolate this chat'): Promise<void> => {
-  const before = sdk.said.length;
   client.handle({
     method: 'dispatchAction',
     params: {
       channel: chat, action: { type: 'chat/turnStarted', turnId: id, startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text } },
     },
   });
-  await until(() => sdk.said.slice(before).some((one) => one.includes(text)), `started turn ${id}`);
+  let held: unknown;
+  for (const end = Date.now() + WAIT_MS; Date.now() < end;) {
+    const state = (await client.handle({ method: 'subscribe', params: { channel: chat } }) as {
+      snapshot: { state: { activeTurn?: { id?: unknown }; pendingMessages?: unknown[] } };
+    }).snapshot.state;
+    held = { activeTurn: state.activeTurn?.id, pending: state.pendingMessages?.length ?? 0, said: sdk.said.length };
+    if (state.activeTurn?.id === id) return;
+    await new Promise((r) => { setTimeout(r, 20); });
+  }
+  throw new Error(`the host never started turn ${id}: ${JSON.stringify(held)}`);
 };
 
 /** Ends the turn the way the backend does, so the move the tool kept runs. */
