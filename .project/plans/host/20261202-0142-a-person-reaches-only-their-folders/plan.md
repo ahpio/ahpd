@@ -80,7 +80,7 @@ resource* / createSession / createTerminal / attachments / measureWorktreeDiskUs
 | The check sits in the host, not the store, since the store takes no principal | [code://packages/sdk/src/types/resources.ts#L143-L155](../../../../packages/sdk/src/types/resources.ts#L143-L155) | 03 |
 | A write, a delete and a move also check the final entry, and a read opens with `O_NOFOLLOW` | (defaulted: as `git://bace757a9`) | 03 |
 | A refusal is `-32009` and names the folder rule it missed | (defaulted: as the other `file:` refusals) | 03 |
-| A member's folder dialog opens in the first folder they reach, and at the daemon's first `paths` entry when they reach none; root, a plugin, `full` and a host with no users file open at the daemon's | Softov, 2026-12-02: "a member default folder can be their own first folder" | 03 |
+| A member's folder dialog opens in the first folder their own records name, their user record before their roles, teams and projects, and at the daemon's first `paths` entry when they name none; root, a plugin, `full` and a host with no users file open at the daemon's | Softov, 2026-12-02: "a member default folder can be their own first folder" | 03 |
 | Completions follow the session folders, since they read only under them | [code://packages/sdk/src/host/filecompletions.ts#L1-L17](../../../../packages/sdk/src/host/filecompletions.ts#L1-L17) | 04 |
 
 ## Proposed architecture

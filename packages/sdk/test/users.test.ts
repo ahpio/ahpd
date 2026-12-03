@@ -898,7 +898,7 @@ it('joins the ask rules of a person\'s roles, teams, projects and own record', a
   expect(held?.askRules).toEqual(['folder:/srv/role', 'folder:/srv/own', 'folder:/srv/team', 'folder:/srv/proj']);
 });
 
-it('answers a person\'s folders as the paths and their records\' folders, resolved and without a repeat', async () => {
+it('answers a person\'s folders as their records\' folders, their own first, then the paths, resolved and without a repeat', async () => {
   mkdirSync(join(root, 'serve'));
   mkdirSync(join(root, 'role'));
   mkdirSync(join(root, 'team'));
@@ -913,12 +913,19 @@ it('answers a person\'s folders as the paths and their records\' folders, resolv
       memberships: ['backend:ahpd'], folders: [join(root, 'own'), join(root, 'serve')],
     }],
   }));
-  // `serve` is both a path and a folder of the record, so it is answered once.
+  // `serve` is both a path and a folder of the record, so it is answered once,
+  // where the record names it. The record's own folders come first, so a
+  // window's dialog and a new terminal start in the person's own folder.
   const users = fileUsers({ path, paths: [join(root, 'serve')] });
   const held = await users.verify(await users.mint('luiz'));
   expect(held?.folders).toEqual([
-    join(root, 'serve'), join(root, 'role'), join(root, 'own'), join(root, 'team'), join(root, 'proj'),
+    join(root, 'own'), join(root, 'serve'), join(root, 'role'), join(root, 'team'), join(root, 'proj'),
   ]);
+  // A path no record names comes after every record's folders.
+  const served = fileUsers({ path, paths: [join(root, 'host')] });
+  mkdirSync(join(root, 'host'));
+  expect((await served.verify(await served.mint('luiz')))?.folders?.at(0)).toBe(join(root, 'own'));
+  expect((await served.verify(await served.mint('luiz')))?.folders?.at(-1)).toBe(join(root, 'host'));
 });
 
 it.skipIf(!posix)('resolves a folder behind a link to its target', async () => {

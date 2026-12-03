@@ -1299,7 +1299,13 @@ export function fileUsers(options: FileUserOptions): Users {
         if (one === undefined) return [];
         const { teams, projects } = spellingOf(file);
         const { memberships } = settledOf(one, teams, projects);
+        /*
+         * The person's own record first, so the first folder is theirs: a
+         * window's folder dialog and a new terminal start there. Then their
+         * roles, teams and projects, and the daemon's paths last.
+         */
         const held: string[] = [];
+        if (one.folders !== undefined) held.push(...resolvedFolders(`user ${one.id}`, one.folders));
         for (const role of one.roles) {
           const defined = fileRole(file.roles, role);
           if (defined?.ask !== undefined) held.push(...defined.ask);
@@ -1318,9 +1324,12 @@ export function fileUsers(options: FileUserOptions): Users {
         return held;
       },
       /*
-       * The folders this person reaches: the daemon's paths and the folders of
-       * their roles, teams, projects and own record, resolved by realpath and
-       * without a repeat.
+       * The folders this person reaches: the folders of their own record,
+       * roles, teams and projects, then the daemon's paths, resolved by
+       * realpath and without a repeat.
+       *
+       * The person's own record comes first, so the first folder is theirs:
+       * a window's folder dialog and a new terminal start there.
        *
        * Read on every question, as `askRules` reads the file, so a folder
        * written on the file is in force at the next command. A team and a
@@ -1334,12 +1343,11 @@ export function fileUsers(options: FileUserOptions): Users {
         const { teams, projects } = spellingOf(file);
         const { memberships } = settledOf(one, teams, projects);
         const held: string[] = [];
-        for (const folder of resolvedFolders('the host', options.paths ?? [])) held.push(folder);
+        if (one.folders !== undefined) held.push(...resolvedFolders(`user ${one.id}`, one.folders));
         for (const role of one.roles) {
           const defined = fileRole(file.roles, role);
           if (defined?.folders !== undefined) held.push(...resolvedFolders(`role ${role}`, defined.folders));
         }
-        if (one.folders !== undefined) held.push(...resolvedFolders(`user ${one.id}`, one.folders));
         for (const written of memberships) {
           const parsed = membership(written);
           if (parsed === undefined) continue;
@@ -1350,6 +1358,7 @@ export function fileUsers(options: FileUserOptions): Users {
             if (project?.folders !== undefined) held.push(...resolvedFolders(`project ${project.id}`, project.folders));
           }
         }
+        held.push(...resolvedFolders('the host', options.paths ?? []));
         return [...new Set(held)];
       },
       /*
