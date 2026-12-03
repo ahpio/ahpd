@@ -888,11 +888,31 @@ const manifestFields = (manifest: Manifest): PluginManifest | undefined => {
     ...(manifest.links === undefined ? {} : { links: manifest.links }),
     ...(manifest.contracts === undefined ? {} : { contracts: manifest.contracts }),
     ...(manifest.callerGrants === undefined ? {} : { callerGrants: manifest.callerGrants }),
+    // What the plugin's own connection asks for, so a client can ask a person.
+    ...(manifest.grants === undefined ? {} : { grants: manifest.grants }),
     ...(manifest.icons === undefined ? {} : { icons: manifest.icons }),
     ...(manifest.optionsSchema === undefined ? {} : { optionsSchema: manifest.optionsSchema }),
   };
   return Object.keys(fields).length === 0 ? undefined : fields;
 };
+
+/**
+ * The grants a manifest asks for that an entry does not hold.
+ *
+ * `held` is the entry's own list as written; one of the wrong shape holds
+ * nothing, as the loader drops it. Held means `holds`: a group or a wildcard
+ * the entry gives answers each operation it covers. The one rule the load's
+ * alert, a plugin row's `ungranted` and `x-ahpd/plugins/grant` read, so the
+ * three never disagree.
+ */
+export const ungrantedOf = (asked: readonly string[] | undefined, held: readonly unknown[] | undefined): string[] => {
+  const holding = new Set((held ?? []).filter((one): one is string => typeof one === 'string' && grantProblem(one) === undefined));
+  return (asked ?? []).filter((one) => !holds(holding, one as Grant));
+};
+
+/** The grants an entry gives, as written; none for an entry written as a string. */
+export const grantsOfSpec = (spec: PluginSpec): readonly unknown[] =>
+  typeof spec === 'object' && spec !== null && Array.isArray(spec.grants) ? spec.grants : [];
 
 /**
  * Whether a manifest is a shape anything can read.
@@ -1701,7 +1721,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
    * load. A manifest never grants itself, on any host: only a person writes a
    * grant into the entry, so the line names the command that does.
    */
-  const unheld = (manifest?.grants ?? []).filter((one) => !holds(new Set(grants), one as Grant));
+  const unheld = ungrantedOf(manifest?.grants, grants);
   if (unheld.length > 0) {
     problems.push(`plugin ${name}: its manifest asks for ${unheld.join(', ')}, which its entry does not grant; run ahpd plugin install --grant ${said}, or add them to its entry's grants`);
   }

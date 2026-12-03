@@ -1,7 +1,7 @@
 ---
 title: A client grants a plugin what it asks for
 domain: plugin
-status: planned
+status: built
 priority: high
 created: 2026-12-03
 revalidated: 2026-12-03
@@ -80,9 +80,9 @@ ahpw Allow -> x-ahpd/plugins/grant -> addPluginGrants -> apply -> row with nothi
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - The row says what the plugin asks for](task-01-the-row-says-what-it-asks-for.md) | todo | - |
-| [02 - A client grants a plugin](task-02-a-client-grants-a-plugin.md) | todo | 01 |
-| [03 - Install and reimport answer the gap](task-03-install-and-reimport-answer-the-gap.md) | todo | 01 |
+| [01 - The row says what the plugin asks for](task-01-the-row-says-what-it-asks-for.md) | done | - |
+| [02 - A client grants a plugin](task-02-a-client-grants-a-plugin.md) | done | 01 |
+| [03 - Install and reimport answer the gap](task-03-install-and-reimport-answer-the-gap.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -91,13 +91,13 @@ ahpw Allow -> x-ahpd/plugins/grant -> addPluginGrants -> apply -> row with nothi
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-row-says-what-it-asks-for.md](task-01-the-row-says-what-it-asks-for.md).
-- **Watch out for:** on a host with no users directory, an entry with no `grants` gets the manifest's list, so nothing is ungranted there. Read that rule from the loader, not from the entry alone.
+- **Done so far:** tasks 01, 02 and 03, on 2026-12-03. [implemented.md](implemented.md) says what exists, and [deferred.md](deferred.md) what waits.
+- **Next action:** none in ahpd; ahpw's *Allow* is the next plan.
+- **Watch out for:** the loader has no users-directory rule for grants; `ungranted` follows the load alert on every host.
 
 ## Final verification checklist
 
-- [ ] The webhook row carries its six grants and `ungranted` while its entry has none.
-- [ ] `x-ahpd/plugins/grant` with `{ id: 'webhook' }` writes the six grants, and the row's `ungranted` is empty.
-- [ ] A caller without `chat:send` is refused with 403, and the entry is unchanged.
+- [x] A row carries the manifest's grants and `ungranted` while its entry has none, as the `plugin-asks` fixture shows.
+- [x] `x-ahpd/plugins/grant` writes the grants the entry lacks, and the row's `ungranted` is empty.
+- [x] A caller without the grants is refused with -32009, and the entry is unchanged.
 - [ ] `npm test -w packages/server` and `npm run typecheck` pass.

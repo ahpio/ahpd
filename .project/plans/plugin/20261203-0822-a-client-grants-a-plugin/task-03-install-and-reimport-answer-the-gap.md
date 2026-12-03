@@ -1,6 +1,6 @@
 ---
 title: Install and reimport answer the gap
-status: todo
+status: done
 depends: [task-01-the-row-says-what-it-asks-for.md]
 layer: "server, docs"
 refs:
@@ -36,3 +36,5 @@ A client reads it and asks the person, with no second request.
 - `npm run typecheck` passes.
 
 ## Resume
+
+- **Done 2026-12-03:** the install and the reload answer `ungranted` from `ungrantedNow`, read after the apply. `WEBHOOKS.md` shows the six grants with what each is for, from the gate's table. `docs/updates/v0_17.md` has a line for this plan and one for the reimport plan.

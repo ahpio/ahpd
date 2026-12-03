@@ -1,6 +1,6 @@
 ---
 title: A client grants a plugin
-status: todo
+status: done
 depends: [task-01-the-row-says-what-it-asks-for.md]
 layer: "server, docs"
 refs:
@@ -42,3 +42,7 @@ It answers `{ id, granted, restart }`.
 - `npm run typecheck` passes.
 
 ## Resume
+
+- **Done 2026-12-03:** `x-ahpd/plugins/grant` writes the row's `ungranted` with `addPluginGrants` inside `changed`, and answers `{ id, granted, restart }`. A caller is checked with the reader's `can`, and refused with -32009 in the words of `unheldRefusal`, which `refuseUnheld` now shares. The docs, `WEBHOOKS.md` and `people-roles-and-grants.md` say so.
+- **Departure:** the refusal is a protocol error, -32009, not `refuseUnheld`'s HTTP 403. A caller with no principal is limited by nothing, as `grantorOf` treats root.
+- **Found:** `addPluginGrants` writes the entry as `{ source, grants }`, as an install's grant does.

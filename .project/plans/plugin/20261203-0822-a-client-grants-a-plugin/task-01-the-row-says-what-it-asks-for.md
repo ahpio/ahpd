@@ -1,6 +1,6 @@
 ---
 title: The row says what the plugin asks for
-status: todo
+status: done
 depends: []
 layer: "sdk, server"
 refs:
@@ -39,3 +39,7 @@ The load alert reads the same list.
 - `npm run typecheck` passes.
 
 ## Resume
+
+- **Done 2026-12-03:** `PluginManifest` has `grants`, and `manifestFields` sends it. `ungrantedOf(asked, held)` and `grantsOfSpec(spec)` are exported from `plugins.ts`, and the load alert reads `ungrantedOf`. A row carries `ungranted` when it is not empty.
+- **Departure:** `ungrantedOf` takes no users-directory flag. The loader has no such rule: a host with no users does not gate the plugin's connection, and the alert is raised on every host. `ungranted` follows the alert.
+- **Departure:** the cases are in `plugins-channel.test.ts`, which serves rows, over a new fixture `plugin-asks`. They are not in `plugin-grants.test.ts`.
