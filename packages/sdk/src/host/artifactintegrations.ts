@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { idOf } from '../sessions/catalog.js';
 import { artifactsIn, type Artifact } from '../tools/artifacts.js';
+import { artifactIntegrationsOn } from '../vscoderootconfig.js';
 import type {
   ArtifactAutomationConfiguration, ArtifactAutomationOption, ArtifactContributionSnapshot, ArtifactContributionView, ArtifactDetails,
   ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate, ArtifactRecord, ArtifactRun, ArtifactSnapshot,
@@ -391,5 +392,15 @@ export function createArtifactIntegrations(ctx: HostContext, registry: ArtifactR
       return record === undefined ? undefined : { artifact: record };
     },
   };
-  return { registry, access: { acquireArtifact: (session, artifactId) => acquireArtifactModel(parts, session, artifactId) } };
+  return {
+    registry,
+    access: {
+      acquireArtifact: async (session, artifactId) => {
+        // Only a new subscription is refused; the ones open stay open when the key turns off.
+        // https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationService.ts#L141-L147
+        if (!artifactIntegrationsOn(ctx.rootConfig)) throw new Error('Artifact integrations are disabled.');
+        return acquireArtifactModel(parts, session, artifactId);
+      },
+    },
+  };
 }

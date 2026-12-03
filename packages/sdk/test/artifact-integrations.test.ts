@@ -305,6 +305,9 @@ describe('details', () => {
 });
 
 /** A session this host ran, holding two entries, as `host-catalogue.test.ts` seeds one. */
+/** A root config with the key on: the method is refused while it is off. */
+const ON = { read: () => ({ artifactIntegrations: true }), write: () => undefined };
+
 const seeded = () => {
   const stamp = new Date(0).toISOString();
   const store = memorySessions();
@@ -325,7 +328,7 @@ const seeded = () => {
 describe('the method, through a host', () => {
   it('answers an acquire for a session\'s entry, updates it on that connection, and ends with the connection', async () => {
     const { store, agent } = seeded();
-    const host = createHost({ path: '/tmp', agents: [agent], sessions: store, ...machine() });
+    const host = createHost({ path: '/tmp', agents: [agent], sessions: store, ...machine(), rootConfigStore: ON } as never);
     const p = hostPeer();
     const client = host.accept(p);
     await client.handle({ method: 'initialize', params: { clientId: 'w', protocolVersions: ['0.9.0'], initialSubscriptions: ['ahp-root://'] } });
@@ -358,7 +361,7 @@ describe('the method, through a host', () => {
 
   it('answers a malformed request -32602 and an unknown subscription -32603', async () => {
     const { store, agent } = seeded();
-    const host = createHost({ path: '/tmp', agents: [agent], sessions: store, ...machine() });
+    const host = createHost({ path: '/tmp', agents: [agent], sessions: store, ...machine(), rootConfigStore: ON } as never);
     const client = host.accept(hostPeer());
     await client.handle({ method: 'initialize', params: { clientId: 'w', protocolVersions: ['0.9.0'], initialSubscriptions: ['ahp-root://'] } });
     await expect(client.handle({ method: 'vscode/artifactIntegrations', params: { kind: 'acquire' } })).rejects.toMatchObject({ code: -32602, message: 'Invalid artifact integration request' });
@@ -372,6 +375,7 @@ describe('who may read a session\'s artifacts', () => {
     const made = usersHost({
       users: directory({ a: ['file:read', 'session:read', 'session:write'], g: ['file:read'], r: ['session:read'] }),
       agents: [{ ...echo({ path: root, pace: 0 }), provider: 'claude', displayName: 'Claude' }],
+      rootConfigStore: ON,
     });
     const admin = made.accept(watching());
     await hello(admin, 'admin'); await signIn(admin, 'a');

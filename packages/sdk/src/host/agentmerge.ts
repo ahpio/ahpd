@@ -21,6 +21,7 @@
  * https://github.com/microsoft/vscode/blob/171e90619c723a84a3e1c7bcd58d226698f55c72/src/vs/platform/agentHost/node/agentMergeController.ts
  */
 
+import { artifactIntegrationsOn } from '../vscoderootconfig.js';
 import { normalizeScopes } from './auth.js';
 import { pullRequestCheckState } from '../types/github.js';
 import type { Owner } from '../types/usage.js';
@@ -680,7 +681,7 @@ export function createAgentMerge(ctx: HostContext): AgentMerge {
   };
 
   /** Whether artifact integrations hold Agent Merge off, as VS Code's `isAgentMergeEnabled` reads it. */
-  const paused = (): boolean => rootConfig.artifactIntegrations === true;
+  const paused = (): boolean => artifactIntegrationsOn(rootConfig);
 
   /** Each folder a session works in, by its key. */
   const foldersOf = (session: string): Map<string, string> => {

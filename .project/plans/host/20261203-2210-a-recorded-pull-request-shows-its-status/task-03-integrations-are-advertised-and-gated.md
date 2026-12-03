@@ -1,6 +1,6 @@
 ---
 title: Integrations are advertised and gated by the root key
-status: todo
+status: done
 depends: [task-02-the-host-serves-artifact-subscriptions.md]
 layer: "sdk"
 refs:
@@ -54,4 +54,4 @@ Every reader of the root key asks one function.
 - `npm test -w packages/sdk` and `npm run typecheck` pass.
 
 ## Resume
-
+initialize says vscode.artifactIntegrations 1, artifactIntegrationsOn is the one reader of the root key, and acquire is refused while it is off.
