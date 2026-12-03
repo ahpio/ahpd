@@ -48,11 +48,11 @@ A parent of an allowed folder lists only the entries on the way down to it.
 
 ## Resume
 
-Steps 1 to 3 were run on 2026-12-02. Softov opened the new-session folder dialog of a VS Code 1.148 window (`vscode-agents-window`), connected as the member `ana`, against this branch's host started with `--wire`. The host's `paths` was its working folder, and `ana`'s own folder was another. The dialog sent, in order:
+Steps 1 to 3 were run on 2026-12-02. Softov opened the new-session folder dialog of a VS Code 1.148 window (`vscode-agents-window`) against this branch's host started with `--wire`. The window held the root token: the host's answer named it `root:soft-sandbox`. The host's `paths` was its working folder, and the dialog opened there, because `initialize` answers the first `paths` entry as `defaultDirectory` to every connection. The dialog sent, in order:
 
 1. `resourceResolve` of the host's first `paths` entry, twice.
 2. `resourceList` of that folder.
 3. `resourceResolve` of its parent folder.
 4. `resourceList` of `/`, after browsing up.
 
-Every request names the `ahp-root://` channel. Without this task the host answered all of them for `ana`, `/` included, listing the whole disk. The dialog starts at a folder the person reaches and walks up to `/`. The way-down rule serves that path, so step 3 needs no question. The replay case in *Validation* sends these five requests for a person whose folder is the host's `paths` entry. The parent and `/` then answer only the way down.
+Every request names the `ahp-root://` channel. The requests depend on `defaultDirectory` and the person's clicks, not on who connected, so a member's dialog sends the same ones. The dialog starts at a folder the person reaches and walks up to `/`. The way-down rule serves that path, so step 3 needs no question. The replay case in *Validation* sends these five requests for a person whose folder is the host's `paths` entry. The parent and `/` then answer only the way down.
