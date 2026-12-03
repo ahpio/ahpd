@@ -238,12 +238,12 @@ describe('the variables a process is given', () => {
     const { service, folder } = await serviceOn(made);
     // An empty base: the runner's own environment may already carry GIT_CONFIG_COUNT.
     const env = service.envFor(CHAT, {});
-    expect(env.SSH_AUTH_SOCK).toBe(process.platform === 'win32' ? expect.stringMatching(/^\\\\\.\\pipe\\ahpd-fwd-.*-ssh-agent$/u) : join(folder, SSH_SOCKET));
+    expect(env.SSH_AUTH_SOCK).toEqual(process.platform === 'win32' ? expect.stringMatching(/^\\\\\.\\pipe\\ahpd-fwd-.*-ssh-agent$/u) : join(folder, SSH_SOCKET));
     expect(env[FORWARDING_SESSION]).toBe(SESSION);
     expect(env.GIT_CONFIG_COUNT).toBe('1');
     expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
     expect(env.GIT_CONFIG_VALUE_0).toContain(join(folder, HELPER));
-    expect(helperWordsOf(env)[2]).toBe(process.platform === 'win32' ? expect.stringMatching(/-git$/u) : join(folder, GIT_SOCKET));
+    expect(helperWordsOf(env)[2]).toEqual(process.platform === 'win32' ? expect.stringMatching(/-git$/u) : join(folder, GIT_SOCKET));
 
     // Appended after the configuration the child's own environment carries.
     const withCount = service.envFor(CHAT, { GIT_CONFIG_COUNT: '2' });
