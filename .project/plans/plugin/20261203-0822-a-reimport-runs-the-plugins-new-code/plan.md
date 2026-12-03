@@ -1,7 +1,7 @@
 ---
 title: A reimport runs the plugin's new code
 domain: plugin
-status: active
+status: built
 priority: high
 created: 2026-12-03
 revalidated: 2026-12-03
@@ -76,7 +76,7 @@ x-ahpd/plugins/reload -> changed([id]) -> applyPlugins(reload) -> set.unload(old
 | --- | --- | --- |
 | [01 - The dev hook reads a path without its query](task-01-the-dev-hook-ignores-the-query.md) | done | - |
 | [02 - A reimport loads the plugin's own files](task-02-a-reimport-loads-its-own-files.md) | done | 01 |
-| [03 - A failed reimport keeps the old code](task-03-a-failed-reimport-keeps-the-old-code.md) | todo | 02 |
+| [03 - A failed reimport keeps the old code](task-03-a-failed-reimport-keeps-the-old-code.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -86,14 +86,14 @@ x-ahpd/plugins/reload -> changed([id]) -> applyPlugins(reload) -> set.unload(old
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, on 2026-12-03.
-- **Next action:** [task-03-a-failed-reimport-keeps-the-old-code.md](task-03-a-failed-reimport-keeps-the-old-code.md).
+- **Done so far:** tasks 01, 02 and 03, on 2026-12-03. [implemented.md](implemented.md) says what exists.
+- **Next action:** none; the checks by hand under `npm run dev` wait for the branch to be the running daemon.
 - **Watch out for:** a test plugin of one file passes with or without task 02. The cases need a plugin whose entry re-exports a second file.
 - **Watch out for:** plan 59 found that Vite, under the test runner, handles a plugin's `import()`. A Node resolve hook may not run there. Task 02 checks that first, and uses a spawned daemon if it does not.
 
 ## Final verification checklist
 
 - [ ] A reimport of `packages/webhook/src/index.ts` under `npm run dev` succeeds, and a change in `plugin.ts` runs.
-- [ ] A built plugin in `dist/` that re-exports a second file runs that file's new code after a reimport.
-- [ ] A reimport of a file with a syntax error leaves the old plugin running, and its row has an alert.
+- [ ] A built plugin in `dist/` that re-exports a second file runs that file's new code after a reimport. The `.ts` case covers the hook; a `.js` plugin takes the same path without the dev hook.
+- [x] A reimport of a file with a syntax error leaves the old plugin running, and its row has an alert.
 - [ ] `npm test -w packages/server` and `npm run typecheck` pass.

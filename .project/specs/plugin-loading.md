@@ -222,6 +222,17 @@ THEN the daemon imports the plugin's entry from `<url>?reload=<count>`
 AND each relative import under it that is a file outside `node_modules` gets the same count
 AND a package under `node_modules` keeps the copy it has.
 
+WHEN the new code does not import
+THEN the old plugin keeps running, unclosed
+AND its row gets a `warning` alert with the `ref` `reload` that names the error.
+
+WHEN the new code imports and its `apply` throws
+THEN the daemon applies the module that ran before again, with the same options
+AND the row gets the same alert.
+
+WHEN a plugin was closed and did not load again
+THEN the host drops what it registered.
+
 The reason: a plugin's entry re-exports its other files, and the runtime answers a URL it already imported with the module it holds.
 The hook that carries the count is registered before the first reload, in [`code://packages/server/src/reloadhook.ts`](../../packages/server/src/reloadhook.ts).
 

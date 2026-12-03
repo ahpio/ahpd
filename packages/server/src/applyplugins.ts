@@ -1,7 +1,7 @@
 import type { Agent, Alert, Host, HostHandlers, Loaded, PluginSpec, Route } from '@ahpd/sdk';
 import { specsIn } from './install.js';
 import { runPlugins, sourceOf } from './plugins.js';
-import type { Planned, PluginSet } from './plugins.js';
+import type { Named, Planned, PluginSet } from './plugins.js';
 import type { LogLevel } from '@ahpd/sdk';
 
 /**
@@ -77,6 +77,9 @@ export interface ApplyPluginsOptions {
 }
 
 /** Whether a contribution holds something the host cannot take on while it runs. */
+/** The `ref` of the alert a reimport that kept the old code raises; the next load clears it with the rest of the row. */
+export const RELOAD_ALERT = 'reload';
+
 const unfixable = (ports: object, providers: object): boolean =>
   Object.keys(ports).length > 0 || Object.keys(providers).length > 0;
 
@@ -179,6 +182,12 @@ export const applyPlugins = async (options: ApplyPluginsOptions): Promise<Applie
   for (const [id, entry] of asked) {
     const held = set.held(id);
     const again = isForced(entry);
+    /*
+     * A reload imports a URL of its own, so the code as it is now is what runs.
+     * A held plugin is imported before it is closed: new code that does not
+     * import leaves the old code running, with an alert that says why.
+     */
+    let imported: Named | undefined;
     if (held !== undefined) {
       // The same spec as when it loaded means the same options, so nothing moves
       // unless a reload asked for the code itself.
@@ -190,15 +199,43 @@ export const applyPlugins = async (options: ApplyPluginsOptions): Promise<Applie
         restart = true;
         continue;
       }
+      if (again) {
+        imported = await set.stage(entry);
+        const failed = 'refused' in imported ? imported.refused : imported.failed;
+        if (failed !== undefined) {
+          const line = `plugin ${id} could not be imported again, so its old code still runs: ${failed}`;
+          trouble(line);
+          set.alert(id, { level: 'warning', ref: RELOAD_ALERT, text: line });
+          continue;
+        }
+      }
       // A reload ends its agent's sessions too: the closers run before the next
       // `apply`, and a session running on one would hold an agent that moves.
       await endSessions(id);
       await options.beforeUnload?.(id, held.contribution.events);
       for (const line of await set.unload(id)) trouble(line);
+      // What it registered is gone with it, so the host takes a new fold even
+      // when nothing loads in its place.
+      changed = true;
     }
-    // A reload imports a URL of its own, so the code as it is now is what runs.
-    const staged = again ? await set.reload(entry) : await set.load(entry);
+    let staged = again
+      ? imported === undefined ? await set.reload(entry) : await set.load(entry, imported)
+      : await set.load(entry);
     for (const line of staged.problems) trouble(line);
+    /*
+     * New code that imported and threw in `apply` goes back to the module that
+     * ran before, with the same options: the reload asked for code, and the
+     * code that worked is still in memory.
+     */
+    if (again && held !== undefined && staged.loaded === undefined) {
+      const back = await set.load(entry, held.named);
+      for (const line of back.problems) trouble(line);
+      if (back.loaded !== undefined) {
+        const why = staged.problems.at(-1) ?? 'it did not load';
+        set.alert(id, { level: 'warning', ref: RELOAD_ALERT, text: `plugin ${id}'s new code did not load, so its old code runs again: ${why}` });
+        staged = back;
+      }
+    }
     if (staged.contribution !== undefined && unfixable(staged.contribution.ports, staged.contribution.providers)) {
       // The host cannot take this fold, so the plugin goes back out: it is
       // loaded for the length of one fold, which is what a closer can reach.

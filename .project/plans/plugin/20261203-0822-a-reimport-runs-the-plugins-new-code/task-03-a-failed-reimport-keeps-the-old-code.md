@@ -1,6 +1,6 @@
 ---
 title: A failed reimport keeps the old code
-status: todo
+status: done
 depends: [task-02-a-reimport-loads-its-own-files.md]
 layer: "server, docs"
 refs:
@@ -43,3 +43,8 @@ A plugin that is closed and not loaded again leaves the host's fold.
 - By hand: under `npm run dev`, a syntax error in `packages/webhook/src/plugin.ts`, then *Reimport*, leaves the row loaded with a warning.
 
 ## Resume
+
+- **Done 2026-12-03:** the plugin set has `stage`, which imports with the next count and applies nothing, and `load(entry, imported)`. A held plugin keeps `named`, the module it was applied from. `applyPlugins` stages a forced reload before it closes the held plugin, and keeps the old one on a failed import. It applies `held.named` again when the new `apply` throws, and sets `changed` for every plugin it closed. The alert's `ref` is `RELOAD_ALERT`, `reload`. The next load clears it with the rest of the row, so step 7 needed no code.
+- **Verified:** the three new `plugin-live.test.ts` cases fail with `plugins.ts` and `applyplugins.ts` reverted, and pass with them.
+- **Not done:** the check by hand under `npm run dev`. The running daemon is the main checkout's, not this branch's.
+- **Found:** `Kept.named` held the plan's first import, not the module a reload applied. It holds the applied module now, which is what the fallback needs.
