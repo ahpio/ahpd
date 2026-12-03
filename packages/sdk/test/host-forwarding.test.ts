@@ -15,6 +15,7 @@ import type { Host, HostOptions } from '../src/types/host.js';
 import type { Connection } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
 import { clearFolder } from '../../../tools/holders.ts';
+import { WAIT_MS } from '../../../tools/wait.ts';
 
 /*
  * The Git credentials and agents a client forwards.
@@ -147,14 +148,22 @@ const register = async (service: ClientForwarding, one: FakePeer & { connection:
   await service.settled();
 };
 
-/** Wait for something the host does asynchronously. */
+/** Wait for something the host does asynchronously, by the clock. */
 const until = async (ok: () => boolean): Promise<void> => {
-  for (let i = 0; i < 500; i++) {
+  for (const end = Date.now() + WAIT_MS; Date.now() < end;) {
     if (ok()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error('the host did nothing in time');
 };
+
+/**
+ * The sockets the host hands a process, read from its variables: a file in the
+ * host's folder on POSIX, a named pipe on Windows, which no folder names.
+ */
+const sshSocketOf = (env: Record<string, string>): string => env.SSH_AUTH_SOCK ?? '';
+const helperWordsOf = (env: Record<string, string>): string[] =>
+  [...(env.GIT_CONFIG_VALUE_0 ?? '').matchAll(/'((?:[^']|'\\'')*)'/gu)].map((one) => (one[1] ?? '').replace(/'\\''/gu, "'"));
 
 /** Connect to a socket and keep what it answers. */
 const dial = (path: string): Promise<{ socket: Socket; heard: Buffer[]; closed: Promise<void> }> => new Promise((resolve, reject) => {
@@ -167,8 +176,10 @@ const dial = (path: string): Promise<{ socket: Socket; heard: Buffer[]; closed: 
 });
 
 /** Run the helper the host wrote, as Git runs it, and keep what it printed. */
-const runHelper = (folder: string, env: Record<string, string>, input: string): Promise<string> => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [join(folder, HELPER), join(folder, GIT_SOCKET), 'get'], {
+const runHelper = (helper: Record<string, string>, env: Record<string, string>, input: string): Promise<string> => new Promise((resolve, reject) => {
+  // The helper's script and its socket, as the host wrote them into its command.
+  const [, script, socket] = helperWordsOf(helper);
+  const child = spawn(process.execPath, [script ?? '', socket ?? '', 'get'], {
     env: { ...process.env, ...env },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
@@ -227,12 +238,12 @@ describe('the variables a process is given', () => {
     const { service, folder } = await serviceOn(made);
     // An empty base: the runner's own environment may already carry GIT_CONFIG_COUNT.
     const env = service.envFor(CHAT, {});
-    expect(env.SSH_AUTH_SOCK).toBe(join(folder, SSH_SOCKET));
+    expect(env.SSH_AUTH_SOCK).toBe(process.platform === 'win32' ? expect.stringMatching(/^\\\\\.\\pipe\\ahpd-fwd-.*-ssh-agent$/u) : join(folder, SSH_SOCKET));
     expect(env[FORWARDING_SESSION]).toBe(SESSION);
     expect(env.GIT_CONFIG_COUNT).toBe('1');
     expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
     expect(env.GIT_CONFIG_VALUE_0).toContain(join(folder, HELPER));
-    expect(env.GIT_CONFIG_VALUE_0).toContain(join(folder, GIT_SOCKET));
+    expect(helperWordsOf(env)[2]).toBe(process.platform === 'win32' ? expect.stringMatching(/-git$/u) : join(folder, GIT_SOCKET));
 
     // Appended after the configuration the child's own environment carries.
     const withCount = service.envFor(CHAT, { GIT_CONFIG_COUNT: '2' });
@@ -276,7 +287,9 @@ describe('Git credentials', () => {
     await register(service, one);
 
     const env = service.envFor(CHAT);
-    const output = await runHelper(folder, env, 'protocol=https\nhost=example.com\n\n');
+    // The helper's command as the host sets it, on an empty base so it is entry 0.
+    const helper = service.envFor(CHAT, {});
+    const output = await runHelper(helper, env, 'protocol=https\nhost=example.com\n\n');
     expect(output).toBe('username=me\npassword=secret\n');
 
     const asked = one.asked.find((one) => one.method === GIT_CREDENTIAL_FORWARDING);
@@ -297,7 +310,9 @@ describe('Git credentials', () => {
     await register(service, one);
 
     const env = service.envFor(CHAT);
-    const answered = runHelper(folder, env, 'protocol=https\nhost=example.com\n\n');
+    // The helper's command as the host sets it, on an empty base so it is entry 0.
+    const helper = service.envFor(CHAT, {});
+    const answered = runHelper(helper, env, 'protocol=https\nhost=example.com\n\n');
     await until(() => one.asked.some((one) => one.method === GIT_CREDENTIAL_FORWARDING));
     made.sandbox.enabled = true;
     resolveCredential?.({ gitCredential: 'username=me\npassword=secret\n' });
@@ -321,14 +336,16 @@ describe('Git credentials', () => {
     await register(service, owner);
 
     const env = service.envFor(CHAT);
+    // The helper's command as the host sets it, on an empty base so it is entry 0.
+    const helper = service.envFor(CHAT, {});
     expect(env[FORWARDING_SESSION]).toBe(SESSION);
-    const output = await runHelper(folder, env, 'protocol=https\nhost=example.com\n\n');
+    const output = await runHelper(helper, env, 'protocol=https\nhost=example.com\n\n');
     expect(output).toBe('username=owner\npassword=right\n');
     expect(other.asked.some((one) => one.method === GIT_CREDENTIAL_FORWARDING)).toBe(false);
 
     // Even a process that only names the session is served by that session's owner,
     // never by the other person's client.
-    const asOther = await runHelper(folder, { [FORWARDING_SESSION]: SESSION }, 'protocol=https\nhost=example.com\n\n');
+    const asOther = await runHelper(helper, { [FORWARDING_SESSION]: SESSION }, 'protocol=https\nhost=example.com\n\n');
     expect(asOther).toBe('username=owner\npassword=right\n');
     expect(other.asked.some((one) => one.method === GIT_CREDENTIAL_FORWARDING)).toBe(false);
   });
@@ -344,7 +361,7 @@ describe('an agent connection', () => {
     });
     await register(service, one);
 
-    const dialed = await dial(join(folder, SSH_SOCKET));
+    const dialed = await dial(sshSocketOf(service.envFor(CHAT, {})));
     const request = Buffer.from([0, 0, 0, 5, 11, 0, 0, 0, 0]);
     dialed.socket.write(request);
     await until(() => one.asked.some((asked) => asked.method === 'vscode/forwarding/open'));
@@ -375,13 +392,14 @@ describe('an agent connection', () => {
       socket.on('error', () => {});
     });
     const upstreamFolder = mkdtempSync(join(tmpdir(), 'ahpd-fwd-up-'));
-    await new Promise<void>((resolve) => upstream.listen(join(upstreamFolder, 'agent.sock'), resolve));
+    const at = process.platform === 'win32' ? `\\\\.\\pipe\\ahpd-fwd-up-${String(process.pid)}-${String(Date.now())}` : join(upstreamFolder, 'agent.sock');
+    await new Promise<void>((resolve) => upstream.listen(at, resolve));
     // A pipe server's address is its path, not an object.
     const address = upstream.address() as string;
 
     const made = world();
-    const { folder } = await serviceOn(made, { sshAgent: address });
-    const dialed = await dial(join(folder, SSH_SOCKET));
+    const { service } = await serviceOn(made, { sshAgent: address });
+    const dialed = await dial(sshSocketOf(service.envFor(CHAT, {})));
     dialed.socket.write(Buffer.from([0, 0, 0, 5, 11, 0, 0, 0, 0]));
     await until(() => dialed.heard.some((data) => data.equals(answer)));
     dialed.socket.destroy();
@@ -397,9 +415,12 @@ describe('an agent connection', () => {
       return {};
     });
     await register(service, one);
+    // Read before the sandbox goes on: a sandboxed session is handed no socket,
+    // and this is a process that was handed it earlier.
+    const socket = sshSocketOf(service.envFor(CHAT, {}));
     made.sandbox.enabled = true;
 
-    const dialed = await dial(join(folder, SSH_SOCKET));
+    const dialed = await dial(socket);
     dialed.socket.write(Buffer.from([0, 0, 0, 5, 11, 0, 0, 0, 0]));
     await dialed.closed;
     expect(one.asked.some((asked) => asked.method === 'vscode/forwarding/open')).toBe(false);
