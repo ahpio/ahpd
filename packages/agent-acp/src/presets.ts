@@ -23,6 +23,7 @@
  */
 
 import { knownAgents, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
+import { readAntigravityUsage } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
 import type { AcpMachine } from './types.js';
 
@@ -301,6 +302,7 @@ export const presets: Record<string, AcpPreset> = {
       { id: 'plan', name: 'Plan' },
     ],
     authenticate: { methodId: 'gemini-api-key', fromEnv: ['GEMINI_API_KEY'] },
+    usage: (env) => readAntigravityUsage(env),
   },
 };
 

@@ -892,6 +892,11 @@ const promptScript = async (id, params) => {
       write({ jsonrpc: '2.0', id, error: { code: -32603, message: raw.slice('stream:'.length) } });
       return;
     }
+    if (raw.startsWith('inline:')) {
+      notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n⚠ agent executor error: ${raw.slice('inline:'.length)}` } });
+      respond(id, { stopReason: 'end_turn' });
+      return;
+    }
     write({ jsonrpc: '2.0', id, error: { code: -32603, message: raw } });
     return;
   }

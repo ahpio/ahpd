@@ -709,6 +709,14 @@ export function createTurn(ctx: SessionContext): Turn {
           const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, performance.now())));
           // The parts the host was still keeping are the turn's, said before it ends.
           await ctx.keeping;
+          if (response.stopReason === 'end_turn') {
+            const executorFailure = ctx.takeHeldExecutorError();
+            if (executorFailure !== undefined) {
+              if (ctx.login !== undefined) throw new Error(executorFailure.message);
+              endTurn(turnId, 'error', executorFailure);
+              return;
+            }
+          }
           const used = ctx.login;
           told = true;
           saidUsage(response.usage);

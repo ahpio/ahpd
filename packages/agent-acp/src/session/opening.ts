@@ -514,7 +514,10 @@ export function createOpening(ctx: SessionContext): Opening {
   /** Keep an opening answer's `_meta`, report any advertised tier, and say so when `_meta` moved. */
   const keptMeta = (meta: Record<string, unknown> | null | undefined): void => {
     const account = antigravityAccountOf(ctx.antigravity, meta);
-    if (account !== undefined) start.onAccount?.(account);
+    if (account !== undefined) {
+      start.onAccount?.(account);
+      ctx.noteLoginAccount(account);
+    }
     const next = meta ?? undefined;
     if (JSON.stringify(ctx.openedMeta) === JSON.stringify(next)) return;
     ctx.openedMeta = next;
