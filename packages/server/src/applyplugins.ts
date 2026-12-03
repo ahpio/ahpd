@@ -80,6 +80,13 @@ export interface ApplyPluginsOptions {
 /** The `ref` of the alert a reimport that kept the old code raises; the next load clears it with the rest of the row. */
 export const RELOAD_ALERT = 'reload';
 
+/** Whether a contribution sets a port, a store the host was built over. */
+const holdsPort = (ports: object): boolean => Object.keys(ports).length > 0;
+
+/** Whether two contributions serve the same URI schemes. */
+const sameSchemes = (was: object, is: object): boolean =>
+  JSON.stringify(Object.keys(was).sort()) === JSON.stringify(Object.keys(is).sort());
+
 const unfixable = (ports: object, providers: object): boolean =>
   Object.keys(ports).length > 0 || Object.keys(providers).length > 0;
 
@@ -93,10 +100,12 @@ const unfixable = (ports: object, providers: object): boolean =>
  * again from a URL of its own, because its entry did not change and its code
  * did. An unload ends every session that runs on an
  * agent the plugin registered, before the closers run, so no session outlives
- * the backend that answered it. A plugin that holds a port or a URI scheme is
- * never swapped this way, because the host was built over those and refuses a
- * fold that moves them: enabling, disabling or reconfiguring one answers
- * `restart: true` and leaves it as it was.
+ * the backend that answered it. A plugin that holds a port is never swapped
+ * this way, because the host was built over it: reloading or reconfiguring one
+ * answers `restart: true` and leaves it as it was. A plugin that serves a URI
+ * scheme is swapped when its new code serves the same schemes, since a URI a
+ * client holds still names one; adding, removing or moving a scheme answers
+ * `restart: true`, as enabling or disabling such a plugin does.
  *
  * Nothing here takes `oneAtATime`. Every caller that writes the file already
  * holds it - the channel, root config and the terminal all go through it - and
@@ -192,10 +201,12 @@ export const applyPlugins = async (options: ApplyPluginsOptions): Promise<Applie
       // The same spec as when it loaded means the same options, so nothing moves
       // unless a reload asked for the code itself.
       if (!again && JSON.stringify(held.loaded.spec) === JSON.stringify(entry.spec)) continue;
-      if (unfixable(held.contribution.ports, held.contribution.providers)) {
+      // A port is a store the host was built over. A URI scheme is swapped
+      // live, as long as the new code serves the same schemes, checked below.
+      if (holdsPort(held.contribution.ports)) {
         trouble(again
-          ? `plugin ${id} holds a port or a URI scheme, which cannot be reloaded while the daemon runs; restart the daemon to load its new code`
-          : `plugin ${id} holds a port or a URI scheme, which cannot be reconfigured while the daemon runs; restart the daemon to apply its options`);
+          ? `plugin ${id} holds a port, which cannot be reloaded while the daemon runs; restart the daemon to load its new code`
+          : `plugin ${id} holds a port, which cannot be reconfigured while the daemon runs; restart the daemon to apply its options`);
         restart = true;
         continue;
       }
@@ -236,13 +247,28 @@ export const applyPlugins = async (options: ApplyPluginsOptions): Promise<Applie
         staged = back;
       }
     }
-    if (staged.contribution !== undefined && unfixable(staged.contribution.ports, staged.contribution.providers)) {
-      // The host cannot take this fold, so the plugin goes back out: it is
-      // loaded for the length of one fold, which is what a closer can reach.
+    /*
+     * A plugin the host was not serving may bring no port and no scheme; one
+     * it was serving may bring no port and must serve the schemes it served,
+     * because a URI a client holds names one, and a new one was never
+     * advertised. Either way the host cannot take this fold, so the plugin
+     * goes back out: it is loaded for the length of one fold, which is what a
+     * closer can reach. A reload then applies the code that ran before.
+     */
+    const moves = staged.contribution === undefined ? undefined
+      : held === undefined
+        ? unfixable(staged.contribution.ports, staged.contribution.providers) ? 'holds a port or a URI scheme, which cannot be added' : undefined
+        : holdsPort(staged.contribution.ports) ? 'now holds a port, which cannot be added'
+          : !sameSchemes(held.contribution.providers, staged.contribution.providers) ? 'serves other URI schemes than it did, which cannot change' : undefined;
+    if (moves !== undefined) {
       for (const line of await set.unload(id)) trouble(line);
-      trouble(`plugin ${id} holds a port or a URI scheme, which cannot be added while the daemon runs; restart the daemon to load it`);
+      trouble(`plugin ${id} ${moves} while the daemon runs; restart the daemon to load it`);
       restart = true;
-      continue;
+      if (!again || held === undefined) continue;
+      const back = await set.load(entry, held.named);
+      for (const line of back.problems) trouble(line);
+      if (back.loaded === undefined) continue;
+      staged = back;
     }
     if (staged.loaded !== undefined) {
       changed = true;

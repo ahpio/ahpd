@@ -1,6 +1,6 @@
 ---
 title: A plugin with a scheme swaps live
-status: todo
+status: done
 depends: [task-01-every-reader-finds-the-provider.md]
 layer: "sdk, server, docs"
 refs:
@@ -44,3 +44,7 @@ A port, a scheme added or removed, or a scheme that moves to another plugin stil
 - By hand: *Reimport* on push under `npm run dev` shows no restart banner.
 
 ## Resume
+
+- **Done 2026-12-03:** `portMoved` refuses a moved port, or a scheme added or removed, and takes a scheme served by a new object. `applyPlugins` reloads and reconfigures a plugin that holds a scheme and no port. `sameSchemes` checks the new code serves the schemes the old did. When it does not, the new code goes out, a reload applies `held.named` again, and the answer is `restart: true`. The docs, the method descriptions, `plugin-loading.md` and `docs/updates/v0_17.md` say so.
+- **Departure:** the owner check is in `applyPlugins`, which knows whose each provider is, and the fold is unchanged. The host checks only which schemes are served.
+- **Verified:** three `host-replace.test.ts` cases and three `plugin-live.test.ts` cases fail on the code before this plan.

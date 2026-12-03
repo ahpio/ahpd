@@ -1,7 +1,7 @@
 ---
 title: A reimport keeps its URI scheme
 domain: plugin
-status: planned
+status: built
 priority: medium
 created: 2026-12-03
 revalidated: 2026-12-03
@@ -70,8 +70,8 @@ x-ahpd/plugins/reload -> applyPlugins -> unfixable(held) -> restart: true -> ahp
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - Every reader finds the provider at each call](task-01-every-reader-finds-the-provider.md) | todo | - |
-| [02 - A plugin with a scheme swaps live](task-02-a-plugin-with-a-scheme-swaps-live.md) | todo | 01 |
+| [01 - Every reader finds the provider at each call](task-01-every-reader-finds-the-provider.md) | done | - |
+| [02 - A plugin with a scheme swaps live](task-02-a-plugin-with-a-scheme-swaps-live.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -80,12 +80,12 @@ x-ahpd/plugins/reload -> applyPlugins -> unfixable(held) -> restart: true -> ahp
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-every-reader-finds-the-provider.md](task-01-every-reader-finds-the-provider.md).
+- **Done so far:** tasks 01 and 02, on 2026-12-03. [implemented.md](implemented.md) says what exists.
+- **Next action:** none; the check by hand on push waits for the branch to be the running daemon.
 - **Watch out for:** `unfixable` is used for unload, reload, new options and a first load. Only reload and new options change here.
 
 ## Final verification checklist
 
 - [ ] A reimport of push under `npm run dev` answers `restart: false`, and a `push:` read answers from the new code.
-- [ ] A reimport of a plugin that drops a scheme answers a restart.
+- [x] A reimport of a plugin that drops a scheme answers a restart.
 - [ ] `npm test -w packages/sdk -w packages/server` and `npm run typecheck` pass.
