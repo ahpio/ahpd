@@ -710,7 +710,7 @@ export function createChangesets(ctx: HostContext): Changesets {
       ? undefined
       : getAuthToken(String(options.github.resource.resource ?? ''), normalizeScopes(options.github.resource.scopes_supported));
     const github = options.github !== undefined && typeof owner === 'string' && typeof repo === 'string'
-      ? { ask: options.github, owner, repo, ...(token === undefined ? {} : { token }) }
+      ? { ask: options.github, owner, repo, ...(token === undefined ? {} : { token }), ...(ctx.rootConfig.artifactIntegrations === true ? { agentMergePaused: true } : {}) }
       : undefined;
     const held = sessions.get(uri);
     const lead = held && leadOf(held);

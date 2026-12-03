@@ -243,8 +243,10 @@ export const vscodeRootProperties: Record<string, ConfigPropertySchema> = {
   },
   /*
    * `platformRootSchema`, `agentHostSchema.ts:1058` at VS Code
-   * `1564f100807a`. Declared so a window's push of it is drawn and read back;
-   * this host has no artifact integrations, so nothing reads it.
+   * `1564f100807a`. Declared so a window's push of it is drawn and read back.
+   * While it is on, Agent Merge is paused (`host/agentmerge.ts`) and Create PR
+   * does not offer it (`host/changesets.ts`); this host serves no artifact
+   * integration yet.
    */
   artifactIntegrations: {
     type: 'boolean',
