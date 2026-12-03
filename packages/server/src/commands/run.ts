@@ -79,7 +79,7 @@ import { controlIn, controlServer } from '../control.js';
 import type { ControlServer } from '../control.js';
 import { here } from '../ask.js';
 import { offerConfigure, askToServe } from './configure.js';
-import { agentPluginsDir, childEnvWarnings, automationsDir, automationsPath, automationStatePath, configDir, configPath, customizationStatePath, daemonLog, hostId, isIdentifier, namedIssuer, policiesPath, rootConfigPath, sessionsDir, sessionsPath, signInIdentifier, urlHost, vaultPath, worktreeRemovalsPath } from '../config.js';
+import { agentPluginsDir, childEnvWarnings, automationsDir, automationsPath, automationStatePath, configDir, configPath, customizationStatePath, daemonLog, hostId, isIdentifier, namedIssuer, policiesPath, rootConfigPath, artifactIntegrationsPath, sessionsDir, sessionsPath, signInIdentifier, urlHost, vaultPath, worktreeRemovalsPath } from '../config.js';
 import { API_PREFIX, PROXY_PREFIX, apiHandler, isUnder, json, listenApi, plainRequests, pluginRoutes, withoutApi, type ApiListener, type ApiOrigins } from '../http.js';
 import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
@@ -100,6 +100,7 @@ import { handedAgent } from '../agents/handed.js';
 import { fileVault } from '../vault.js';
 import { daemonRootConfig } from '../rootconfig.js';
 import { fileRootConfigStore } from '../rootconfigstore.js';
+import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
 import { pty } from '../pty.js';
 import { shellIntegrationOf } from '../shellintegration.js';
@@ -1681,6 +1682,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       ...(options.clientForwarding ? { held: { clientForwarding: true } } : {}),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
+    // The bindings and runs of artifact integrations, kept between restarts beside the root config.
+    artifactIntegrationStorage: fileArtifactLedgerStorage({ file: artifactIntegrationsPath(), onProblem: (message) => { stamp(message, 'warn'); } }),
     // The comments on files outside any session, kept between restarts beside the root config.
     resourceAnnotations: fileResourceAnnotations({
       folder: join(configDir(), 'annotations'),

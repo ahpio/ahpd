@@ -54,6 +54,7 @@ import type { ClientForwarding } from './forwarding.js';
 import type { ShellAuthentication } from './shellauth.js';
 import type { PendingCheck } from './pendingcheck.js';
 import type { Logger } from '../log.js';
+import type { ArtifactLedger } from './artifactledger.js';
 
 /**
  * A tree the window made for itself, cut for a creating session and held by
@@ -386,6 +387,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   shared: SharedResources;
   /** The comments on resources outside any session, `x-ahpd-annotations:<resource URI>`. */
   resourceAnnotations: ResourceAnnotations;
+  /** The artifact integration ledger: bindings and runs, kept in `HostOptions.artifactIntegrationStorage`. */
+  artifactLedger: ArtifactLedger;
   /**
    * Make one mark on a session, keep it and say it on its annotations channel.
    *

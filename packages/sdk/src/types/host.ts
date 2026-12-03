@@ -44,6 +44,7 @@ import type { Summary } from './catalog.js';
 import type { Bag } from './common.js';
 import type { SessionConfigAnswerer } from './completions.js';
 import type { ShellEnv } from '../machines/shellenv.js';
+import type { ArtifactIntegrationStorage } from './artifactintegrations.js';
 import type { CommandSplitter } from '../access/commandautoapprover.js';
 import type { Catalogs } from '../i18n.js';
 
@@ -1367,6 +1368,19 @@ export interface HostOptions {
    * `root-config.json` beside its configuration.
    */
   rootConfigStore?: RootConfigStore;
+  /**
+   * Where the artifact integration ledger is kept between starts: every
+   * binding and run, as one text written whole, read when the first change
+   * or request needs it.
+   *
+   * VS Code's host keeps it in `artifact-integrations.json` beside its root
+   * config file, and in memory without one. The daemon does the same.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentServiceComposition.ts#L353-L354
+   *
+   * A text this host cannot read is never written over, and changes are
+   * refused until the host restarts.
+   */
+  artifactIntegrationStorage?: ArtifactIntegrationStorage;
   /**
    * Where the comments on a resource outside any session are kept, one state
    * per resource URI. With none, they live in memory.

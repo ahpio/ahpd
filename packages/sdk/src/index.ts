@@ -29,6 +29,7 @@ export { subagentChatUri } from './host/channels.js';
 export { eachPreset, foldHostOptions, grantsRequiredBy, pluginHost, raise, routeOf, routePrefix, AGENT_CLASH, ROUTE_ROOT } from './plugins/plugins.js';
 export { frozenCopy, deepFreeze } from './utils/frozen.js';
 export { readJson, readJsonObject, writeJsonAtomic } from './utils/jsonfile.js';
+export { ArtifactStorageCommitError } from './host/artifactledger.js';
 export type { JsonRead, JsonObjectRead, JsonWriteOptions } from './utils/jsonfile.js';
 export type { EachPresetOptions, FoldedOptions, HostRecording, ServedRoute } from './plugins/plugins.js';
 export { sdkVersion } from './version.js';

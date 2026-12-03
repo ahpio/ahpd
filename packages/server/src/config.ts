@@ -997,6 +997,15 @@ export const customizationStatePath = (): string => join(configDir(), 'customiza
 export const rootConfigPath = (): string => join(configDir(), 'root-config.json');
 
 /**
+ * Where the artifact integration ledger is kept between starts.
+ *
+ * Beside the root config, as VS Code's host keeps `artifact-integrations.json`
+ * in the folder of its root config file.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/agentServiceComposition.ts#L353-L354
+ */
+export const artifactIntegrationsPath = (): string => join(configDir(), 'artifact-integrations.json');
+
+/**
  * The one file an earlier daemon kept every automation in.
  *
  * Nothing writes it any more. Named here rather than beside the conversion

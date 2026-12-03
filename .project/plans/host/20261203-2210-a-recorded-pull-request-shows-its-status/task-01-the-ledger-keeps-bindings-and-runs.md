@@ -1,6 +1,6 @@
 ---
 title: The ledger keeps bindings and runs
-status: todo
+status: done
 depends: []
 layer: "sdk, server"
 refs:
@@ -73,4 +73,4 @@ Nothing in this plan writes a binding: the later plans write through this store.
 - `npm test -w packages/sdk`, `npm test -w packages/server` and `npm run typecheck` pass.
 
 ## Resume
-
+The ledger is built: `artifactledger.ts` holds the store, `artifactledgerstore.ts` the file, and the daemon hands the host `artifact-integrations.json` beside `root-config.json`.

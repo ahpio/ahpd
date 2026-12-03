@@ -77,3 +77,8 @@ export type {
 export type {
   ReportTunnel, ServedTunnelKind, Tunnel, TunnelKind, TunnelPurpose, TunnelReport, TunnelStatus, TunnelSystemContext,
 } from './tunnels.js';
+export type {
+  ArtifactActor, ArtifactAuthority, ArtifactAutomationConfiguration, ArtifactAutomationDisablement, ArtifactAutomationOption, ArtifactAvailability,
+  ArtifactIntegrationState, ArtifactIntegrationStorage, ArtifactJsonValue, ArtifactOrigin, ArtifactPromptReceipt, ArtifactRecord, ArtifactRun,
+  ArtifactRunState, ArtifactStoredBinding,
+} from './artifactintegrations.js';

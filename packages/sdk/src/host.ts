@@ -73,6 +73,7 @@ import { createChatRecord } from './host/chatrecord.js';
 import { createRouting } from './host/routing.js';
 import { createSharedResources } from './host/shared.js';
 import { createResourceAnnotations } from './host/resourceannotations.js';
+import { createArtifactLedger } from './host/artifactledger.js';
 import { createRelay } from './host/relay.js';
 import { AGENT_CLIENT_SCHEME } from './host/clienturi.js';
 import { createChangesets } from './host/changesets.js';
@@ -1740,6 +1741,8 @@ export function createHost(options: HostOptions): Host {
       return [...open];
     },
   });
+  /** The bindings and runs of artifact integrations, in `options.artifactIntegrationStorage` or in memory. */
+  const artifactLedger = createArtifactLedger({ storage: options.artifactIntegrationStorage, onProblem: (message) => { log.warn(message); } });
   const shared = createSharedResources({
     resources: () => options.resources,
     emit: (channel, action, origin) => emit(channel, action, origin),
@@ -1761,7 +1764,7 @@ export function createHost(options: HostOptions): Host {
     logs, detached, refuse,
     serverSeq: 0,
     closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
-    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations,
+    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations, artifactLedger,
     restartNeeded: false,
     markRestart: () => {
       if (ctx.restartNeeded) return;
