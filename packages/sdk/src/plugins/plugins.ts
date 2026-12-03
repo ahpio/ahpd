@@ -1846,7 +1846,15 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
      */
     sessionOwner: async (uri) => {
       const sessions = await options.sessions?.();
-      const owner = sessions?.owner(idOf(uri));
+      const id = idOf(uri);
+      const owner = sessions?.owner(id);
+      /*
+       * A reserved start is not restored to be asked about: its URI and owner
+       * are what the host wrote down before it called `named`, so they answer
+       * from the row. Only its own URI answers.
+       */
+      const creation = sessions?.creation(id);
+      if (creation !== undefined && creation.phase !== 'complete') return sessions?.uri?.(id) === uri ? owner : undefined;
       if (owner === undefined || starts.opens === undefined) return owner;
       return await starts.opens(uri) ? owner : undefined;
     },
@@ -1904,6 +1912,9 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       }
       if (named !== undefined && typeof named !== 'function') {
         throw new Error(miss(by, 'startSession', 'the door', 'a function to call with the session\'s URI, or nothing'));
+      }
+      if (asked.resume !== undefined && named !== undefined) {
+        throw new Error(miss(by, 'startSession', 'resume', 'no door for a session that already has its name'));
       }
       return start(asked, named);
     },

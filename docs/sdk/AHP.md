@@ -780,6 +780,10 @@ it to the backend, so the backend writes its transcript under that id and the
 session's URI opens it after a restart. Only where the client named a UUID,
 which is what the backend will take.
 
+### A reserved session
+
+A session a plugin starts is written to the host's store as `reserved` before the plugin is told its URI, and moves to `admitted` and then `complete` as the host makes it. Until it is complete no backend knows the URI, so a client that subscribes to it gets `No agent for session`, and the catalogue does not drop it as gone. It is the plugin's to finish with `startSession({ owner, resume })`, and no client sees it before then.
+
 ### An older VS Code window
 
 A VS Code window names itself `vscode-editor-window` or `vscode-agents-window`
