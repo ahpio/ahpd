@@ -74,7 +74,7 @@ import {
   loggerOf,
 } from '@ahpd/sdk';
 import { logLine, written } from '../logline.js';
-import { CONTAINER_STOP, CONTROL_ENV, DETACHED_ENV, SERVICE_ENV, claim, forget, recordOf, running, serviceIn, start as startDaemon, sweepTemps } from '../daemon.js';
+import { CONTAINER_STOP, CONTROL_ENV, DETACHED_ENV, NO_ACCESS_POLICY, SERVICE_ENV, claim, forget, recordOf, running, serviceIn, start as startDaemon, sweepTemps } from '../daemon.js';
 import { controlIn, controlServer } from '../control.js';
 import type { ControlServer } from '../control.js';
 import { here } from '../ask.js';
@@ -2475,6 +2475,13 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     + (users === undefined
       ? ''
       : `sign-in ${advertisedResource()}${issuer === undefined ? '' : ` (issuer ${issuer.id})`}\n`)
+    /*
+     * A host with no users file admits every connection that passes its door
+     * as root, with the whole disk. It keeps that, and says so once here,
+     * rather than keep it silently; a host with a users file says who may
+     * connect in its sign-in line instead. The words are beorn's, `0e696139c`.
+     */
+    + (users === undefined ? `${NO_ACCESS_POLICY}: every local connection has admin reach\n` : '')
     // How much of the disk a person reaches, and, under `controlled`, how many
     // folders each person's records and the paths resolve to.
     + (users === undefined
