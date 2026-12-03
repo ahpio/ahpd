@@ -1271,15 +1271,18 @@ export function createSpawn(ctx: HostContext): Spawn {
     const machine = computerId(config.computer);
     const offHost = machine !== undefined && options.computers?.remote?.(machine) === true;
     /*
-     * The shell authentication variables this chat's agent process is given.
+     * The shell authentication and client forwarding variables this chat's
+     * agent process is given.
      *
-     * Only a chat on this host: the helper reaches a socket here, and a
-     * process in a machine cannot. A host inside a machine gives its own when
-     * its own setting is on.
+     * Only a chat on this host: the helper and the forwarded sockets are this
+     * host's, and a process in a machine cannot reach them. A host inside a
+     * machine gives its own when its own settings are on.
      */
     // The base an agent program is spawned from, built once for this session.
     const childBase = childEnvironment(process.env, options.childEnvPass);
-    const helperEnv = machine === undefined ? ctx.shellAuth.envFor(chatUri, childBase.env) : {};
+    const helperEnv = machine === undefined
+      ? { ...ctx.shellAuth.envFor(chatUri, childBase.env), ...ctx.forwarding.envFor(chatUri, childBase.env) }
+      : {};
     /*
      * A machine whose port can hand over a socket, which is a node that dialled
      * this host: the host inside it is reached over that socket instead of a
