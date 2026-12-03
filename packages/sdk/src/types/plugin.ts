@@ -104,6 +104,14 @@ export interface SessionRequest {
    * the session is started under.
    */
   owner: Owner;
+  /**
+   * Finish a session this plugin started and a crash cut, under its own URI.
+   *
+   * Takes `owner` and nothing else, and no `named`. The owner has to be the one
+   * the reservation was written for. The host never makes a new URI and never
+   * sends a first prompt that may have gone already.
+   */
+  resume?: string;
   /** The backend it runs on, or the host's own default. */
   provider?: string;
   /** Where it works, or wherever a session with nothing said usually works. */
@@ -256,7 +264,7 @@ export interface PluginStarts {
    * plugin that answers for that URI - a bot's connector reader - names it at
    * the first tool list the backend is spawned with.
    */
-  start?: (wanted: StartSession, named?: (uri: string) => void) => Promise<string>;
+  start?: (wanted: StartSession, named?: (uri: string) => void | Promise<void>) => Promise<string>;
   /**
    * Where a chat inside a running session is asked for, set by the host once
    * it exists.
@@ -1315,13 +1323,16 @@ export interface PluginHost extends PluginContext {
    * not exist while `apply` runs, so asking before one is built over this
    * plugin throws rather than being kept for later.
    *
-   * `named` is called once, with the URI the session will have, before the tree
-   * is isolated or the backend spawns. A plugin that answers for that URI can
-   * therefore answer from the start - a bot's connectors are in the first tool
-   * list rather than only the one built after the start answers. A `named`
-   * that throws is logged against the host and the start goes on.
+   * The start is written down first: the session's row says `reserved`, with
+   * the request, and is on disk before `named` is called. `named` is called
+   * once, with the URI the session will have, before the tree is isolated or the
+   * backend spawns, and the host waits for it when it answers a promise. A
+   * plugin that answers for that URI can therefore answer from the start - a
+   * bot's connectors are in the first tool list rather than only the one built
+   * after the start answers. A `named` that throws or rejects stops the start
+   * before any backend runs, and the plugin gets that error.
    */
-  startSession(wanted: SessionRequest, named?: (uri: string) => void): Promise<string>;
+  startSession(wanted: SessionRequest, named?: (uri: string) => void | Promise<void>): Promise<string>;
   /**
    * Start a chat inside a running session, on the backend it names.
    *

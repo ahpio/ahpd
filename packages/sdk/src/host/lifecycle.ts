@@ -3329,7 +3329,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
        * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L10149-L10150
        */
       const legacy = by?.legacyChatUris ?? by?.sender?.legacyChatUris === true;
-      const defaultChat = mintDefaultChatUri(legacy ? 'shaped' : 'opaque', uri, undefined);
+      // A reserved start already named its default chat, which a resume keeps.
+      const reservedChat = kept.creation(idOf(uri)) === undefined ? undefined : kept.chats(idOf(uri)).find((one) => one.default === true)?.uri;
+      const defaultChat = reservedChat ?? mintDefaultChatUri(legacy ? 'shaped' : 'opaque', uri, undefined);
       // The last wait of a create, in the client's words for it, said before
       // the backend is asked to start.
       progress?.('Starting the agent');
@@ -3348,7 +3350,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       // The session never existed, so what was written for it before its
       // backend started goes whole: its origin, and the flags and title kept.
       origins.delete(uri);
-      kept.forget(idOf(uri));
+      // A reserved creation is the one record of a start a plugin may finish,
+      // so it stays, with what was written beside it.
+      if (kept.creation(idOf(uri)) === undefined) kept.forget(idOf(uri));
       removeNotifiedSummary(uri);
       // The backend's own words. It is the thing that knows which
       // directories it serves, and a refusal a client can read beats an
