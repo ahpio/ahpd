@@ -385,6 +385,7 @@ export function createTurn(ctx: SessionContext): Turn {
     ctx.active = undefined;
     if (ctx.mapping?.cost !== undefined) ctx.cumulative = ctx.mapping.cost.amount;
     ctx.mapping = undefined;
+    ctx.heldExecutorChunks.length = 0;
     ctx.cancelRequested = false;
     if (ending === 'complete') emit('chat', { type: 'chat/turnComplete', turnId, duration });
     else if (ending === 'cancelled') emit('chat', { type: 'chat/turnCancelled', turnId, duration });
@@ -422,6 +423,14 @@ export function createTurn(ctx: SessionContext): Turn {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeMapSessionEvents.ts#L568-L576
    */
   const stopReasonFor = (turnId: string, reason: StopReason): void => {
+    if (reason === 'end_turn') {
+      const executorFailure = ctx.takeHeldExecutorError();
+      if (executorFailure !== undefined) {
+        endTurn(turnId, 'error', executorFailure);
+        return;
+      }
+    }
+    ctx.flushHeldExecutorError();
     if (reason === 'cancelled') {
       endTurn(turnId, 'cancelled');
       return;
@@ -495,6 +504,8 @@ export function createTurn(ctx: SessionContext): Turn {
    * nothing, so it leaves the flag down and the next turn opens with them.
    */
   let told = false;
+  /** Whether the fallback-to-first-prompt log line has already been written for this session. */
+  let loggedInstructions = false;
 
   /**
    * Instructions as the block that carries them: wrapped in a tag, and ended
@@ -546,7 +557,11 @@ export function createTurn(ctx: SessionContext): Turn {
       },
     });
     const blocks: ContentBlock[] = [];
-    if (!told && start.instructions !== undefined && start.instructions.length > 0) {
+    if (!told && !ctx.antigravity.systemPromptAppend && start.instructions !== undefined && start.instructions.length > 0) {
+      if (!loggedInstructions) {
+        loggedInstructions = true;
+        ctx.options.log?.(`${ctx.provider}: ${String(start.instructions.length)} instruction(s) for the model open the first prompt, because an ACP server keeps its own system prompt`);
+      }
       blocks.push({ type: 'text', text: wrapped(start.instructions) });
     }
     if (instructions.length > 0) blocks.push({ type: 'text', text: wrapped(instructions) });

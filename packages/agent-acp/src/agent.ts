@@ -243,20 +243,6 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
      */
     ...(options.machine === undefined ? {} : { machine: () => needsOf(provider, options.machine as AcpMachine) }),
 
-    create: (start) => {
-      /*
-       * What the host wanted told and this backend cannot tell.
-       *
-       * An ACP server owns its system prompt, so the words a start carries
-       * open the chat's first prompt as text instead, which `turn.ts` writes.
-       * Said where a chat starts rather than where a turn does, so a
-       * conversation of many turns says it once.
-       */
-      const told = start.instructions ?? [];
-      if (told.length > 0) {
-        options.log?.(`${provider}: ${String(told.length)} instruction(s) for the model open the first prompt, because an ACP server keeps its own system prompt`);
-      }
-      return acpSession(options, start, options.modesFrom === 'preset' ? undefined : (heard) => { lastModes = heard; }, levels);
-    },
+    create: (start) => acpSession(options, start, options.modesFrom === 'preset' ? undefined : (heard) => { lastModes = heard; }, levels),
   };
 }

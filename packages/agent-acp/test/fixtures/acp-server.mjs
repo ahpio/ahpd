@@ -440,8 +440,20 @@ const cursors = process.argv.find((one) => one.startsWith('--cursors='))?.slice(
 const openingMeta = process.argv.find((one) => one.startsWith('--opening-meta='))?.slice('--opening-meta='.length);
 const OPENED_META = openingMeta === undefined ? undefined : JSON.parse(openingMeta);
 
+/** Whether this server advertises Antigravity's `_meta.antigravity` capabilities. */
+const ANTIGRAVITY = process.argv.includes('--antigravity');
+const ANTIGRAVITY_TIER = process.argv.find((one) => one.startsWith('--antigravity-tier='))?.slice('--antigravity-tier='.length) ?? 'Google AI Ultra';
+
 /** An opening answer with the `_meta` a test named, if it named one. */
-const opened = (answer) => (OPENED_META === undefined ? answer : { ...answer, _meta: OPENED_META });
+const opened = (answer) => {
+  const antigravityMeta = ANTIGRAVITY && !process.argv.includes('--antigravity-no-tier')
+    ? { antigravity: { tier: { name: ANTIGRAVITY_TIER, id: 'g1-ultra-lite-tier' } } }
+    : undefined;
+  const meta = OPENED_META === undefined && antigravityMeta === undefined
+    ? undefined
+    : { ...(antigravityMeta ?? {}), ...(OPENED_META ?? {}) };
+  return meta === undefined ? answer : { ...answer, _meta: meta };
+};
 
 /** How many cursors this server has handed back. */
 let handed = 0;
@@ -806,6 +818,30 @@ const scriptFor = (text) => {
 
   if (text.includes('spend')) {
     updates.push(charge(0.25), charge(0.5));
+  }
+
+  if (text.includes('agyautherr')) {
+    updates.push({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '\n⚠ agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Reason: API_KEY_INVALID' },
+    });
+    return updates;
+  }
+
+  if (text.includes('agyerr')) {
+    updates.push({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '\n⚠ agent executor error: generating and executing: Error 503, Message: service unavailable' },
+    });
+    return updates;
+  }
+
+  if (text.includes('agyquoted')) {
+    updates.push({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'The log contained:\n⚠ agent executor error: quoted example' },
+    });
+    return updates;
   }
 
   if (text.includes('window')) {
@@ -2034,13 +2070,17 @@ const onLine = (line) => {
   }
 
   switch (message.method) {
-    case 'initialize':
+    case 'initialize': {
+      const capMeta = {
+        ...(announcesAuth ? { authStatus: {} } : {}),
+        ...(ANTIGRAVITY ? { antigravity: { tier: !process.argv.includes('--antigravity-no-tier-cap'), systemPrompt: { append: !process.argv.includes('--antigravity-no-prompt-cap') } } } : {}),
+      };
       respond(message.id, {
         protocolVersion: 1,
         agentCapabilities: {
           // Presence alone is what a server promises with: the key is there and
           // what it holds is nothing.
-          ...(announcesAuth ? { _meta: { authStatus: {} } } : {}),
+          ...(Object.keys(capMeta).length > 0 ? { _meta: capMeta } : {}),
           ...(process.argv.includes('--no-load') ? {} : { loadSession: true }),
           mcpCapabilities: { http: !process.argv.includes('--no-http-mcp') },
           ...(process.argv.includes('--prompt-caps')
@@ -2067,6 +2107,7 @@ const onLine = (line) => {
         });
       }
       return;
+    }
 
     case 'authenticate':
       // The protocol's own `auth_required`, by the code the SDK's
