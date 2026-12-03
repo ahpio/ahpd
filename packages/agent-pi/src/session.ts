@@ -25,7 +25,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bag, createClientCalls, ensureWorkspacelessScratchDir, idFor, mergeLogicalTurnUsage, partsOf, reason, statusOf, titleFrom, uriOf } from '@ahpd/sdk';
+import { bag, childEnvironment, createClientCalls, ensureWorkspacelessScratchDir, idFor, mergeLogicalTurnUsage, partsOf, reason, statusOf, titleFrom, uriOf } from '@ahpd/sdk';
 import type {
   Bag, BoundTool, Chosen, CommandTerminal, MessageAttachment, MessageFrom, PendingConfirmation, PermissionKind, Session, Start, StatusBits, ToolDisplay, ToolEffects, TurnOptions,
 } from '@ahpd/sdk';
@@ -35,6 +35,7 @@ import { openPi, ownToolsActive } from './backend.js';
 import type { BackendOptions, PiBackend } from './backend.js';
 import { watch } from './catalog.js';
 import { piCustomizations, switchedOffPaths } from './customizations.js';
+import { createPiMcp } from './mcp.js';
 import type { PiResources } from './customizations.js';
 import { addUsage, callPartOf, describe, mapEvent, readyRow, stampStart, untime } from './mapping.js';
 import { listed } from './models.js';
@@ -205,6 +206,34 @@ export function piSession(
   let opening: Promise<PiBackend> | undefined;
   /** Whether the tools changed since pi was built, so it is rebuilt next turn. */
   let stale = false;
+  /** The names of the MCP tools pi was last built with, so a change of them rebuilds pi. */
+  let mcpBuilt = '';
+  /** Whether pi's build is connecting the servers, whose tools it takes once they answer. */
+  let mcpOpening = false;
+  /**
+   * The host's MCP servers, which pi does not read from `Start.mcpServers`: each
+   * is connected here, its tools join pi's own and its state is a row of the
+   * session's customizations.
+   */
+  const mcp = createPiMcp({
+    uri: start.uri,
+    servers: start.mcpServers ?? {},
+    baseEnv: start.childEnv ?? childEnvironment(process.env).env,
+    cwd: where,
+    ...(options.log === undefined ? {} : { log: options.log }),
+    changed: () => {
+      sayCustomizations();
+      if (!mcpOpening && mcp.tools().map((one) => one.definition.name).join('\n') !== mcpBuilt && (opening !== undefined || live !== undefined)) stale = true;
+    },
+  });
+  saidCustomizations = JSON.stringify([...seeds, ...mcp.rows()]);
+  /** Say the customizations again when the list is not the one last said. */
+  const sayCustomizations = (): void => {
+    const listing = [...seeds, ...own, ...mcp.rows()];
+    if (JSON.stringify(listing) === saidCustomizations) return;
+    saidCustomizations = JSON.stringify(listing);
+    emit('session', { type: 'session/customizationsChanged', customizations: listing });
+  };
   let unsubscribe: (() => void) | undefined;
   let closed = false;
   let cancelled = false;
@@ -1018,7 +1047,11 @@ export function piSession(
     // What this backend is built with, so a turn it runs judges owner and
     // effects against the list pi was handed and not one a client changed
     // while the turn ran.
-    const building = [...offering];
+    mcpOpening = true;
+    try { await mcp.open(); }
+    finally { mcpOpening = false; }
+    const building = [...offering, ...mcp.tools()];
+    mcpBuilt = mcp.tools().map((one) => one.definition.name).join('\n');
     built = building;
     // A client's call waits for the answer its client sends.
     const tools = (await Promise.all(building.map((one) => toPiTool(one, (_bound, toolCallId) => calls.wait(toolCallId), openedFor, options.log))))
@@ -1099,11 +1132,7 @@ export function piSession(
      */
     found = backend.resources();
     own = piCustomizations(found, off);
-    const listing = [...seeds, ...own];
-    if (JSON.stringify(listing) !== saidCustomizations) {
-      saidCustomizations = JSON.stringify(listing);
-      emit('session', { type: 'session/customizationsChanged', customizations: listing });
-    }
+    sayCustomizations();
     unsubscribe = backend.subscribe(heard);
     record = watch(provider, {
       id: backend.id,
@@ -1420,7 +1449,7 @@ export function piSession(
     // included, so it cuts where the turn ended rather than where it began.
     forkPoint: (turnId) => ends.get(turnId),
     endPoint: (turnId) => ends.get(turnId),
-    customizations: () => [...seeds, ...own],
+    customizations: () => [...seeds, ...own, ...mcp.rows()],
     allTurns: () => turns,
 
     status: (): number => statusOf(bits()),
@@ -1465,7 +1494,7 @@ export function piSession(
       defaultChat: start.chatUri,
       chats: [{ resource: start.chatUri, title }],
       workingDirectories: [uriOf(where)],
-      customizations: [...seeds, ...own],
+      customizations: [...seeds, ...own, ...mcp.rows()],
       // The requests still waiting - the questions and the calls a client has
       // to run - each as `session/inputNeededSet` sent it, so a client that
       // subscribes while one waits can answer it.
@@ -1766,9 +1795,19 @@ export function piSession(
       if (opening !== undefined || live !== undefined) stale = true;
       return true;
     },
-    // pi's MCP servers are its extensions' business.
-    startMcpServer: async () => false,
-    stopMcpServer: async () => false,
+    /*
+     * The host's MCP servers this session connects. A name it does not hold is
+     * not its to start or stop, and pi's own extensions' servers are theirs.
+     */
+    startMcpServer: (name) => mcp.start(name),
+    stopMcpServer: (name) => mcp.stop(name),
+
+    /*
+     * A client's token for one of these servers, which its next request
+     * carries, and the end of that token.
+     */
+    authenticated: (_resource, token, server) => (server === undefined ? Promise.resolve(false) : mcp.authenticated(server, token)),
+    expired: (_resource, server) => mcp.expired(server),
 
     close: () => {
       closed = true;
@@ -1800,6 +1839,7 @@ export function piSession(
       unsubscribe?.();
       unsubscribe = undefined;
       namePrompt();
+      void mcp.close();
       live?.dispose();
       live = undefined;
       opening = undefined;
