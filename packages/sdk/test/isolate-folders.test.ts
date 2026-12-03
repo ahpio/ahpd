@@ -9,7 +9,7 @@ import { gitWorktrees, worktreesOf } from '../src/repo/worktrees.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { gitSync } from '../../../tools/git.ts';
 import {
-  actions, builtServer, claude, createHost, defaultChatOf, emit, firstMessage, hello, hostTools, machine, peer, resetSdk, sessionQueries, settle, wrote,
+  actions, builtServer, claude, createHost, defaultChatOf, emit, firstMessage, hello, hostTools, machine, peer, resetSdk, sdk, sessionQueries, settle, wrote,
 } from './support/host.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { SessionStore } from '../src/types/sessions.js';
@@ -119,15 +119,22 @@ const call = async (name: string, input: unknown): Promise<string> => {
   return (await tool.handler(input)).content[0]?.text ?? '';
 };
 
-/** A turn on the chat, running. */
+/*
+ * A turn on the chat, running.
+ *
+ * Waited for until its prompt reaches the CLI, by the clock: a count of ticks
+ * ran out on a Windows runner before the turn was the chat's, and the tool
+ * then answered that it needs an active turn.
+ */
 const startTurn = async (client: Client, chat: string, id: string, text = 'isolate this chat'): Promise<void> => {
+  const before = sdk.said.length;
   client.handle({
     method: 'dispatchAction',
     params: {
       channel: chat, action: { type: 'chat/turnStarted', turnId: id, startedAt: new Date().toISOString(), message: { origin: { kind: 'user' }, text } },
     },
   });
-  await settle();
+  await until(() => sdk.said.slice(before).some((one) => one.includes(text)), `started turn ${id}`);
 };
 
 /** Ends the turn the way the backend does, so the move the tool kept runs. */
