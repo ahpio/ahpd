@@ -26,6 +26,13 @@ Every other case of the file passed in the same run, each in about a second. In 
 
 Not known. A case that passes in a second and otherwise runs out its whole 20 s is waiting on something that never comes, rather than running slowly. Each case waits through `until`, on the fake Docker CLI's state file, and the disposable case also drives fake timers through `advanceUntil`. A state file read while the fake CLI is writing it, or a write lost to another process holding it on Windows, would leave the wait looking for a command that is never recorded. Likely, not proven: no run recorded what the case was waiting for.
 
+Main's run 47064791016 at `af6f59fd1` recorded one on 2026-12-03, in "takes back out only the paths it copied into a machine that stays", job 144108914654.
+Session one's file was written: `exec -i --user 0 <machine> sh -c 'mkdir -p ... && cat > "$1" && chmod 0444 "$1"' sh .../one/<id>/pasted.png`.
+After it the fake CLI recorded only `inspect` calls, ran one command in all, and held no lock, so session two's send never reached `exec`.
+The fake records a call before it runs it, so a write that hung would still be in the list: the host most likely never asked for the second write, or its port refused it before `exec`.
+Either is said only in the host's log, which the case did not print.
+Six runs on Linux with every fake call delayed by 0 to 300 ms at random all passed.
+
 ## Impact
 
 `check-windows` fails at random on PRs that do not touch the file, so a green PR needs another run.
@@ -37,3 +44,5 @@ Run the failed job again, or push the next commit.
 ## Fix
 
 Planned in [container/20261202-2042-an-attachments-wait-names-its-state](../plans/container/20261202-2042-an-attachments-wait-names-its-state/plan.md): the waits end by the clock and name what they waited for, with what the scripted CLIs held. The cause gets its own fix once a run records it. The rename the second candidate named is built already in `docker.mjs`.
+
+Since the sighting of 2026-12-03, a wait that runs out also prints the host's and the plugin's lines, and the host's `putIn` says when it skips a session set to a machine it has not entered yet. The next sighting names which of the two it is.
