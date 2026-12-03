@@ -94,7 +94,11 @@ const opened = async (
   const chat = await defaultChatOf(client, uri);
   await client.handle({ method: 'subscribe', params: { channel: chat } });
   // One turn, ended, so the session's backend is running and it is at rest.
+  // Its result is said once the CLI has read its prompt: one said before that
+  // ends nothing, and the turn stays open.
+  const before = sdk.said.length;
   await firstMessage(client, chat);
+  await until(() => sdk.said.length > before, 'handed the first prompt to the CLI');
   /*
    * A worktree session's tree is cut at its first send, and the turn goes to
    * the backend that restart starts in it: the answer is said once the session
