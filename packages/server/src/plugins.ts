@@ -140,6 +140,32 @@ const ids = new Map<string, string>();
 export const pluginIdOf = (spec: PluginSpec, where?: Where): string =>
   ids.get(sourceOf(spec)) ?? (where === undefined ? sourceOf(spec) : unimportedId(spec, where));
 
+/**
+ * The daemon's old key `advancedTools`, as the computer plugin's option `tools`.
+ *
+ * 0.17 only: a spec of `@ahpd/computer` that sets no `tools` of its own gets
+ * `tools: true`, so a daemon that turned the computer tools on with
+ * `advancedTools` still has them. A spec that says `tools` itself is left as it
+ * is, and a daemon without the computer plugin is unchanged. `moved` says
+ * whether a spec took the option, for the line that tells the operator to
+ * write it themselves.
+ */
+export const advancedToolsAlias = (specs: readonly PluginSpec[], advancedTools: boolean): { specs: PluginSpec[]; moved: boolean } => {
+  if (!advancedTools) return { specs: [...specs], moved: false };
+  let moved = false;
+  const next = specs.map((spec): PluginSpec => {
+    if (typeof spec === 'string') {
+      if (spec !== '@ahpd/computer') return spec;
+      moved = true;
+      return { name: spec, options: { tools: true } };
+    }
+    if (sourceOf(spec) !== '@ahpd/computer' || spec.options?.tools !== undefined) return spec;
+    moved = true;
+    return { ...spec, options: { ...spec.options, tools: true } };
+  });
+  return { specs: next, moved };
+};
+
 /** Whether a name a person typed names this spec: its id, or the spec as written. */
 export const isNamed = (spec: PluginSpec, name: string): boolean => sourceOf(spec) === name || pluginIdOf(spec) === name;
 

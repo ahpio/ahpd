@@ -118,6 +118,7 @@ const load = async (
     [{
       name: SOURCE,
       options: {
+        tools: true,
         command: process.execPath,
         args: [DOCKER],
         env: { DOCKER_FAKE_STATE: at.local, SSH_FAKE_LOG: at.log, SSH_FAKE_CHECK: at.check, ...env },

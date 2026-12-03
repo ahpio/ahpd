@@ -270,12 +270,8 @@ export interface Config {
    */
   tokensPerPerson?: number;
   /**
-   * Whether a tool that declares `advancedPermission` is offered to sessions.
-   *
-   * False, so those tools are absent until this says otherwise: a plugin that
-   * starts containers on this host contributes them only to a host that asked
-   * for them. A tool that declares nothing is unaffected, and the reference
-   * host's own set declares nothing.
+   * Deprecated, and dropped in 0.18: true sets the option `tools` of the
+   * `@ahpd/computer` plugin, which turns the computer tools on.
    */
   advancedTools?: boolean;
   /**

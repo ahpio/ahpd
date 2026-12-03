@@ -1939,7 +1939,7 @@ export function createHost(options: HostOptions): Host {
     legacyChatUri, titleOf, persistChatTitle, recordSessionProvider, spawn,
     removeSession, restart, relaunchChat, backendsOwn, isolated,
     beginOrRun, beginTurn, modelIn, messageFrom, messageAttachments, createProviderSession,
-    permitted, toolDefinitions, retool, renameChat,
+    toolDefinitions, retool, renameChat,
     terminalInfo, heldTerminals, changed, due, startForAutomation,
     history, subHistory, titles, refresh,
     snapshotOf, value,
@@ -2309,7 +2309,7 @@ export function createHost(options: HostOptions): Host {
       ctx.contributed = tools;
       // The adapters' action tools are not part of what a client sets, so they
       // stay offered whatever the new set says.
-      ctx.contributing = permitted([...ctx.contributed, ...ctx.actionTools]);
+      ctx.contributing = [...ctx.contributed, ...ctx.actionTools];
       for (const uri of sessions.keys()) ctx.serverToolsMoved(uri);
     },
     /*
@@ -2361,7 +2361,7 @@ export function createHost(options: HostOptions): Host {
       Object.defineProperties(held, Object.getOwnPropertyDescriptors(taking));
       ctx.first = options.agents[0] ?? (next.values().next().value as Agent | undefined);
       ctx.contributed = options.tools ?? [];
-      ctx.contributing = permitted([...ctx.contributed, ...ctx.actionTools]);
+      ctx.contributing = [...ctx.contributed, ...ctx.actionTools];
       wireChannels();
       wirePlugins();
       updateUsersWatch();

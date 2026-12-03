@@ -2513,17 +2513,25 @@ export const apply: Plugin['apply'] = (host, options) => {
     },
   });
 
-  for (const tool of computerTools(made, {
+  /*
+   * The tools a model or an MCP client calls are off unless the operator turns
+   * them on here: a plugin cannot decide for the operator that an agent may
+   * make machines on this host. Every one of them is behind it, the reading
+   * ones too. The daemon's old key `advancedTools` sets it for one release.
+   */
+  for (const tool of options.tools === true ? computerTools(made, {
     image,
     max,
     label,
     prefix,
+    // Who is inside which machine, as the up-time count keeps it.
+    sessionsOf: (id) => [...occupants.get(id) ?? []],
     // The same set the manifest is held to: this path makes a machine without
     // a manifest anywhere near it, which is how the flag check was missed.
     ...(images === undefined ? {} : { images }),
     ...(cpus === undefined ? {} : { cpus }),
     ...(memory === undefined ? {} : { memory }),
-  })) {
+  }, { provider: scheme, refresh: catalogue.refresh }) : []) {
     host.registerTool(tool);
   }
 

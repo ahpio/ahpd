@@ -95,7 +95,7 @@
         "x-ahpd/computers/restart",
         "x-ahpd/computers/remove"
       ],
-      "tools": ["request_disposable_computer", "release_computer", "run_in_computer"],
+      "tools": ["list_computers", "get_computer", "create_computer", "start_computer", "stop_computer", "remove_computer", "request_disposable_computer", "release_computer", "run_in_computer"],
       "sessionConfigs": ["computer"],
       "providerConfigurations": ["sandbox"],
       "ports": ["computers", "containers"],
@@ -216,6 +216,7 @@
           },
           "description": "Named machine setups a person picks from when creating a machine."
         },
+        "tools": { "type": "boolean", "description": "Offer the computer tools to every session and to a caller with no session, such as an MCP client. Off by default. The daemon key advancedTools sets it in 0.17 and is dropped in 0.18." },
         "bodyMounts": { "type": "boolean", "description": "Let a person name their own mounts when creating a machine. Off by default." },
         "imageMounts": { "type": "boolean", "description": "Let a part mount from its own image. Set to false to mount every part from a volume filled once from it." },
         "images": { "type": "array", "items": { "type": "string" }, "description": "Images machines may be created from, as containers-policy.json image scopes: docker.io/library/node:22 (one image), docker.io/library/node (a repository), ghcr.io/acme (a namespace), ghcr.io (a registry), *.example.com (its subdomains). Without it, any image is allowed." },

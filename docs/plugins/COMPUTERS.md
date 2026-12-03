@@ -1137,19 +1137,23 @@ node --conditions development --import ./scripts/dev.mjs scripts/parts-publish.m
 
 With neither it builds for both platforms and pushes nothing, which is how the release rehearses.
 
-## The three tools
+## The computer tools
 
 `request_disposable_computer`, `release_computer` and `run_in_computer` let a model ask for a scratch machine during a session. They are separate from the machine a session runs in, and they follow the same image rules.
 
-Each asks `computer:write` of the person who sent the turn, as the host's own tools ask that person's grants, and is refused in the host's words without it. A machine a tool makes is owned by that person, as a machine is by whoever made it, and the tools act on the machines the person may use: their own, the host's, and one charged to a team they are on, which a call carries. Another person's machine, and one charged to another team, is one the tools say is not there.
-
-They are off until the daemon enables advanced tools:
+Every computer tool is behind the plugin option `tools`, which is off by default:
 
 ```json
-{ "advancedTools": true }
+{ "plugins": [{ "name": "@ahpd/computer", "options": { "tools": true } }] }
 ```
 
-or `--advanced-tools`. The plugin option `tools: false` removes them even then.
+With it off, the plugin registers no tool, and no session and no MCP client is offered one. The option replaces the daemon key `advancedTools` and the flag `--advanced-tools`. In 0.17 `advancedTools: true` still sets `tools: true` on a computer plugin entry that sets no `tools` of its own, and the start says to move to the plugin option. 0.18 drops the key and the flag.
+
+`list_computers` lists the computers a caller may use, with each one's name, image, status, owner and team. `get_computer` reads one: what it is doing now, what it was made from, and the sessions running inside it. Both are sessionless, so `/mcp` serves them to a caller with no session, and both ask `computer:get`. No tool reads a machine's log, because the runtime keeps none.
+
+`create_computer`, `start_computer`, `stop_computer` and `remove_computer` manage a computer without a session, the way the `x-ahpd/computers/*` methods do. `create_computer` takes a `name` and an optional `manifest` and makes the machine as the caller; it asks `computer:put`, as do `start_computer` and `stop_computer`. `remove_computer` asks `computer:delete`. A person reaches their own computers, their team's and the host's, and a machine of anyone else's answers "There is no computer called X." There is no restart tool, and no tool reads a machine's log. `run_in_computer` is sessionless too and asks `computer:put`. Without the grant a tool is refused in the host's words.
+
+`request_disposable_computer` and `release_computer` ask `computer:write` of the person who sent the turn, as the host's own tools ask that person's grants. A machine a tool makes is owned by that person, as a machine is by whoever made it.
 
 ## The script
 

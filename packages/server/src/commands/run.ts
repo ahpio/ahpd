@@ -89,7 +89,7 @@ import { writeRefusalsTo } from './scopes.js';
 import { connectorModels, proxyHandler, type ProxyOptions } from '../proxy/listener.js';
 import { modelCatalog } from '../proxy/catalog.js';
 import { hostAdapters } from '../proxy/adapters.js';
-import { loadPlugins, pluginSet, type LoadOptions, type PluginSet } from '../plugins.js';
+import { advancedToolsAlias, loadPlugins, pluginSet, type LoadOptions, type PluginSet } from '../plugins.js';
 import { pluginFailuresOf, writePluginFailures } from '../pluginfailures.js';
 import { applyPlugins, eventFailed, type Applied } from '../applyplugins.js';
 import { channelOperations } from '../channeloperations.js';
@@ -1564,14 +1564,6 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      */
     clientPlugins: clientPluginsIn(agentPluginsDir(), () => host.clients),
     /*
-     * Whether a tool that declares it needs advanced permission is offered.
-     *
-     * The host's own answer, and false unless the operator says otherwise, so a
-     * plugin cannot decide for the operator that a model may start containers
-     * here.
-     */
-    advancedTools: options.advancedTools,
-    /*
      * Which sessions are offered the session tools.
      *
      * The host's own answer, from the file or the line. `sessionTools` is the
@@ -2042,7 +2034,18 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     if (answer.restart) markRestart();
     return answer;
   };
-  const { options: folded, contributions, problems, loaded: didLoad, routes: registered, alerts: didAlert } = await loadPlugins(planned.plugins, { ...holding, set: pluginHoldings });
+  /*
+   * `advancedTools` for one release more: the computer plugin's own option
+   * `tools` is what turns its tools on, and the old key sets it for a daemon
+   * that has not moved yet.
+   */
+  const aliased = advancedToolsAlias(planned.plugins, options.advancedTools);
+  if (options.advancedTools) {
+    stamp(aliased.moved
+      ? 'advancedTools is renamed: the computer tools are on through it for this release. Move to "plugins": [{ "name": "@ahpd/computer", "options": { "tools": true } }]; 0.18 drops advancedTools.'
+      : 'advancedTools is dropped in 0.18 and has no plugin to turn on here. The computer tools are the plugin option "tools" of @ahpd/computer.');
+  }
+  const { options: folded, contributions, problems, loaded: didLoad, routes: registered, alerts: didAlert } = await loadPlugins(aliased.specs, { ...holding, set: pluginHoldings });
   // The channel built above starts answering manifests from here.
   loaded = didLoad;
   alerts = didAlert;
@@ -2487,7 +2490,6 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     + (users === undefined
       ? ''
       : `file access: ${options.fileAccess}${options.fileAccess === 'full' || folderCounts.length === 0 ? '' : ` (${folderCounts.map((one) => `${one.id} ${one.count} folder${one.count === 1 ? '' : 's'}`).join(', ')})`}\n`)
-    + (options.advancedTools ? 'advanced tools: offered to every session\n' : '')
     // What the session tools are offered to, and nothing where that is every
     // session: on with no provider list is the default, and a line saying so
     // is a line about nothing. Off beats a list, so it is said alone.
