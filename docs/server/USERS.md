@@ -138,6 +138,8 @@ Under `fileAccess: controlled`, the default on a host with a users file, a perso
 
 Root, a plugin's own connection and a host with no users file reach the whole disk. `fileAccess: full` turns the question off for every admitted connection, which is what a host without users always did. The mode is set at start with `--file-access` or the `fileAccess` key, and the start line says which one is in force.
 
+A host with no users file admits every connection that passes its door as root. Its start says so in one line, `no access policy declared: every local connection has admin reach`, and `ahpd status` says it again.
+
 A shell or an agent runs as the daemon's user and reads what that user can. The folders bound the paths a person names to the host, not what a process they started opens.
 
 ## Ask rules on a folder or a file
