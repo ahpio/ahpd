@@ -42,10 +42,12 @@ VS Code's agent host starts a dev container from the client: the window asks, an
 - Each tool asks the grant the matching method asks: `computer:put` to make, start or stop, `computer:delete` to remove, and a read grant to list.
 - A person reaches the computers they own, their team's and the host's, as `usable` in `tools.ts` already decides for the three tools.
 - The tools are sessionless, so `/mcp` serves them to a caller with no session.
-- The tools that make or remove a machine declare `advancedPermission: true`, as the three do.
+- The computer plugin's own option turns its tools on, such as `plugins: [{ "name": "@ahpd/computer", "options": { "tools": true } }]`, off by default, on Softov's answer of 2026-12-03 ("Computer plugin option"). The option names what it turns on, and no other plugin's tool rides on it.
+- That option replaces the daemon key `advancedTools`, the flag `--advanced-tools` and the mark `HostTool.advancedPermission`, which only the computer plugin's three tools carry today.
 
 ## Open points
 
-1. Whether listing and reading a computer need `advancedTools` too, or only making and removing one.
+1. Whether listing and reading a computer need the plugin's `tools` option too, or only making and removing one.
 2. Which read grant lists computers: `computer:get`, or the `computer:list` the scheme would derive.
 3. Whether a tool reads a machine's own log, which the runtime does not keep today.
+4. Whether `advancedTools` is read for one release as the old name of the plugin option, or goes at once.
