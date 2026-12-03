@@ -39,6 +39,7 @@ import {
   hostSandboxPlace, hostSandboxRefusal, isSandboxSupported, MACHINE_SANDBOX_CHECK, MACHINE_SANDBOX_START, sandboxConfiguration,
   sandboxedCommand, sandboxedServer, sandboxSettingsOf, sandboxTempDir, writeSandboxSettings,
 } from './sandbox.js';
+import { createSandboxCa, hostSandboxCaDeps, terminates } from './sandboxca.js';
 import { guardFor, hostUser, runsAsHost } from './gitdir.js';
 import type { GitGuard, SessionTree } from './gitdir.js';
 import type { LogLevel } from '@ahpd/sdk';
@@ -2080,6 +2081,9 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   };
 
+  /** The CA a chat that terminates TLS signs with, and the host's OS trust of it. */
+  const sandboxCa = createSandboxCa(hostSandboxCaDeps(host.configDir));
+
   /** Each machine's home, as the sandbox check inside it read it, which a sandboxed command does not read. */
   const homes = new Map<string, string>();
 
@@ -2117,6 +2121,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     const { chat, server, unsandboxed, sandbox: _sandbox, ...options } = asked;
     const outside = unsandboxed === true && sandbox.allowUnsandboxedCommands === true;
     if (id === undefined) {
+      if (terminates(sandbox)) await sandboxCa.ensure();
       const place = hostSandboxPlace(chat ?? '', host.configDir);
       const configPath = writeSandboxSettings(place, (path) => sandboxSettingsOf(sandbox, place, options.cwd, path));
       return server === true ? sandboxedServer(place, configPath, options) : sandboxedCommand(place, configPath, options, outside);
@@ -2184,6 +2189,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     readFolder,
     sandboxSupport,
     sandboxed,
+    sandboxCertificate: sandboxCa,
     /*
      * What a machine is doing, asked before anything is spawned in it.
      *

@@ -146,3 +146,40 @@ export interface SessionSandboxState {
   rejectedSelection?: boolean;
   error?: { clientId: string; clientSeq: number; message: string } | { id: string; message: string };
 }
+
+/**
+ * The certificate status of one chat's sandbox: VS Code's
+ * `IAgentSandboxCertificateStatus`, a host-cached observation and not a
+ * requirement to install a certificate or to turn the sandbox off.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/common/meta/vscode/agentSandboxCertificate.ts#L31-L38
+ */
+export interface SandboxCertificateStatus {
+  /** The runtime the certificate belongs to; chats that use the same runtime share one. */
+  scopeId: string;
+  state: 'notRequired' | 'unsupported' | 'notInstalled' | 'installed' | 'error';
+  canInstall: boolean;
+  requiresRotation: boolean;
+  detail?: string;
+}
+
+/**
+ * The CA a host keeps for the chats whose sandbox terminates TLS, and the
+ * trust the host's OS store holds of it. The four methods behind VS Code's
+ * `vscode/installSandboxCertificate`, `vscode/rotateSandboxCertificate`,
+ * `vscode/removeSandboxCertificate` and `vscode/refreshSandboxCertificate`.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/protocolServerHandler.ts#L4438-L4467
+ */
+export interface SandboxCertificatePort {
+  /**
+   * A chat's status, read from the host's OS store without changing it:
+   * `sandbox` is the chat's resolved sandbox, and `machine` says it runs in a
+   * machine, whose sandbox does not use this host's CA.
+   */
+  status(sandbox: SandboxConfigValue, machine: boolean): Promise<SandboxCertificateStatus>;
+  /** Trusts the CA in the host's OS store, making it first, or replacing it when it fails its check. */
+  install(): Promise<void>;
+  /** Replaces the CA, removes the trust of the old one and trusts the new one. */
+  rotate(): Promise<void>;
+  /** Removes the trust from the host's OS store and keeps the CA and its key. */
+  remove(): Promise<void>;
+}

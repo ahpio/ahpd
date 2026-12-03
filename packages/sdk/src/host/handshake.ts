@@ -646,6 +646,18 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
           // The node answers this check, and says so, so a hub knows it can relay work that depends on a person.
           ...(standingCheck ? { [STANDING_CHECK]: true } : {}),
           'vscode.removeSessionArtifact': true,
+          /*
+           * The four sandbox certificate methods, where a computers port keeps
+           * a CA, and to a direct connection only: a client that arrives through
+           * a relay or a node changes the trust of a host it does not run on.
+           * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/protocolServerHandler.ts#L1274-L1281
+           */
+          ...(options.computers?.sandboxCertificate !== undefined && connection.relayed !== true && connection.node === undefined ? {
+            'vscode.sandboxCertificate.install': true,
+            'vscode.sandboxCertificate.rotate': true,
+            'vscode.sandboxCertificate.remove': true,
+            'vscode.sandboxCertificate.refresh': true,
+          } : {}),
           'vscode.detachedWorktrees': true,
           // The worktree cleanup four, where this host makes worktrees at all.
           // https://github.com/microsoft/vscode/blob/ddbdd50a9ed1/src/vs/platform/agentHost/node/protocolServerHandler.ts#L1258-L1261

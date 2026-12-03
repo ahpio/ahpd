@@ -144,7 +144,7 @@ it('starts a command and an MCP server inside the runtime this plugin depends on
   }, place, '/work', '/tmp/settings.json') as { network: unknown; filesystem: Record<string, string[]> };
   expect(settings.network).toEqual({ allowedDomains: ['registry.npmjs.org'], deniedDomains: [] });
   expect(settings.filesystem['allowWrite']).toEqual(['/work', place.tempDir]);
-  expect(settings.filesystem['denyRead']).toEqual(['/tmp/settings.json', '/home/me']);
+  expect(settings.filesystem['denyRead']).toEqual(['/tmp/settings.json', '/tmp/ahpd-config/sandbox-ca/ca-key.pem', '/home/me']);
   expect(settings.filesystem['denyWrite']).toEqual(['/work/.env']);
   // The whole network allowed is no domain list at all.
   expect((sandboxSettingsOf({ enabled: 'on', allowNetwork: true }, place, '/work', '/tmp/s.json') as { network: unknown }).network)
