@@ -9,6 +9,7 @@ import { bag, isRecord, reason } from '../utils/values.js';
 import { childEnvironment } from '../machines/childenv.js';
 import { computerId, computersFor } from '../machines/computers.js';
 import { localPath, uriOf } from '../resources/fileuri.js';
+import { pathsOfCall } from './toolpaths.js';
 import { deepFreeze, frozenCopy } from '../utils/frozen.js';
 import { joinTags } from '../utils/tags.js';
 import { nestedAgent } from '../sessions/nested.js';
@@ -777,7 +778,29 @@ export function createSpawn(ctx: HostContext): Spawn {
      * check rides the managed rules, so under `managedRules: handed` the host
      * checks none of it.
      */
-    const pathAsks = checked && approval.request.path !== undefined && asksFor(ownerAskRules(session), approval.request.path);
+    const ownerAsks = ownerAskRules(session);
+    /*
+     * A host tool's declared path inputs are paths the call names too: one
+     * under an ask rule makes the call a managed ask, as a read of it would.
+     * The tool is one this host offered, found by name as the operator's
+     * `host/<name>` rule finds it, and its input is the call's own.
+     */
+    const hostedTool = ownerAsks === undefined || toolName === undefined || mcpServerName !== undefined || contributor?.kind === 'client' ? undefined
+      : ctx.boundTools(session, chat, serving?.provider).find((one) => one.owner === undefined && one.paths !== undefined
+        && (toolName === one.definition.name || toolName.endsWith(`__${one.definition.name}`)));
+    const calledWith = ((): Record<string, unknown> => {
+      if (hostedTool === undefined) return {};
+      try {
+        const given = typeof action.toolInput === 'string' ? JSON.parse(action.toolInput) as unknown : action.toolInput;
+        return typeof given === 'object' && given !== null && !Array.isArray(given) ? given as Record<string, unknown> : {};
+      }
+      catch {
+        return {};
+      }
+    })();
+    const pathAsks = checked && (
+      (approval.request.path !== undefined && asksFor(ownerAsks, approval.request.path))
+      || pathsOfCall(hostedTool?.paths, calledWith).some((one) => asksFor(ownerAsks, one.path)));
     const managed = signal.managedApprovalRequired === true || managedSays === 'ask' || pathAsks || !eligible;
     if (managedSays === 'deny' || isForbiddenSnapshotWrite(approval) || isDeniedByPermissions(approval, subCommands)) {
       queueMicrotask(() => { backend()?.confirm(toolCallId, false, undefined, 'host_policy'); });

@@ -44,6 +44,7 @@ export const hostTools = (): HostTool[] => [
       inputSchema: { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'] },
       annotations: { title: 'Read a resource this host serves', readOnlyHint: true },
     },
+    paths: ['uri'],
     run: async (input, at) => await at.read(String(input.uri ?? '')),
   },
   {
