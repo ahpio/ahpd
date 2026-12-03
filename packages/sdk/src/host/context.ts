@@ -398,8 +398,6 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   restoredSessions: Set<string>;
   /** Who is in a session, as its state reports them. */
   activeClientsOf: (uri: string) => Bag[];
-  /** Whether the advanced tools are offered, a daemon key that takes hold while the daemon runs. */
-  advancedTools: boolean;
   /**
    * Whether the session tools are offered at all. A daemon key that takes hold
    * while the daemon runs.

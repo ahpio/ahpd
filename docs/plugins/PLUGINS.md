@@ -1126,12 +1126,9 @@ or another plugin serves: the later one is dropped with a problem line.
 
 A `HostTool` may carry `effects`: `reads`, `writes`, `network` and
 `destructive`, each optional and nothing set when the tool does not say.
-It may also carry `advancedPermission: true`, which is a different claim: the
-tool does more than a session's ordinary work, so the host withholds it from
-every session until `advancedTools` says otherwise. Nothing the reference host
-ships declares it, so a plugin that marks a tool is asking the operator for
-something rather than taking it - decision
-[A tool says when it needs advanced permission, and the host says whether it has it](../sdk/TOOLS.md).
+A plugin that offers a tool which does more than a session's ordinary work
+keeps it behind an option of its own, off by default, as the computer plugin
+does with `tools`: the operator turns it on rather than the plugin taking it.
 
 ```ts
 host.registerTool({
