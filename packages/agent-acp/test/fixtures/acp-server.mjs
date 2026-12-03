@@ -885,6 +885,22 @@ let commandsSent = false;
  */
 const promptScript = async (id, params) => {
   const text = textOf(params);
+  if (process.env.ACP_TEST_FAIL_PROMPT !== undefined && process.env.ACP_TEST_FAIL_PROMPT !== '') {
+    const raw = process.env.ACP_TEST_FAIL_PROMPT;
+    if (raw.startsWith('stream:')) {
+      notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial ' } });
+      write({ jsonrpc: '2.0', id, error: { code: -32603, message: raw.slice('stream:'.length) } });
+      return;
+    }
+    write({ jsonrpc: '2.0', id, error: { code: -32603, message: raw } });
+    return;
+  }
+  if (process.env.ACP_TEST_ECHO_ENV !== undefined && process.env.ACP_TEST_ECHO_ENV !== '') {
+    const name = process.env.ACP_TEST_ECHO_ENV;
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `env=${process.env[name] ?? ''}` } });
+    respond(id, { stopReason: 'end_turn' });
+    return;
+  }
   if (!commandsSent) {
     commandsSent = true;
     notify({
@@ -2210,9 +2226,9 @@ const onLine = (line) => {
      * conversation.
      */
     case 'session/resume': {
-      // `--resume-missing`: the server holds no such conversation, ACP's
-      // resource not found.
-      if (process.argv.includes('--resume-missing')) {
+      // `--resume-missing` or `ACP_TEST_RESUME_MISSING=1`: the server holds no
+      // such conversation, ACP's resource not found.
+      if (process.argv.includes('--resume-missing') || process.env.ACP_TEST_RESUME_MISSING === '1') {
         write({ jsonrpc: '2.0', id: message.id, error: { code: -32002, message: 'Resource not found' } });
         return;
       }
