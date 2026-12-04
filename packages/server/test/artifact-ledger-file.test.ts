@@ -32,16 +32,17 @@ it('a failure before the rename leaves the file and the state unchanged', async 
   expect(readdirSync(dir)).toEqual(['artifact-integrations.json']);
 });
 
-it('a failure after the rename is a commit error', async () => {
+// Only the folder's sync follows the rename, and Windows has no such sync.
+it.skipIf(!posix)('a failure after the rename is a commit error', async () => {
   let opens = 0;
   const failing = fileArtifactLedgerStorage({
     file,
     // The folder's sync is the second open, and the one that fails.
     fileSystem: { ...fs, open: (async (...args: Parameters<typeof fs.open>) => {
       opens++;
-      if (opens === 2 && process.platform !== 'win32') throw new Error('sync refused');
+      if (opens === 2) throw new Error('sync refused');
       return fs.open(...args);
-    }) as typeof fs.open, rename: (async (...args: Parameters<typeof fs.rename>) => { await fs.rename(...args); if (process.platform === 'win32') throw new Error('rename reported late'); }) as typeof fs.rename },
+    }) as typeof fs.open },
   });
   await expect(failing.write('text')).rejects.toBeInstanceOf(ArtifactStorageCommitError);
   expect(readFileSync(file, 'utf8')).toBe('text');
