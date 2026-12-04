@@ -164,11 +164,19 @@ The per-tool list and the per-turn lines stay sums over loaded turns, marked par
 **Docs.**
 `docs/sdk/SESSIONS.md` names the key and its fields, beside `ahpd.pullRequests`.
 
+## Answers
+
+Softov answered the open points on 2026-12-04, or they are defaulted.
+
+| Point | Answer | Source |
+| --- | --- | --- |
+| Workers' chats | Counted in the session's totals, and also given apart as `workers: { ... }` with the same fields. The host already walks each chat and knows a worker's chat by its origin, so the second sum costs little. | Softov, 2026-12-04: "It depends how much work we will need to do to achieve that... otherwise kept separate" |
+| A truncated chat | The totals keep the work that removed turns did; the turn count follows the history. | Softov, 2026-12-04: "Keep what was spent" |
+| A failed earlier read | The host keeps the larger of the kept and the folded totals. | (defaulted: a read that failed must not shrink a figure already shown) |
+| A per-chat `chats` map | Not carried. A client sums the open chat from the turns it holds. | (defaulted: no client asks for it yet) |
+
 ## Open points
 
-1. Workers' chats: the brief counts them in the session's totals. Should they be a separate figure instead, such as `workers: { turns, ... }`?
-2. A truncated chat: a fold over held turns drops the turns a `chat/truncated` removed. Should the totals keep the work those turns did, as a cost does?
-3. A failed earlier read: a Claude session whose earlier segments did not read sums from its last compaction. Should the host keep the larger of the kept and the folded totals?
-4. Not yet checked: whether the ACP, cofold and pi backends read back every turn and its usage after a restart.
-5. Not yet checked: whether a Claude turn's usage already includes its workers' usage, which would count tokens twice.
-6. A per-chat line: ahpw's header shows the open chat's figures today. Should `ahpd.totals` also carry a `chats` map, on `SessionState` only?
+1. Not yet checked: whether the ACP, cofold and pi backends read back every turn and its usage after a restart.
+2. Not yet checked: whether a Claude turn's usage already includes its workers' usage, which would count tokens twice in the session's figure.
+

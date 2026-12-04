@@ -187,12 +187,17 @@ For an automation notice, `uri` is the run's primary session, and `data` adds `a
 ahpapp adds the Settings switches, sends `notify` with the token, adds the session menu entry, and reads the record back.
 That is ahpapp's plan, made after this one.
 
-## Open points
+## Answers
 
-1. An absent `notify` maps to `failed`, which now covers a failed automation run too. Should an old phone hear failed runs, or only failed sessions as today?
-2. A session an automation made: should its start and finish be told as `sessionStarted` and `sessionFinished`, as automation notices, or both?
-3. A run whose primary session failed: should the host send one failure notice or two?
-4. A cancelled run: should it count as `automationFinished`, as proposed, or as `failed`, or be told at all?
-5. A device with `audience: device` hears only its own client's sessions. Should it hear automation notices of its owner's automations?
-6. A session the device's own client created: should `sessionStarted` skip it, since the person just started it there?
-7. The override is per device. Should a person's other devices follow a mute set from one phone?
+Softov answered the open points on 2026-12-04, or they are defaulted.
+
+| Point | Answer | Source |
+| --- | --- | --- |
+| An absent `notify` and failed runs | `failed` covers any failure, a failed automation run included, so an old phone hears failed runs. | Softov, 2026-12-04: "Yes, any failure" |
+| A session an automation made | Told by the automation's notices only; its session sends no `sessionStarted` or `sessionFinished`. | Softov, 2026-12-04: "No, automation notices only" |
+| A run whose primary session failed | One failure notice, for the run. | (defaulted: one event, one notice) |
+| A cancelled run | Counts as `automationFinished`. | (defaulted: a person cancelled it, so it is not a failure) |
+| `audience: device` and automation notices | Such a device hears no automation notices. | (defaulted: the audience says the device follows its own client's sessions only) |
+| A session the device's own client created | `sessionStarted` skips it. | (defaulted: the person just started it on that device) |
+| A mute set on one phone | Applies to that device only. | (defaulted: Softov chose per device plus per session) |
+
