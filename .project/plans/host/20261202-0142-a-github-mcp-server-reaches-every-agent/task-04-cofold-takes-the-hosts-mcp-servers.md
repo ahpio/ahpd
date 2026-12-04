@@ -4,10 +4,11 @@ status: todo
 depends: []
 layer: "agent-cofold"
 refs:
-  - file:///github/cofold/.project/briefs/the-mcp-client-follows-a-hosts-sign-in.md - the client change this task waits on
-  - "[code://packages/agent-cofold/src/turnagent.ts#L392-L399](../../../../packages/agent-cofold/src/turnagent.ts#L392-L399) - the capabilities a turn runs with"
+  - npm://@cofold/mcp-client@0.3.0 - the client release with the header function and `McpRefusal`, which agent-pi already uses
+  - "[code://packages/agent-cofold/src/turnagent.ts#L392-L400](../../../../packages/agent-cofold/src/turnagent.ts#L392-L400) - the capabilities a turn runs with"
   - "[code://packages/agent-cofold/src/session.ts#L508-L513](../../../../packages/agent-cofold/src/session.ts#L508-L513) - the MCP controls that refuse today"
-  - "[code://packages/sdk/src/types/agent.ts#L421-L436](../../../../packages/sdk/src/types/agent.ts#L421-L436) - `Start.mcpServers`"
+  - "[code://packages/sdk/src/types/agent.ts#L500-L516](../../../../packages/sdk/src/types/agent.ts#L500-L516) - `Start.mcpServers`"
+  - "[code://packages/agent-pi/src/mcp.ts](../../../../packages/agent-pi/src/mcp.ts) - agent-pi's servers, the shape this task copies"
 ---
 
 ## Objective
@@ -17,16 +18,16 @@ Each server shows as a customization with its state, takes a sign-in, and starts
 
 ## Files
 
-- `UPDATE: packages/agent-cofold/package.json` - `@cofold/mcp-client` at the release with the sign-in change.
-- `UPDATE: packages/agent-cofold/src/turnagent.ts:392-399` - the servers' capability beside cofold's own.
+- `UPDATE: packages/agent-cofold/package.json` - `@cofold/mcp-client` at `^0.3.0`, as agent-pi names it.
+- `UPDATE: packages/agent-cofold/src/turnagent.ts:392-400` - the servers' capability beside cofold's own.
 - `UPDATE: packages/agent-cofold/src/session.ts:508-513` - the server rows, `authenticated`, `expired`, `startMcpServer` and `stopMcpServer`.
-- `UPDATE: packages/sdk/src/types/agent.ts:421-436` - the doc stops saying cofold ignores the servers.
+- `UPDATE: packages/sdk/src/types/agent.ts:500-516` - the doc stops saying cofold ignores the servers.
 - `CREATE: packages/agent-cofold/test/agent-cofold-mcp.test.ts` - the cases in *Validation*.
 
 ## Steps
 
-1. Run `npm view @cofold/mcp-client versions` and find the release with the header function and the refusal error.
-2. Stop and ask Softov when npm has no such release.
+1. Check that `@cofold/mcp-client@0.3.0` exports the header function and `McpRefusal`.
+2. Stop and ask Softov when it does not.
 3. Build the session's servers with `createMcpClients`, and give `stdio` servers the allowlisted base.
 4. Read the server's targeted token in the header function.
 5. Add its capability to the turn's capabilities.
@@ -40,8 +41,7 @@ Each server shows as a customization with its state, takes a sign-in, and starts
 
 - `packages/agent-cofold/test/agent-cofold-mcp.test.ts`: the model gets and calls a fake `http` server's tool.
 - The same file: a 401 reads `authRequired`, and a targeted token makes the next call carry it.
-- The same file: `expired` takes the token away.
+- The same file: `expired` removes the token.
 - The agent-cofold suite passes.
 
 ## Resume
-
