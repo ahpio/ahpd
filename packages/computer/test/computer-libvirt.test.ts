@@ -588,6 +588,7 @@ it.skipIf(!posix)('forwards a socket with proxyForward socket, for the host insi
   const spawn = await options.computers?.nested?.('libvirt.box', { plugins: ['@ahpd/agent-claude'], provider: 'keyed', gateway });
   const forward = forwardIn(spawn?.args ?? []) ?? '';
   expect(forward).toMatch(/^\/tmp\/ahpd-gateway-[0-9a-f]{16}\.sock:127\.0\.0\.1:37537$/);
+  expect(spawn?.args).toEqual(expect.arrayContaining(['-o', 'StreamLocalBindUnlink=yes']));
   const socket = forward.split(':')[0] ?? '';
   const remote = spawn?.args.at(-1) ?? '';
   expect(remote).toContain(`'AHPD_GATEWAY_SOCKET=${socket}'`);

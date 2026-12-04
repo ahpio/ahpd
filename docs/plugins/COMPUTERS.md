@@ -781,7 +781,7 @@ Each start of a session's host in such a machine gets a token of its own, made f
 
 | Machine | How it reaches the gateway | How the token gets there |
 | --- | --- | --- |
-| A VM | A reverse forward (`ssh -R`) on the session's own ssh, so nothing listens on a public address. With `ssh.proxyForward: "port"` it is a random port on the VM's loopback, tried again on another port when it is taken, five starts in all; with `"socket"` it is a unix socket under `/tmp`, which the host in the VM relays to a loopback port of its own. | As the first line on the ssh's stdin, which a `sh -c` in front of the host reads and exports. It is never in a command line on either host. |
+| A VM | A reverse forward (`ssh -R`) on the session's own ssh, so nothing listens on a public address. With `ssh.proxyForward: "port"` it is a random port on the VM's loopback, tried again on another port when it is taken, five starts in all; with `"socket"` it is a unix socket under `/tmp`, which the host in the VM relays to a loopback port of its own and removes when it ends. | As the first line on the ssh's stdin, which a `sh -c` in front of the host reads and exports. It is never in a command line on either host. |
 | A container on another box's Docker | `modelGatewayUrl`, which must reach this host's model API from that box. | By name, as every variable there is: the value is in the `docker` program's environment and never in its arguments. |
 
 The token works for that chat's model calls alone, charged to the session's owner and checked against the owner's policies, as [Session calls](../server/GATEWAY.md#session-calls) says. It stops working when the chat closes, when its host in the machine ends, when the session is removed, and when this host stops.

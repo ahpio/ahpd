@@ -64,8 +64,10 @@ export const pickForward = (mode: ProxyForward, local: { host: string; port: num
 /** The `ssh` options one forward adds, before the destination. */
 export const forwardArgs = (forward: GatewayForward): string[] => {
   const to = `${forward.local.host}:${String(forward.local.port)}`;
-  const from = 'port' in forward.remote ? String(forward.remote.port) : forward.remote.socket;
-  return ['-o', 'ExitOnForwardFailure=yes', '-R', `${from}:${to}`];
+  if ('port' in forward.remote) return ['-o', 'ExitOnForwardFailure=yes', '-R', `${String(forward.remote.port)}:${to}`];
+  // A socket a forward before this one left behind is removed before the bind,
+  // so a stale path never fails the start.
+  return ['-o', 'ExitOnForwardFailure=yes', '-o', 'StreamLocalBindUnlink=yes', '-R', `${forward.remote.socket}:${to}`];
 };
 
 /** The URL the machine's agent calls, for a forward to a port. */

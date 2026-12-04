@@ -124,6 +124,7 @@ session closed, removed or its host gone -> token dropped
 | The host inside passes each variable named in `AHPD_GATEWAY_VARIABLES` to its agents, and with `AHPD_GATEWAY_SOCKET` relays a loopback port to that socket and sets each variable in `AHPD_GATEWAY_URL_VARIABLES` to it | (defaulted: an agent's child environment holds a provider's variables back unless named, and a socket is no URL an agent reads) | 02 |
 | A start whose `-R` forward fails is started again with a new port or socket, at most five times, before the session fails | (defaulted: the bound on the 2026-10-13 retry) | 02 |
 | A token's holder names the person its calls are held to from the start: a person this process met, or the one the users file answers for, through the host's `actingFor`, which the host tools share. With a users file and no such person, the start is refused in a sentence and an access line, and no token is made. An owner that is the host, a plugin or nobody keeps the holder it had | (defaulted: the reviewer, 2026-12-04, a session that resumes after a restart before its owner connects had a holder with no person, and the gateway checked no policy for it, as #642 found for host tools) | 01 |
+| The host inside removes a forwarded socket when its relay closes and when it exits, and a socket forward carries `-o StreamLocalBindUnlink=yes`, so a stale path never fails a bind | (defaulted: the reviewer, 2026-12-04, sshd leaves the socket under `/tmp` when the session's ssh ends) | 02 |
 | ACP presets declare no `gateway` variable yet; an ACP agent on a gateway machine uses its own credentials there | (defaulted: each vendor's base URL variable and model names are checked per preset, in a later plan) | - |
 
 ## Proposed architecture
@@ -157,7 +158,7 @@ session closed, removed or its host gone -> token dropped
 
 ## Resume state
 
-- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day. Tasks 01, 02 and 04 done 2026-12-04. Review fix 2026-12-04: a resumed session's token is held to its owner from the users file, and refused for an owner it does not name.
+- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day. Tasks 01, 02 and 04 done 2026-12-04. Review fix 2026-12-04: a resumed session's token is held to its owner from the users file, and refused for an owner it does not name. A second review fix: the forwarded socket is removed, and a stale one never blocks a bind.
 - **Next action:** run a session on a VM from a profile with `modelGateway: true` by hand, review, then write `implemented.md` and close the plan.
 - **Open questions:** none.
 - **Watch out for:** p8, p10 and p11 no longer wait for this plan. Do not plan or build the listener here; it is proxy/02's. An ssh box and a node have no profile and never get a token. The words are the code's: model gateway, model API, `modelGateway`.

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -78,4 +78,22 @@ it.skipIf(!posix)('relays a loopback port to the forwarded socket, and sets each
     client.on('error', failed);
   });
   expect(answer).toBe('seen ping');
+});
+
+// A unix socket is what an ssh `-R` forwards to on a POSIX machine.
+it.skipIf(!posix)('removes the forwarded socket when its relay closes', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ahpd-gateway-relay-'));
+  folders.push(folder);
+  const socket = join(folder, 'gateway.sock');
+  // The socket sshd listens on for the forward.
+  const forwarded = createServer();
+  servers.push(forwarded);
+  await new Promise<void>((done) => { forwarded.listen(socket, done); });
+  expect(existsSync(socket)).toBe(true);
+
+  const inside = await gatewayInside({ AHPD_GATEWAY_SOCKET: socket, AHPD_GATEWAY_URL_VARIABLES: 'ANTHROPIC_BASE_URL' });
+  const relay = inside?.relay;
+  expect(relay).toBeDefined();
+  await new Promise<void>((done) => { relay?.close(() => { done(); }); });
+  expect(existsSync(socket)).toBe(false);
 });

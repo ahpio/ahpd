@@ -12,8 +12,14 @@
  * connection to that socket, and sets each variable named in
  * `AHPD_GATEWAY_URL_VARIABLES` to it. The three variables are removed from this
  * process's environment, so a shell a session runs inherits none of them.
+ *
+ * The socket is the forward's: sshd made it on this machine for the session's
+ * ssh, and nothing removes it when that ssh ends. So this host removes it when
+ * its relay closes and when it exits, and a forward that finds a stale one is
+ * told to remove it first (`StreamLocalBindUnlink=yes`).
  */
 
+import { unlinkSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server } from 'node:net';
 import { GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from '@ahpd/sdk';
@@ -60,6 +66,16 @@ export const gatewayInside = async (env: NodeJS.ProcessEnv = process.env): Promi
   });
   // The relay never keeps this host up on its own.
   relay.unref();
+  // The forward's socket goes with the relay, and with this host.
+  const unlink = (): void => {
+    try { unlinkSync(socket); }
+    catch { /* already gone, or the ssh's end took it */ }
+  };
+  relay.once('close', () => {
+    unlink();
+    process.off('exit', unlink);
+  });
+  process.once('exit', unlink);
   const address = relay.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   for (const name of urls) env[name] = `http://127.0.0.1:${String(port)}`;

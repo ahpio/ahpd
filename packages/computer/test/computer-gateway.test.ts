@@ -42,7 +42,8 @@ it('forwards a port or a socket to where the gateway answers here, and ends the 
   const local = localOf('http://127.0.0.1:37537');
   expect(local).toEqual({ host: '127.0.0.1', port: 37537 });
   expect(forwardArgs({ remote: { port: 34567 }, local })).toEqual(['-o', 'ExitOnForwardFailure=yes', '-R', '34567:127.0.0.1:37537']);
-  expect(forwardArgs({ remote: { socket: '/tmp/a.sock' }, local })).toEqual(['-o', 'ExitOnForwardFailure=yes', '-R', '/tmp/a.sock:127.0.0.1:37537']);
+  expect(forwardArgs({ remote: { socket: '/tmp/a.sock' }, local }))
+    .toEqual(['-o', 'ExitOnForwardFailure=yes', '-o', 'StreamLocalBindUnlink=yes', '-R', '/tmp/a.sock:127.0.0.1:37537']);
   expect(forwardArgs({ remote: { port: 1 }, local: localOf('http://[::1]:9') })).toContain('1:[::1]:9');
   expect(forwardedUrl({ remote: { port: 34567 }, local })).toBe('http://127.0.0.1:34567');
   expect(forwardedUrl({ remote: { socket: '/tmp/a.sock' }, local })).toBeUndefined();
