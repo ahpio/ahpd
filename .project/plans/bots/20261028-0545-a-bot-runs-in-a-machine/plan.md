@@ -104,9 +104,9 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 | A bot's machine stays as long as the bot, and goes with it | A bot from a profile gets its own machine | 02 |
 | The state volume of a bot is named for `bot:<slug>` | A bot keeps its own agent state | 03 |
 | The bot plugin asks about a machine through host readers over optional `ComputerPort` members, with no new grant | Softov, 2026-12-04, "Host readers over the port" | 01, 02, 04 |
-| Every new member of `ComputerPort`, `SessionPlace`, `MachineSource` and `PluginHost` is optional, and a port without `place` refuses a bot that names a machine with a sentence | Softov, 2026-12-04 | 01 |
-| The bot plugin learns only about its own value: no reader lists machines | Softov, 2026-12-04 | 01, 04 |
-| The host's file read and write in a machine checks that the machine is the bot's own, written once in the sdk | Softov, 2026-12-04 | 04 |
+| Every new member of `ComputerPort`, `SessionPlace`, `MachineSource` and `PluginHost` is optional, and a port without `place` refuses a bot that names a machine with a sentence | The reviewer's condition on Softov's "Host readers over the port", 2026-12-04 | 01 |
+| The bot plugin learns only about its own value: no reader lists machines | The reviewer's condition on Softov's "Host readers over the port", 2026-12-04 | 01, 04 |
+| The host's file read and write in a machine checks that the machine is the bot's own, written once in the sdk | The reviewer's condition on Softov's "Host readers over the port", 2026-12-04 | 04 |
 | The maker is asked `computer:write` for both kinds of value, at a make and at an edit that names another computer | `(defaulted: "a bot that names a machine" covers both kinds)` | 01 |
 | A bot's machine is labelled `ahpd.keeper=bot:<slug>` and carries no disposable label, so no delay removes it | `(defaulted: the delay is read from the disposable label alone)` | 02 |
 | A profile whose `stateScope` is `shared` keeps one volume for every owner, a bot among them | `(defaulted: the operator chose shared for that profile)` | 03 |
