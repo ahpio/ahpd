@@ -16,7 +16,7 @@ Terms, one line each:
 
 ## The four sources
 
-**This host's own**, from `hostTools()`: the reference host's eleven session tools, its three artifact tools, its six comment tools, its four Agent Merge tools, and this host's own three. They are the protocol's `serverTools`, reported on `SessionState.serverTools`, offered to every backend that can take tools (the artifact tools only while root config sets `artifactTools` to `true`), and replaced whole - which is what `session/serverToolsChanged` means.
+**This host's own**, from `hostTools()`: the reference host's eleven session tools, its three artifact tools, `get_artifact_status` (offered only while root config sets `artifactIntegrations` to `true`), its six comment tools, its four Agent Merge tools, and this host's own three. They are the protocol's `serverTools`, reported on `SessionState.serverTools`, offered to every backend that can take tools (the artifact tools only while root config sets `artifactTools` to `true`), and replaced whole - which is what `session/serverToolsChanged` means.
 
 **A plugin's**, through `host.registerTool(tool)`, which appends one to the same set. The computer plugin contributes three this way - [PLUGINS.md](../plugins/PLUGINS.md#what-you-can-register).
 

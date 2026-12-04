@@ -1,6 +1,6 @@
 ---
 title: An agent reads a recorded artifact's status
-status: todo
+status: done
 depends: [task-03-integrations-are-advertised-and-gated.md, task-07-a-pull-request-shows-checks-and-threads.md]
 layer: "sdk, docs"
 refs:
@@ -63,4 +63,4 @@ The tool is offered only while the root key `artifactIntegrations` is on, never 
 - By hand: open a VS Code Insiders window on this host, and see a pull request's checks in its pill.
 
 ## Resume
-
+Task 08 done: get_artifact_status reads a recorded artifact's status.

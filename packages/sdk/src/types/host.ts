@@ -45,6 +45,7 @@ import type { Bag } from './common.js';
 import type { SessionConfigAnswerer } from './completions.js';
 import type { ShellEnv } from '../machines/shellenv.js';
 import type { ArtifactIntegrationStorage } from './artifactintegrations.js';
+import type { ArtifactModel } from '../host/artifactintegrations.js';
 import type { CommandSplitter } from '../access/commandautoapprover.js';
 import type { Catalogs } from '../i18n.js';
 
@@ -1905,6 +1906,19 @@ export type SendMessageAnswer =
  * from here, a title, a deletion, a move. Each is the same operation a
  * client's command or dispatch performs, reached from inside a turn.
  */
+/**
+ * What `get_artifact_status` asks of the host, for one session.
+ * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/shared/artifactIntegrationServerTools.ts#L44-L51
+ */
+export interface ArtifactStatusAccessor {
+  /** One recorded entry, held open until its model is disposed. */
+  acquire(artifactId: string): Promise<ArtifactModel>;
+  /** The kinds of resource this host reads, for the answer when no entry has one. */
+  integrations(): readonly { label: string; description?: string }[];
+  /** How a wait is armed: the host's own timer, so a clock that is handed in moves it. */
+  timer(fire: () => void, ms: number): { cancel(): void };
+}
+
 export interface ToolCall {
   /** The session channel URI the call was made in. */
   session: string;
@@ -2275,6 +2289,12 @@ export interface ToolCall {
    * whatever the model asks. Absent on a host with no Agent Merge.
    */
   agentMerge?(): AgentMergeToolAccessor | undefined;
+  /**
+   * The calling session's recorded artifacts, held open for a read of their status.
+   *
+   * Absent on a host that serves no artifact integrations; the tool that reads it refuses then.
+   */
+  artifactStatus?(): ArtifactStatusAccessor | undefined;
   /**
    * The calling chat's background rows, to set one and take it back.
    *
