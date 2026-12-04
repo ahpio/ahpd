@@ -93,7 +93,9 @@ export { createWorktreeRemovalQueue, memoryWorktreeRemovals } from './host/workt
 export type { RemovalOutcome, RemovalTimings, WorktreeCleanupStatus, WorktreeRemoval, WorktreeRemovalStore } from './host/worktreeremovals.js';
 export type { AcquireKeepAwake, KeepAwakeHold, KeepAwakeMode } from './host/keepawake.js';
 export { nestedAgent } from './sessions/nested.js';
-export type { NestedAsked, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
+export { sessionTokens } from './session-tokens.js';
+export type { SessionTokenHolder, SessionTokens } from './session-tokens.js';
+export type { NestedAsked, NestedGatewayOptions, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
 export { resolveNeeds, expandHome, partTarget, PART_ROOT, machinePathOf, hostPathOf } from './machines/machine.js';
 export type { NeedSources } from './machines/machine.js';
 export { openLink, sessionTools, wakeupTool } from './tools/session.js';

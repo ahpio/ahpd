@@ -18,6 +18,7 @@
  */
 
 import { slotted } from './repo/diskusage.js';
+import { sessionTokens } from './session-tokens.js';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { filePersonRules } from './access/personrules.js';
@@ -1766,7 +1767,7 @@ export function createHost(options: HostOptions): Host {
     madeFrom, withoutSourceContext, chatInteractivity, chatTools, chatWorkspaceMoves, origins, births, moves, listedMeta, browsable, broadcast, presence, beside, marks, lives, lifeOf, restarting, relaunches: new Map(), chatRelaunches: new Map(), baselineCheckpoints: new Map(), resumedTurns: new Map(), ownTurns: new Map(), cancelledTurns: new Map(), learned, starting,
     logs, detached, refuse,
     serverSeq: 0,
-    closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
+    closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), sessionTokens: sessionTokens(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
     watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations, artifactLedger, clientArtifacts: createClientArtifactRegistry(),
     onArtifactsChanged: (listener: (session: string) => void) => { artifactListeners.add(listener); return () => { artifactListeners.delete(listener); }; },
     artifactsChanged: (session: string) => { for (const listener of [...artifactListeners]) listener(session); },
@@ -2326,6 +2327,7 @@ export function createHost(options: HostOptions): Host {
      * person each tool acts for, so two callers asking at once get two lists.
      */
     sessionlessTools: (caller) => ctx.sessionlessTools(caller),
+    whose: (token) => ctx.sessionTokens.whose(token),
     replace: (folded) => {
       /*
        * A port or a scheme the host was built over is not swapable while

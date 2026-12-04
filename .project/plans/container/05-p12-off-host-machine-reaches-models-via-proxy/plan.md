@@ -1,7 +1,7 @@
 ---
 title: A machine off this host reaches its models through this host's proxy
 domain: container
-status: planned
+status: active
 priority: high
 created: 2026-10-02
 revalidated: 2026-12-04
@@ -141,7 +141,7 @@ session closed, removed or its host gone -> token dropped
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A session placed off this host has a token of its own](task-01-a-session-has-a-token.md) | todo | p9 task 03 |
+| [01 - A session placed off this host has a token of its own](task-01-a-session-has-a-token.md) | done | p9 task 03 |
 | [02 - The inner host gets the gateway and the token instead of a key](task-02-inner-host-gets-the-proxy-and-token.md) | todo | 01, p9 task 03 |
 | [03 - A machine off this host is refused while a key would travel](task-03-a-key-never-travels.md) | dropped | - |
 | [04 - Docs](task-04-docs.md) | todo | 02 |
@@ -156,8 +156,8 @@ session closed, removed or its host gone -> token dropped
 
 ## Resume state
 
-- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day.
-- **Next action:** [task-01-a-session-has-a-token.md](task-01-a-session-has-a-token.md).
+- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day. Task 01 done 2026-12-04.
+- **Next action:** [task-02-inner-host-gets-the-proxy-and-token.md](task-02-inner-host-gets-the-proxy-and-token.md).
 - **Open questions:** none.
 - **Watch out for:** p8, p10 and p11 no longer wait for this plan. Do not plan or build the listener here; it is proxy/02's. An ssh box and a node have no profile and never get a token. The words are the code's: model gateway, model API, `modelGateway`.
 

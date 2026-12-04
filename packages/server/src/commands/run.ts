@@ -770,6 +770,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     connectorTags: (id) => connectorLists.refs().find((one) => one.id === id)?.tags ?? [],
     ...(token === undefined ? {} : { token }),
     ...(users === undefined ? {} : { users }),
+    // A session's own token, which a chat in a machine whose profile sets
+    // `modelGateway` calls with. The host is read through the closure: it is
+    // made below, and a call comes long after.
+    whose: (presented) => host.whose(presented),
     policies,
     policiesCheck: options.policiesCheck,
     policiesPayOrder: options.policiesPayOrder,
@@ -2234,7 +2238,22 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * and removes - and the call an action tool makes, which does the live checks
    * in the channel.
    */
-  const host = createHost({ ...started, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+  /*
+   * Where the model API answers on this host, for a machine that reaches its
+   * models through it: the listener that carries it, at a loopback address
+   * when it is bound to every address. Nothing while it is off or not bound.
+   */
+  const modelGatewayAt = (): string | undefined => {
+    const [at, port] = modelPlace === 'model'
+      ? [modelHost, modelBoundPort]
+      : modelPlace === 'api'
+        ? [apiHost, apiBoundPort]
+        : modelPlace === 'daemon' ? [boundHost === '' ? options.host : boundHost, boundPort] : [undefined, 0];
+    if (at === undefined || port === 0) return undefined;
+    const reached = at === '' || at === '0.0.0.0' ? '127.0.0.1' : at === '::' ? '::1' : at;
+    return `http://${urlHost(reached)}:${port}`;
+  };
+  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
   /*
    * The client list's source, now that the host holding the connections exists,
    * and a refresh on each arrival and the departure that follows it. A socket's
@@ -2286,7 +2305,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     tunnelKinds = now.tunnelKinds ?? {};
     pluginTypes = pluginTriggerTypes(now.pluginTriggers);
     engines = now.engines ?? {};
-    const refused = host.replace({ ...now, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
     if (refused !== undefined) throw new Error(refused);
     // After the host took the fold, so a refused one offers nothing it does not serve.
     pluginOperations.serve(now.channels);

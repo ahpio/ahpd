@@ -13,7 +13,7 @@ import { pathsOfCall } from './toolpaths.js';
 import { deepFreeze, frozenCopy } from '../utils/frozen.js';
 import { joinTags } from '../utils/tags.js';
 import { nestedAgent } from '../sessions/nested.js';
-import type { NestedAsked } from '../sessions/nested.js';
+import type { NestedAsked, NestedGatewayOptions } from '../sessions/nested.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
 import { accessLine, actorOf } from './accesslines.js';
 import { meter } from '../usage/meter.js';
@@ -1290,6 +1290,49 @@ export function createSpawn(ctx: HostContext): Spawn {
   };
   wirePlan();
 
+  /**
+   * How one chat of a session off this host is handed the model gateway.
+   *
+   * Asked at each start of its host inside, because the profile is the
+   * machine's and the machine may have been remade since: a machine whose port
+   * does not say `modelGateway` gets nothing, and an agent whose needs mark no
+   * variable `gateway` gets nothing either, since a token nothing reads is only
+   * a credential more. A machine that does, on a host that serves no model API,
+   * is refused in a sentence, because its agent would have no key and nowhere to
+   * call. Otherwise the chat is minted a token, which replaces any it held, and
+   * the token's holder is read at each call so the owner and the scope are the
+   * session's as they are then.
+   */
+  const gatewayFor = (agent: Agent, uri: string, chatUri: string): NestedGatewayOptions => ({
+    open: async (id) => {
+      const port = options.computers;
+      if (port?.modelGateway === undefined || !await port.modelGateway(id)) return undefined;
+      const needs = Object.values(agent.machine?.() ?? {});
+      const named = (role: 'key' | 'url'): string[] => [...new Set(needs.flatMap((need) =>
+        'name' in need && need.gateway === role ? [need.name] : []))];
+      const keys = named('key');
+      const urls = named('url');
+      if (keys.length === 0 && urls.length === 0) return undefined;
+      const local = options.modelGatewayAt?.();
+      if (local === undefined) {
+        throw new Error(`computer://${id} reaches its models through this host's model gateway, and this host serves no model API; turn on modelApi, or set modelGateway to false in the machine's profile`);
+      }
+      const token = ctx.sessionTokens.mint(chatUri, () => {
+        const owner = kept.owner(idOf(uri));
+        const principal = owner === undefined ? undefined : ctx.principalFor(owner);
+        const scope = charged.get(uri)?.scope;
+        return {
+          session: uri,
+          ...(owner === undefined ? {} : { owner }),
+          ...(principal === undefined ? {} : { principal }),
+          ...(scope === undefined ? {} : { scope }),
+        };
+      });
+      return { token, keys, urls, local };
+    },
+    close: (token) => { ctx.sessionTokens.drop(chatUri, token); },
+  });
+
   const spawn = async (
     agent: Agent,
     uri: string,
@@ -1350,11 +1393,13 @@ export function createSpawn(ctx: HostContext): Spawn {
      * does not serve is nothing, and the proxy starts the host the old way.
      */
     const connect = options.computers?.connect?.bind(options.computers);
+    const gateway = offHost ? gatewayFor(agent, uri, chatUri) : undefined;
     const used = machine !== undefined && (agent.runsNested === true || offHost)
       ? nestedAgent(agent, {
         plugins: plugin === undefined ? [] : [plugin],
         ...(handedAgent === undefined ? {} : { handed: () => handedAgent(agent.provider) }),
         log,
+        ...(gateway === undefined ? {} : { gateway }),
         ...(connect === undefined ? {} : {
           restart: options.nodeRestart ?? 'end',
           start: (asked: NestedAsked) => connect(asked.id, {

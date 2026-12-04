@@ -79,6 +79,31 @@ export interface NestedStart {
    * record: the port puts one of its two copies in `AGENT_RECORD_VARIABLE`.
    */
   record?: HandedRecord;
+  /**
+   * This host's model gateway, for a machine whose port says `modelGateway`:
+   * the session's own token and where the gateway answers here. The port
+   * delivers it its runtime's way and never in a command line, and hands such
+   * a machine no key of its own.
+   */
+  gateway?: NestedGateway;
+}
+
+/**
+ * What a host inside a machine is handed to reach this host's model gateway.
+ *
+ * The variables are the agent's own, the ones its needs mark `gateway`: each
+ * `key` variable holds the token, and each `url` variable the URL the machine
+ * reaches the gateway at, which only the port can say.
+ */
+export interface NestedGateway {
+  /** The token this chat's host inside calls the gateway with. A credential: never logged. */
+  token: string;
+  /** The variables the agent reads its key from. */
+  keys: string[];
+  /** The variables the agent reads its base URL from. */
+  urls: string[];
+  /** Where the gateway answers on this host, `http://127.0.0.1:<port>`, which a forward reaches. */
+  local: string;
 }
 
 /**
@@ -410,6 +435,15 @@ export interface ComputerPort {
    * port that keeps no such record runs the session the way it always did.
    */
   remote?(id: string): boolean;
+  /**
+   * Whether a machine reaches its models through this host's model gateway,
+   * which is what its profile's `modelGateway: true` says.
+   *
+   * Asked before a nested start, so a session there is minted a token of its
+   * own and handed it in `NestedStart.gateway`. Absent, and `false`, are both a
+   * machine that uses its own harness and configuration, as it always did.
+   */
+  modelGateway?(id: string): Promise<boolean>;
   /**
    * The agents a machine was prepared for, or nothing when it cannot say.
    *

@@ -1,6 +1,6 @@
 ---
 title: A session placed off this host has a token of its own
-status: todo
+status: done
 depends: []
 layer: "sdk | server"
 refs:
@@ -68,3 +68,10 @@ A session on such a machine is refused at start while this host serves no model 
 - `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary` pass.
 
 ## Resume
+
+Done 2026-12-04.
+The nested session drops its own token when its host inside exits or errors, when its start fails, and when it closes.
+`removeSession` drops the session's tokens as well, before the rest of the removal.
+`whose` reads the holder at each call through `kept.owner`, `ctx.principalFor` and `charged`.
+The daemon passes `modelGatewayAt` to `createHost` and to `host.replace`, so a fold keeps it.
+`session-tokens.test.ts`, `nested-gateway.test.ts` and `gateway-session-token.test.ts` pass.

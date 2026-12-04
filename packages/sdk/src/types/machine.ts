@@ -100,6 +100,14 @@ export interface FileNeed extends Need {
 export interface EnvNeed extends Need<string | SecretRef> {
   /** The variable's name. Its value is the profile's, the option's or the default. */
   name: string;
+  /**
+   * What the variable holds when the machine reaches its models through this
+   * host's model gateway: `key`, the session's own token in place of a
+   * provider's key, or `url`, where the gateway answers. On such a machine no
+   * profile, option or default gives it a value; elsewhere it is an ordinary
+   * variable.
+   */
+  gateway?: 'key' | 'url';
 }
 
 /** A host path copied into the machine rather than made visible in it. */
