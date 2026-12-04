@@ -1,6 +1,6 @@
 ---
 title: A session signs in to GitHub's MCP server
-status: todo
+status: done
 depends: [task-01-the-host-offers-githubs-mcp-server.md]
 layer: "sdk, agent-claude, agent-acp"
 refs:
@@ -18,8 +18,12 @@ No other person's token, no token lent for the host's GitHub resource, and no fi
 ## Files
 
 - `UPDATE: packages/sdk/src/host/handshake.ts:1083-1308` - a token for a session's server is taken only from a person who owns the session.
-- `CREATE: packages/sdk/test/github-mcp-sign-in.test.ts` - a fake server that answers as GitHub's does, through the ACP pass-through, and the security cases.
+- `CREATE: packages/sdk/test/github-mcp-sign-in.test.ts` - the security cases, through the host with two people.
+- `CREATE: packages/agent-acp/test/agent-acp-github-mcp.test.ts` - a fake server that answers as GitHub's does, through the ACP pass-through.
 - `UPDATE: packages/agent-claude/test/agent-claude-mcp-sign-in.test.ts` - the same server through Claude's `needs-auth`.
+- `UPDATE: packages/sdk/test/users-read-census.test.ts` - the new read of `options.users`, classed as an owner rule.
+- `UPDATE: docs/sdk/AHP.md` - `authenticate` says the owner rule.
+- `UPDATE: docs/updates/v0_17.md` - one line for the owner rule.
 
 ## Steps
 
@@ -44,3 +48,12 @@ No other person's token, no token lent for the host's GitHub resource, and no fi
 - The sdk, agent-acp and agent-claude suites pass.
 
 ## Resume
+
+Done on 2026-12-04.
+
+- GitHub's server answered an unsigned `initialize` with 401 and a `resource_metadata` naming `https://api.githubcopilot.com/.well-known/oauth-protected-resource/mcp/`.
+- `handshake.ts` takes a token for a session's server only from a person who owns the session, by `ownsSession`, on a host with users.
+- A target in another person's session is refused in the words of a target that is not there.
+- The ACP pass-through and Claude's `needs-auth` needed no change: each draws GitHub's resource and takes the owner's targeted token.
+- The ACP case lives in agent-acp, beside the pass-through's other cases, and not in the sdk.
+- `github-mcp-sign-in.test.ts` has 5 cases, `agent-acp-github-mcp.test.ts` 2, and the Claude file 1 more; all pass.

@@ -105,7 +105,7 @@ githubMcpServerEnabled -> the GitHub server among the host's servers -> the reco
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - the-host-offers-githubs-mcp-server](task-01-the-host-offers-githubs-mcp-server.md) | done | - |
-| [02 - a-session-signs-in-to-github-mcp](task-02-a-session-signs-in-to-github-mcp.md) | todo | 01 |
+| [02 - a-session-signs-in-to-github-mcp](task-02-a-session-signs-in-to-github-mcp.md) | done | 01 |
 | [03 - copilot-gets-no-second-github-server](task-03-copilot-gets-no-second-github-server.md) | todo | 01 |
 | [04 - cofold-takes-the-hosts-mcp-servers](task-04-cofold-takes-the-hosts-mcp-servers.md) | todo | - |
 
@@ -123,8 +123,8 @@ githubMcpServerEnabled -> the GitHub server among the host's servers -> the reco
 
 ## Resume state
 
-- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; task 01.
-- **Next action:** task 02.
+- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; tasks 01 and 02.
+- **Next action:** task 03.
 - **Open questions:** none.
 - **Watch out for:** task 04 changes agent-cofold the way `pi/20261202-0142-pi-reaches-the-hosts-mcp-servers` changes agent-pi; copy its shape.
 
