@@ -13,6 +13,8 @@ import { clearFolder } from '../../../tools/holders.ts';
 import type { Agent } from '../../sdk/src/types/agent.js';
 import type { ComputerPort } from '../../sdk/src/types/computers.js';
 import type { HostOptions } from '../../sdk/src/types/host.js';
+import type { MachineNeed } from '../../sdk/src/types/machine.js';
+import { stateVolumeOf } from '../src/runtime.js';
 
 // Each scripted CLI call is a process of its own: see `PROCESS_CASE_MS`.
 vi.setConfig({ testTimeout: PROCESS_CASE_MS });
@@ -56,20 +58,30 @@ const held = (state: string): Held => (existsSync(state)
   ? JSON.parse(readFileSync(state, 'utf8')) as Held
   : { machines: [], calls: [] });
 
-const base = (): HostOptions => ({
+const base = (more: Agent[] = []): HostOptions => ({
   path: '/tmp/computer-bot-machine',
-  agents: [{ ...echo({ path: '/tmp/computer-bot-machine', pace: 0 }), provider: 'echo', displayName: 'Echo' } as Agent],
+  agents: [{ ...echo({ path: '/tmp/computer-bot-machine', pace: 0 }), provider: 'echo', displayName: 'Echo' } as Agent, ...more],
   resources: fileResources(),
 });
 
+/** An agent that declares these machine needs and starts nothing. */
+const agent = (provider: string, needs: Record<string, MachineNeed>): Agent => ({
+  provider,
+  displayName: provider,
+  schema: () => ({}),
+  defaults: () => ({}),
+  machine: () => needs,
+  create: () => { throw new Error('not started in this test'); },
+} as unknown as Agent);
+
 /** The plugin over the fixture, with these profiles, and its port. */
-const load = async (state: string, profiles: Record<string, unknown> = {}): Promise<ComputerPort> => {
+const load = async (state: string, profiles: Record<string, unknown> = {}, agents: Agent[] = []): Promise<ComputerPort> => {
   const { options, problems } = await loadPlugins(
     [{
       name: SOURCE,
       options: { command: process.execPath, args: [FIXTURE], env: { DOCKER_FAKE_STATE: state }, profiles },
     }],
-    { base: base(), configDir: temp(), cwd: REPO, log: () => {} },
+    { base: base(agents), configDir: temp(), cwd: REPO, log: () => {} },
   );
   keeping(options);
   expect(problems).toEqual([]);
@@ -179,4 +191,25 @@ it('removes the machine kept for a bot when the bot releases it, and leaves anot
   // A record with no machine is nothing to do.
   await port.release?.('bot:nobody');
   expect(held(state).machines.map((one) => one.name)).toEqual([other]);
+});
+
+it('names the state volume of a bot\'s machine for the bot, so two bots of one owner keep two sign-ins', async () => {
+  const dir = temp();
+  const state = join(dir, 'docker.json');
+  const port = await load(state, { boxed: { image: 'node:22', disposable: true } }, [agent('claude', { claudeState: { state: '/ahpd/claude' } })]);
+  const ask = { source: 'disposable:boxed', provider: 'claude', owner: 'user:ada' as const };
+
+  const motion = await port.create?.({ ...ask, session: 'ahp-session:/a', keeper: 'bot:motion' });
+  const other = await port.create?.({ ...ask, session: 'ahp-session:/b', keeper: 'bot:other' });
+  const runs = held(state).calls.filter((one) => one[0] === 'run').map((one) => one.join(' '));
+  expect(runs).toHaveLength(2);
+  const named = (keeper: string): string => stateVolumeOf({ profile: 'boxed', owner: keeper, id: '' }, 'claude');
+  expect(runs[0]).toContain(named('bot:motion'));
+  expect(runs[1]).toContain(named('bot:other'));
+  expect(named('bot:motion')).toMatch(/^ahpd-state-boxed-bot-motion-claude-[0-9a-f]{8}$/);
+  // Neither is the owner's own volume, and both machines are still the owner's to pay for.
+  expect(runs.join(' ')).not.toContain(stateVolumeOf({ profile: 'boxed', owner: 'user:ada', id: '' }, 'claude'));
+  for (const id of [motion, other]) {
+    expect(held(state).machines.find((one) => one.name === id)?.labels?.['ahpd.owner']).toBe('user:ada');
+  }
 });

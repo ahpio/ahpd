@@ -1,6 +1,6 @@
 ---
 title: A bot's state volume is its own
-status: todo
+status: done
 depends: [task-02-a-bots-machine-lives-as-long-as-the-bot.md]
 layer: "packages/computer"
 refs:
@@ -33,4 +33,6 @@ Two bots of one person keep two sign-ins, and the bot's owner still pays for the
 - Run `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary`, and expect no error.
 
 ## Resume
+
+Done on 2026-12-04. The keeper reaches the wrapped `run` on the machine spec of task 02, so one line names the state owner.
 

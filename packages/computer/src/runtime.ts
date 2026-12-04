@@ -144,6 +144,10 @@ const volumePiece = (said: string): string => said.toLowerCase().replace(/[^a-z0
  * nothing, and the provider, or the id and the provider - so two machines whose
  * readable names meet, `user:a` with `b-claude` and `user:a-b` with `claude`,
  * still get two volumes.
+ *
+ * A machine kept for a record names the record in the owner's place,
+ * `ahpd-state-<profile>-bot-<slug>-<provider>`, so a bot keeps its own state
+ * apart from its owner's other bots.
  */
 export const stateVolumeOf = (
   machine: { profile?: string; owner?: string; id: string; scope?: 'owner' | 'shared' },

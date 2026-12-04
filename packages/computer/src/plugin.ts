@@ -1363,9 +1363,13 @@ export const apply: Plugin['apply'] = (host, options) => {
       /*
        * Each state directory's volume, named by the machine's profile, its
        * owner as `claimOf` answers it, and the provider that declared it.
+       *
+       * A machine kept for a record is named for the record instead: a bot
+       * keeps its own sign-in, so two bots of one person do not share one,
+       * while the machine's owner label still says who pays for it.
        */
       if (asked.statesAsked !== undefined && asked.statesAsked.length > 0) {
-        const owner = asked.owner ?? `root:${host.hostName}`;
+        const owner = asked.keeper ?? asked.owner ?? `root:${host.hostName}`;
         spec = {
           ...spec,
           states: asked.statesAsked.map((one) => ({
