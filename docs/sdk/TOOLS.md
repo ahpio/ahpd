@@ -133,6 +133,7 @@ While root config's `githubMcpServerEnabled` is not `false`, which is the defaul
 - It carries no token. The server answers a request without one with 401, and the session draws it as needing a sign-in, as it draws any server that refuses. The person signs in from their client, and the token stays in memory in the session that took it.
 - An entry of `mcpServers` named `github-mcp-server`, or an `http` one at the same URL, is GitHub's already, so the host adds none beside it. A client plugin's server at the same URL keeps it out too.
 - An agent's record that names the servers it is offered gets this one only when it names it.
+- A session of the ACP `copilot` row, or of a record based on it, is not handed it, because Copilot's CLI starts its own; a record whose `mcpServers` names it is handed it.
 - A session in a machine is not offered it, so a person's GitHub token never enters a machine.
 
 ## Tools behind a plugin option

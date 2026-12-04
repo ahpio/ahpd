@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import type { Bag, Emit, Session, Start } from '@ahpd/sdk';
+import type { AgentView, Bag, Emit, Engine, Session, Start } from '@ahpd/sdk';
+import { loadPlugins } from '../../server/src/plugins.js';
+import { echo } from '../../../examples/echo/agent.js';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { toolServers } from '../../sdk/src/tools/server.js';
 import type { ToolsServers } from '../../sdk/src/tools/server.js';
@@ -174,4 +176,68 @@ it('takes no token that names no server', async () => {
   expect(await session.authenticated?.(at, 'gho_untargeted')).toBe(false);
   expect(await call()).toBe(401);
   expect(seen.every((one) => one.authorization === undefined)).toBe(true);
+});
+
+/*
+ * Copilot's CLI starts GitHub's MCP server itself, so a session of the
+ * `copilot` row, or of a record based on it, is not handed the host's, unless
+ * the record's own `mcpServers` names it. Every other row is handed it.
+ */
+const REPO = join(import.meta.dirname, '../../..');
+
+/** The `acp` engine, as the daemon's loader registers it. */
+const engine = async (): Promise<Engine> => {
+  const { options } = await loadPlugins([{ name: './packages/agent-acp/src/index.ts', options: {} }], {
+    base: { path: '/tmp/acp-github', agents: [echo({ path: '/tmp/acp-github' })] },
+    configDir: REPO,
+    cwd: REPO,
+    log: () => {},
+  });
+  const acp = options.engines?.['acp'];
+  if (acp === undefined) throw new Error('no acp engine was registered');
+  return acp;
+};
+
+/** The names of the servers a record's session hands its agent on `session/new`. */
+const handedBy = async (id: string, config: Bag, mcpServers?: string[]): Promise<string[]> => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-own-'));
+  made.push(dir);
+  const log = join(dir, 'requests.jsonl');
+  const view: AgentView = {
+    id, engine: 'acp', owner: 'host', name: id, description: undefined, icon: undefined, model: undefined,
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+    config: { command: process.execPath, args: [FIXTURE], env: { ACP_LOG: log }, hostTools: false, ...config },
+  };
+  const actions: Bag[] = [];
+  const agent = (await engine()).open(view);
+  const session = await agent.create({
+    uri: `ahp-session:/${id}`,
+    chatUri: `ahp-chat:/${id}`,
+    settings: {},
+    schema: () => ({ type: 'object', properties: {} }),
+    emit: (_channel, action) => { actions.push(action); },
+    clientToolTimeoutMs: DEFAULT_CLIENT_TOOL_TIMEOUT_MS,
+    trusted: () => true,
+    mcpServers: { desk: { type: 'http', url: at }, [GITHUB_MCP_SERVER_NAME]: githubMcpServerOf({ githubMcpServerUrl: at }, () => true)! },
+    proxyServer: (upstreamServer) => servers.openProxy(upstreamServer),
+  });
+  started.push(session);
+  session.sendMessage('t1', 'hi');
+  await until(() => actions.some((one) => one.type === 'chat/turnComplete' || one.type === 'chat/error'));
+  const opened = requests(log).find((one) => one.method === 'session/new')?.params?.['mcpServers'] as Bag[] | undefined;
+  // The servers it draws are the ones it was handed.
+  const drawn = session.customizations().filter((one) => one.type === 'mcpServer').map((one) => String(one.name));
+  expect(drawn.sort()).toEqual((opened ?? []).map((one) => String(one.name)).sort());
+  return (opened ?? []).map((one) => String(one.name));
+};
+
+it('hands a copilot session the host\'s other servers and not GitHub\'s, and a gemini session both', async () => {
+  expect(await handedBy('copilot', {})).toEqual(['desk']);
+  expect(await handedBy('my-copilot', { base: 'copilot' })).toEqual(['desk']);
+  expect(await handedBy('gemini', {})).toEqual(['desk', GITHUB_MCP_SERVER_NAME]);
+});
+
+it('hands a copilot record GitHub\'s server when its own mcpServers names it', async () => {
+  expect(await handedBy('copilot', {}, ['desk', GITHUB_MCP_SERVER_NAME])).toEqual(['desk', GITHUB_MCP_SERVER_NAME]);
+  expect(await handedBy('copilot', {}, ['desk'])).toEqual(['desk']);
 });
