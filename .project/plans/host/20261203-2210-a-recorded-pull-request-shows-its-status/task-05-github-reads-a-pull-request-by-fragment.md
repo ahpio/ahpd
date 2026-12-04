@@ -1,6 +1,6 @@
 ---
 title: GitHub reads a pull request by fragment
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -87,4 +87,4 @@ The feedback rule and the check classifier are shared, and Agent Merge reads the
 - `npm test -w packages/sdk` and `npm run typecheck` pass.
 
 ## Resume
-
+GitHub reads a pull request by fragment: core, paged review threads, checks, GraphQL mergeability with queue and removals; the feedback rule and check classifier are shared

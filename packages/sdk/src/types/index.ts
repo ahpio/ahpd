@@ -49,7 +49,8 @@ export type { BackgroundTask, BackgroundTaskKind, BackgroundTasks, CallMovable, 
 export type { GitDir, Worktree, Worktrees } from './worktrees.js';
 export type {
   NewPullRequest, PullRequest, PullRequestAuthor, PullRequestCheck, PullRequestChecks, PullRequestComment, PullRequestCore, PullRequestDetail,
-  PullRequestFeedbackComment, PullRequestJob, PullRequestJobLog, PullRequestJobStep, PullRequestMergeability, PullRequestReview,
+  PullRequestFeedbackComment, PullRequestJob, PullRequestJobLog, PullRequestJobStep, PullRequestMergeability, PullRequestMergeQueueEntry,
+  PullRequestMergeQueueRemoval, PullRequestReview,
   PullRequestReviewThread, PullRequests,
 } from './github.js';
 export type {
