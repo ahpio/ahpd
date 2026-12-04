@@ -15,7 +15,7 @@ import { joinTags } from '../utils/tags.js';
 import { nestedAgent } from '../sessions/nested.js';
 import type { NestedAsked, NestedGatewayOptions } from '../sessions/nested.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
-import { accessLine, actorOf } from './accesslines.js';
+import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { meter } from '../usage/meter.js';
 import { rootServersFor } from './rootservers.js';
 import { linkIn } from '../automations/calllinks.js';
@@ -1317,9 +1317,27 @@ export function createSpawn(ctx: HostContext): Spawn {
       if (local === undefined) {
         throw new Error(`computer://${id} reaches its models through this host's model gateway, and this host serves no model API; turn on modelApi, or set modelGateway to false in the machine's profile`);
       }
+      /*
+       * The person the token's calls are held to, resolved now rather than
+       * left to whoever connects: a session that resumes after a restart runs
+       * before its owner has connected, and a holder with no person would have
+       * its calls checked against no policy at all. The users file answers for
+       * a person this process never met; an owner it does not name gets no
+       * token. The host's own session, a plugin's and one nobody owns keep the
+       * holder they always had.
+       */
+      const minted = kept.owner(idOf(uri));
+      const acting = await ctx.actingFor(minted);
+      if (acting === undefined && options.users !== undefined) {
+        accessLine(log, 'deny', actorOfConnection(undefined), {
+          action: 'gateway', machine: `computer://${id}`, owner: minted ?? 'nobody', rule: 'users', reason: 'owner-not-in-users-file',
+        });
+        throw new Error(`computer://${id} reaches its models through this host's model gateway, and the session's owner ${minted ?? 'nobody'} is not in this host's users file, so the session gets no model gateway token`);
+      }
+      const resolved = acting !== undefined && 'principal' in acting ? acting.principal : undefined;
       const token = ctx.sessionTokens.mint(chatUri, () => {
         const owner = kept.owner(idOf(uri));
-        const principal = owner === undefined ? undefined : ctx.principalFor(owner);
+        const principal = (owner === undefined ? undefined : ctx.principalFor(owner)) ?? (owner === minted ? resolved : undefined);
         const scope = charged.get(uri)?.scope;
         return {
           session: uri,
