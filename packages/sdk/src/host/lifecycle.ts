@@ -842,6 +842,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
    */
   const removeSession = async (uri: string, acting?: Principal | Owner): Promise<void> => {
     mayDispose(acting, uri);
+    // A removed session's machines call the model gateway no more, whatever
+    // the rest of the removal does.
+    ctx.sessionTokens.dropSession(uri);
     const held = sessions.get(uri);
     const owner = owners.get(uri);
     // A session whose file cannot be read has no owner and no agent to ask.

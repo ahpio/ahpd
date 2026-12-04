@@ -79,6 +79,31 @@ export interface NestedStart {
    * record: the port puts one of its two copies in `AGENT_RECORD_VARIABLE`.
    */
   record?: HandedRecord;
+  /**
+   * This host's model gateway, for a machine whose port says `modelGateway`:
+   * the session's own token and where the gateway answers here. The port
+   * delivers it its runtime's way and never in a command line, and hands such
+   * a machine no key of its own.
+   */
+  gateway?: NestedGateway;
+}
+
+/**
+ * What a host inside a machine is handed to reach this host's model gateway.
+ *
+ * The variables are the agent's own, the ones its needs mark `gateway`: each
+ * `key` variable holds the token, and each `url` variable the URL the machine
+ * reaches the gateway at, which only the port can say.
+ */
+export interface NestedGateway {
+  /** The token this chat's host inside calls the gateway with. A credential: never logged. */
+  token: string;
+  /** The variables the agent reads its key from. */
+  keys: string[];
+  /** The variables the agent reads its base URL from. */
+  urls: string[];
+  /** Where the gateway answers on this host, `http://127.0.0.1:<port>`, which a forward reaches. */
+  local: string;
 }
 
 /**
@@ -86,6 +111,23 @@ export interface NestedStart {
  * JSON.
  */
 export const AGENT_RECORD_VARIABLE = 'AHPD_AGENT_RECORD';
+
+/**
+ * The variable a host inside a machine reads the names of the model gateway's
+ * variables from, comma-separated: it passes each to its agents, whose child
+ * environment holds a provider's variables back otherwise.
+ */
+export const GATEWAY_VARIABLES = 'AHPD_GATEWAY_VARIABLES';
+
+/**
+ * The variable a host inside a machine reads a forwarded unix socket from, a
+ * forward to the outer host's model gateway: it relays a loopback port of its
+ * own to it.
+ */
+export const GATEWAY_SOCKET = 'AHPD_GATEWAY_SOCKET';
+
+/** The variables a host inside sets to its relay's URL, comma-separated, beside `GATEWAY_SOCKET`. */
+export const GATEWAY_URL_VARIABLES = 'AHPD_GATEWAY_URL_VARIABLES';
 
 /**
  * The record an agent made from a record runs on, as a host inside a machine
@@ -119,6 +161,28 @@ export interface NestedSpawn extends Spawn {
    * has no working directory of its own.
    */
   workingDirectory?: string;
+  /**
+   * What the host is sent on its stdin before anything else: a value that must
+   * stay out of every command line, such as the model gateway's token for a
+   * machine reached over ssh, read by the command before it starts the host.
+   * A credential: never logged, never in an error.
+   */
+  input?: string;
+  /**
+   * Another start, for a host that ended before it said anything: a forward
+   * whose port was taken is started again on another. Answers nothing when
+   * the end is not one a new start mends, and the host's end then stands.
+   * What the caller had written by then is written to the new one too.
+   */
+  again?(ended: NestedEnded): Promise<NestedSpawn | undefined>;
+}
+
+/** How a host inside ended before it said anything. */
+export interface NestedEnded {
+  /** Its exit code, or `null` when a signal ended it. */
+  code: number | null;
+  /** What it wrote to stderr until then. */
+  stderr: string;
 }
 
 /** The command a backend wants to run in a machine. */
@@ -410,6 +474,15 @@ export interface ComputerPort {
    * port that keeps no such record runs the session the way it always did.
    */
   remote?(id: string): boolean;
+  /**
+   * Whether a machine reaches its models through this host's model gateway,
+   * which is what its profile's `modelGateway: true` says.
+   *
+   * Asked before a nested start, so a session there is minted a token of its
+   * own and handed it in `NestedStart.gateway`. Absent, and `false`, are both a
+   * machine that uses its own harness and configuration, as it always did.
+   */
+  modelGateway?(id: string): Promise<boolean>;
   /**
    * The agents a machine was prepared for, or nothing when it cannot say.
    *

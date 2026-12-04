@@ -11,6 +11,7 @@ import type { Bag } from '../types/common.js';
 import type { AnnotationsAction, AnnotationsState } from '@microsoft/agent-host-protocol';
 import type { Terminal } from '../types/terminals.js';
 import type { Principal } from '../types/users.js';
+import type { SessionTokens } from '../session-tokens.js';
 import type { StoredWorktree } from '../types/sessions.js';
 import type { DebugLogs } from '../sessions/debuglogs.js';
 import type { CallLinks } from '../automations/calllinks.js';
@@ -285,6 +286,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * Empty for every host that never opens one.
    */
   bareSessions: Set<string>;
+  /** The tokens of the chats this host placed in a machine that reaches its models through the gateway. */
+  sessionTokens: SessionTokens;
   /**
    * The sessions that started workspace-less, kept from the start that
    * found one working in its scratch folder, before its tools are bound, so a

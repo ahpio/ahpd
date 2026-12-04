@@ -26,6 +26,7 @@ import type { AgentOwner, ServedEngine } from './agents.js';
 import type { ServedTunnelKind } from './tunnels.js';
 import type { ConnectorsChannel } from '../connectors/channel.js';
 import type { SessionStore } from './sessions.js';
+import type { SessionTokenHolder } from '../session-tokens.js';
 import type { ComputerPort, HandedAgent, NestedStart, NestedStarted } from './computers.js';
 import type { ContainerPort } from './containers.js';
 import type { ClientPlugins } from './clientplugins.js';
@@ -674,6 +675,16 @@ export interface HostOptions {
    * depending on the package that made it.
    */
   computers?: ComputerPort;
+  /**
+   * Where this host's model gateway answers on this host, as
+   * `http://127.0.0.1:<port>`, or nothing while it serves no model API.
+   *
+   * Read at each nested start on a machine whose port says `modelGateway`: a
+   * forward to such a machine reaches this address, and a start with nothing
+   * here is refused in a sentence. Read per start because the address is known
+   * once the listener is bound.
+   */
+  modelGatewayAt?(): string | undefined;
   /**
    * The hosts that joined this one, and the socket a session in one runs on.
    *
@@ -2693,6 +2704,17 @@ export interface Host {
    * offered and who a tool answers to - so nothing here is kept between calls.
    */
   sessionlessTools(caller: ToolCaller): BoundTool[];
+  /**
+   * Who a token this host minted for a session off itself belongs to, or
+   * nothing for a token it does not hold.
+   *
+   * The model gateway's `whose`: a session in a machine whose profile sets
+   * `modelGateway` calls with its chat's own token, and the answer is the
+   * session, the chat, its owner, the owner's principal and the scope it is
+   * charged to. A token is held while the host inside that chat runs, and
+   * nothing answers it once the chat closes or the session is removed.
+   */
+  whose(token: string): SessionTokenHolder | undefined;
   /**
    * Take a new fold of the options, keeping every open session.
    *

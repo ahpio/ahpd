@@ -397,6 +397,7 @@ The plugin's `ssh` option says how `ssh` is run:
 | `ssh.connectTimeout` | Seconds ssh is given to reach a box. 30 when absent, VS Code's handshake bound for an ssh host. |
 | `ssh.pollSeconds` | Seconds between checks of each box. Absent, only a listing moves the up-time meter. |
 | `ssh.vaultKey` | How a `vault` key reaches ssh: `agent`, the default, or `file`. |
+| `ssh.proxyForward` | What the forward to this host's model gateway lands on in a VM from a profile with `modelGateway`: `port`, the default, or `socket`. See [Models through this host's gateway](#models-through-this-host-s-gateway). |
 
 `ssh.machines` is no longer read. A configuration that still holds it loads, the log gives one line per entry with the login and the create that take its place, and `ahpd doctor` warns about it.
 
@@ -570,6 +571,8 @@ A need is delivered as a bind mount, an environment variable, a file copied in, 
 | `gitGuard` | `fetch` (default), `open` | How a repository's git directory is guarded in a session's machine. `fetch` gives the machine a git directory of its own, in a volume named after the machine, and mounts nothing of this host's but the repository's `objects/` read-only: the machine commits in its own repository, as the host user's uid:gid, and ahpd fetches the work back into this host's repository. `open` mounts this host's git directory writable in the machine, which is the operator's own choice for a machine they trust with it; for a session at the repository root that leaves the image's user, and a worktree's directory is still run as the host user. See [Disposable machines](#disposable-machines). |
 | `sessionTree` | `shared` (default), `copy` | Whether the session's folder reaches the machine as this host's own tree or as a checkout of the machine's own. `shared` mounts this host's tree at the same path read-write, so the host sees an agent's edit as it is made; `copy` mounts the machine's git volume at that path instead, holding a working tree and its `.git` together, with nothing of this host's tree bound, so the agent's work reaches this host only through the fetch. Needs `sessionFolder`, which is what puts a folder there at all, and needs the folder to be in a repository: a folder with none is refused rather than given an empty volume. |
 | `nestedDelete` | `inside` (default), `record` | What deleting a nested session that ran in a machine from the profile, and is not running, does to the copy inside. `inside` starts the machine's own host, disposes that session there, then deletes the record here; with no machine the record goes and a line says the copy went with the machine. `record` deletes the record here and leaves the machine's copy where it is, for a machine somebody works in by hand and comes back to. Any other value refuses the plugin when the options are read. |
+| `modelGateway` | `false` (default), `true` | Whether a session in a machine from the profile reaches its models through this host's [model gateway](../server/GATEWAY.md), with a token of its own and no provider key. Taken by a profile whose machines are off this host: another box's Docker and a VM. See [Models through this host's gateway](#models-through-this-host-s-gateway). |
+| `modelGatewayUrl` | a URL | Where a container on another box's Docker reaches this host's model gateway, needed with `modelGateway` on such a profile. A VM gets a forward over its ssh and needs none. |
 
 ```json
 { "profiles": { "bots": { "agents": ["claude"], "state": "volume", "stateScope": "shared" } } }
@@ -759,6 +762,45 @@ A VM is another host, so every backend of a session in one runs nested, and its 
 A VM that does not come up (no address, no ssh, a cloud-init that failed, or a tree that was not seeded) is stopped and kept, and the make answers why, as VS Code stops a [container whose preparation failed](https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/devContainerAgentHostService.ts#L443-L456) and keeps it: start it again, or remove it, once its console has been read. A stop that fails too is one line in the log.
 
 A VM can be held: writing `suspended` to its [state](#state) pauses it where it is, and `running` lets it go on. A suspended VM is not up, so its up-time stretch closes when it is held and a new one opens when it goes on. Its owner pays only for the time it runs. Stopping a VM asks the guest to shut down, and cuts it off when it has not within a minute. Removing one brings its work back first, as [Disposable machines](#disposable-machines) says, then removes the VM and its disk.
+
+### Models through this host's gateway
+
+A machine off this host uses its own harness and configuration by default: whatever key or sign-in its agent finds there. A profile with `modelGateway: true` has its sessions call their models through this host's [model gateway](../server/GATEWAY.md) instead, so no provider key leaves this host. An ssh box and a joined node have no profile, and keep their own setup.
+
+```json
+{ "plugins": [{ "name": "@ahpd/computer", "options": {
+  "ssh": { "proxyForward": "port" },
+  "profiles": {
+    "vm": { "runtime": "libvirt", "server": "dev02", "agents": ["claude"], "modelGateway": true },
+    "far": { "server": "dev02", "agents": ["claude"], "modelGateway": true, "modelGatewayUrl": "https://ahpd.example.com:37537" }
+  }
+} }] }
+```
+
+Each start of a session's host in such a machine gets a token of its own, made for that chat and kept only in this host's memory. An agent marks the variables it reads its key and its base URL from: Claude Code reads `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL`. The machine gets the token in the key variable, the gateway's URL in the base URL variable, and nothing else for them: a profile's or the plugin's `needs` value for either is not given, and an agent made from a record is handed its record without its secret fields. An agent that marks no such variable, an ACP agent among them, gets no token and runs with whatever the machine has.
+
+| Machine | How it reaches the gateway | How the token gets there |
+| --- | --- | --- |
+| A VM | A reverse forward (`ssh -R`) on the session's own ssh, so nothing listens on a public address. With `ssh.proxyForward: "port"` it is a random port on the VM's loopback, tried again on another port when it is taken, five starts in all; with `"socket"` it is a unix socket under `/tmp`, which the host in the VM relays to a loopback port of its own and removes when it ends. | As the first line on the ssh's stdin, which a `sh -c` in front of the host reads and exports. It is never in a command line on either host. |
+| A container on another box's Docker | `modelGatewayUrl`, which must reach this host's model API from that box. | By name, as every variable there is: the value is in the `docker` program's environment and never in its arguments. |
+
+The token works for that chat's model calls alone, charged to the session's owner and checked against the owner's policies, as [Session calls](../server/GATEWAY.md#session-calls) says. It stops working when the chat closes, when its host in the machine ends, when the session is removed, and when this host stops.
+
+The gateway is the [model API](../server/GATEWAY.md#turning-it-on), so `modelApi` must be on. A session on such a machine while it is off is refused at start:
+
+```text
+computer://<id> reaches its models through this host's model gateway, and this host serves no model API; turn on modelApi, or set modelGateway to false in the machine's profile
+```
+
+A session on another box's Docker whose profile names no URL is refused at start:
+
+```text
+computer://<id> reaches its models through this host's model gateway, and its profile names no modelGatewayUrl that its box reaches this host at
+```
+
+`modelGatewayUrl` carries the token over the network, in clear unless it is `https`. Put the model API behind TLS, or on a network only this host and the box share.
+
+The gateway routes the model name the agent sends, as it does for any caller. Serve that name in `modelGateway.models`, or run the agent with a name the gateway serves, as [How a name is routed](../server/GATEWAY.md#how-a-name-is-routed) says.
 
 ## Disposable machines
 

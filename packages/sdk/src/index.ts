@@ -93,7 +93,9 @@ export { createWorktreeRemovalQueue, memoryWorktreeRemovals } from './host/workt
 export type { RemovalOutcome, RemovalTimings, WorktreeCleanupStatus, WorktreeRemoval, WorktreeRemovalStore } from './host/worktreeremovals.js';
 export type { AcquireKeepAwake, KeepAwakeHold, KeepAwakeMode } from './host/keepawake.js';
 export { nestedAgent } from './sessions/nested.js';
-export type { NestedAsked, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
+export { sessionTokens } from './session-tokens.js';
+export type { SessionTokenHolder, SessionTokens } from './session-tokens.js';
+export type { NestedAsked, NestedGatewayOptions, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
 export { resolveNeeds, expandHome, partTarget, PART_ROOT, machinePathOf, hostPathOf } from './machines/machine.js';
 export type { NeedSources } from './machines/machine.js';
 export { openLink, sessionTools, wakeupTool } from './tools/session.js';
@@ -109,7 +111,7 @@ export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.j
 export type { AutomationsOptions } from './automations/automations.js';
 export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, SignIn } from './types/connectors.js';
 export { MODEL_DIALECTS } from './types/connectors.js';
-export { AGENT_RECORD_VARIABLE } from './types/computers.js';
+export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';
 export { disableConditionsOf } from './automations/automations.js';
 export { oneTimeProblem, oneTimeRunAt, oneTimeRunOf, oneTimeTriggerOf } from './automations/onetime.js';
 export { ONE_TIME_TRIGGER, TARGET_KINDS } from './types/automations-next.js';

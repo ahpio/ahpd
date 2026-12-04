@@ -82,7 +82,8 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/tooling.ts', 'if (options.users === undefined) return undefined;', 'identity', "the person a chat's turn acts for"],
   ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/tooling.ts', 'if (!heldToGrants(caller, options.users !== undefined)) return true;', 'grant', 'callerMay, a sessionless tool call, through heldToGrants'],
-  ['host/tooling.ts', "const known = principalFor(owner) ?? (owner.startsWith('user:') ? await options.users?.principalOf?.(owner.slice('user:'.length)) : undefined);", 'identity', "who a session's host tool call acts for, when this process has not met the session's owner since a restart"],
+  ['host/owners.ts', "const known = principalFor(owner) ?? (owner.startsWith('user:') ? await options.users?.principalOf?.(owner.slice('user:'.length)) : undefined);", 'identity', "who work on a session acts for - a host tool call, a model gateway token - when this process has not met the session's owner since a restart"],
+  ['host/spawn.ts', 'if (acting === undefined && options.users !== undefined) {', 'identity', "a model gateway token for a session whose owner the users file does not name"],
 ];
 
 const SRC = join(import.meta.dirname, '..', 'src');

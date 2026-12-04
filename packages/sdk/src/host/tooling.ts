@@ -2115,19 +2115,12 @@ export function createTooling(ctx: HostContext): Tooling {
    * without this host being consulted: the backend is what holds the state.
    */
   /**
-   * Who a session's host tool call acts for, as the reach check reads it.
-   *
-   * The host's own session, a plugin's and one nobody owns are not bounded. A
-   * person's is held to their folders: the principal this process met, or the
-   * one the users file answers for them, since a session can run after a
-   * restart before its owner connects again. An owner neither answers for, such
-   * as a person since removed, reaches no folder: the check fails closed.
+   * Who a session's host tool call acts for, as the reach check reads it: the
+   * host's `actingFor`, which the model gateway's start reads too. The host's
+   * own session, a plugin's and one nobody owns are not bounded; an owner the
+   * users file does not name reaches no folder.
    */
-  const actingFor = async (owner: Owner | undefined): Promise<Pick<Connection, 'root' | 'principal'> | undefined> => {
-    if (owner === undefined || owner.startsWith('root:') || owner.startsWith('plugin:')) return { root: true };
-    const known = principalFor(owner) ?? (owner.startsWith('user:') ? await options.users?.principalOf?.(owner.slice('user:'.length)) : undefined);
-    return known === undefined ? undefined : { principal: known };
-  };
+  const actingFor = (owner: Owner | undefined): Promise<Pick<Connection, 'root' | 'principal'> | undefined> => ctx.actingFor(owner);
 
   /**
    * A path a tool resolved itself, held to the folders of whom its call acts

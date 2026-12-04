@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, posix, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ComputerPort, ContainerPort, MachineNeed, MachinePlace, MachineSource, Owner, Plugin, PluginSpec, SecretRef, SecretWork, SpawnOptions } from '@ahpd/sdk';
+import type { ComputerPort, ContainerPort, MachineNeed, MachinePlace, MachineSource, NestedGateway, NestedSpawn, Owner, Plugin, PluginSpec, SecretRef, SecretWork, SpawnOptions } from '@ahpd/sdk';
 import { AGENT_RECORD_VARIABLE, computerId, machinePathOf, resolveNeeds, sameOwnerOrHost, secretRef, strings } from '@ahpd/sdk';
 import { cliOf, devContainer, hasDefinition, idLabels } from './devcontainer.js';
 import type { CliOptions } from './devcontainer.js';
@@ -22,6 +22,8 @@ import type { ComputerRuntime, DockerOptions, Machine, MachineSpec } from './run
 import { routed, parseMachineId, spellMachineId } from './router.js';
 import { sourceOnHost, spelledOnHost } from './hostpath.js';
 import type { Routed } from './router.js';
+import { FORWARD_TRIES, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES, forwardFailed, forwardedUrl, localOf, pickForward, tokenScript } from './gateway.js';
+import type { ProxyForward } from './gateway.js';
 import { sshReach, sshRuntime } from './ssh.js';
 import { sshLogins } from './login.js';
 import type { Login, VaultKey } from './login.js';
@@ -108,6 +110,18 @@ const needValuesOf = (value: unknown): Record<string, string | SecretRef> | unde
   return held.length > 0 ? Object.fromEntries(held) : undefined;
 };
 
+/** A gateway URL a profile names, when it is an `http` or `https` URL. */
+const gatewayUrlOf = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? value.trim().replace(/\/+$/, '') : undefined;
+  }
+  catch {
+    return undefined;
+  }
+};
+
 /**
  * The profiles an option named, with anything unusable dropped.
  *
@@ -183,6 +197,10 @@ export const profilesOf = (value: unknown): Record<string, Profile> | undefined 
       // What deleting one of its machines' sessions when it is not running
       // does to the machine's own copy. Absent is `inside`.
       ...(said.nestedDelete === 'inside' || said.nestedDelete === 'record' ? { nestedDelete: said.nestedDelete } : {}),
+      // Whether its sessions reach their models through this host's gateway,
+      // and where a container on another box's Docker reaches it.
+      ...(said.modelGateway === true ? { modelGateway: true } : {}),
+      ...(gatewayUrlOf(said.modelGatewayUrl) === undefined ? {} : { modelGatewayUrl: gatewayUrlOf(said.modelGatewayUrl) as string }),
     };
   }
   return Object.keys(held).length === 0 ? undefined : held;
@@ -192,6 +210,8 @@ export const profilesOf = (value: unknown): Record<string, Profile> | undefined 
 export type SshSaid = Pick<SshOptions, 'command' | 'args' | 'connectTimeout' | 'pollSeconds'> & {
   /** How a login's `vault` key is handed to `ssh`. */
   vaultKey: VaultKey;
+  /** What a forward to this host's model gateway lands on in a VM: `port` unless said. */
+  proxyForward: ProxyForward;
 };
 
 /**
@@ -211,6 +231,7 @@ export const sshOptionsOf = (value: unknown): SshSaid => {
   const pollSeconds = whole(said.pollSeconds, 0) || undefined;
   return {
     vaultKey: said.vaultKey === 'file' ? 'file' : 'agent',
+    proxyForward: said.proxyForward === 'socket' ? 'socket' : 'port',
     ...(command === undefined ? {} : { command }),
     ...(args === undefined ? {} : { args }),
     ...(connectTimeout === undefined ? {} : { connectTimeout }),
@@ -1116,6 +1137,37 @@ export const apply: Plugin['apply'] = (host, options) => {
    * every one is given.
    */
   const namedFor = async (id: string, found?: Record<string, unknown>, provider?: string): Promise<Record<string, string>> => {
+    const named = await namedOnce(id, found, provider);
+    // Only a machine off this host can be one, so a machine here is not read again.
+    if (!offHost(id)) return named;
+    const held = found ?? await computerRouter.inspect(id);
+    if (held === undefined || gatewayProfile(id, held) === undefined) return named;
+    // A machine that reaches its models through the gateway is given no key
+    // and no base URL of the vault's: its sessions get the token and the URL.
+    const dropped = await gatewayNames(id, provider);
+    return Object.fromEntries(Object.entries(named).filter(([name]) => !dropped.has(name)));
+  };
+
+  /**
+   * Whether a machine is off this host and made from a profile that reaches its
+   * models through the gateway.
+   */
+  const gatewayProfile = (id: string, held: Record<string, unknown>): Profile | undefined => {
+    if (!offHost(id)) return undefined;
+    const key = profileOf(held);
+    const profile = key === undefined ? undefined : profiles?.[key];
+    return profile?.modelGateway === true ? profile : undefined;
+  };
+
+  /** The variables the agents of a machine, and `provider`, mark as the gateway's. */
+  const gatewayNames = async (id: string, provider?: string): Promise<Set<string>> => {
+    const agents = [...new Set([...(await made.agents(id) ?? []), ...(provider === undefined ? [] : [provider])])];
+    return new Set(agents.flatMap((agent) => Object.values(host.machineNeeds(agent) ?? {})
+      .flatMap((need) => ('name' in need && need.gateway !== undefined ? [need.name] : []))));
+  };
+
+  /** What `namedFor` reads, before a gateway machine's variables are left out. */
+  const namedOnce = async (id: string, found: Record<string, unknown> | undefined, provider?: string): Promise<Record<string, string>> => {
     const known = vaulted.get(id);
     if (known !== undefined) return scopedTo(known, provider);
     const held = found ?? await computerRouter.inspect(id);
@@ -1939,12 +1991,17 @@ export const apply: Plugin['apply'] = (host, options) => {
     const host = await made.hostCommand(id) ?? hostDefault;
     const [program, ...before] = host;
     const away = inCommand(id);
+    // A machine that reaches its models through this host's gateway, when the
+    // start carries one: the profile is read again, since it is the machine's.
+    const gatewayed = asked.gateway === undefined ? undefined : gatewayProfile(id, held);
     /*
      * The record of an agent made from a record, which the host inside serves.
      * It goes in the environment, which the runtime gives by name; a box over
-     * ssh gets the copy with no secret field, for the reason below.
+     * ssh gets the copy with no secret field, for the reason below, and so does
+     * a machine that reaches its models through the gateway, whose keys stay
+     * here.
      */
-    const record = asked.record === undefined ? undefined : away ? asked.record.bare : asked.record.whole;
+    const record = asked.record === undefined ? undefined : away || gatewayed !== undefined ? asked.record.bare : asked.record.whole;
     const startWith = {
       command: program ?? hostDefault[0],
       // `--no-plugins` leaves the box's own list out, and one `--plugin` per spec
@@ -1966,7 +2023,9 @@ export const apply: Plugin['apply'] = (host, options) => {
      * it never reaches it. A machine on another box's Docker is given its
      * values by name, as one on this host's is.
      */
-    const spawn = away ? await made.how(id, startWith) : await reach(id, startWith);
+    const spawn = gatewayed !== undefined && asked.gateway !== undefined
+      ? await gatewayStart(id, gatewayed, asked.gateway, startWith, away)
+      : away ? await made.how(id, startWith) : await reach(id, startWith);
     if (spawn === undefined) return undefined;
     /*
      * Where the session works inside: the caller's folder read through the
@@ -1975,6 +2034,65 @@ export const apply: Plugin['apply'] = (host, options) => {
      */
     const inside = (asked.cwd === undefined || offHost(id) ? undefined : within(held, asked.cwd)) ?? machineDirectory(held);
     return { ...spawn, ...(inside === undefined ? {} : { workingDirectory: inside }) };
+  };
+
+  /*
+   * A nested host's start in a machine that reaches its models through this
+   * host's gateway.
+   *
+   * The host inside is told every gateway variable by name, so it passes them
+   * to its agents, which hold a provider's variables back otherwise. On
+   * another box's Docker the token and the profile's `modelGatewayUrl` go by
+   * name, as every value there does; a profile that names no URL is refused,
+   * since the container has no other way to this host. A machine reached over
+   * ssh - a VM - gets a forward on the start's own ssh, the URL it lands on
+   * inline, and the token on stdin, read by a `sh -c` in front of the host.
+   * A start whose forward failed is started again on another port or socket,
+   * `FORWARD_TRIES` starts in all.
+   */
+  const gatewayStart = async (
+    id: string,
+    profile: Profile,
+    gateway: NestedGateway,
+    startWith: SpawnOptions,
+    away: boolean,
+  ): Promise<NestedSpawn | undefined> => {
+    const told = { ...(startWith.env ?? {}), [GATEWAY_VARIABLES]: [...gateway.keys, ...gateway.urls].join(',') };
+    if (!away) {
+      const url = profile.modelGatewayUrl;
+      if (url === undefined) {
+        throw new Error(`computer://${id} reaches its models through this host's model gateway, and its profile names no modelGatewayUrl that its box reaches this host at`);
+      }
+      const env: Record<string, string> = { ...told };
+      for (const name of gateway.keys) env[name] = gateway.token;
+      for (const name of gateway.urls) env[name] = url;
+      return await reach(id, { ...startWith, env });
+    }
+    const [program, ...args] = [startWith.command, ...(startWith.args ?? [])];
+    const local = localOf(gateway.local);
+    let tries = 0;
+    const once = async (): Promise<NestedSpawn | undefined> => {
+      tries += 1;
+      const forward = pickForward(ssh.proxyForward, local);
+      const url = forwardedUrl(forward);
+      const env: Record<string, string> = { ...told };
+      if (url !== undefined) for (const name of gateway.urls) env[name] = url;
+      else {
+        env[GATEWAY_SOCKET] = 'socket' in forward.remote ? forward.remote.socket : '';
+        env[GATEWAY_URL_VARIABLES] = gateway.urls.join(',');
+      }
+      const wrapped = gateway.keys.length === 0
+        ? { command: program as string, args }
+        : { command: 'sh', args: ['-c', tokenScript(gateway.keys), 'sh', program as string, ...args] };
+      const spawn = await made.how(id, { ...startWith, ...wrapped, env, forward });
+      if (spawn === undefined) return undefined;
+      return {
+        ...spawn,
+        ...(gateway.keys.length === 0 ? {} : { input: `${gateway.token}\n` }),
+        again: async (ended) => (forwardFailed(ended) && tries < FORWARD_TRIES ? await once() : undefined),
+      };
+    };
+    return await once();
   };
 
   /*
@@ -2304,6 +2422,16 @@ export const apply: Plugin['apply'] = (host, options) => {
      * does not serve is the fallback runtime's answer rather than a throw.
      */
     remote: offHost,
+    /*
+     * Whether a machine reaches its models through this host's gateway: one
+     * off this host, made from a profile that says `modelGateway: true`. A
+     * machine on this host, an ssh box and a node have no such profile.
+     */
+    modelGateway: async (id) => {
+      if (!offHost(id)) return false;
+      const held = await made.inspect(id);
+      return held !== undefined && gatewayProfile(id, held) !== undefined;
+    },
     nested: nestedHost,
     nestedDelete,
     bringBack,
