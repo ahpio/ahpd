@@ -1010,7 +1010,9 @@ export function createHandshake(ctx: HostContext, conn: ConnectionContext): Hand
 
       // Whatever it did not ask back for, it has left.
       for (const channel of before) {
-        if (!connection.activeSubscriptions.has(channel)) releaseActiveClientForSession(channel, clientId);
+        if (connection.activeSubscriptions.has(channel)) continue;
+        releaseActiveClientForSession(channel, clientId);
+        ctx.sessionUnwatched(channel, connection);
       }
 
       /*

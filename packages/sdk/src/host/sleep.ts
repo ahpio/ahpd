@@ -2,8 +2,9 @@ import { AhpErrorCodes } from '@microsoft/agent-host-protocol';
 import { idOf, Status } from '../sessions/catalog.js';
 import { localPath } from '../resources/fileuri.js';
 import { RpcError } from '../rpc.js';
-import { sessionOfAnnotations, chatIdFor, chatOfCanvas, chatUriFor, ownerUriOf, spaceOf } from './channels.js';
+import { sessionOfAnnotations, chatIdFor, chatUriFor } from './channels.js';
 import { CLOSING, ENDINGS, turnedOff } from './common.js';
+import { sessionOfChannel } from './sessiongc.js';
 import type { Bag } from '../types/common.js';
 import type { Agent } from '../types/agent.js';
 import type { Connection } from '../types/host.js';
@@ -161,8 +162,7 @@ export function createSleep(ctx: HostContext): Sleep {
    */
   const residentOf = (channel: string): string | undefined => {
     if (sessionOfAnnotations(channel) !== undefined) return undefined;
-    const owner = chatOfCanvas(channel) ?? ownerUriOf(channel);
-    return sessionHolding(owner) ?? (spaceOf(owner) === 'chat' ? sessionFor(owner) : owner);
+    return sessionOfChannel(ctx, channel);
   };
 
   /**

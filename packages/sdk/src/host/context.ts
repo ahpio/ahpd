@@ -45,6 +45,7 @@ import type { Background } from './background.js';
 import type { Automations } from './automations.js';
 import type { SessionEvents } from './sessionevents.js';
 import type { Sleep } from './sleep.js';
+import type { SessionGc } from './sessiongc.js';
 import type { Wakes } from './wakes.js';
 import type { AgentMerge } from './agentmerge.js';
 import type { QueueDrain } from './queuedrain.js';
@@ -87,7 +88,7 @@ export interface DetachedWorktree {
  * used rather than copied onto the factory's own scope at construction - so
  * the order the areas are built in never matters and nothing is frozen.
  */
-export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Facts, Telemetry, Auth, Owners, Machines, SessionConfig, Root, Catalogue, History, Snapshots, Spawn, Lifecycle, Tooling, Terminals, Outputs, LocalTurns, Automations, Sleep, Wakes, QueueDrain, SessionLifecycle {
+export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Facts, Telemetry, Auth, Owners, Machines, SessionConfig, Root, Catalogue, History, Snapshots, Spawn, Lifecycle, Tooling, Terminals, Outputs, LocalTurns, Automations, Sleep, SessionGc, Wakes, QueueDrain, SessionLifecycle {
   /** The background tasks a backend reported, by chat. */
   background: Background;
   /**
