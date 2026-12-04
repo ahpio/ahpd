@@ -25,6 +25,7 @@ import type { Adapter, ConnectorOwner, ServedAdapter } from './connectors.js';
 import type { EventHandler, EventName, HostHandlers } from './events.js';
 import type { Host, HostOptions, HostTool, NodeRegistry } from './host.js';
 import type { MachineNeed } from './machine.js';
+import type { MachineFileRead, MachinePlace, MachinePlaceAsked } from './computers.js';
 import type { CollectionOptions, RecordCollection } from './records.js';
 import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
@@ -1157,6 +1158,45 @@ export interface PluginHost extends PluginContext {
    * empty record, which is a machine with nothing added to it.
    */
   machineNeeds(provider: string): Record<string, MachineNeed> | undefined;
+  /**
+   * Whether a record may name this value as its machine, and where the
+   * record's folder is there.
+   *
+   * The question a plugin asks before it keeps a record that runs in a machine
+   * for its whole life, such as a bot: the host asks the port that makes the
+   * machines, and a host with no such port, or a port that cannot say, answers
+   * a refusal. The answer is about the one value asked, and nothing here lists
+   * the machines this host has.
+   *
+   * Optional, so a host built before it is still a host: a plugin that finds it
+   * absent refuses the value as it would refuse a refusal.
+   */
+  placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
+  /**
+   * Remove the machine kept for a record that has gone, such as `bot:<slug>`.
+   *
+   * A kept machine waits out no delay after its last session, so the plugin
+   * whose record named it says when it goes. A host with no port, or a port
+   * that keeps no machine for a record, does nothing.
+   */
+  releaseMachine?(keeper: string): Promise<void>;
+  /**
+   * Read one file in a record's machine, such as a bot's `AGENTS.md` where
+   * its folder is inside the machine.
+   *
+   * `value` is the record's `computer` and `keeper` the record, `bot:<slug>`:
+   * the host reads only in the record's own machine - the one kept for it,
+   * or a shared `computer://` machine kept for no other record - and refuses
+   * any other with a sentence. A machine the host cannot reach now is
+   * answered offline rather than thrown.
+   */
+  readMachineFile?(value: string, keeper: string, path: string): Promise<MachineFileRead>;
+  /**
+   * Write one file in a record's machine, under the rule `readMachineFile`
+   * reads by. `true` when it was written, and `false` for a machine the host
+   * cannot reach now, which the plugin keeps the write for.
+   */
+  writeMachineFile?(value: string, keeper: string, path: string, text: string): Promise<boolean>;
   /**
    * Whose each stored agent is, read when called rather than at load.
    *

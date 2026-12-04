@@ -31,7 +31,7 @@ import { pathToFileURL } from 'node:url';
 import { check, type JsonSchema } from '@cofold/commands';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { alertList, childEnvironment, checkIcons, holds, loggerOf, foldHostOptions, frozenCopy, gapLine, grantProblem, grantsRequiredBy, isRecord, isRecordSlug, pluginHost, readSecret, reason, RECORD_SLUG, runtime, schemaGaps, sdkVersion, secretRef, viewDataAt, withViewData } from '@ahpd/sdk';
-import type { Agent, AgentOwner, Alert, AlertList, Catalogs, InstallAnswer, Contribution, FoldedOptions, Grant, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
+import type { Agent, AgentOwner, Alert, AlertList, Catalogs, ComputerPort, InstallAnswer, Contribution, FoldedOptions, Grant, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
 import { SET } from './commands/config.js';
 import { fetchIcons, ICON_LIMIT, resolveIcons } from './icons.js';
 import type { IconBounds } from './icons.js';
@@ -1087,6 +1087,13 @@ export interface LoadOneOptions {
    */
   usage?: () => Usage | undefined;
   /**
+   * The host's machines, read when a plugin asks about one value.
+   *
+   * A function for the reason `usage` is one: the port belongs to the host and
+   * the plugin that registers it may load after the plugin that asks.
+   */
+  computers?: () => ComputerPort | undefined;
+  /**
    * Where a plugin's secrets are, read when one is resolved.
    *
    * A function for the reason `agents` is one: a plugin that registers a vault
@@ -1790,6 +1797,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
     ...(options.agents === undefined ? {} : { agents: options.agents }),
     ...(options.agentOwners === undefined ? {} : { agentOwners: options.agentOwners }),
     ...(options.usage === undefined ? {} : { usage: options.usage }),
+    ...(options.computers === undefined ? {} : { computers: options.computers }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),
     ...(options.personKey === undefined ? {} : { personKey: options.personKey }),
     ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
@@ -2532,6 +2540,8 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       clientForwarding: () => options.base.rootConfigStore?.read().clientForwarding === true,
       ...(options.base.users === undefined ? {} : { users: true }),
       usage: () => reached?.usage,
+      // The folded machines, asked about one value at a time.
+      computers: () => reached?.computers,
       vault: vaultInForce,
       personKey: (person) => mintPersonKey(id, person),
       ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),

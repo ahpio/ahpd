@@ -816,6 +816,22 @@ A `disposableAlone` machine is refused as well to a session whose owner is not t
 
 A disposable machine's state lives in its profile's state volume, so a second disposable machine of one profile and owner, or of one shared profile, finds the state the first left and copies nothing; see [Agent state](#agent-state).
 
+### A bot's machine
+
+A bot that names `disposable:<profile>` gets a machine of its own, kept for it rather than for a session. The machine is labelled `ahpd.keeper=bot:<slug>` and carries no `ahpd.disposable` label, so every talk with the bot runs in it, no `disposableDelay` after a talk removes it, and a restarted daemon finds it by the label. The first talk makes it; a later talk finds it, and starts it again where it was stopped. Its owner is the bot's owner, who pays for the time it is up, and it is removed when the bot is deleted. Its state volumes are named for the bot - [Agent state](#agent-state).
+
+Before a bot is kept, the bot plugin asks this plugin about its one value, through the host. It answers whether the value can be used and where the bot's folder is:
+
+| Value | Answer |
+| --- | --- |
+| `disposable:<profile>` on this host's Docker with `sessionFolder` | `mounted`: the bot's folder on this host is mounted at the same path |
+| `disposable:<profile>` with no `sessionFolder`, on a VM or on another host's Docker | `inside`: the folder is only in the machine |
+| `computer://<id>` that binds a folder above the bot's folder at its own path | `mounted` |
+| `computer://<id>` that mounts nothing of it | `inside`, as on a VM |
+| A profile this host has not, one that is not disposable, a machine that is not there, or a machine labelled for another bot | A refusal, in a sentence |
+
+For a folder inside a machine the host reads and writes the bot's `AGENTS.md` there with `cat` and `printf` in a `sh`, the path and the text passed as arguments. It does so only in the bot's own machine: the one labelled for it, or a `computer://` machine labelled for no other bot. No answer here lists or names any other machine.
+
 **A hand-written copy-in is paid on every create**, so a disposable profile prefers a state volume or a mount. A need delivered as a copy is paid again for every session's machine and lost with it, which is the opposite of what a profile picked per session wants.
 
 **Stopping the daemon stops the waiting, not the machines.** A machine a session has just left is read back before ahpd exits, so what it committed is on the host rather than only in a machine the next start finds. A removal that is already running is waited for before ahpd exits, so the machine it was removing is gone rather than half removed, and a disposal timer that has not fired yet is cleared, so nothing is removed after the daemon has gone. A machine with nobody in it is left exactly where it is. A later start reads those machines as any start does: the ones whose session it still holds are adopted, and their delay starts again when that session leaves. An inner host a dev container session started is ended with the daemon rather than left running in the machine.
@@ -848,6 +864,8 @@ Each provider has its own state volume, the variants of one plugin included, so 
 | From a profile, `stateScope: "owner"` | `ahpd-state-<profile>-<owner>-<provider>-<hash>`, such as `ahpd-state-claude-user-alice-claude-openrouter-3f9c21ab` |
 | From a profile, `stateScope: "shared"` | `ahpd-state-<profile>-<provider>-<hash>` |
 | Without a profile | `ahpd-state-<machine id>-<provider>-<hash>` |
+
+A machine kept for a bot names the bot in the owner's place, `ahpd-state-<profile>-bot-<slug>-<provider>-<hash>`, so two bots of one person keep two sign-ins, and the bot's owner still pays for the machine. A `stateScope: "shared"` profile keeps its one volume for a bot too.
 
 Each piece is lowercased, with every character outside `a-z`, `0-9` and `-` written as a dash, so the owner `user:alice` is `user-alice`. Two owners can read the same that way, `user:A` and `user:a` among them, so `<hash>` is the first 8 hex digits of the sha256 of the pieces as written, joined by a NUL byte, and each owner keeps a volume of its own. A profile's volumes outlive every machine made from it. The volumes of a machine made without a profile, such as a dev container a session asked for, are removed with it. A machine with a state volume is labelled `ahpd.state=volume`.
 

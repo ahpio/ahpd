@@ -226,6 +226,18 @@ export interface MachineSource {
   /** The project the asking session's work is charged under. */
   project?: string;
   /**
+   * The record the machine is kept for, such as `bot:<slug>`, when a session
+   * of that record named the source.
+   *
+   * A record that runs in one machine for its whole life has every one of its
+   * sessions in it: the port answers the machine it already keeps for this
+   * record, and makes one labelled with it only where there is none. A kept
+   * machine waits out no delay after its last session; it goes when its
+   * record releases it. Absent for every session that keeps a machine of its
+   * own.
+   */
+  keeper?: string;
+  /**
    * Say one step of making the machine, for a client that follows the create.
    *
    * A step is a wait a person would notice, in the words the client shows:
@@ -237,6 +249,61 @@ export interface MachineSource {
    */
   progress?(message: string): void;
 }
+
+/**
+ * What a port is asked about one record's `computer`, before the record that
+ * names it is kept.
+ *
+ * A bot names the machine it runs in for its whole life, so the value is
+ * checked when the bot is made rather than when its first session starts: the
+ * person who wrote it is told, while a session that cannot start says it to
+ * whoever opened it.
+ */
+export interface MachinePlaceAsked {
+  /**
+   * The record a machine is kept for, such as `bot:<slug>`.
+   *
+   * A machine kept for another record is not this one's to name: it is that
+   * record's own, made for its folder and its sign-in.
+   */
+  keeper: string;
+  /** The folder on this host the record works in, which a machine may mount at the same path. */
+  folder: string;
+}
+
+/**
+ * Where a record's folder is in the machine its value names, or the sentence
+ * the value is refused with.
+ *
+ * `mounted` is the folder on this host, mounted in the machine at the same
+ * path, so the host reads and writes it as any folder of its own. `inside` is
+ * a folder only the machine holds - a VM's, or one a container does not
+ * mount - which the host reaches through the machine when it is online.
+ */
+export type MachinePlace = { refusal: string } | { folder: 'mounted' | 'inside' };
+
+/**
+ * The record a session's machine is kept for, and who pays for it.
+ *
+ * What an agent that places its sessions says when the session's machine is
+ * not the session's own but its record's: a bot's talks, each one person's,
+ * all run in the one machine its bot keeps, charged to the bot's owner.
+ */
+export interface MachineKeeper {
+  /** The record, as a keeper is spelled: `bot:<slug>`. */
+  keeper: string;
+  /** Whose the machine is, which is who pays for the time it is up. Absent is the session's owner. */
+  owner?: Owner;
+}
+
+/**
+ * What a read of one file in a record's machine found.
+ *
+ * `online: false` is a machine the host cannot reach now: not made yet, not
+ * running, or not answering. Online, `text` is the file, and absent is a
+ * machine with no such file.
+ */
+export type MachineFileRead = { online: false } | { online: true; text?: string };
 
 /** The session asking about a machine, and whoever is behind it. */
 export interface KeptForAsked {
@@ -528,6 +595,65 @@ export interface ComputerPort {
    * quietly ran on the host.
    */
   create?(asked: MachineSource): Promise<string | undefined>;
+  /**
+   * Whether a record may name this value as its machine, and where its folder
+   * is there.
+   *
+   * Asked when a record that runs in a machine for its whole life is made: a
+   * bot. The value is `disposable:<profile>` or `computer://<id>`; the answer
+   * is a refusal for a profile this host has not, one no machine is made from
+   * at a session's start, a machine that is not there, and a machine kept for
+   * another record. It says nothing of any machine but the one the value
+   * names.
+   *
+   * Absent on a port that cannot say, and the host then refuses the value
+   * rather than keeping a record that names a machine nobody checked.
+   */
+  place?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
+  /**
+   * The record a machine is kept for, read from the machine itself, or
+   * nothing for one kept for no record.
+   *
+   * Asked before the host reaches into a machine for a record, so a machine
+   * that another record keeps is refused rather than written in. `undefined`
+   * also for a machine that is not there. Absent on a port that keeps no such
+   * record, where no machine is kept for anything.
+   */
+  keeperOf?(id: string): Promise<string | undefined>;
+  /**
+   * The machine kept for a record, or nothing while it has none.
+   *
+   * Nothing for a record whose first session has not started yet, which is a
+   * machine not made rather than a refusal. Absent on a port that keeps no
+   * machine for a record.
+   */
+  keptMachine?(keeper: string): Promise<string | undefined>;
+  /**
+   * Remove every machine kept for a record, which has gone.
+   *
+   * A kept machine waits out no delay, so this is the one way it goes: the
+   * record that named it is deleted, and nothing else will run in it. A record
+   * with no machine is nothing to do. Absent on a port that keeps no machine
+   * for a record.
+   */
+  release?(keeper: string): Promise<void>;
+  /**
+   * One file in a machine, as text, or nothing where the machine holds no
+   * such file.
+   *
+   * The path is the machine's own. A machine that is not there or cannot be
+   * reached throws, because no file and no machine are different answers.
+   * Absent on a port that reads no file out of a machine.
+   */
+  readFile?(id: string, path: string): Promise<string | undefined>;
+  /**
+   * Write one file in a machine, making the folders above it, in place of
+   * what is there.
+   *
+   * The path is the machine's own. A machine that is not there or cannot be
+   * reached throws. Absent on a port that writes no file into a machine.
+   */
+  writeFile?(id: string, path: string, text: string): Promise<void>;
   /**
    * A session has started in this machine.
    *
