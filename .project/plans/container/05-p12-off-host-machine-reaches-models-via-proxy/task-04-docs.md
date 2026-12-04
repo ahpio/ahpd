@@ -1,6 +1,6 @@
 ---
 title: The docs say how a remote machine reaches its models
-status: todo
+status: done
 depends: [task-02-inner-host-gets-the-proxy-and-token.md]
 layer: "docs"
 refs:
@@ -38,3 +38,8 @@ refs:
 - No em dash, and one paragraph per line, in each file.
 
 ## Resume
+
+Done 2026-12-04.
+`COMPUTERS.md` has the two profile rows, the `ssh.proxyForward` row and the section *Models through this host's gateway*, with both refusals quoted from the code.
+`GATEWAY.md` says when a session token is made and dropped, and that it opens no other door.
+`v0_17.md` has seven lines under *Computers*.

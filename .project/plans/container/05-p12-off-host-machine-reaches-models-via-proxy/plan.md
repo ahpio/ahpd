@@ -144,7 +144,7 @@ session closed, removed or its host gone -> token dropped
 | [01 - A session placed off this host has a token of its own](task-01-a-session-has-a-token.md) | done | p9 task 03 |
 | [02 - The inner host gets the gateway and the token instead of a key](task-02-inner-host-gets-the-proxy-and-token.md) | done | 01, p9 task 03 |
 | [03 - A machine off this host is refused while a key would travel](task-03-a-key-never-travels.md) | dropped | - |
-| [04 - Docs](task-04-docs.md) | todo | 02 |
+| [04 - Docs](task-04-docs.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -156,8 +156,8 @@ session closed, removed or its host gone -> token dropped
 
 ## Resume state
 
-- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day. Tasks 01 and 02 done 2026-12-04.
-- **Next action:** [task-04-docs.md](task-04-docs.md).
+- **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models. Revalidated and planned again 2026-12-04 at `aa91a554a`, with Softov's three answers of that day. Tasks 01, 02 and 04 done 2026-12-04.
+- **Next action:** run a session on a VM from a profile with `modelGateway: true` by hand, review, then write `implemented.md` and close the plan.
 - **Open questions:** none.
 - **Watch out for:** p8, p10 and p11 no longer wait for this plan. Do not plan or build the listener here; it is proxy/02's. An ssh box and a node have no profile and never get a token. The words are the code's: model gateway, model API, `modelGateway`.
 
