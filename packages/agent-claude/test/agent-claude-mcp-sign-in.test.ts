@@ -79,8 +79,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => (await import('../../sdk/t
 
 vi.mock('../src/mcp.js', async (original) => ({
   ...await original<typeof import('../src/mcp.js')>(),
-  // GitHub's MCP server answers with the metadata GitHub publishes for it.
-  protectedResource: async (url: string) => (url.startsWith('https://api.githubcopilot.com/')
+  // GitHub's MCP server, moved to a closed port here, answers with the metadata GitHub publishes for it.
+  protectedResource: async (url: string) => (url === 'http://127.0.0.1:9/mcp/'
     ? { resource: 'https://api.githubcopilot.com/mcp/', authorization_servers: ['https://github.com/login/oauth'], resource_name: 'GitHub MCP Server' }
     : { resource: RESOURCE, authorization_servers: ['https://login.example.com'] }),
 }));
@@ -329,7 +329,8 @@ it('reads the server status again after a call of its tool fails, and draws the 
  * `Authorization` header beside VS Code's two headers, and in no log line.
  */
 it('signs GitHub\'s MCP server in with a targeted token, and logs no token', async () => {
-  const github = githubMcpServerOf({}, () => true);
+  // At a closed port, so the session's own reads of the server reach nothing.
+  const github = githubMcpServerOf({ githubMcpServerUrl: 'http://127.0.0.1:9/mcp/' }, () => true);
   const GITHUB = 'claude-internal:/mcp/github-mcp-server#mcp=github-mcp-server';
   sdk.mcp = [{ name: 'github-mcp-server', status: 'needs-auth' }];
   const sent: Bag[] = [];

@@ -57,3 +57,4 @@ Done on 2026-12-04.
 - The ACP pass-through and Claude's `needs-auth` needed no change: each draws GitHub's resource and takes the owner's targeted token.
 - The ACP case lives in agent-acp, beside the pass-through's other cases, and not in the sdk.
 - `github-mcp-sign-in.test.ts` has 5 cases, `agent-acp-github-mcp.test.ts` 2, and the Claude file 1 more; all pass.
+- Found in the final run: agent-claude's MCP skills reader dialled the default URL in the Claude case, which now points at a closed loopback port.
