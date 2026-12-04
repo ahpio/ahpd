@@ -1,7 +1,7 @@
 ---
 title: An unused new session is removed
 domain: host
-status: planned
+status: active
 priority: medium
 created: 2026-11-12
 revalidated: 2026-12-04
@@ -93,7 +93,7 @@ owner's last unsubscribe or close -> timer 30 s -> (no watch, no message) -> rem
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A provisional session times out](task-01-a-provisional-session-times-out.md) | todo | - |
+| [01 - A provisional session times out](task-01-a-provisional-session-times-out.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -108,9 +108,10 @@ owner's last unsubscribe or close -> timer 30 s -> (no watch, no message) -> rem
 ## Resume state
 
 - **Done so far:** VS Code read at `9f04a0193e28` on 2026-12-04, and every ref checked at `3f9ccd2d2`.
-- **Next action:** [task-01-a-provisional-session-times-out.md](task-01-a-provisional-session-times-out.md).
+  - Task 01 done on 2026-12-04: `code://packages/sdk/src/host/sessiongc.ts` holds the two timers, and `session-gc.test.ts` proves each rule.
+- **Next action:** review the branch, then write `implemented.md` and close the plan.
 - **Open questions:** none.
-- **Watch out for:** a provisional session has no row to drop, so the removal must not broadcast a `sessionRemoved`; `removeSession` already holds to that.
+- **Watch out for:** a test clock that fires every armed timer at once removes a draft that nobody watches; watch its annotations to keep it.
 
 ## Final verification checklist
 

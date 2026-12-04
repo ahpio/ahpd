@@ -107,6 +107,7 @@ import { createAutomations } from './host/automations.js';
 import { createHistory } from './host/history.js';
 import { createSnapshots } from './host/snapshots.js';
 import { createSleep } from './host/sleep.js';
+import { createSessionGc } from './host/sessiongc.js';
 import { createSessionLifecycle } from './host/sessionlifecycle.js';
 import { createWakes } from './host/wakes.js';
 import { createAgentMerge } from './host/agentmerge.js';
@@ -1184,6 +1185,8 @@ export function createHost(options: HostOptions): Host {
       else action._meta = meta;
     }
     ctx.stirred(channel, action);
+    // A message that reaches a session ends its time as an unused draft.
+    ctx.sessionMessaged(channel, action);
     if (deltas.push(channel, action, origin)) {
       // A streamed delta is an action of the turn, which hands the chat's pending steering on.
       if (states.get(channel)?.kind === 'chat') ctx.observed(channel, action, origin);
@@ -1895,6 +1898,7 @@ export function createHost(options: HostOptions): Host {
   Object.assign(ctx, createHistory(ctx));
   Object.assign(ctx, createSnapshots(ctx));
   Object.assign(ctx, createSleep(ctx));
+  Object.assign(ctx, createSessionGc(ctx));
   Object.assign(ctx, createSessionLifecycle(ctx));
   Object.assign(ctx, createWakes(ctx));
   ctx.agentMerge = createAgentMerge(ctx);
@@ -1912,6 +1916,8 @@ export function createHost(options: HostOptions): Host {
     view?: SubscribeView,
   ): Promise<Record<string, unknown> | undefined> => {
     if (connection !== undefined) waitsOver(connection.clientId);
+    // And a session a client watches again is no longer on its way out.
+    if (connection !== undefined) ctx.sessionWatched(channel);
     return backendSnapshot(channel, connection, view);
   };
   /*
@@ -2456,6 +2462,7 @@ export function createHost(options: HostOptions): Host {
         // reference host flushes its pending summaries before it settles.
         ctx.flushPendingSessionSummaries();
         ctx.stopSleep();
+        ctx.stopSessionGc();
         ctx.stopWakes();
         ctx.agentMerge.stop();
         ctx.artifactIntegrations.stop();
@@ -2739,6 +2746,8 @@ export function createHost(options: HostOptions): Host {
           // protocol says a client stops being active in it.
           releaseActiveClientForSession(channel, connection.clientId);
           leftChannel(connection.clientId, channel);
+          // A session with no message whose owner stopped watching it goes in a while.
+          ctx.sessionUnwatched(channel, connection);
           // A session nobody watches is one the residency may let go.
           // https://github.com/microsoft/vscode/blob/a4e689ae13ef7a1fe9b515656b51c9be7c274294/src/vs/platform/agentHost/node/agentService.ts#L11752
           ctx.reconcile();
@@ -3034,6 +3043,8 @@ export function createHost(options: HostOptions): Host {
           // A plugin channel forgets the client at once: a client that comes
           // back is asked for its snapshot again.
           for (const channel of was) leftChannel(connection.clientId, channel);
+          // Each session with no message it was the owner's last watcher of goes in a while.
+          for (const channel of was) ctx.sessionUnwatched(channel, connection);
           // A debug-log collection it followed is called off, as the reference
           // host calls one off when its client goes.
           // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/protocolServerHandler.ts#L4123-L4128

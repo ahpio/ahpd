@@ -1,6 +1,6 @@
 ---
 title: A provisional session times out
-status: todo
+status: done
 depends: []
 layer: "sdk, docs"
 refs:
@@ -32,6 +32,7 @@ In the second, no client watched it and no message reached it in the 90 s after 
 - `CREATE: packages/sdk/test/session-gc.test.ts` - the cases in *Validation*, on the host's fake clock.
 - `UPDATE: docs/sdk/SESSIONS.md:22` - how long a session with no message lives, and `ahpc session new` with no prompt.
 - `UPDATE: docs/updates/v0_17.md:10` - one line under *Sessions and chats*.
+- `UPDATE: packages/sdk/test/session-sleep.test.ts:778` - the draft that never spoke has its annotations watched, so the create timer does not remove it.
 
 ## Steps
 
@@ -68,3 +69,6 @@ In the second, no client watched it and no message reached it in the 90 s after 
 
 2026-11-12: blocked. Softov chose deletion as VS Code does, 30 s after the last client stops watching.
 2026-12-04: rewritten to the trigger in the plan's *Answers*, with Softov's create timer. Set to `todo`.
+2026-12-04: done. The removal is in `sessiongc.ts`, and `session-gc.test.ts` holds nine cases, all passing.
+A case in `session-sleep.test.ts` changed: its clock fires every timer, and the draft it read is now removed after 90 s.
+That draft now has its annotations watched, which blocks the removal and not the sleep, as VS Code's annotation subscribers do.

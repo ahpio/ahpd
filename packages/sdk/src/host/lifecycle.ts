@@ -842,6 +842,8 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
    */
   const removeSession = async (uri: string, acting?: Principal | Owner): Promise<void> => {
     mayDispose(acting, uri);
+    // Its timer as an unused draft is called off: it goes now, by this road.
+    ctx.cancelSessionGc(uri);
     // A removed session's machines call the model gateway no more, whatever
     // the rest of the removal does.
     ctx.sessionTokens.dropSession(uri);
@@ -1031,6 +1033,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     const held = sessions.get(uri);
     if (held === undefined) return;
     flushDeltas();
+    ctx.cancelSessionGc(uri);
     worktrees.delete(uri);
     kept.setWorktree?.(idOf(uri), undefined);
     kept.setAdditionalWorktrees?.(idOf(uri), []);
@@ -3373,6 +3376,12 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
      */
     if (dirOf(uri) !== undefined && githubFacts.has(dirOf(uri) as string)) captureBaseline(uri);
     log(`created ${uri}${where ? ` in ${where}` : ''}`);
+    /*
+     * And removed in a while where nobody watches it and nothing is sent to it,
+     * which a client that made it and went, `ahpc session new` among them,
+     * leaves behind. A client that subscribes, or a first message, calls it off.
+     */
+    ctx.sessionCreated(uri);
     /*
      * Provisional until its first message: its state is here for the client
      * that made it to subscribe to, and it is announced and then said ready
