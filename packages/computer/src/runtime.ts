@@ -1190,6 +1190,17 @@ export const MACHINE_SESSION = 'ahpd.session';
 export const MACHINE_HOST = 'ahpd.host';
 
 /**
+ * The label a machine kept for a record carries, naming that record.
+ *
+ * A bot from a profile runs in one machine for as long as it exists, so the
+ * machine is found again by the bot rather than by a session: every talk with
+ * the bot runs in it, and no delay after a talk removes it. The value is the
+ * record as a keeper is spelled, `bot:<slug>`, and a machine with no such label
+ * is kept for nobody.
+ */
+export const MACHINE_KEEPER = 'ahpd.keeper';
+
+/**
  * A typed reference a label held, or nothing when it names no kind.
  *
  * The shared reader under this file's own word for it: a machine's label said
@@ -1685,6 +1696,15 @@ export const disposableOf = (found: Record<string, unknown>): { profile: string;
 export const sessionOf = (found: Record<string, unknown>): string | undefined => {
   const session = labelsOf(found)[MACHINE_SESSION];
   return typeof session === 'string' && session !== '' ? session : undefined;
+};
+
+/**
+ * The record a machine is kept for, from the record `inspect` answered, or
+ * nothing for a machine kept for none.
+ */
+export const keeperOf = (found: Record<string, unknown>): string | undefined => {
+  const said = labelsOf(found)[MACHINE_KEEPER];
+  return typeof said === 'string' && said !== '' ? said : undefined;
 };
 
 /**

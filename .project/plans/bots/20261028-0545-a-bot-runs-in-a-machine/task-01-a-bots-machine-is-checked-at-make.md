@@ -1,6 +1,6 @@
 ---
 title: A bot's machine is checked when the bot is made
-status: todo
+status: done
 depends: []
 layer: "packages/sdk, packages/computer, packages/bot, packages/server"
 refs:
@@ -61,4 +61,6 @@ A folder that the machine mounts at the same path is made on this host; any othe
 - Run `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary`, and expect no error.
 
 ## Resume
+
+Done on 2026-12-04. The `ahpd.keeper` label and its reader `keeperOf` came in this task rather than task 02, because `place` refuses a machine kept for another bot. The maker is asked `computer:write` also at an edit that names another `computer`. The bot plugin reads `computerId` and `refusalReason` from the sdk.
 

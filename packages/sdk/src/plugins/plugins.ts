@@ -27,6 +27,8 @@ import { PROCESS_STOP, PROCESSES_SCHEME, servedProcesses } from '../lists/proces
 import type { ServedTunnelKind } from '../types/tunnels.js';
 import type { ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
 import type { Usage } from '../types/usage.js';
+import type { ComputerPort } from '../types/computers.js';
+import { placeOf } from '../machines/computers.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { Vault } from '../types/vault.js';
 import type { Catalogs } from '../i18n.js';
@@ -1343,6 +1345,15 @@ export interface HostRecordingOptions {
    */
   vault?: () => Vault | undefined;
   /**
+   * The host's machines, read when a plugin asks about one.
+   *
+   * A function, and `undefined` for the port, for the reason `usage` is: the
+   * plugin that registers the port may load after the one that asks, and a
+   * host may have none. A plugin is never handed the port itself, only the
+   * answers about the one value it holds.
+   */
+  computers?: () => ComputerPort | undefined;
+  /**
    * Where a plugin's `personKey` is minted, read when it is called.
    *
    * The daemon keeps the key in its own memory and answers it at the door as
@@ -1785,6 +1796,10 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // Empty rather than absent on a host with no agents channel: every agent
     // there is the daemon's own, which is what a map with no entry says.
     agentOwners: () => options.agentOwners?.() ?? new Map(),
+    // Read from the live port, and refused rather than answered when there is
+    // none: a record that names a machine nobody checked fails later, in front
+    // of somebody who did not write it.
+    placeMachine: async (value, asked) => await placeOf(options.computers?.(), value, asked),
     // Absent rather than empty on a host no node joined: a plugin asks whether
     // there is a registry before it offers a machine from one.
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),

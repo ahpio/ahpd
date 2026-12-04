@@ -6,6 +6,7 @@ import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, userOf } from './
 import type { Bag, ChatRequest, Owner } from '@ahpd/sdk';
 import type { ChatMessage, TurnHandle } from './chat.js';
 import type { BackSessions, FrontSessions, CurrentBacks } from './names.js';
+import { folderHere } from './record.js';
 import type { BotRecord } from './record.js';
 import type { BotStore } from './store.js';
 
@@ -501,10 +502,10 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
        * The folder before the chat, because the chat starts in it and reads
        * what is there: a bot whose `AGENTS.md` has not been written yet is one
        * that starts without its rules. `prepareFolder` leaves a file that is
-       * there alone, and writes one where there is none. Not for a bot that
-       * works in a computer: its folder is the machine's.
+       * there alone, and writes one where there is none. Not for a bot whose
+       * folder is inside its machine: that folder is the machine's.
        */
-      if (bot.computer === undefined) prepareFolder(bot.workspace, await seams.agents(bot));
+      if (folderHere(bot)) prepareFolder(bot.workspace, await seams.agents(bot));
       const back = await seams.startChat(message.session, {
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),

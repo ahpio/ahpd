@@ -1,5 +1,5 @@
 import type { Start } from '../types/agent.js';
-import type { ComputerPort, MachineSource, NestedStart, SandboxedSpawn, Spawn } from '../types/computers.js';
+import type { ComputerPort, MachinePlace, MachinePlaceAsked, MachineSource, NestedStart, SandboxedSpawn, Spawn } from '../types/computers.js';
 import type { SandboxConfigValue } from '../types/sandbox.js';
 import type { Owner } from '../types/usage.js';
 
@@ -82,6 +82,29 @@ export const openComputer = async (
     throw new Error(`Nothing here makes a computer from ${source}`);
   }
   return `computer://${made}`;
+};
+
+/**
+ * Where a record's folder is in the machine its value names, or the sentence
+ * it is refused with.
+ *
+ * The one question a plugin that keeps a record in a machine asks before the
+ * record is kept, and the one place a port that cannot answer it is refused:
+ * a record naming a machine nobody checked would fail only when its first
+ * session starts, in front of somebody who did not write it.
+ */
+export const placeOf = async (
+  computers: ComputerPort | undefined,
+  value: string,
+  asked: MachinePlaceAsked,
+): Promise<MachinePlace> => {
+  if (computers === undefined) {
+    return { refusal: `This host has no computer plugin, so ${value} is not a machine anything here can run in` };
+  }
+  if (computers.place === undefined) {
+    return { refusal: `This host's computer plugin cannot say whether ${value} is a machine to run in, so it cannot be named here` };
+  }
+  return await computers.place(value, asked);
 };
 
 /**

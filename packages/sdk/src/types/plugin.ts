@@ -25,6 +25,7 @@ import type { Adapter, ConnectorOwner, ServedAdapter } from './connectors.js';
 import type { EventHandler, EventName, HostHandlers } from './events.js';
 import type { Host, HostOptions, HostTool, NodeRegistry } from './host.js';
 import type { MachineNeed } from './machine.js';
+import type { MachinePlace, MachinePlaceAsked } from './computers.js';
 import type { CollectionOptions, RecordCollection } from './records.js';
 import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
@@ -1157,6 +1158,20 @@ export interface PluginHost extends PluginContext {
    * empty record, which is a machine with nothing added to it.
    */
   machineNeeds(provider: string): Record<string, MachineNeed> | undefined;
+  /**
+   * Whether a record may name this value as its machine, and where the
+   * record's folder is there.
+   *
+   * The question a plugin asks before it keeps a record that runs in a machine
+   * for its whole life, such as a bot: the host asks the port that makes the
+   * machines, and a host with no such port, or a port that cannot say, answers
+   * a refusal. The answer is about the one value asked, and nothing here lists
+   * the machines this host has.
+   *
+   * Optional, so a host built before it is still a host: a plugin that finds it
+   * absent refuses the value as it would refuse a refusal.
+   */
+  placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
   /**
    * Whose each stored agent is, read when called rather than at load.
    *

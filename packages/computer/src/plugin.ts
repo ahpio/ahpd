@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, posix, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ComputerPort, ContainerPort, MachineNeed, MachineSource, Owner, Plugin, PluginSpec, SecretRef, SecretWork, SpawnOptions } from '@ahpd/sdk';
-import { AGENT_RECORD_VARIABLE, resolveNeeds, sameOwnerOrHost, secretRef, strings } from '@ahpd/sdk';
+import type { ComputerPort, ContainerPort, MachineNeed, MachinePlace, MachineSource, Owner, Plugin, PluginSpec, SecretRef, SecretWork, SpawnOptions } from '@ahpd/sdk';
+import { AGENT_RECORD_VARIABLE, computerId, machinePathOf, resolveNeeds, sameOwnerOrHost, secretRef, strings } from '@ahpd/sdk';
 import { cliOf, devContainer, hasDefinition, idLabels } from './devcontainer.js';
 import type { CliOptions } from './devcontainer.js';
 import { CATALOGUE_PASS_MS, COMPUTERS_SCHEME, computerCatalogue } from './catalogue.js';
@@ -17,9 +17,10 @@ import { absoluteOnHost, manifestOf } from './manifest.js';
 import { ensureJoined, ensureParts, PART_VOLUME_SWEEP_DELAY_MS, readParts, refusedWithout, requestedVolume } from './parts.js';
 import type { Part } from './parts.js';
 import type { FolderAnswer, Profile } from './manifest.js';
-import { SequencerByKey, adoptedDevContainer, disposableOf, dockerRuntime, hostOf, isRunning, machineDirectory, madeUnderBind, profileOf, queue, sessionOf, stateVolumeOf, within } from './runtime.js';
+import { SequencerByKey, adoptedDevContainer, disposableOf, dockerRuntime, hostOf, isRunning, keeperOf, machineDirectory, madeUnderBind, profileOf, queue, sessionOf, stateVolumeOf, within } from './runtime.js';
 import type { ComputerRuntime, DockerOptions, Machine, MachineSpec } from './runtime.js';
 import { routed, parseMachineId, spellMachineId } from './router.js';
+import { sourceOnHost, spelledOnHost } from './hostpath.js';
 import type { Routed } from './router.js';
 import { sshReach, sshRuntime } from './ssh.js';
 import { sshLogins } from './login.js';
@@ -2140,8 +2141,57 @@ export const apply: Plugin['apply'] = (host, options) => {
     return how;
   };
 
+  /*
+   * Whether a record may name a value as its machine, and where its folder is
+   * there.
+   *
+   * A profile is asked as a session's start would ask it, in the same words,
+   * and a machine is asked whether it is there and kept for nobody else. A
+   * folder is mounted where a profile on this host's Docker puts the session's
+   * folder in its machine, or where a machine binds a folder above it at its
+   * own path; anywhere else the folder is inside the machine, as on a VM. No
+   * other machine is read, so the answer says nothing of what else runs here.
+   */
+  const place: NonNullable<ComputerPort['place']> = async (value, asked): Promise<MachinePlace> => {
+    const said = value.trim();
+    const disposablePrefix = 'disposable:';
+    if (said.startsWith(disposablePrefix)) {
+      const key = said.slice(disposablePrefix.length).trim();
+      const known = profiles ?? {};
+      const profile = known[key];
+      if (profile === undefined) return { refusal: `This host has no profile called ${key}; it has ${Object.keys(known).join(', ') || 'none'}` };
+      if (profile.disposable !== true) {
+        return { refusal: `profile ${key} is not disposable, so no machine is made from it when a session starts; pick a running computer://<id> or a disposable profile` };
+      }
+      const local = runtime === 'docker' && farValues[key] === undefined && (profile.runtime === undefined || profile.runtime === 'docker');
+      return { folder: local && profile.sessionFolder === true ? 'mounted' : 'inside' };
+    }
+    const named = computerId(said);
+    if (named === undefined) return { refusal: `${said} is not a machine; name disposable:<profile> or computer://<id>` };
+    const found = await made.inspect(named);
+    if (found === undefined) return { refusal: `There is no computer called ${named}` };
+    const keeper = keeperOf(found);
+    if (keeper !== undefined && keeper !== asked.keeper) {
+      return { refusal: `computer://${named} is kept for another bot, which is the only one it runs; name a machine of your own or a disposable profile` };
+    }
+    // A bind above the folder, at its own path in the machine: what a session
+    // in this folder finds there is this host's folder.
+    const folder = spelledOnHost(asked.folder);
+    const mounted = (Array.isArray(found['Mounts']) ? found['Mounts'] as unknown[] : []).some((one) => {
+      if (typeof one !== 'object' || one === null) return false;
+      const mount = one as Record<string, unknown>;
+      if (mount['Type'] !== 'bind' || typeof mount['Source'] !== 'string' || typeof mount['Destination'] !== 'string') return false;
+      const source = sourceOnHost(mount['Source']);
+      const spelled = spelledOnHost(source).replace(/[\\/]+$/, '');
+      const covers = folder === spelled || folder.startsWith(`${spelled}/`) || folder.startsWith(`${spelled}${sep}`);
+      return covers && mount['Destination'] === machinePathOf(source);
+    });
+    return { folder: mounted ? 'mounted' : 'inside' };
+  };
+
   host.registerComputers({
     how: reach,
+    place,
     /*
      * The URL a machine uses for an address of this host's, from its runtime's
      * own answer.

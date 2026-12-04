@@ -23,7 +23,7 @@ import type { AskIn } from './ask.js';
 import type { BotRecord } from './record.js';
 import type { SecondSession } from './talks.js';
 import type { AgentChange, ContextIn, MainTurnAbsence } from './wake.js';
-import type { Bag, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
+import type { Bag, MachinePlaceAsked, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
 import type { BotSessions } from './wake.js';
 
 /**
@@ -674,6 +674,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     mayUse,
     available,
     talks,
+    // Asked of the host about the one value a write names, never a listing.
+    ...(host.placeMachine === undefined ? {} : { placeMachine: (value: string, asked: MachinePlaceAsked) => host.placeMachine!(value, asked) }),
   });
   /*
    * Read, listed and watched by address, and changed by the two commands alone.

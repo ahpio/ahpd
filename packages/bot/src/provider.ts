@@ -1,13 +1,13 @@
 import { readdirSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { RpcError } from '@ahpd/sdk';
-import { covers, ownerFilter, ownsSession } from '@ahpd/sdk';
+import { computerId, covers, ownerFilter, ownsSession, refusalReason } from '@ahpd/sdk';
 import { instructionsProblem } from './agents.js';
 import { AGENTS_FILE, fromAgents, makeFolder, partsOf, readAgentsFile, writeAgentsFile } from './folder.js';
 import { CHAT_PROVIDER, NOT_ITS_OWN_FRONT } from './names.js';
 import { talkerOf } from './talks.js';
 import {
-  ALREADY_EXISTS, BOT_BODIES, BOT_COLORS, checkRecord, isSlug,
+  ALREADY_EXISTS, BOT_BODIES, BOT_COLORS, checkRecord, folderHere, isSlug,
 } from './record.js';
 import type { InstructionsIn, Yaml } from './agents.js';
 import type { BotCatalogue } from './catalogue.js';
@@ -16,7 +16,7 @@ import type { Talks } from './talks.js';
 import type { BotStore } from './store.js';
 import type { BotTemplates } from './template.js';
 import type {
-  Bag, Entry, Metadata, Owner, Principal, Read, ResourceChange, ResourceProvider, SchemeDescription,
+  Bag, Entry, MachinePlace, MachinePlaceAsked, Metadata, Owner, Principal, Read, ResourceChange, ResourceProvider, SchemeDescription,
   Watcher, WatchOptions, Write,
 } from '@ahpd/sdk';
 
@@ -140,7 +140,18 @@ export interface BotOptions {
    * alone.
    */
   talks?: Talks;
+  /**
+   * Whether a bot may name this value as its machine, and where its folder is
+   * there: the host's `placeMachine`, asked about the one value a write names.
+   * Absent on a host that cannot say, where a bot that names a machine is
+   * refused rather than kept unchecked.
+   */
+  placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
 }
+
+/** Whether a value has the shape of a bot's machine: a disposable profile, or a machine by its id. */
+const machineShaped = (value: string): boolean =>
+  (value.startsWith('disposable:') && value.slice('disposable:'.length).trim() !== '') || computerId(value) !== undefined;
 
 /**
  * What this provider implements.
@@ -269,7 +280,7 @@ const manifest = (hostName: string) => ({
     model: { type: 'string', description: 'The model it asks for.' },
     preset: { type: 'string', description: 'The session preset it starts from.' },
     workspace: { type: 'string', description: 'The folder it works in, under the plugin root. Its own, and never moved.' },
-    computer: { type: 'string', description: 'The machine it runs in.' },
+    computer: { type: 'string', description: 'The machine it runs in for its whole life: disposable:<profile> for one of its own, or computer://<id> for one it shares. Needs computer:write.' },
     // Named here because a write takes it, and a schema a client follows says
     // every field the receiver accepts, as the schemas VS Code publishes do.
     connectors: {
@@ -498,8 +509,9 @@ export function botProvider(options: BotOptions): BotProvider {
    * A make that names no folder is refused when `<root>/<slug>` already has
    * files: the root is shared by every host of this user, and a folder with
    * files may be another host's bot, whose `AGENTS.md` is the one copy of its
-   * persona. A make that names the folder takes it on purpose. A bot on a
-   * computer has no folder on this host, so its make is not checked.
+   * persona. A make that names the folder takes it on purpose. A bot whose
+   * folder is inside its machine has no folder on this host, so its make is not
+   * checked.
    */
   const workspaceFor = (slug: string, asked: string | undefined, existing?: BotRecord, onComputer = false): string => {
     const workspace = asked ?? existing?.workspace ?? join(root, slug);
@@ -682,6 +694,36 @@ export function botProvider(options: BotOptions): BotProvider {
       if (named !== undefined && await options.templates.text(named) === undefined) {
         throw new RpcError(-32602, `The template ${named} does not exist.`);
       }
+      /*
+       * The machine a write names, checked before anything is kept: a make, and
+       * an edit that names another one. A bot runs in its machine for its whole
+       * life, so the person who names one is told here rather than whoever
+       * opens its first talk.
+       *
+       * The shape first, then the grant, which is the maker's whatever owner
+       * the bot is made for: a source is a machine made for the bot, and a
+       * named machine is one the bot's talks run in. A reader who is nobody is
+       * this host, which may name any. Then the host, about this one value:
+       * whether it is there, and whether the bot's folder is mounted there or
+       * inside it.
+       */
+      const workspace = draft.workspace ?? existing?.workspace ?? join(root, slug);
+      let machineFolder = draft.computer === undefined ? undefined : existing?.machineFolder;
+      if (draft.computer !== undefined && draft.computer !== existing?.computer) {
+        const value = draft.computer.trim();
+        if (!machineShaped(value)) {
+          throw new RpcError(-32602, `${value} is not a machine a bot runs in; name disposable:<profile> or computer://<id>`);
+        }
+        if (reader !== undefined && !reader.can('computer:write')) {
+          throw new RpcError(-32009, `${refusalReason(reader.id, 'computer:write')}, and a bot that names ${value} runs in a machine made or used for it`);
+        }
+        const placed = options.placeMachine === undefined
+          ? { refusal: `This host cannot say whether ${value} is a machine to run in, so a bot cannot name it here` }
+          : await options.placeMachine(value, { keeper: `bot:${slug}`, folder: resolve(workspace) });
+        if ('refusal' in placed) throw new RpcError(-32602, placed.refusal);
+        machineFolder = placed.folder;
+      }
+      const here = folderHere({ ...(draft.computer === undefined ? {} : { computer: draft.computer }), ...(machineFolder === undefined ? {} : { machineFolder }) });
       const now = new Date().toISOString();
       const record: BotRecord = {
         id: slug,
@@ -695,8 +737,9 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.provider === undefined ? {} : { provider: draft.provider }),
         ...(draft.model === undefined ? {} : { model: draft.model }),
         ...(draft.preset === undefined ? {} : { preset: draft.preset }),
-        workspace: workspaceFor(slug, draft.workspace, existing, draft.computer !== undefined),
+        workspace: workspaceFor(slug, draft.workspace, existing, !here),
         ...(draft.computer === undefined ? {} : { computer: draft.computer }),
+        ...(machineFolder === undefined ? {} : { machineFolder }),
         ...(draft.connectors === undefined ? {} : { connectors: draft.connectors }),
         owner: whose,
         createdAt: existing?.createdAt ?? now,
@@ -722,11 +765,11 @@ export function botProvider(options: BotOptions): BotProvider {
        * does a make that names a folder with a file already there. A make that
        * names no folder never gets here with one: `workspaceFor` refuses it.
        *
-       * A bot on a computer has no folder on this host, so it is the one bot
-       * whose record keeps the parts: its file is on a machine this write does
-       * not reach.
+       * A bot whose folder is inside its machine has no folder on this host,
+       * so it is the one bot whose record keeps the parts: its file is on a
+       * machine this write does not reach.
        */
-      if (record.computer === undefined) {
+      if (here) {
         // A file this host cannot read would be written over as if it were
         // empty, and its text is the bot's: the write is refused instead.
         const file = readAgentsFile(record.workspace, options.yaml, options.instructionsIn);

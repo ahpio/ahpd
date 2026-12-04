@@ -238,6 +238,38 @@ export interface MachineSource {
   progress?(message: string): void;
 }
 
+/**
+ * What a port is asked about one record's `computer`, before the record that
+ * names it is kept.
+ *
+ * A bot names the machine it runs in for its whole life, so the value is
+ * checked when the bot is made rather than when its first session starts: the
+ * person who wrote it is told, while a session that cannot start says it to
+ * whoever opened it.
+ */
+export interface MachinePlaceAsked {
+  /**
+   * The record a machine is kept for, such as `bot:<slug>`.
+   *
+   * A machine kept for another record is not this one's to name: it is that
+   * record's own, made for its folder and its sign-in.
+   */
+  keeper: string;
+  /** The folder on this host the record works in, which a machine may mount at the same path. */
+  folder: string;
+}
+
+/**
+ * Where a record's folder is in the machine its value names, or the sentence
+ * the value is refused with.
+ *
+ * `mounted` is the folder on this host, mounted in the machine at the same
+ * path, so the host reads and writes it as any folder of its own. `inside` is
+ * a folder only the machine holds - a VM's, or one a container does not
+ * mount - which the host reaches through the machine when it is online.
+ */
+export type MachinePlace = { refusal: string } | { folder: 'mounted' | 'inside' };
+
 /** The session asking about a machine, and whoever is behind it. */
 export interface KeptForAsked {
   /** The asking session's URI, as every other question about a session spells it. */
@@ -528,6 +560,21 @@ export interface ComputerPort {
    * quietly ran on the host.
    */
   create?(asked: MachineSource): Promise<string | undefined>;
+  /**
+   * Whether a record may name this value as its machine, and where its folder
+   * is there.
+   *
+   * Asked when a record that runs in a machine for its whole life is made: a
+   * bot. The value is `disposable:<profile>` or `computer://<id>`; the answer
+   * is a refusal for a profile this host has not, one no machine is made from
+   * at a session's start, a machine that is not there, and a machine kept for
+   * another record. It says nothing of any machine but the one the value
+   * names.
+   *
+   * Absent on a port that cannot say, and the host then refuses the value
+   * rather than keeping a record that names a machine nobody checked.
+   */
+  place?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
   /**
    * A session has started in this machine.
    *
