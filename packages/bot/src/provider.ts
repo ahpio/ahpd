@@ -1,9 +1,9 @@
 import { readdirSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { RpcError } from '@ahpd/sdk';
-import { computerId, covers, ownerFilter, ownsSession, refusalReason } from '@ahpd/sdk';
-import { instructionsProblem } from './agents.js';
-import { AGENTS_FILE, fromAgents, makeFolder, partsOf, readAgentsFile, writeAgentsFile } from './folder.js';
+import { computerId, covers, machinePathOf, ownerFilter, ownsSession, refusalReason } from '@ahpd/sdk';
+import { instructionsProblem, readAgents, writeAgents } from './agents.js';
+import { AGENTS_FILE, CLAUDE_FILE, fromAgents, makeFolder, partsOf, readAgentsFile, writeAgentsFile } from './folder.js';
 import { CHAT_PROVIDER, NOT_ITS_OWN_FRONT } from './names.js';
 import { talkerOf } from './talks.js';
 import {
@@ -16,7 +16,7 @@ import type { Talks } from './talks.js';
 import type { BotStore } from './store.js';
 import type { BotTemplates } from './template.js';
 import type {
-  Bag, Entry, MachinePlace, MachinePlaceAsked, Metadata, Owner, Principal, Read, ResourceChange, ResourceProvider, SchemeDescription,
+  Bag, Entry, MachineFileRead, MachinePlace, MachinePlaceAsked, Metadata, Owner, Principal, Read, ResourceChange, ResourceProvider, SchemeDescription,
   Watcher, WatchOptions, Write,
 } from '@ahpd/sdk';
 
@@ -149,6 +149,14 @@ export interface BotOptions {
   placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
   /** Remove the machine kept for a bot that is gone, `bot:<slug>`; absent where nothing keeps one. */
   releaseMachine?(keeper: string): Promise<void>;
+  /**
+   * Read and write one file in a bot's own machine: the host's
+   * `readMachineFile` and `writeMachineFile`, which refuse a machine kept for
+   * another bot. Absent on a host that cannot, where every edit of a bot whose
+   * folder is inside its machine waits.
+   */
+  readMachineFile?(value: string, keeper: string, path: string): Promise<MachineFileRead>;
+  writeMachineFile?(value: string, keeper: string, path: string, text: string): Promise<boolean>;
 }
 
 /** Whether a value has the shape of a bot's machine: a disposable profile, or a machine by its id. */
@@ -182,6 +190,13 @@ export interface BotProvider extends ResourceProvider {
   watch(uri: string, options: WatchOptions, onChange: (changes: ResourceChange[]) => void, reader?: Principal): Promise<Watcher>;
   describe(): SchemeDescription;
   authorize(uri: string, reader: Principal | undefined): Promise<boolean>;
+  /**
+   * Bring a bot's `AGENTS.md` in its machine and its record into step, before
+   * a Back starts: a waiting edit is written, and otherwise the file's parts
+   * are kept as the last parts. Nothing for a bot whose folder is on this host,
+   * and nothing while the machine is offline.
+   */
+  sync(bot: BotRecord): Promise<void>;
 }
 
 /** A URI of this scheme, as a URL reads it. */
@@ -536,7 +551,89 @@ export function botProvider(options: BotOptions): BotProvider {
     return workspace;
   };
 
+  /** Where one of a bot's files is in its machine: its folder's own path there. */
+  const inMachine = (bot: BotRecord, file: string): string => machinePathOf(join(bot.workspace, file));
+
+  /**
+   * Write a bot's parts into its `AGENTS.md` in its machine, keeping what else
+   * the file says, or give it the file its template makes where it has none.
+   *
+   * `true` when it was written, and `false` for a machine the host cannot reach
+   * now. A machine that is not the bot's own is refused by the host, and that
+   * sentence is the refusal this throws.
+   */
+  const writeInMachine = async (bot: BotRecord): Promise<boolean> => {
+    const { readMachineFile, writeMachineFile } = options;
+    if (bot.computer === undefined || readMachineFile === undefined || writeMachineFile === undefined) return false;
+    const keeper = `bot:${bot.id}`;
+    try {
+      const read = await readMachineFile(bot.computer, keeper, inMachine(bot, AGENTS_FILE));
+      if (!read.online) return false;
+      const was = read.text ?? await options.agents(bot);
+      const text = writeAgents(options.yaml, was.endsWith('\n') ? was : `${was}\n`, partsOf(bot), options.instructionsIn);
+      if (!await writeMachineFile(bot.computer, keeper, inMachine(bot, AGENTS_FILE), text)) return false;
+      // Claude reads `CLAUDE.md`, which names the file, as a folder here has it.
+      if (read.text === undefined) await writeMachineFile(bot.computer, keeper, inMachine(bot, CLAUDE_FILE), '@AGENTS.md\n');
+      return true;
+    }
+    catch (error) {
+      throw new RpcError(-32009, error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  /** A bot whose record changed outside a write, told as a write is. */
+  const kept = async (bot: BotRecord, before: BotRecord): Promise<void> => {
+    await store.put(bot);
+    told('updated', bot);
+    options.catalogue?.put(bot, before);
+  };
+
   return {
+    sync: async (given) => {
+      const bot = store.get(given.id) ?? given;
+      if (folderHere(bot) || bot.computer === undefined || options.readMachineFile === undefined) return;
+      /*
+       * An edit made while the machine was offline is the newest word, so it
+       * is written over the file, and the record stops waiting.
+       */
+      if (bot.agentsWaiting === true) {
+        if (!await writeInMachine(bot)) return;
+        const { agentsWaiting: _waited, ...done } = bot;
+        await kept(done, bot);
+        return;
+      }
+      /*
+       * Otherwise the file is the bot's own writing, and its parts are what
+       * the record keeps as the last parts: what a read answers while the
+       * machine is offline. A machine with no file yet is given one.
+       */
+      let read: MachineFileRead;
+      try {
+        read = await options.readMachineFile(bot.computer, `bot:${bot.id}`, inMachine(bot, AGENTS_FILE));
+      }
+      catch (error) {
+        throw new RpcError(-32009, error instanceof Error ? error.message : String(error));
+      }
+      if (!read.online) return;
+      if (read.text === undefined) {
+        await writeInMachine(bot);
+        return;
+      }
+      const parts = readAgents(options.yaml, read.text, options.instructionsIn);
+      const said = (one: string): string | undefined => (one.trim() === '' ? undefined : one);
+      const { description: _description, instructions: _instructions, ...rest } = bot;
+      const description = said(parts.description);
+      const instructions = said(parts.instructions);
+      const last: BotRecord = {
+        ...rest,
+        name: said(parts.name) ?? bot.name,
+        ...(description === undefined ? {} : { description }),
+        ...(instructions === undefined ? {} : { instructions }),
+      };
+      if (last.name === bot.name && last.description === bot.description && last.instructions === bot.instructions) return;
+      await kept(last, bot);
+    },
+
     describe: (): SchemeDescription => ({
       title: 'Bot',
       description: 'A bot a person keeps on this host, with a workspace of its own.',
@@ -784,6 +881,14 @@ export function botProvider(options: BotOptions): BotProvider {
         else {
           writeAgentsFile(record.workspace, options.yaml, partsOf(record), options.instructionsIn);
         }
+      }
+      /*
+       * A bot whose folder is inside its machine has its file written there
+       * while the machine is online. Offline, the record keeps the edit as
+       * waiting, and the next start of a Back writes it.
+       */
+      else if (!await writeInMachine(record)) {
+        record.agentsWaiting = true;
       }
       await store.put(record);
       told(existing === undefined ? 'added' : 'updated', record);

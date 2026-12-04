@@ -2085,6 +2085,44 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   };
 
+  /*
+   * One shell command in a machine for one file, with what it printed kept
+   * apart from what it said went wrong: a file's text is the output, and a
+   * trimmed or joined one would not be the file.
+   */
+  const fileCommand = async (id: string, script: string, args: string[]): Promise<{ code: number; out: string; err: string }> => {
+    const how = await reach(id, { command: 'sh', args: ['-c', script, 'sh', ...args] });
+    if (how === undefined) throw new Error(`There is no computer called ${id}`);
+    return await new Promise((done) => {
+      execFile(how.command, how.args, {
+        encoding: 'utf8',
+        timeout: 60_000,
+        maxBuffer: 16 * 1024 * 1024,
+        ...(how.cwd === undefined ? {} : { cwd: how.cwd }),
+        ...(how.env === undefined ? {} : { env: { ...process.env, ...how.env } }),
+      }, (error, stdout, stderr) => {
+        done({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : 1, out: stdout, err: stderr.trim() });
+      });
+    });
+  };
+  /** The exit a read of a missing file ends with, apart from every failure. */
+  const NO_FILE = 3;
+  /*
+   * A file in a machine read and written as text, for a record whose folder is
+   * there: `cat` and `printf`, which any image a session runs in has, with the
+   * path and the text as arguments rather than as shell words.
+   */
+  const readFile: NonNullable<ComputerPort['readFile']> = async (id, path) => {
+    const ran = await fileCommand(id, `if [ -e "$1" ]; then cat -- "$1"; else exit ${NO_FILE}; fi`, [path]);
+    if (ran.code === NO_FILE) return undefined;
+    if (ran.code !== 0) throw new Error(ran.err === '' ? `${path} could not be read in computer://${id}` : ran.err);
+    return ran.out;
+  };
+  const writeFile: NonNullable<ComputerPort['writeFile']> = async (id, path, text) => {
+    const ran = await fileCommand(id, 'mkdir -p -- "$(dirname -- "$1")" && printf %s "$2" > "$1"', [path, text]);
+    if (ran.code !== 0) throw new Error(ran.err === '' ? `${path} could not be written in computer://${id}` : ran.err);
+  };
+
   /** Each machine's home, as the sandbox check inside it read it, which a sandboxed command does not read. */
   const homes = new Map<string, string>();
 
@@ -2220,6 +2258,8 @@ export const apply: Plugin['apply'] = (host, options) => {
       return held === undefined ? undefined : keeperOf(held);
     },
     keptMachine: keptMachineOf,
+    readFile,
+    writeFile,
     /*
      * A record's machines removed, once the record is gone: a kept machine
      * waits out no delay, so this is the one way it goes. Queued behind a make

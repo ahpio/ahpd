@@ -1,5 +1,5 @@
 import type { Start } from '../types/agent.js';
-import type { ComputerPort, MachinePlace, MachinePlaceAsked, MachineSource, NestedStart, SandboxedSpawn, Spawn } from '../types/computers.js';
+import type { ComputerPort, MachineFileRead, MachinePlace, MachinePlaceAsked, MachineSource, NestedStart, SandboxedSpawn, Spawn } from '../types/computers.js';
 import type { SandboxConfigValue } from '../types/sandbox.js';
 import type { Owner } from '../types/usage.js';
 
@@ -105,6 +105,89 @@ export const placeOf = async (
     return { refusal: `This host's computer plugin cannot say whether ${value} is a machine to run in, so it cannot be named here` };
   }
   return await computers.place(value, asked);
+};
+
+/**
+ * The machine a record's value names, when it is the record's own, or nothing
+ * while it has none.
+ *
+ * The one check before the host reaches into a machine for a record: the
+ * machine kept for the record where the value is a source, or a
+ * `computer://` machine that no other record keeps. A machine another record
+ * keeps is refused in a sentence, thrown, because a record that names it is
+ * one reaching into somebody else's folder and sign-in.
+ */
+export const ownMachine = async (
+  computers: ComputerPort | undefined,
+  value: string,
+  keeper: string,
+): Promise<string | undefined> => {
+  const named = computerId(value);
+  if (named !== undefined) {
+    const held = await computers?.keeperOf?.(named);
+    if (held !== undefined && held !== keeper) {
+      throw new Error(`computer://${named} is kept for another bot, so ${keeper} may not read or write in it`);
+    }
+    return named;
+  }
+  if (computerSource(value) === undefined) throw new Error(`${value} is not a machine; name disposable:<profile> or computer://<id>`);
+  return await computers?.keptMachine?.(keeper);
+};
+
+/**
+ * Whether the host can reach a record's own machine now, and its id.
+ *
+ * Offline is a machine not made yet, one that is not running, and a port with
+ * no state to read or no way into a machine: the plugin keeps its write for
+ * later rather than failing it. A machine that is not the record's is thrown.
+ */
+const reachable = async (
+  computers: ComputerPort | undefined,
+  value: string,
+  keeper: string,
+  can: 'readFile' | 'writeFile',
+): Promise<string | undefined> => {
+  const id = await ownMachine(computers, value, keeper);
+  if (id === undefined || computers?.[can] === undefined) return undefined;
+  const state = await computers.state?.(id).catch(() => undefined);
+  return state === 'running' ? id : undefined;
+};
+
+/** One file in a record's own machine, or the machine offline. */
+export const readOwnFile = async (
+  computers: ComputerPort | undefined,
+  value: string,
+  keeper: string,
+  path: string,
+): Promise<MachineFileRead> => {
+  const id = await reachable(computers, value, keeper, 'readFile');
+  if (id === undefined || computers?.readFile === undefined) return { online: false };
+  try {
+    const text = await computers.readFile(id, path);
+    return text === undefined ? { online: true } : { online: true, text };
+  }
+  catch {
+    return { online: false };
+  }
+};
+
+/** Write one file in a record's own machine: `false` for a machine offline. */
+export const writeOwnFile = async (
+  computers: ComputerPort | undefined,
+  value: string,
+  keeper: string,
+  path: string,
+  text: string,
+): Promise<boolean> => {
+  const id = await reachable(computers, value, keeper, 'writeFile');
+  if (id === undefined || computers?.writeFile === undefined) return false;
+  try {
+    await computers.writeFile(id, path, text);
+    return true;
+  }
+  catch {
+    return false;
+  }
 };
 
 /**

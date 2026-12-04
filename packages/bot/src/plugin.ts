@@ -681,6 +681,8 @@ export const apply: Plugin['apply'] = (host, options) => {
      * removed is said rather than thrown: the bot is gone either way, and its
      * tombstone is already written.
      */
+    ...(host.readMachineFile === undefined ? {} : { readMachineFile: (value: string, keeper: string, path: string) => host.readMachineFile!(value, keeper, path) }),
+    ...(host.writeMachineFile === undefined ? {} : { writeMachineFile: (value: string, keeper: string, path: string, text: string) => host.writeMachineFile!(value, keeper, path, text) }),
     releaseMachine: async (keeper: string) => {
       try { await host.releaseMachine?.(keeper); }
       catch (error) { host.problem(`The machine kept for ${keeper} was not removed: ${reason(error)}`); }
@@ -730,6 +732,8 @@ export const apply: Plugin['apply'] = (host, options) => {
      * is given the file a first wake would have made.
      */
     agents,
+    // And the file in a bot's machine, written or read before a Back starts.
+    sync: (bot) => provider.sync(bot),
     /*
      * The Back chat of a Front: the chat of the session whose `tool` origin
      * names the Front chat, read off the session's own state, which is what a

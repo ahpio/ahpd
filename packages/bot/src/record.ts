@@ -94,6 +94,12 @@ export interface BotKept {
    */
   machineFolder?: 'mounted' | 'inside';
   /**
+   * Whether the parts this record keeps wait to be written into the bot's
+   * `AGENTS.md` in its machine: an edit made while the machine was offline,
+   * which the next start of a Back writes. Absent once nothing waits.
+   */
+  agentsWaiting?: true;
+  /**
    * The connectors its sessions may use, by alias.
    *
    * The same map a session's `connectors` config key holds: an alias a model
@@ -210,6 +216,9 @@ const FIELDS = [
   // Where its folder is in its machine, which the host answers and a body
   // that carries it back does not change.
   'machineFolder',
+  // Whether an edit waits for the machine, which the host answers and a body
+  // that carries it back does not change.
+  'agentsWaiting',
 ];
 
 /** An owner, as the four kinds the usage rules spell. */

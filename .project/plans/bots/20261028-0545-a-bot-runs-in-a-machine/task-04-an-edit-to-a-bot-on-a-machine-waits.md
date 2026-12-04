@@ -1,6 +1,6 @@
 ---
 title: An edit to a bot on a machine waits for the machine
-status: todo
+status: done
 depends: [task-02-a-bots-machine-lives-as-long-as-the-bot.md]
 layer: "packages/sdk, packages/computer, packages/bot"
 refs:
@@ -55,4 +55,6 @@ The host refuses a file read or write in a machine that is not the bot's own.
 - Run `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary`, and expect no error.
 
 ## Resume
+
+Done on 2026-12-04. `writeAgents` in `agents.ts` already merges the parts into a text, so no `agentsText` was added and `writeAgentsFile` is unchanged. The sync is the provider's `sync`, which the wake calls through a seam. A host reader answers a machine it cannot reach as offline, and a machine kept for another bot as a refusal. The docs, the spec and the release notes went with this task.
 

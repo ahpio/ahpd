@@ -126,7 +126,7 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 | [01 - A bot's machine is checked when the bot is made](task-01-a-bots-machine-is-checked-at-make.md) | done | - |
 | [02 - A bot's machine lives as long as the bot](task-02-a-bots-machine-lives-as-long-as-the-bot.md) | done | 01 |
 | [03 - A bot's state volume is its own](task-03-a-bots-state-volume-is-its-own.md) | done | 02 |
-| [04 - An edit to a bot on a machine waits for the machine](task-04-an-edit-to-a-bot-on-a-machine-waits.md) | todo | 02 |
+| [04 - An edit to a bot on a machine waits for the machine](task-04-an-edit-to-a-bot-on-a-machine-waits.md) | done | 02 |
 
 ## Risks and tradeoffs
 
@@ -137,8 +137,8 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 
 ## Resume state
 
-- **Done so far:** moved from plugin/47 on 2026-10-28, when Softov made the `bots` domain. The plan and its answers were written 2026-10-13. The refs were checked against main `078619c9f` on 2026-12-04, and the task files 01 to 03 were written then. Tasks 01, 02 and 03 were done on 2026-12-04.
-- **Next action:** [task-04-an-edit-to-a-bot-on-a-machine-waits.md](task-04-an-edit-to-a-bot-on-a-machine-waits.md).
+- **Done so far:** moved from plugin/47 on 2026-10-28, when Softov made the `bots` domain. The plan and its answers were written 2026-10-13. The refs were checked against main `078619c9f` on 2026-12-04, and the task files 01 to 03 were written then. Tasks 01 to 04 were done on 2026-12-04, with the docs, the release notes and the spec.
+- **Next action:** a review of the branch, then `implemented.md` and the close of the plan.
 - **Open questions:** none.
 - **Watch out for:** `placeSession` must keep `workingDirectory` as the bot's folder, also in a machine. The bot plugin never imports `@ahpd/computer`. A bot whose folder is inside a machine keeps its parts in its record, as a bot on a computer does today.
 

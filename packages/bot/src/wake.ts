@@ -88,6 +88,12 @@ export interface WakeSeams {
    */
   agents(bot: BotRecord): Promise<string>;
   /**
+   * Bring the `AGENTS.md` in a bot's machine and its record into step before a
+   * Back starts there: the provider's `sync`. Absent where no bot has its
+   * folder in a machine, as in a test of the wake alone.
+   */
+  sync?(bot: BotRecord): Promise<void>;
+  /**
    * The Back chat of one Front: the chat of the session whose `tool` origin
    * names the Front chat, or nothing where the session has none yet. Read off
    * the session's own state, because a plugin cannot list a session's chats.
@@ -506,6 +512,9 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
        * folder is inside its machine: that folder is the machine's.
        */
       if (folderHere(bot)) prepareFolder(bot.workspace, await seams.agents(bot));
+      // A folder inside the bot's machine gets an edit that waited, or gives
+      // the record the parts it says now.
+      else await seams.sync?.(bot);
       const back = await seams.startChat(message.session, {
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),

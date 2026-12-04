@@ -296,6 +296,15 @@ export interface MachineKeeper {
   owner?: Owner;
 }
 
+/**
+ * What a read of one file in a record's machine found.
+ *
+ * `online: false` is a machine the host cannot reach now: not made yet, not
+ * running, or not answering. Online, `text` is the file, and absent is a
+ * machine with no such file.
+ */
+export type MachineFileRead = { online: false } | { online: true; text?: string };
+
 /** The session asking about a machine, and whoever is behind it. */
 export interface KeptForAsked {
   /** The asking session's URI, as every other question about a session spells it. */
@@ -628,6 +637,23 @@ export interface ComputerPort {
    * for a record.
    */
   release?(keeper: string): Promise<void>;
+  /**
+   * One file in a machine, as text, or nothing where the machine holds no
+   * such file.
+   *
+   * The path is the machine's own. A machine that is not there or cannot be
+   * reached throws, because no file and no machine are different answers.
+   * Absent on a port that reads no file out of a machine.
+   */
+  readFile?(id: string, path: string): Promise<string | undefined>;
+  /**
+   * Write one file in a machine, making the folders above it, in place of
+   * what is there.
+   *
+   * The path is the machine's own. A machine that is not there or cannot be
+   * reached throws. Absent on a port that writes no file into a machine.
+   */
+  writeFile?(id: string, path: string, text: string): Promise<void>;
   /**
    * A session has started in this machine.
    *

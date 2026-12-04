@@ -213,3 +213,29 @@ it('names the state volume of a bot\'s machine for the bot, so two bots of one o
     expect(held(state).machines.find((one) => one.name === id)?.labels?.['ahpd.owner']).toBe('user:ada');
   }
 });
+
+it('writes a file in a bot\'s machine with the path and the text as arguments, and reads one back or none', async () => {
+  const dir = temp();
+  const state = join(dir, 'docker.json');
+  const port = await load(state, PROFILES);
+  const id = await port.create?.({ source: 'disposable:boxed', provider: 'echo', session: 'ahp-session:/a', keeper: 'bot:motion' }) as string;
+  const path = '/home/ada/.bots/motion/AGENTS.md';
+
+  await port.writeFile?.(id, path, '# Motion\nIt\'s "quoted" and $HOME stays.\n');
+  const wrote = held(state).commands?.at(-1);
+  expect(wrote?.id).toBe(id);
+  // Neither the path nor the text is a shell word: both are arguments.
+  expect(wrote?.command.slice(0, 2)).toEqual(['sh', '-c']);
+  expect(wrote?.command.slice(3)).toEqual(['sh', path, '# Motion\nIt\'s "quoted" and $HOME stays.\n']);
+
+  const answer = (one: { out?: string; err?: string; code?: number }): void => {
+    const now = held(state);
+    writeFileSync(state, JSON.stringify({ ...now, answers: [{ when: 'cat --', ...one }] }));
+  };
+  answer({ out: '# Motion\n' });
+  expect(await port.readFile?.(id, path)).toBe('# Motion\n');
+  answer({ code: 3 });
+  expect(await port.readFile?.(id, path)).toBeUndefined();
+  answer({ code: 1, err: 'Permission denied' });
+  await expect(port.readFile?.(id, path)).rejects.toThrow('Permission denied');
+});

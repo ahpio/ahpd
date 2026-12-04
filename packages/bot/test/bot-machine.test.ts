@@ -1,8 +1,9 @@
-import { loggerOf } from '@ahpd/sdk';
+import { loggerOf, machinePathOf } from '@ahpd/sdk';
+import { WAIT_MS } from '../../../tools/wait.ts';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { createHost, ROOT } from '../../sdk/src/host.js';
 import { foldHostOptions, pluginHost } from '../../sdk/src/plugins/plugins.js';
@@ -300,4 +301,93 @@ it('says a machine that could not be released, and the bot is gone all the same'
   expect(await call(ada, 'x-ahpd/bots/remove', { id: 'motion' })).toEqual({ result: {} });
   expect(reported).toContain('The machine kept for bot:motion was not removed: docker is not answering');
   expect(await call(ada, 'resourceRead', { uri: 'bot://motion' })).toMatchObject({ code: -32008 });
+});
+
+/**
+ * A port with one machine whose files are a map, online or not as a case says,
+ * and kept for whichever bot `keepers` names.
+ */
+const machine = (keepers: Record<string, string> = {}) => {
+  const files = new Map<string, string>();
+  let state: 'running' | 'stopped' = 'stopped';
+  const port: ComputerPort = {
+    how: async () => undefined,
+    place: async () => ({ folder: 'inside' }),
+    state: async () => state,
+    keeperOf: async (id) => keepers[id],
+    readFile: async (_id, path) => files.get(path),
+    writeFile: async (_id, path, text) => { files.set(path, text); },
+  };
+  return { port, files, set: (now: 'running' | 'stopped') => { state = now; } };
+};
+
+/** Open Ada's talk with a bot and say one thing in it, which starts its Back. */
+const talk = async (client: Client, slug: string, turnId: string): Promise<void> => {
+  const uri = `ahp-session:/ada-and-${slug}`;
+  const made_ = await call(client, 'createSession', { channel: uri, provider: 'bot-chat', config: { bot: slug } });
+  if (!('result' in made_)) throw new Error(`refused: ${made_.code} ${made_.message}`);
+  const opened = await call(client, 'subscribe', { channel: uri });
+  if (!('result' in opened)) throw new Error(`refused: ${opened.code} ${opened.message}`);
+  const chat = String(((opened.result['snapshot'] as Bag)['state'] as Bag)['defaultChat']);
+  const sent = await call(client, 'dispatchAction', {
+    channel: chat,
+    action: { type: 'chat/turnStarted', turnId, startedAt: new Date().toISOString(), message: { text: 'hello', origin: { kind: 'user' } } },
+  });
+  if (!('result' in sent)) throw new Error(`refused: ${sent.code} ${sent.message}`);
+};
+
+const TALKER: Grant[] = ['bot:*', 'computer:write', 'session:create', 'session:read', 'session:write', 'chat:*'];
+
+it('keeps an edit made while the machine is offline waiting, and the next Back start writes it', async () => {
+  const box = machine();
+  const { host, bots } = made(box.port, { ada: TALKER });
+  const ada = await as(host, 'ada');
+  const file = machinePathOf(join(bots, 'vm', 'AGENTS.md'));
+
+  expect(await write(ada, 'vm', { name: 'Vm', instructions: 'First.', computer: 'computer://box' }, { createOnly: true })).toEqual({ result: {} });
+  expect(await write(ada, 'vm', { instructions: 'Second.' })).toEqual({ result: {} });
+  // Offline, the read answers what the person wrote, and says it waits.
+  expect(await read(ada, 'vm')).toMatchObject({ instructions: 'Second.', agentsWaiting: true });
+  expect(box.files.size).toBe(0);
+
+  box.set('running');
+  await talk(ada, 'vm', 't1');
+  await vi.waitFor(() => { expect(box.files.get(file)).toContain('Second.'); }, { timeout: WAIT_MS });
+  expect(box.files.get(machinePathOf(join(bots, 'vm', 'CLAUDE.md')))).toBe('@AGENTS.md\n');
+  await vi.waitFor(async () => { expect(await read(ada, 'vm')).not.toHaveProperty('agentsWaiting'); }, { timeout: WAIT_MS });
+  expect(await read(ada, 'vm')).toMatchObject({ instructions: 'Second.' });
+});
+
+it('answers the last parts read from the machine while it is offline', async () => {
+  const box = machine();
+  box.set('running');
+  const { host, bots } = made(box.port, { ada: TALKER });
+  const ada = await as(host, 'ada');
+  const file = machinePathOf(join(bots, 'vm', 'AGENTS.md'));
+
+  // Online, a make writes the file in the machine and nothing waits.
+  expect(await write(ada, 'vm', { name: 'Vm', instructions: 'First.', computer: 'computer://box' }, { createOnly: true })).toEqual({ result: {} });
+  expect(box.files.get(file)).toContain('First.');
+  expect(await read(ada, 'vm')).not.toHaveProperty('agentsWaiting');
+
+  // The bot rewrites its own rules in the machine; a Back start reads them.
+  box.files.set(file, (box.files.get(file) ?? '').replace('First.', 'The bot wrote this.'));
+  await talk(ada, 'vm', 't1');
+  await vi.waitFor(async () => { expect(await read(ada, 'vm')).toMatchObject({ instructions: 'The bot wrote this.' }); }, { timeout: WAIT_MS });
+
+  box.set('stopped');
+  expect(await read(ada, 'vm')).toMatchObject({ name: 'Vm', instructions: 'The bot wrote this.' });
+});
+
+it('refuses a file write in a machine kept for another bot, with a sentence', async () => {
+  const box = machine({ theirs: 'bot:other' });
+  box.set('running');
+  const { host } = made(box.port, { ada: TALKER });
+  const ada = await as(host, 'ada');
+
+  expect(await write(ada, 'mine', { name: 'Mine', computer: 'computer://theirs' }, { createOnly: true })).toEqual({
+    code: -32009,
+    message: 'computer://theirs is kept for another bot, so bot:mine may not read or write in it',
+  });
+  expect(box.files.size).toBe(0);
 });

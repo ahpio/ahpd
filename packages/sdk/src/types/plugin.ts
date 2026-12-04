@@ -25,7 +25,7 @@ import type { Adapter, ConnectorOwner, ServedAdapter } from './connectors.js';
 import type { EventHandler, EventName, HostHandlers } from './events.js';
 import type { Host, HostOptions, HostTool, NodeRegistry } from './host.js';
 import type { MachineNeed } from './machine.js';
-import type { MachinePlace, MachinePlaceAsked } from './computers.js';
+import type { MachineFileRead, MachinePlace, MachinePlaceAsked } from './computers.js';
 import type { CollectionOptions, RecordCollection } from './records.js';
 import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
@@ -1180,6 +1180,23 @@ export interface PluginHost extends PluginContext {
    * that keeps no machine for a record, does nothing.
    */
   releaseMachine?(keeper: string): Promise<void>;
+  /**
+   * Read one file in a record's machine, such as a bot's `AGENTS.md` where
+   * its folder is inside the machine.
+   *
+   * `value` is the record's `computer` and `keeper` the record, `bot:<slug>`:
+   * the host reads only in the record's own machine - the one kept for it,
+   * or a shared `computer://` machine kept for no other record - and refuses
+   * any other with a sentence. A machine the host cannot reach now is
+   * answered offline rather than thrown.
+   */
+  readMachineFile?(value: string, keeper: string, path: string): Promise<MachineFileRead>;
+  /**
+   * Write one file in a record's machine, under the rule `readMachineFile`
+   * reads by. `true` when it was written, and `false` for a machine the host
+   * cannot reach now, which the plugin keeps the write for.
+   */
+  writeMachineFile?(value: string, keeper: string, path: string, text: string): Promise<boolean>;
   /**
    * Whose each stored agent is, read when called rather than at load.
    *

@@ -28,7 +28,7 @@ import type { ServedTunnelKind } from '../types/tunnels.js';
 import type { ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
 import type { Usage } from '../types/usage.js';
 import type { ComputerPort } from '../types/computers.js';
-import { placeOf } from '../machines/computers.js';
+import { placeOf, readOwnFile, writeOwnFile } from '../machines/computers.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { Vault } from '../types/vault.js';
 import type { Catalogs } from '../i18n.js';
@@ -1802,6 +1802,9 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     placeMachine: async (value, asked) => await placeOf(options.computers?.(), value, asked),
     // Nothing to do where nothing keeps a machine for a record.
     releaseMachine: async (keeper) => { await options.computers?.()?.release?.(keeper); },
+    // Only in the record's own machine, which `ownMachine` checks once for both.
+    readMachineFile: async (value, keeper, path) => await readOwnFile(options.computers?.(), value, keeper, path),
+    writeMachineFile: async (value, keeper, path, text) => await writeOwnFile(options.computers?.(), value, keeper, path, text),
     // Absent rather than empty on a host no node joined: a plugin asks whether
     // there is a registry before it offers a machine from one.
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
