@@ -4,10 +4,13 @@ import { idOf } from '../sessions/catalog.js';
 import { artifactsIn, type Artifact } from '../tools/artifacts.js';
 import { artifactIntegrationsOn } from '../vscoderootconfig.js';
 import type {
-  ArtifactAutomationConfiguration, ArtifactAutomationOption, ArtifactContributionSnapshot, ArtifactContributionView, ArtifactDetails,
+  ArtifactAuthenticationRequest, ArtifactAutomationConfiguration, ArtifactAutomationOption, ArtifactContributionSnapshot, ArtifactContributionView, ArtifactDetails,
   ArtifactIntegrationRequest, ArtifactIntegrationResponse, ArtifactIntegrationUpdate, ArtifactRecord, ArtifactRun, ArtifactSnapshot,
 } from '../types/artifactintegrations.js';
 import { isRecord } from '../utils/values.js';
+import { normalizeScopes } from './auth.js';
+import { githubPullRequestIntegration } from './githubpullrequestartifact.js';
+import { createPullRequestResources, type PullRequestResources } from './pullrequestresource.js';
 import type { ArtifactLedger } from './artifactledger.js';
 import type { HostContext } from './context.js';
 
@@ -39,7 +42,7 @@ export interface ArtifactDetailsModel {
   details(): ArtifactDetails;
   subscribe(listener: () => void): () => void;
   /** Present only while there is more to load. */
-  loadMore?(): Promise<void>;
+  loadMore?: (() => Promise<void>) | undefined;
   /** Present only where an item offers an action that is safe to repeat. */
   runItemAction?(itemId: string, actionId: string): Promise<void>;
   dispose(): void;
@@ -48,6 +51,8 @@ export interface ArtifactDetailsModel {
 /** An integration's hold on one resource. */
 export interface ArtifactIntegrationBinding {
   view(): ArtifactContributionView;
+  /** Present where the integration can have a person sign in: what a client signs in for. */
+  authenticate?(): ArtifactAuthenticationRequest;
   subscribe(listener: () => void): () => void;
   details(detailsId: string): ArtifactDetailsModel | undefined;
   dispose(): void;
@@ -56,13 +61,15 @@ export interface ArtifactIntegrationBinding {
 /** A kind of resource this host reads and shows. */
 export interface ArtifactIntegration {
   id: string;
+  /** The runtime that serves it, as the ledger stores it on a binding. */
+  runtimeId?: string;
   label: string;
   description?: string;
   groupLabel?: string;
   options: readonly ArtifactAutomationOption[];
   /** Whether this integration reads the recorded entry, and its identity for the resource. */
   match(record: ArtifactRecord): ArtifactMatch | undefined;
-  bind(match: ArtifactMatch, record: ArtifactRecord): ArtifactIntegrationBinding;
+  bind(match: ArtifactMatch, record: ArtifactRecord, context: { session: string }): ArtifactIntegrationBinding;
 }
 
 /** The integrations a host has: none until a plan adds one. */
@@ -76,6 +83,8 @@ export interface ArtifactModel {
   subscribe(listener: () => void): () => void;
   runs(before: string | undefined, limit: number | undefined): { runs: readonly ArtifactRun[]; next?: string };
   details(integrationId: string, detailsId: string): ArtifactDetailsModel;
+  /** What a client signs in for, to see this artifact. */
+  authenticate(integrationId: string): ArtifactAuthenticationRequest;
   dispose(): void;
 }
 
@@ -143,7 +152,7 @@ export async function acquireArtifactModel(parts: ArtifactModels, session: strin
   for (const integration of parts.registry.list()) {
     const match = integration.match(record);
     if (match === undefined) continue;
-    const binding = integration.bind(match, record);
+    const binding = integration.bind(match, record, { session });
     bindings.set(integration.id, { integration, match, binding, stop: binding.subscribe(changed) });
   }
   const stops = [
@@ -160,16 +169,19 @@ export async function acquireArtifactModel(parts: ArtifactModels, session: strin
     const state = parts.ledger.state();
     const contributions: ArtifactContributionSnapshot[] = [...bindings.values()].map(({ integration, match, binding }) => {
       const held = state.bindings.find((one) => one.session === session && one.artifact.id === record.id && one.integrationId === integration.id);
+      const view = binding.view();
       return {
         integrationId: integration.id,
         authority: parts.ledger.authority,
         label: integration.label,
         ...(integration.groupLabel === undefined ? {} : { groupLabel: integration.groupLabel }),
         resourceKey: match.key,
-        view: binding.view(),
+        view,
         actions: [],
         options: integration.options,
         configuration: held?.configuration ?? NO_CONFIGURATION,
+        // https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationService.ts#L575-L586
+        ...(binding.authenticate !== undefined && view.availability.kind === 'authenticationRequired' ? { authentication: { enabled: true } } : {}),
       };
     });
     const main = contributions.find((one) => one.view.main !== undefined)?.integrationId;
@@ -199,6 +211,11 @@ export async function acquireArtifactModel(parts: ArtifactModels, session: strin
       const model = bindings.get(integrationId)?.binding.details(detailsId);
       if (model === undefined) throw new Error('The artifact details are unavailable.');
       return model;
+    },
+    authenticate: (integrationId) => {
+      const binding = bindings.get(integrationId)?.binding;
+      if (binding?.authenticate === undefined) throw new Error('Sign-in is not available for this artifact.');
+      return binding.authenticate();
     },
     dispose: () => {
       if (disposed) return;
@@ -350,9 +367,9 @@ export function createArtifactServer(access: ArtifactAccess, send: (update: Arti
         case 'invoke': case 'cancel': case 'reconcile':
           requireArtifact(request.subscription);
           throw new Error('This artifact coordinator does not support artifact actions');
+        // Sign-in is answered with what the integration says a client signs in for, while it asks for one.
         case 'authenticate':
-          requireArtifact(request.subscription);
-          throw new Error('Sign-in is not available for this artifact.');
+          return { kind: 'authentication', request: requireArtifact(request.subscription).authenticate(request.integrationId) };
         case 'history':
           return { kind: 'history', ...requireArtifact(request.subscription).runs(request.before, request.limit) };
       }
@@ -369,10 +386,36 @@ export function createArtifactServer(access: ArtifactAccess, send: (update: Arti
  * What a host serves artifact subscriptions from: the session's entries, the
  * ledger and the registry.
  */
-export function createArtifactIntegrations(ctx: HostContext, registry: ArtifactRegistry = createArtifactRegistry()): {
+export function createArtifactIntegrations(ctx: HostContext, given?: ArtifactRegistry): {
   registry: ArtifactRegistry;
   access: ArtifactAccess;
+  /** Stop every read this host keeps going for a pull request. */
+  stop(): void;
 } {
+  /*
+   * The GitHub integration is on where the port reads a pull request by
+   * fragment. A client lends the token; each person's reads use their own.
+   */
+  const github = ctx.options.github;
+  let resources: PullRequestResources | undefined;
+  if (given === undefined && github?.core !== undefined && github.reviewThreads !== undefined && github.checks !== undefined && github.mergeability !== undefined) {
+    const resource = String(github.resource.resource ?? '');
+    const scopes = normalizeScopes(github.resource.scopes_supported);
+    resources = createPullRequestResources({
+      github,
+      token: (owner) => ctx.getAuthTokenFor(owner, resource, scopes),
+      now: () => (ctx.options.now?.() ?? new Date()).getTime(),
+      ...(ctx.options.timer === undefined ? {} : { timer: ctx.options.timer }),
+      log: ctx.log,
+    });
+  }
+  const registry = given ?? createArtifactRegistry(resources === undefined || github === undefined ? [] : [githubPullRequestIntegration({
+    resources,
+    resource: github.resource,
+    ownerOf: (session) => ctx.kept.owner(idOf(session)),
+    cwdOf: (session) => ctx.dirOf(session) ?? process.cwd(),
+    clientOf: (owner) => [...ctx.connections].some((connection) => ctx.ownerFor(connection) === owner),
+  })]);
   const parts: ArtifactModels = {
     ledger: ctx.artifactLedger,
     registry,
@@ -394,6 +437,7 @@ export function createArtifactIntegrations(ctx: HostContext, registry: ArtifactR
   };
   return {
     registry,
+    stop: () => { resources?.dispose(); },
     access: {
       acquireArtifact: async (session, artifactId) => {
         // Only a new subscription is refused; the ones open stay open when the key turns off.

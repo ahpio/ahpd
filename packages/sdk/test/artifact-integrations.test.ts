@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { acquireArtifactModel, artifactChatOf, artifactRecordOf, createArtifactRegistry, createArtifactServer } from '../src/host/artifactintegrations.js';
 import type { ArtifactAccess, ArtifactIntegration, ArtifactModel } from '../src/host/artifactintegrations.js';
 import { createArtifactLedger } from '../src/host/artifactledger.js';
@@ -7,6 +7,7 @@ import { echo } from '../../../examples/echo/agent.js';
 import { createHost, machine, peer as hostPeer } from './support/host.js';
 import { call, directory, hello, host as usersHost, root, signIn, watching } from './users-gate-helpers.js';
 import type { ArtifactContributionView, ArtifactDetails, ArtifactIntegrationUpdate, ArtifactRecord, ArtifactSnapshot } from '../src/types/artifactintegrations.js';
+import { WAIT_MS } from '../../../tools/wait.ts';
 
 /*
  * What a window asks of `vscode/artifactIntegrations`, answered by the host.
@@ -37,6 +38,7 @@ const modelOf = (first: ArtifactSnapshot) => {
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     runs: () => ({ runs: [] }),
     details: () => { throw new Error('The artifact details are unavailable.'); },
+    authenticate: () => { throw new Error('Sign-in is not available for this artifact.'); },
     dispose: () => { disposed++; },
   };
   return {
@@ -391,5 +393,71 @@ describe('who may read a session\'s artifacts', () => {
     expect(await call(reader, 'vscode/artifactIntegrations', asked)).toMatchObject({ code: -32009, message: expect.stringContaining('session:others') });
     // The owner reads: the entry is not there, which is the server's own answer rather than the gate's.
     expect(await call(admin, 'vscode/artifactIntegrations', asked)).toMatchObject({ message: 'The recorded artifact could not be found.' });
+  });
+});
+
+describe('a recorded pull request, through a host', () => {
+  it('shows its checks from a client\'s token, and a check that finishes is revision 1', async () => {
+    const { store, agent } = seeded();
+    const at = { now: 0 };
+    const pending: { due: number; fire: () => void; live: boolean }[] = [];
+    const timer = (fire: () => void, ms: number) => {
+      const one = { due: at.now + ms, fire, live: true };
+      pending.push(one);
+      return { cancel: () => { one.live = false; } };
+    };
+    const advance = (ms: number) => {
+      const end = at.now + ms;
+      for (;;) {
+        const next = pending.filter((one) => one.live && one.due <= end).sort((a, b) => a.due - b.due)[0];
+        if (next === undefined) break;
+        next.live = false;
+        at.now = Math.max(at.now, next.due);
+        next.fire();
+      }
+      at.now = end;
+    };
+    let finished = false;
+    const tokens: (string | undefined)[] = [];
+    const resource = { resource: 'https://api.github.com', scopes_supported: ['repo'] };
+    const github = {
+      resource,
+      core: async (_u: string, token: string | undefined) => {
+        tokens.push(token);
+        return { url: 'https://github.com/softov/ahpd/pull/1', number: 1, state: 'open', title: 'The fix', headSha: 'h1', baseRef: 'main', headRef: 'topic', draft: false };
+      },
+      reviewThreads: async () => [],
+      checks: async () => ({
+        checks: [{ id: '1', name: 'build', type: 'checkRun', status: finished ? 'COMPLETED' : 'IN_PROGRESS', conclusion: finished ? 'SUCCESS' : undefined, required: true }],
+        requirednessComplete: true, requiredContexts: ['build'], expectedSuites: [], expectedSuitesComplete: true,
+      }),
+      mergeability: async () => ({ mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', viewerCanMerge: true, allowedMergeMethods: ['SQUASH'], complete: true }),
+    };
+    const host = createHost({
+      path: '/tmp', agents: [agent], sessions: store, ...machine(), rootConfigStore: ON, github, timer, now: () => new Date(at.now),
+    } as never);
+    const p = hostPeer();
+    const client = host.accept(p);
+    await client.handle({ method: 'initialize', params: { clientId: 'w', protocolVersions: ['0.9.0'], initialSubscriptions: ['ahp-root://'] } });
+    await client.handle({ method: 'authenticate', params: { channel: 'ahp-root://', resource: resource.resource, token: 'lent' } });
+    const listed = await client.handle({ method: 'listSessions', params: { channel: 'ahp-root://' } }) as { items: { resource: string }[] };
+    const session = listed.items[0]?.resource ?? '';
+    await client.handle({ method: 'subscribe', params: { channel: session } });
+
+    const first = await client.handle({ method: 'vscode/artifactIntegrations', params: { kind: 'acquire', subscription: 's1', session, artifactId: 'a1' } });
+    expect(first).toMatchObject({ kind: 'artifact', revision: 0 });
+    const updates = () => p.notes.filter((one) => one.method === 'vscode/artifactIntegrations/update');
+    // The reads end by themselves; the first view that holds the checks is the next revision.
+    await vi.waitFor(() => expect(updates().length).toBeGreaterThan(0), { timeout: WAIT_MS });
+    const seen = updates().length;
+    const sections = (note: unknown) => JSON.stringify(note);
+    expect(sections(updates().at(-1))).toContain('0/1');
+    expect(tokens.every((one) => one === 'lent')).toBe(true);
+    // The check finishes; the backstop poll reads it, and the view changes once more.
+    finished = true;
+    advance(300_000);
+    await vi.waitFor(() => expect(updates().length).toBeGreaterThan(seen), { timeout: WAIT_MS });
+    expect(sections(updates().at(-1))).toContain('1/1');
+    expect(updates().map((one) => (one.params as { revision: number }).revision)).toEqual(updates().map((_, index) => index + 1));
   });
 });

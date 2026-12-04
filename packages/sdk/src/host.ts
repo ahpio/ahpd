@@ -2456,6 +2456,7 @@ export function createHost(options: HostOptions): Host {
         ctx.stopSleep();
         ctx.stopWakes();
         ctx.agentMerge.stop();
+        ctx.artifactIntegrations.stop();
         ctx.disposeSessionLifecycle();
         ctx.keepAwake.stop();
         ctx.worktreeRemovals.stop();

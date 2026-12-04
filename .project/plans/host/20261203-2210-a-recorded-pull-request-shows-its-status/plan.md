@@ -147,7 +147,7 @@ agent -> get_artifact_status -> the same artifact model -> JSON status with its 
 | [04 - A client offers its own integrations](task-04-a-client-offers-its-own-integrations.md) | done | 02 |
 | [05 - GitHub reads a pull request by fragment](task-05-github-reads-a-pull-request-by-fragment.md) | done | - |
 | [06 - A pull request polls each fragment](task-06-a-pull-request-polls-each-fragment.md) | done | 05 |
-| [07 - A pull request shows checks and threads](task-07-a-pull-request-shows-checks-and-threads.md) | todo | 02, 06 |
+| [07 - A pull request shows checks and threads](task-07-a-pull-request-shows-checks-and-threads.md) | done | 02, 06 |
 | [08 - An agent reads artifact status](task-08-an-agent-reads-artifact-status.md) | todo | 03, 07 |
 
 ## Risks and tradeoffs
@@ -163,8 +163,8 @@ agent -> get_artifact_status -> the same artifact model -> JSON status with its 
 
 ## Resume state
 
-- **Done so far:** tasks 01, 02, 03, 04, 05, 06.
-- **Next action:** Task 07: a pull request shows checks and threads.
+- **Done so far:** tasks 01, 02, 03, 04, 05, 06, 07.
+- **Next action:** Task 08: an agent reads artifact status.
 - **Open questions:** none; Softov answered the token and the review rule on 2026-12-03 (*Answers*).
 - **Watch out for:** VS Code's pull request code is split over `platform/github/` and `agentHost/node/artifactIntegrations/`, and each task links the lines to copy.
   The VS Code checkout at `/github/externals/vscode` has no working tree for these files: read them with `git show 9f04a0193e28:<path>`.

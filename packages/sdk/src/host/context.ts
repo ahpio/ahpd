@@ -393,7 +393,7 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   /** The integrations this host reads artifacts with, and what serves a subscription to one. */
   /** What each connected window offers to coordinate itself, by client ID. */
   clientArtifacts: import('./clientartifactintegrations.js').ClientArtifactRegistry;
-  artifactIntegrations: { registry: import('./artifactintegrations.js').ArtifactRegistry; access: import('./artifactintegrations.js').ArtifactAccess };
+  artifactIntegrations: { registry: import('./artifactintegrations.js').ArtifactRegistry; access: import('./artifactintegrations.js').ArtifactAccess; stop(): void };
   /**
    * Told whenever a session's recorded entries were replaced, with its URI.
    *

@@ -1,6 +1,6 @@
 ---
 title: A pull request shows its checks, threads and merge state
-status: todo
+status: done
 depends: [task-02-the-host-serves-artifact-subscriptions.md, task-06-a-pull-request-polls-each-fragment.md]
 layer: "sdk"
 refs:
@@ -77,4 +77,4 @@ The contribution offers no action and no automation; a refused credential offers
 - `npm test -w packages/sdk` and `npm run typecheck` pass.
 
 ## Resume
-
+Task 07 done: github.pullRequest shows checks, threads and merge state, with sign-in and paging.
