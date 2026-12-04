@@ -45,7 +45,7 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 9. Add `PluginHost.releaseMachine`, which does nothing where the port has no `release`.
 10. Answer `machine: { keeper: 'bot:<slug>', owner }` from `placeSession` for a `disposable:` value.
 11. Release the machine in `delete` after the tombstone, and report a failure as a problem line.
-12. Release a `disposable:` bot's machine when an edit changes the agent that `namedBy` resolves.
+12. Release a `disposable:` bot's machine when an edit changes its `computer` or the agent that `namedBy` resolves.
 13. Set `agentsWaiting` after that release for a bot whose folder was inside the machine.
 
 ## Validation
@@ -62,5 +62,5 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 ## Resume
 
 Done on 2026-12-04. The keeper label came in task 01. The port finds a bot's machine by inspecting each listed machine, because a listing does not carry every label. A release that fails is a problem line, and the bot is gone all the same.
-On 2026-12-04, after the review, an edit that changes the agent of a bot with a `disposable:` value releases its machine. The agent is `namedBy(bot).agent`, the same one the wake compares, so a model change releases nothing. A release that fails is a problem line, as at a delete.
+On 2026-12-04, after the review, an edit that changes the agent of a bot with a `disposable:` value releases its machine. The agent is `namedBy(bot).agent`, the same one the wake compares, so a model change releases nothing. The reviewer added the release on a change of `computer`, because `create` reuses the machine kept for the bot whatever its profile. A release that fails is a problem line, as at a delete.
 

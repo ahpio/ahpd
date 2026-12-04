@@ -430,3 +430,24 @@ it('releases nothing when an edit changes the agent of a bot on a shared compute
   expect(await write(ada, 'shared', { provider: 'other' })).toEqual({ result: {} });
   expect(released).toEqual([]);
 });
+
+it('releases the machine kept for a bot when an edit names another profile or a shared machine', async () => {
+  const released: string[] = [];
+  const box = machine();
+  const port: ComputerPort = { ...box.port, place: async () => ({ folder: 'inside' }), release: async (keeper) => { released.push(keeper); } };
+  const { host } = made(port, { ada: ['bot:*', 'computer:write'] });
+  const ada = await as(host, 'ada');
+  await write(ada, 'motion', { name: 'Motion', provider: 'base', computer: 'disposable:boxed' }, { createOnly: true });
+
+  // Another profile, with the same agent: the machine from the first profile goes.
+  expect(await write(ada, 'motion', { computer: 'disposable:roomy' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion']);
+
+  // A shared machine: the bot keeps no machine of its own any more.
+  expect(await write(ada, 'motion', { computer: 'computer://box' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion', 'bot:motion']);
+
+  // From a shared machine to a profile, there was nothing of the bot's to release.
+  expect(await write(ada, 'motion', { computer: 'disposable:boxed' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion', 'bot:motion']);
+});

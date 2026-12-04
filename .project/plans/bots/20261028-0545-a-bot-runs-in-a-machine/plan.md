@@ -111,6 +111,7 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 | A bot's machine is labelled `ahpd.keeper=bot:<slug>` and carries no disposable label, so no delay removes it | `(defaulted: the delay is read from the disposable label alone)` | 02 |
 | A profile whose `stateScope` is `shared` keeps one volume for every owner, a bot among them | `(defaulted: the operator chose shared for that profile)` | 03 |
 | An edit that changes the agent of a bot with a `disposable:` value releases the machine kept for it, and the next talk makes one for the new agent; a shared `computer://` machine is never released, and the folder this host mounts and the state volume stay | Softov, 2026-12-04, "Remake the machine on change" | 02 |
+| An edit that names another `computer` for a bot whose value was `disposable:` releases its machine too, since `create` reuses the machine kept for the bot whatever its profile | `(defaulted: the reviewer, 2026-12-04, a profile change kept the old profile's machine)` | 02 |
 
 ## Proposed architecture
 

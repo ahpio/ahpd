@@ -853,15 +853,17 @@ export function botProvider(options: BotOptions): BotProvider {
       const wrong = instructionsProblem(record.instructions ?? '', options.instructionsIn);
       if (wrong !== undefined) throw new RpcError(-32602, wrong);
       /*
-       * A machine of the bot's own is prepared for the agent it was made for,
-       * so an edit that names another agent - as the record resolves it, a
-       * preset before a provider - releases it, and the next talk makes one for
-       * the new agent. A shared `computer://` machine is no bot's to release.
-       * The folder this host mounts and the state volume stay; a folder that
-       * was inside the machine went with it, so its file waits for the next.
+       * A machine of the bot's own is made from its profile and prepared for
+       * the agent it was made for, so an edit that names another agent - as
+       * the record resolves it, a preset before a provider - or another
+       * `computer` releases it: the next talk makes one from the new profile,
+       * for the new agent, and a bot moved to a shared machine leaves none
+       * behind. A shared `computer://` machine is no bot's to release. The
+       * folder this host mounts and the state volume stay; a folder that was
+       * inside the machine went with it, so its file waits for the next.
        */
-      const remade = existing !== undefined && record.computer?.startsWith('disposable:') === true
-        && namedBy(existing).agent !== namedBy(record).agent;
+      const remade = existing !== undefined && existing.computer?.startsWith('disposable:') === true
+        && (existing.computer !== record.computer || namedBy(existing).agent !== namedBy(record).agent);
       if (remade) await options.releaseMachine?.(`bot:${slug}`);
       /*
        * The file is written before the record, because the file is the one copy
