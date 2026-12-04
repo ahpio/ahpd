@@ -1,6 +1,6 @@
 ---
 title: A pull request polls each fragment on its own timer
-status: todo
+status: done
 depends: [task-05-github-reads-a-pull-request-by-fragment.md]
 layer: "sdk"
 refs:
@@ -64,4 +64,4 @@ The resource stops reading when nobody holds it, or when the pull request ends.
 - `npm test -w packages/sdk` and `npm run typecheck` pass.
 
 ## Resume
-
+A pull request resource polls core, review threads, checks and mergeability on timers of their own, per person, with the token of the person holding it

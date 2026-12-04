@@ -4,6 +4,7 @@ import type { ResourceAnnotations } from './resourceannotations.js';
 import type { Catalogs } from '../i18n.js';
 import type { ClientChange, Connection, HostOptions, HostTool, ResourceProvider } from '../types/host.js';
 import type { PublishOptions } from '../types/plugin.js';
+import type { Owner } from '../types/usage.js';
 import type { Peer } from '../types/rpc.js';
 import type { Session } from '../types/session.js';
 import type { Bag } from '../types/common.js';
@@ -648,6 +649,7 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   ) => Promise<{ schema: Bag; defaults: Record<string, unknown>; repository?: string }>;
   /** A token any connected client authenticated for a resource and the scopes asked for, unexpired, for the host's own work. */
   getAuthToken: (resource: string, scopes?: readonly string[]) => string | undefined;
+  getAuthTokenFor: (owner: Owner | undefined, resource: string, scopes?: readonly string[]) => string | undefined;
   /**
    * Say one thing on one channel.
    *
