@@ -4,6 +4,7 @@ import type { ResourceAnnotations } from './resourceannotations.js';
 import type { Catalogs } from '../i18n.js';
 import type { ClientChange, Connection, HostOptions, HostTool, ResourceProvider } from '../types/host.js';
 import type { PublishOptions } from '../types/plugin.js';
+import type { Owner } from '../types/usage.js';
 import type { Peer } from '../types/rpc.js';
 import type { Session } from '../types/session.js';
 import type { Bag } from '../types/common.js';
@@ -54,6 +55,7 @@ import type { ClientForwarding } from './forwarding.js';
 import type { ShellAuthentication } from './shellauth.js';
 import type { PendingCheck } from './pendingcheck.js';
 import type { Logger } from '../log.js';
+import type { ArtifactLedger } from './artifactledger.js';
 
 /**
  * A tree the window made for itself, cut for a creating session and held by
@@ -386,6 +388,22 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   shared: SharedResources;
   /** The comments on resources outside any session, `x-ahpd-annotations:<resource URI>`. */
   resourceAnnotations: ResourceAnnotations;
+  /** The artifact integration ledger: bindings and runs, kept in `HostOptions.artifactIntegrationStorage`. */
+  artifactLedger: ArtifactLedger;
+  /** The integrations this host reads artifacts with, and what serves a subscription to one. */
+  /** What each connected window offers to coordinate itself, by client ID. */
+  clientArtifacts: import('./clientartifactintegrations.js').ClientArtifactRegistry;
+  artifactIntegrations: { registry: import('./artifactintegrations.js').ArtifactRegistry; access: import('./artifactintegrations.js').ArtifactAccess; stop(): void };
+  /**
+   * Told whenever a session's recorded entries were replaced, with its URI.
+   *
+   * What an artifact subscription listens to, since an entry is read from the
+   * session and nothing else announces that one was added, changed or removed.
+   * Returns what stops the listening.
+   */
+  onArtifactsChanged: (listener: (session: string) => void) => () => void;
+  /** Say that a session's recorded entries were replaced; what `onArtifactsChanged` hears. */
+  artifactsChanged: (session: string) => void;
   /**
    * Make one mark on a session, keep it and say it on its annotations channel.
    *
@@ -631,6 +649,7 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   ) => Promise<{ schema: Bag; defaults: Record<string, unknown>; repository?: string }>;
   /** A token any connected client authenticated for a resource and the scopes asked for, unexpired, for the host's own work. */
   getAuthToken: (resource: string, scopes?: readonly string[]) => string | undefined;
+  getAuthTokenFor: (owner: Owner | undefined, resource: string, scopes?: readonly string[]) => string | undefined;
   /**
    * Say one thing on one channel.
    *
@@ -807,6 +826,17 @@ export interface ConnectionContext {
    * has not sent yet, and the characters they hold.
    */
   imports: StagedImports;
+  /**
+   * This connection's artifact subscriptions, once it has asked for one.
+   *
+   * Per connection, because a subscription ID is the client's own and a
+   * socket that drops releases what it held, as the reference host disposes
+   * its server of a connection.
+   * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationProtocol.ts#L112-L113
+   */
+  artifactServer?: import('./artifactintegrations.js').ArtifactServer;
+  /** This connection's offer of the integrations its window coordinates, once it has made one. */
+  clientArtifacts?: import('./clientartifactintegrations.js').ClientArtifactEndpoint;
 }
 
 /** See `HostContext.diskUsage`. */

@@ -641,6 +641,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     // and its backend id is the backend's business again.
     forgetChats(idOf(uri));
     kept.forget(idOf(uri));
+    // The bindings and settled runs of artifact integrations go with the session, as VS Code's host deletes them with its data.
+    // https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationService.ts#L272-L300
+    void ctx.artifactLedger.forgetSession(uri).catch(() => undefined);
     offered.delete(uri);
     owners.delete(uri);
     lives.delete(uri);

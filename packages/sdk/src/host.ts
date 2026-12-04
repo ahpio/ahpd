@@ -73,10 +73,13 @@ import { createChatRecord } from './host/chatrecord.js';
 import { createRouting } from './host/routing.js';
 import { createSharedResources } from './host/shared.js';
 import { createResourceAnnotations } from './host/resourceannotations.js';
+import { createArtifactLedger } from './host/artifactledger.js';
 import { createRelay } from './host/relay.js';
 import { AGENT_CLIENT_SCHEME } from './host/clienturi.js';
 import { createChangesets } from './host/changesets.js';
 import { createFacts } from './host/facts.js';
+import { createArtifactIntegrations } from './host/artifactintegrations.js';
+import { createClientArtifactRegistry } from './host/clientartifactintegrations.js';
 import { createOwners } from './host/owners.js';
 import { createMachines } from './host/machines.js';
 import { createSessionConfig } from './host/sessionconfig.js';
@@ -1740,6 +1743,9 @@ export function createHost(options: HostOptions): Host {
       return [...open];
     },
   });
+  /** The bindings and runs of artifact integrations, in `options.artifactIntegrationStorage` or in memory. */
+  const artifactLedger = createArtifactLedger({ storage: options.artifactIntegrationStorage, onProblem: (message) => { log.warn(message); } });
+  const artifactListeners = new Set<(session: string) => void>();
   const shared = createSharedResources({
     resources: () => options.resources,
     emit: (channel, action, origin) => emit(channel, action, origin),
@@ -1761,7 +1767,9 @@ export function createHost(options: HostOptions): Host {
     logs, detached, refuse,
     serverSeq: 0,
     closed: false, shutdown: () => host.close(), refusing: undefined, bareSessions: new Set<string>(), startedWorkspaceless: new Set<string>(), commandTurns: new Set<string>(), described, links,
-    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations,
+    watches, marksOf, placesOf, restoredSessions, activeClientsOf, markAnnotation, shared, resourceAnnotations, artifactLedger, clientArtifacts: createClientArtifactRegistry(),
+    onArtifactsChanged: (listener: (session: string) => void) => { artifactListeners.add(listener); return () => { artifactListeners.delete(listener); }; },
+    artifactsChanged: (session: string) => { for (const listener of [...artifactListeners]) listener(session); },
     restartNeeded: false,
     markRestart: () => {
       if (ctx.restartNeeded) return;
@@ -1842,6 +1850,7 @@ export function createHost(options: HostOptions): Host {
   Object.assign(ctx, createRelay(ctx));
   Object.assign(ctx, createChangesets(ctx));
   Object.assign(ctx, createFacts(ctx));
+  ctx.artifactIntegrations = createArtifactIntegrations(ctx);
   // Under its own name, because `config`, `meta` and `publish` are words other
   // areas could reach for.
   ctx.sandbox = createSandbox(ctx);
@@ -2447,6 +2456,7 @@ export function createHost(options: HostOptions): Host {
         ctx.stopSleep();
         ctx.stopWakes();
         ctx.agentMerge.stop();
+        ctx.artifactIntegrations.stop();
         ctx.disposeSessionLifecycle();
         ctx.keepAwake.stop();
         ctx.worktreeRemovals.stop();
@@ -2955,6 +2965,9 @@ export function createHost(options: HostOptions): Host {
           // drops takes its relays with it rather than leaving a host running
           // in a container for nobody.
           conn.alive = false;
+          // Its artifact subscriptions end with it; the ledger and its automations do not.
+          conn.artifactServer?.dispose();
+          conn.clientArtifacts?.dispose();
           // A conversation staged for a session this connection never asked
           // for goes with it.
           dropImports(conn.imports);

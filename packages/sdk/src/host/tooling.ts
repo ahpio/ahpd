@@ -3093,6 +3093,15 @@ export function createTooling(ctx: HostContext): Tooling {
     ask: (questions) => ctx.asks.ask(chatUri, activeTurnOf(chatUri), questions),
     // Agent Merge's four tools, bound to the chat and to the person the turn
     // making the call was sent by, which is who a write is attributed to.
+    artifactStatus: () => ({
+      acquire: (artifactId) => ctx.artifactIntegrations.access.acquireArtifact(uri, artifactId),
+      integrations: () => ctx.artifactIntegrations.registry.list().map((one) => ({ label: one.label, ...(one.description === undefined ? {} : { description: one.description }) })),
+      timer: (fire, ms) => {
+        if (ctx.options.timer !== undefined) return ctx.options.timer(fire, ms);
+        const handle = setTimeout(fire, ms);
+        return { cancel: () => { clearTimeout(handle); } };
+      },
+    }),
     agentMerge: () => {
       const turn = activeTurnOf(chatUri);
       return ctx.agentMerge.accessor(chatUri, turn === undefined ? undefined : senderOf(turn));

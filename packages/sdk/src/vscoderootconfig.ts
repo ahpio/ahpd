@@ -244,9 +244,10 @@ export const vscodeRootProperties: Record<string, ConfigPropertySchema> = {
   /*
    * `platformRootSchema`, `agentHostSchema.ts:1058` at VS Code
    * `1564f100807a`. Declared so a window's push of it is drawn and read back.
-   * While it is on, Agent Merge is paused (`host/agentmerge.ts`) and Create PR
-   * does not offer it (`host/changesets.ts`); this host serves no artifact
-   * integration yet.
+   * While it is on, the host serves a recorded pull request's status
+   * (`host/artifactintegrations.ts`), Agent Merge is paused
+   * (`host/agentmerge.ts`) and Create PR does not offer it
+   * (`host/changesets.ts`). Every reader asks `artifactIntegrationsOn`.
    */
   artifactIntegrations: {
     type: 'boolean',
@@ -656,3 +657,8 @@ export const clientOwnedApprovalRootConfigKeys: ReadonlySet<string> = new Set([
   'workspaceTrust',
   'assistedApprovalInstructions',
 ]);
+
+/** Whether the root key `artifactIntegrations` is on: the one question every reader of it asks. */
+export function artifactIntegrationsOn(rootConfig: { artifactIntegrations?: unknown } | undefined): boolean {
+  return rootConfig?.artifactIntegrations === true;
+}
