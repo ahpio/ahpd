@@ -1,6 +1,6 @@
 ---
 title: The host offers GitHub's MCP server
-status: todo
+status: done
 depends: []
 layer: "sdk, docs"
 refs:
@@ -26,10 +26,21 @@ A session in a machine is not offered it.
 - `UPDATE: packages/sdk/src/vscoderootconfig.ts:1-60` - the comments name `githubMcpServerEnabled` among the keys this host acts on.
 - `UPDATE: packages/sdk/src/sessions/nested.ts:1544-1556` - the host inside a machine is told `githubMcpServerEnabled: false`.
 - `UPDATE: docs/sdk/AHP.md` - the two keys and the server.
-- `UPDATE: docs/sdk/HOST.md` - the server among a session's MCP servers.
+- `UPDATE: docs/sdk/HOST.md` - the two keys in *Root config*.
+- `UPDATE: docs/sdk/TOOLS.md` - the server under *MCP servers*.
+- `UPDATE: packages/sdk/src/tools/mcpserver.ts:36` - `fetchable` is exported, the URL rule the key reuses.
 - `UPDATE: docs/updates/v0_17.md` - one line for the server and one for the URL key.
 - `CREATE: packages/sdk/test/github-mcp-server.test.ts` - the cases in *Validation*.
 - `UPDATE: packages/sdk/test/nested-proxy.test.ts` - the push to the host inside a machine.
+- `UPDATE: packages/sdk/test/host-tools.test.ts` - the cases about configured servers turn the server off.
+- `UPDATE: packages/sdk/test/record-mcp-servers.test.ts` - the same.
+- `UPDATE: packages/sdk/test/host-harness.test.ts` - the same.
+- `UPDATE: packages/sdk/test/root-config.test.ts` - the schema lists `githubMcpServerUrl`.
+- `UPDATE: packages/sdk/test/automations.test.ts` - a run's wait ends at an end state, not at `pending`.
+- `UPDATE: packages/agent-pi/test/agent-pi-steering.test.ts` - its hosts turn the server off, so pi dials no GitHub.
+- `UPDATE: packages/agent-pi/test/agent-pi-declared.test.ts` - the same.
+- `UPDATE: packages/agent-pi/test/agent-pi-fork.test.ts` - the same.
+- `UPDATE: packages/agent-pi/test/agent-pi-truncate.test.ts` - the same.
 
 ## Steps
 
@@ -58,3 +69,15 @@ A session in a machine is not offered it.
 - The sdk suite passes.
 
 ## Resume
+
+Done on 2026-12-04.
+
+- `packages/sdk/src/host/githubmcp.ts` holds the server's name, VS Code's tool lists and headers, the URL rule and the check for a configured GitHub server.
+- `spawn.ts` adds the entry before the record narrows the host's servers, and removes it after `mcpFor` when a client plugin's server is at its URL.
+- A record that names `github-mcp-server` while the host holds none is not refused for it.
+- A `githubMcpServerUrl` must pass `fetchable`, the rule `protectedResource` already used.
+- The nested proxy pushes `githubMcpServerEnabled: false` to the host inside a machine before its create.
+- Found: four agent-pi test files reached GitHub through the host's new default; their hosts now turn the server off.
+- Found: an automation test waited for "not running", which a `pending` run passed; it now waits for an end state.
+- `github-mcp-server.test.ts` has 9 cases, and every changed test file passes.
+- The agent-pi, agent-acp, agent-claude and agent-cofold suites pass. Two server cases failed under load and pass alone.
