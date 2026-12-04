@@ -1,6 +1,6 @@
 ---
 title: A bot's machine lives as long as the bot
-status: todo
+status: done
 depends: [task-01-a-bots-machine-is-checked-at-make.md]
 layer: "packages/sdk, packages/computer, packages/bot"
 refs:
@@ -56,4 +56,6 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 - Run `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary`, and expect no error.
 
 ## Resume
+
+Done on 2026-12-04. The keeper label came in task 01. The port finds a bot's machine by inspecting each listed machine, because a listing does not carry every label. A release that fails is a problem line, and the bot is gone all the same.
 

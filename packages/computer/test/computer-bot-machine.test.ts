@@ -1,4 +1,4 @@
-import { PROCESS_CASE_MS } from '../../../tools/wait.ts';
+import { PROCESS_CASE_MS, WAIT_MS } from '../../../tools/wait.ts';
 import { machinePathOf } from '@ahpd/sdk';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -125,4 +125,58 @@ it('answers a named machine by its mounts, and refuses one that is not there or 
   // The machine's own bot is answered as any other.
   expect(await port.place?.('computer://kept', { ...asked, keeper: 'bot:other' })).toEqual({ folder: 'inside' });
   expect(held(state).machines).toHaveLength(3);
+});
+
+/** Wait by the clock until `check` holds, as long as `WAIT_MS` allows. */
+const until = async (check: () => boolean): Promise<void> => {
+  const end = Date.now() + WAIT_MS;
+  while (Date.now() < end) {
+    if (check()) return;
+    await new Promise((done) => { setTimeout(done, 20); });
+  }
+  throw new Error(`still waiting after ${String(WAIT_MS)} ms`);
+};
+
+it('runs every session of one bot in the machine kept for it, which no delay removes', async () => {
+  const dir = temp();
+  const state = join(dir, 'docker.json');
+  const port = await load(state, { boxed: { image: 'node:22', disposable: true, disposableDelay: 1 } });
+  const ask = { source: 'disposable:boxed', provider: 'echo', keeper: 'bot:motion', owner: 'user:ada' as const };
+
+  const first = await port.create?.({ ...ask, session: 'ahp-session:/ada-and-motion' });
+  const second = await port.create?.({ ...ask, session: 'ahp-session:/bea-and-motion' });
+  expect(first).toBeDefined();
+  expect(second).toBe(first);
+  const machine = held(state).machines.find((one) => one.name === first);
+  // Kept for the bot, its owner's, and not disposable.
+  expect(machine?.labels).toMatchObject({ 'ahpd.keeper': 'bot:motion', 'ahpd.owner': 'user:ada' });
+  expect(machine?.labels?.['ahpd.disposable']).toBeUndefined();
+  expect(await port.keptMachine?.('bot:motion')).toBe(first);
+  expect(await port.keeperOf?.(first as string)).toBe('bot:motion');
+
+  // A machine of a session's own from the same profile goes after its delay;
+  // by then the bot's machine has waited out the same delay and is still there.
+  const own = await port.create?.({ source: 'disposable:boxed', provider: 'echo', session: 'ahp-session:/alone' });
+  for (const [id, session] of [[first, 'ahp-session:/ada-and-motion'], [own, 'ahp-session:/alone']] as const) {
+    await port.enter?.(id as string, session);
+    await port.leave?.(id as string, session);
+  }
+  await until(() => !held(state).machines.some((one) => one.name === own));
+  expect(held(state).machines.some((one) => one.name === first)).toBe(true);
+});
+
+it('removes the machine kept for a bot when the bot releases it, and leaves another bot\'s', async () => {
+  const dir = temp();
+  const state = join(dir, 'docker.json');
+  const port = await load(state, PROFILES);
+  const motion = await port.create?.({ source: 'disposable:boxed', provider: 'echo', session: 'ahp-session:/a', keeper: 'bot:motion' });
+  const other = await port.create?.({ source: 'disposable:boxed', provider: 'echo', session: 'ahp-session:/b', keeper: 'bot:other' });
+  expect(motion).not.toBe(other);
+
+  await port.release?.('bot:motion');
+  expect(held(state).machines.map((one) => one.name)).toEqual([other]);
+  expect(await port.keptMachine?.('bot:motion')).toBeUndefined();
+  // A record with no machine is nothing to do.
+  await port.release?.('bot:nobody');
+  expect(held(state).machines.map((one) => one.name)).toEqual([other]);
 });

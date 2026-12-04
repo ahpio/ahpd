@@ -1173,6 +1173,14 @@ export interface PluginHost extends PluginContext {
    */
   placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
   /**
+   * Remove the machine kept for a record that has gone, such as `bot:<slug>`.
+   *
+   * A kept machine waits out no delay after its last session, so the plugin
+   * whose record named it says when it goes. A host with no port, or a port
+   * that keeps no machine for a record, does nothing.
+   */
+  releaseMachine?(keeper: string): Promise<void>;
+  /**
    * Whose each stored agent is, read when called rather than at load.
    *
    * The agents channel's map: an id a record holds answers its owner, and an id

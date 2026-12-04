@@ -676,6 +676,15 @@ export const apply: Plugin['apply'] = (host, options) => {
     talks,
     // Asked of the host about the one value a write names, never a listing.
     ...(host.placeMachine === undefined ? {} : { placeMachine: (value: string, asked: MachinePlaceAsked) => host.placeMachine!(value, asked) }),
+    /*
+     * The machine kept for a bot that is gone. A machine that cannot be
+     * removed is said rather than thrown: the bot is gone either way, and its
+     * tombstone is already written.
+     */
+    releaseMachine: async (keeper: string) => {
+      try { await host.releaseMachine?.(keeper); }
+      catch (error) { host.problem(`The machine kept for ${keeper} was not removed: ${reason(error)}`); }
+    },
   });
   /*
    * Read, listed and watched by address, and changed by the two commands alone.

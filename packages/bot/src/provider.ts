@@ -147,6 +147,8 @@ export interface BotOptions {
    * refused rather than kept unchecked.
    */
   placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
+  /** Remove the machine kept for a bot that is gone, `bot:<slug>`; absent where nothing keeps one. */
+  releaseMachine?(keeper: string): Promise<void>;
 }
 
 /** Whether a value has the shape of a bot's machine: a disposable profile, or a machine by its id. */
@@ -820,6 +822,9 @@ export function botProvider(options: BotOptions): BotProvider {
        * The work folder under the plugin root is not in here, so it survives.
        */
       rmSync(join(options.botsDir, held.slug), { recursive: true, force: true });
+      // And the machine kept for it, which lives as long as the bot and goes
+      // with it. A machine it shares is no bot's, and stays.
+      if (bot.computer !== undefined) await options.releaseMachine?.(`bot:${bot.id}`);
       told('deleted', bot);
       options.catalogue?.remove(bot);
     },

@@ -1800,6 +1800,8 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // none: a record that names a machine nobody checked fails later, in front
     // of somebody who did not write it.
     placeMachine: async (value, asked) => await placeOf(options.computers?.(), value, asked),
+    // Nothing to do where nothing keeps a machine for a record.
+    releaseMachine: async (keeper) => { await options.computers?.()?.release?.(keeper); },
     // Absent rather than empty on a host no node joined: a plugin asks whether
     // there is a registry before it offers a machine from one.
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),

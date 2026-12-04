@@ -17,7 +17,7 @@ import { CONTRACTS } from './manifest.js';
 import { clearFolder } from '../../../tools/holders.ts';
 import type { Agent } from '../../sdk/src/types/agent.js';
 import type { Bag } from '../../sdk/src/types/common.js';
-import type { ComputerPort, MachinePlaceAsked } from '../../sdk/src/types/computers.js';
+import type { ComputerPort, MachinePlaceAsked, MachineSource } from '../../sdk/src/types/computers.js';
 import type { HostOptions } from '../../sdk/src/types/host.js';
 import type { LoaderContext } from '../../sdk/src/types/plugin.js';
 import type { Peer } from '../../sdk/src/types/rpc.js';
@@ -244,4 +244,60 @@ it('makes the folder on this host for a machine that mounts it, and none for a f
   // An edit that keeps the machine asks nothing again.
   expect(await write(ada, 'vm', { description: 'A VM bot.' })).toEqual({ result: {} });
   expect(port.asked.places).toHaveLength(2);
+});
+
+it('runs a talk with a bot from a profile in the machine kept for the bot, which its owner pays for', async () => {
+  const creates: MachineSource[] = [];
+  const port: ComputerPort = {
+    how: async () => undefined,
+    place: async () => ({ folder: 'inside' }),
+    create: async (asked) => {
+      creates.push(asked);
+      return 'kept-1';
+    },
+  };
+  const { host } = made(port, {
+    ada: ['bot:*', 'computer:write', 'session:create'],
+    bea: ['bot:get', 'bot:chat', 'chat:*', 'session:create', 'session:read', 'session:write', 'computer:write'],
+  });
+  const ada = await as(host, 'ada');
+  expect(await write(ada, 'motion', { name: 'Motion', computer: 'disposable:boxed' }, { createOnly: true })).toEqual({ result: {} });
+
+  const bea = await as(host, 'bea');
+  expect(await call(bea, 'createSession', { channel: 'ahp-session:/bea-and-motion', provider: 'bot-chat', config: { bot: 'motion' } })).toEqual({ result: null });
+  // Bea opened the talk, and the machine is the bot's: kept for it, and Ada's.
+  expect(creates).toHaveLength(1);
+  expect(creates[0]).toMatchObject({ source: 'disposable:boxed', keeper: 'bot:motion', owner: 'user:ada', session: 'ahp-session:/bea-and-motion' });
+});
+
+it('releases the machine kept for a bot when the bot is deleted, and none for a bot with no machine', async () => {
+  const released: string[] = [];
+  const port: ComputerPort = {
+    how: async () => undefined,
+    place: async () => ({ folder: 'inside' }),
+    release: async (keeper) => { released.push(keeper); },
+  };
+  const { host } = made(port, { ada: ['bot:*', 'computer:write'] });
+  const ada = await as(host, 'ada');
+  await write(ada, 'motion', { name: 'Motion', computer: 'disposable:boxed' }, { createOnly: true });
+  await write(ada, 'plain', { name: 'Plain' }, { createOnly: true });
+
+  expect(await call(ada, 'x-ahpd/bots/remove', { id: 'motion' })).toEqual({ result: {} });
+  expect(await call(ada, 'x-ahpd/bots/remove', { id: 'plain' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion']);
+});
+
+it('says a machine that could not be released, and the bot is gone all the same', async () => {
+  const port: ComputerPort = {
+    how: async () => undefined,
+    place: async () => ({ folder: 'inside' }),
+    release: async () => { throw new Error('docker is not answering'); },
+  };
+  const { host, reported } = made(port, { ada: ['bot:*', 'computer:write'] });
+  const ada = await as(host, 'ada');
+  await write(ada, 'motion', { name: 'Motion', computer: 'disposable:boxed' }, { createOnly: true });
+
+  expect(await call(ada, 'x-ahpd/bots/remove', { id: 'motion' })).toEqual({ result: {} });
+  expect(reported).toContain('The machine kept for bot:motion was not removed: docker is not answering');
+  expect(await call(ada, 'resourceRead', { uri: 'bot://motion' })).toMatchObject({ code: -32008 });
 });

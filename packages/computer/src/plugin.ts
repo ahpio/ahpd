@@ -2189,9 +2189,44 @@ export const apply: Plugin['apply'] = (host, options) => {
     return { folder: mounted ? 'mounted' : 'inside' };
   };
 
+  /** One make of a record's machine at a time, by record. */
+  const keepers = new SequencerByKey<string>();
+  /*
+   * The machines kept for a record, read from each machine's own label.
+   *
+   * The label rather than a table this process keeps, so a daemon that
+   * restarted still finds a bot's machine. Each listed machine is inspected,
+   * because a listing does not carry every label.
+   */
+  const keptMachinesOf = async (keeper: string): Promise<string[]> => {
+    const found: string[] = [];
+    for (const one of await made.list()) {
+      const held = await made.inspect(one.id);
+      if (held !== undefined && keeperOf(held) === keeper) found.push(one.id);
+    }
+    return found;
+  };
+  const keptMachineOf = async (keeper: string): Promise<string | undefined> => (await keptMachinesOf(keeper))[0];
+
   host.registerComputers({
     how: reach,
     place,
+    keeperOf: async (id) => {
+      const held = await made.inspect(id);
+      return held === undefined ? undefined : keeperOf(held);
+    },
+    keptMachine: keptMachineOf,
+    /*
+     * A record's machines removed, once the record is gone: a kept machine
+     * waits out no delay, so this is the one way it goes. Queued behind a make
+     * of the same record, so a machine being made as the record goes is
+     * removed too.
+     */
+    release: async (keeper) => {
+      await keepers.queue(keeper, async () => {
+        for (const id of await keptMachinesOf(keeper)) await made.remove(id);
+      });
+    },
     /*
      * The URL a machine uses for an address of this host's, from its runtime's
      * own answer.
@@ -2413,112 +2448,137 @@ export const apply: Plugin['apply'] = (host, options) => {
       if (profile.disposable !== true) {
         throw new Error(`profile ${key} is not disposable, so no machine is made from it when a session starts; pick a running computer://<id> or make one from the form`);
       }
-      const delay = profile.disposableDelay ?? defaults.disposableDelay;
-      const work: SecretWork = {
-        ...(asked.owner === undefined ? {} : { owner: asked.owner }),
-        ...(asked.team === undefined ? {} : { team: asked.team }),
-      };
-      // The agents this machine is made for: the profile's own, and the
-      // harness the session runs. Their declared needs are the whole of what a
-      // value here can land on, so a need only another harness declares is left
-      // for the machines that harness is in; a secret one of them names as its
-      // own default is read under the option's values.
-      const forSession = needsFor(asked);
-      const agents = [...(profile.agents ?? []), asked.provider];
-      const values = await revealed(withDefaults(needValues, agents, forSession), agents, forSession, work, secret);
-      /*
-       * Only this profile's needs are read, because only this profile is being
-       * made into a machine: a reference in a profile nobody picked is not
-       * this machine's to resolve.
-       */
-      const own = await revealed(profile.needs, agents, forSession, work, secret);
-      /*
-       * The session's folder wins over the profile's, and is written into the
-       * profile rather than the body: a body's `folder` is the deployment's to
-       * allow, and this one is the operator's own source plus the host's own
-       * session folder.
-       *
-       * Only where the profile says `sessionFolder`. The folder is the client's
-       * and this is the host's filesystem inside a machine, so it reaches one
-       * machine the profile opted in. A
-       * profile's own `folder` is the operator's and is untouched either way.
-       */
-      const chosen: Profile = {
-        ...profile,
-        ...(asked.folder === undefined || profile.sessionFolder !== true ? {} : { folder: asked.folder }),
-        ...(own === undefined ? {} : { needs: own.values }),
-      };
-      /*
-       * What of the repository the folder sits in this machine is given, read
-       * before the manifest because the manifest folds in the path the runtime
-       * mounts for the folder, and that path is what this decides: the
-       * repository's root behind `sessionRepository`, and the tree behind
-       * `sessionTree`.
-       */
-      const git = await making(() => withGit(
-        asked,
-        profile.sessionFolder === true ? asked.folder : undefined,
-        profile.gitGuard,
-        profile.sessionRepository === true,
-        profile.sessionTree,
-      ));
-      const id = `${prefix}-${randomUUID().slice(0, 8)}`;
-      const spec = manifestOf(id, { data: JSON.stringify({ profile: key }), encoding: 'utf-8' }, {
-        runtime,
-        runtimes: Object.keys(runtimes),
-        image,
-        ...(cpus === undefined ? {} : { cpus }),
-        ...(memory === undefined ? {} : { memory }),
-        ...(mounts === undefined ? {} : { mounts }),
-        profiles: { ...known, [key]: chosen },
-        bodyMounts,
-        ...(images === undefined ? {} : { images }),
-        ...(values === undefined ? {} : { needValues: values.values }),
-        named: vaultNamed(own, values),
-        needsOf: forSession,
-        for: asked.provider,
+      const kept = asked.keeper;
+      const fromProfile = async (): Promise<string> => {
+        const delay = profile.disposableDelay ?? defaults.disposableDelay;
+        const work: SecretWork = {
+          ...(asked.owner === undefined ? {} : { owner: asked.owner }),
+          ...(asked.team === undefined ? {} : { team: asked.team }),
+        };
+        // The agents this machine is made for: the profile's own, and the
+        // harness the session runs. Their declared needs are the whole of what a
+        // value here can land on, so a need only another harness declares is left
+        // for the machines that harness is in; a secret one of them names as its
+        // own default is read under the option's values.
+        const forSession = needsFor(asked);
+        const agents = [...(profile.agents ?? []), asked.provider];
+        const values = await revealed(withDefaults(needValues, agents, forSession), agents, forSession, work, secret);
         /*
-         * Whose the machine is, which the host hands down from the session that
-         * asked for it and the machine keeps as a label.
+         * Only this profile's needs are read, because only this profile is being
+         * made into a machine: a reference in a profile nobody picked is not
+         * this machine's to resolve.
          */
-        ...(asked.owner === undefined ? {} : { owner: asked.owner }),
-        ...(asked.team === undefined ? {} : { team: asked.team }),
-        ...(asked.project === undefined ? {} : { project: asked.project }),
-        // The path the runtime mounts for the folder, which is this machine's
-        // git: the repository's root where it is given one, and nothing of the
-        // folder's under `copy`.
-        ...(git.repository === undefined ? {} : { repository: git.repository }),
-        ...(git.sessionTree === undefined ? {} : { sessionTree: git.sessionTree }),
-      });
-      // One create at a time per runtime, as VS Code queues a source's dev
-      // container operations; a session's machine is made as a client's is,
-      // with `max` capping the agent's tool alone.
-      // The id the router spells, which names the runtime a machine made on a
-      // box's Docker is on: the name alone would be this host's Docker's.
-      const machine = await queue(made, async () => {
-        // The runtime's own sentence is kept: it is the only thing that says
-        // what Docker refused, and the session reads it as its creation error.
-        return making(async () => made.run({
-          ...spec,
-          label,
-          // The repository the session's folder belongs to, behind a gate of
-          // its own: `sessionRepository` for the root it sits below and the
-          // git directory beside it, `sessionFolder` for the folder.
-          ...git,
-          disposable: { profile: key, ...(profile.disposableAlone === true ? { alone: true } : {}) },
-          // The session this machine is made for, which is what a daemon
-          // restarting finds it by, and the daemon making it, which is what
-          // keeps it out of a daemon that keeps the same session ids.
-          session: asked.session,
-          ...(host.hostId === undefined ? {} : { host: host.hostId }),
-          // Made to host the sandbox runtime where the session's sandbox is on.
-          ...(asked.sandbox === true ? { sandbox: true } : {}),
-        }, asked.progress));
-      });
-      // Watched before the host says the session entered, so a session that
-      // never starts still leaves a machine that goes.
-      watch(machine.id, key, delay);
-      return machine.id;
+        const own = await revealed(profile.needs, agents, forSession, work, secret);
+        /*
+         * The session's folder wins over the profile's, and is written into the
+         * profile rather than the body: a body's `folder` is the deployment's to
+         * allow, and this one is the operator's own source plus the host's own
+         * session folder.
+         *
+         * Only where the profile says `sessionFolder`. The folder is the client's
+         * and this is the host's filesystem inside a machine, so it reaches one
+         * machine the profile opted in. A
+         * profile's own `folder` is the operator's and is untouched either way.
+         */
+        const chosen: Profile = {
+          ...profile,
+          ...(asked.folder === undefined || profile.sessionFolder !== true ? {} : { folder: asked.folder }),
+          ...(own === undefined ? {} : { needs: own.values }),
+        };
+        /*
+         * What of the repository the folder sits in this machine is given, read
+         * before the manifest because the manifest folds in the path the runtime
+         * mounts for the folder, and that path is what this decides: the
+         * repository's root behind `sessionRepository`, and the tree behind
+         * `sessionTree`.
+         */
+        const git = await making(() => withGit(
+          asked,
+          profile.sessionFolder === true ? asked.folder : undefined,
+          profile.gitGuard,
+          profile.sessionRepository === true,
+          profile.sessionTree,
+        ));
+        const id = `${prefix}-${randomUUID().slice(0, 8)}`;
+        const spec = manifestOf(id, { data: JSON.stringify({ profile: key }), encoding: 'utf-8' }, {
+          runtime,
+          runtimes: Object.keys(runtimes),
+          image,
+          ...(cpus === undefined ? {} : { cpus }),
+          ...(memory === undefined ? {} : { memory }),
+          ...(mounts === undefined ? {} : { mounts }),
+          profiles: { ...known, [key]: chosen },
+          bodyMounts,
+          ...(images === undefined ? {} : { images }),
+          ...(values === undefined ? {} : { needValues: values.values }),
+          named: vaultNamed(own, values),
+          needsOf: forSession,
+          for: asked.provider,
+          /*
+           * Whose the machine is, which the host hands down from the session that
+           * asked for it and the machine keeps as a label.
+           */
+          ...(asked.owner === undefined ? {} : { owner: asked.owner }),
+          ...(asked.team === undefined ? {} : { team: asked.team }),
+          ...(asked.project === undefined ? {} : { project: asked.project }),
+          // The path the runtime mounts for the folder, which is this machine's
+          // git: the repository's root where it is given one, and nothing of the
+          // folder's under `copy`.
+          ...(git.repository === undefined ? {} : { repository: git.repository }),
+          ...(git.sessionTree === undefined ? {} : { sessionTree: git.sessionTree }),
+        });
+        // One create at a time per runtime, as VS Code queues a source's dev
+        // container operations; a session's machine is made as a client's is,
+        // with `max` capping the agent's tool alone.
+        // The id the router spells, which names the runtime a machine made on a
+        // box's Docker is on: the name alone would be this host's Docker's.
+        const machine = await queue(made, async () => {
+          // The runtime's own sentence is kept: it is the only thing that says
+          // what Docker refused, and the session reads it as its creation error.
+          return making(async () => made.run({
+            ...spec,
+            label,
+            // The repository the session's folder belongs to, behind a gate of
+            // its own: `sessionRepository` for the root it sits below and the
+            // git directory beside it, `sessionFolder` for the folder.
+            ...git,
+            // A record's machine is not disposable: no delay after a session
+            // removes it, and its label is what every later session finds it by.
+            ...(kept === undefined
+              ? { disposable: { profile: key, ...(profile.disposableAlone === true ? { alone: true } : {}) } }
+              : { keeper: kept }),
+            // The session this machine is made for, which is what a daemon
+            // restarting finds it by, and the daemon making it, which is what
+            // keeps it out of a daemon that keeps the same session ids.
+            session: asked.session,
+            ...(host.hostId === undefined ? {} : { host: host.hostId }),
+            // Made to host the sandbox runtime where the session's sandbox is on.
+            ...(asked.sandbox === true ? { sandbox: true } : {}),
+          }, asked.progress));
+        });
+        // Watched before the host says the session entered, so a session that
+        // never starts still leaves a machine that goes. A record's machine goes
+        // with its record instead.
+        if (kept === undefined) watch(machine.id, key, delay);
+        return machine.id;
+      };
+      /*
+       * A record's machine, found rather than made.
+       *
+       * Every session of a record that runs in one machine - a bot's talks -
+       * starts in the machine labelled with the record, started again where it
+       * was stopped; the first one makes it. One record at a time, so two
+       * talks that start together make one machine between them.
+       */
+      if (kept !== undefined) {
+        return await keepers.queue(kept, async () => {
+          const found = await keptMachineOf(kept);
+          if (found === undefined) return await fromProfile();
+          if (await made.state(found) === 'stopped') await made.start(found);
+          return found;
+        });
+      }
+      return await fromProfile();
     },
     /*
      * The count, which only a session starting or a session gone moves.

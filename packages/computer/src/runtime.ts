@@ -460,6 +460,14 @@ export interface MachineSpec {
    */
   session?: string;
   /**
+   * The record this machine is kept for, `bot:<slug>`, recorded as a label.
+   *
+   * What a later session of the same record finds the machine by, and what a
+   * release of the record removes; a machine with it carries no disposable
+   * label, so no delay after a session removes it.
+   */
+  keeper?: string;
+  /**
    * The daemon making this machine, recorded as a label beside the session.
    *
    * The daemon's own id rather than a name a person chose, because it is what a
@@ -3466,6 +3474,11 @@ export function dockerRuntime(options: DockerOptions): ComputerRuntime {
       // alone machine answers for.
       if (spec.session !== undefined && spec.session !== '') {
         flags.push('--label', `${MACHINE_SESSION}=${spec.session}`);
+      }
+      // And the record it is kept for, which is how every later session of that
+      // record finds it, and how the record's removal finds it to remove.
+      if (spec.keeper !== undefined && spec.keeper !== '') {
+        flags.push('--label', `${MACHINE_KEEPER}=${spec.keeper}`);
       }
       // And the daemon that is making it, which is the other half of the same
       // question: a leftover has to be matched against this daemon before it is
