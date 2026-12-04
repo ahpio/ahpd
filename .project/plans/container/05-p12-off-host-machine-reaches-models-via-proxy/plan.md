@@ -72,6 +72,7 @@ session disposed -> token dropped
 | --- | --- | --- |
 | The proxy is one way for a machine off this host to reach its models, not the only way; a remote ahpd with its own key or Claude subscription still runs | Softov, 2026-10-14, asked to build task 03: "as the only way a remote ahpd it by proxy calls. so its wrong" | 01, 02 |
 | A machine uses its own harness and configuration by default; a profile setting picks the proxy instead | Softov, 2026-10-18, "using the harness and configuration that are on the host first.. we see about proxy in another moment. since it can be like configurable" | 01, 02 |
+| The profile setting is `modelGateway: true \| false`, default `false`, the word the root config uses for the gateway; `false` keeps the machine's own harness and configuration | Softov, 2026-12-04, to "which computer profile setting picks the gateway?": "modelGateway: true\|false" | 01, 02, 04 |
 | The listener is proxy/02's and is not planned here | proxy 01's Resume state, "Next action: the proxy listener plan" | 01, 02 |
 | The token is minted in the nested start, keyed by session URI, and dropped in `removeSession`, so a create, a resume, a chat restart and an automation each get one | (defaulted: the nested start is the one road every nested session takes) | 01 |
 | The proxy URL is the port's answer, `ComputerPort.proxyUrl?(id)`; `ssh.ts` opens the `-R` with `-o ExitOnForwardFailure=yes` | (defaulted: only the runtime knows how its machine is reached, and a forward that failed must fail the start) | 02 |
@@ -85,7 +86,7 @@ session disposed -> token dropped
 ## Proposed architecture
 
 - **Reach** - `ComputerPort.proxyUrl(id)`: `http://127.0.0.1:<forwarded port>` through `-R` on the session's ssh for an ssh machine or a VM reached by ssh; the URL this host is reached at for a joined node or a remote Docker.
-- **Data flow** - the nested start mints a token for a session on a machine whose port says `remote(id)`, keyed by the session URI, keeps it beside the session with its owner and scope, hands it to the inner host (how waits on the open question), and `removeSession` drops it.
+- **Data flow** - the nested start mints a token for a session on a machine whose port says `remote(id)`, keyed by the session URI, keeps it beside the session with its owner and scope, hands it to the inner host when the machine's profile sets `modelGateway: true`, and `removeSession` drops it.
 - **Verification** - the proxy listener asks the host whose a token is; a session token resolves to the session, its owner and its scope, so usage and policy charge the right person.
 - **Layer responsibilities** - `@ahpd/sdk`: the token table, `NestedStart.env`, the refusal · `@ahpd/computer`: passing `env` through `nested` for each remote runtime · `@ahpd/server`: the proxy URL a remote machine is given, and the hook the proxy listener calls.
 - **Source-of-truth files** - `CREATE: packages/sdk/src/session-tokens.ts`.
@@ -108,8 +109,8 @@ session disposed -> token dropped
 ## Resume state
 
 - **Done so far:** drafted 2026-10-02, planned 2026-10-03, back to draft 2026-10-14. Task 03 is dropped: it made the proxy the only way a remote machine reaches its models.
-- **Next action:** none until the computer plans are next. Then answer the open question and amend tasks 01, 02 and 04.
-- **Open questions:** the name and values of the profile setting that picks the proxy.
+- **Next action:** amend tasks 01, 02 and 04 for the profile's `modelGateway`, then set the plan `planned`.
+- **Open questions:** none.
 - **Watch out for:** p8, p10 and p11 no longer wait for this plan. The ssh `-R` forward and `proxyForward` answers still hold for a machine that uses the proxy. Do not plan or build the listener here; it is proxy/02's.
 
 ## Final verification checklist
