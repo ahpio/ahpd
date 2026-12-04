@@ -110,6 +110,7 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 | The maker is asked `computer:write` for both kinds of value, at a make and at an edit that names another computer | `(defaulted: "a bot that names a machine" covers both kinds)` | 01 |
 | A bot's machine is labelled `ahpd.keeper=bot:<slug>` and carries no disposable label, so no delay removes it | `(defaulted: the delay is read from the disposable label alone)` | 02 |
 | A profile whose `stateScope` is `shared` keeps one volume for every owner, a bot among them | `(defaulted: the operator chose shared for that profile)` | 03 |
+| An edit that changes the agent of a bot with a `disposable:` value releases the machine kept for it, and the next talk makes one for the new agent; a shared `computer://` machine is never released, and the folder this host mounts and the state volume stay | Softov, 2026-12-04, "Remake the machine on change" | 02 |
 
 ## Proposed architecture
 
@@ -137,7 +138,7 @@ resourceWrite bot://<slug> -> botProvider.write -> host.placeMachine -> Computer
 
 ## Resume state
 
-- **Done so far:** moved from plugin/47 on 2026-10-28, when Softov made the `bots` domain. The plan and its answers were written 2026-10-13. The refs were checked against main `078619c9f` on 2026-12-04, and the task files 01 to 03 were written then. Tasks 01 to 04 were done on 2026-12-04, with the docs, the release notes and the spec.
+- **Done so far:** moved from plugin/47 on 2026-10-28, when Softov made the `bots` domain. The plan and its answers were written 2026-10-13. The refs were checked against main `078619c9f` on 2026-12-04, and the task files 01 to 03 were written then. Tasks 01 to 04 were done on 2026-12-04, with the docs, the release notes and the spec. After the review on PR #676, task 02 also releases a bot's own machine when an edit changes its agent.
 - **Next action:** a review of the branch, then `implemented.md` and the close of the plan.
 - **Open questions:** none.
 - **Watch out for:** `placeSession` must keep `workingDirectory` as the bot's folder, also in a machine. The bot plugin never imports `@ahpd/computer`. A bot whose folder is inside a machine keeps its parts in its record, as a bot on a computer does today.

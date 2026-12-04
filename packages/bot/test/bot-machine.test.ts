@@ -391,3 +391,42 @@ it('refuses a file write in a machine kept for another bot, with a sentence', as
   });
   expect(box.files.size).toBe(0);
 });
+
+it('releases the machine kept for a bot when an edit changes its agent, and nothing for an edit that keeps it', async () => {
+  const released: string[] = [];
+  const port: ComputerPort = {
+    how: async () => undefined,
+    place: async () => ({ folder: 'inside' }),
+    release: async (keeper) => { released.push(keeper); },
+  };
+  const { host } = made(port, { ada: ['bot:*', 'computer:write'] });
+  const ada = await as(host, 'ada');
+  await write(ada, 'motion', { name: 'Motion', provider: 'base', computer: 'disposable:boxed' }, { createOnly: true });
+
+  // The same agent, another description or model: the machine stays.
+  expect(await write(ada, 'motion', { description: 'Moves.' })).toEqual({ result: {} });
+  expect(await write(ada, 'motion', { model: 'bigger' })).toEqual({ result: {} });
+  expect(released).toEqual([]);
+
+  // Another agent: the bot's own machine goes, and the next talk makes one for it.
+  expect(await write(ada, 'motion', { provider: 'other' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion']);
+  // Its folder was inside that machine, so its file waits for the next one.
+  expect(await read(ada, 'motion')).toMatchObject({ provider: 'other', agentsWaiting: true });
+
+  // A preset names the agent before a provider does.
+  expect(await write(ada, 'motion', { preset: 'base' })).toEqual({ result: {} });
+  expect(released).toEqual(['bot:motion', 'bot:motion']);
+});
+
+it('releases nothing when an edit changes the agent of a bot on a shared computer:// machine', async () => {
+  const released: string[] = [];
+  const box = machine();
+  const port: ComputerPort = { ...box.port, release: async (keeper) => { released.push(keeper); } };
+  const { host } = made(port, { ada: ['bot:*', 'computer:write'] });
+  const ada = await as(host, 'ada');
+  await write(ada, 'shared', { name: 'Shared', provider: 'base', computer: 'computer://box' }, { createOnly: true });
+
+  expect(await write(ada, 'shared', { provider: 'other' })).toEqual({ result: {} });
+  expect(released).toEqual([]);
+});

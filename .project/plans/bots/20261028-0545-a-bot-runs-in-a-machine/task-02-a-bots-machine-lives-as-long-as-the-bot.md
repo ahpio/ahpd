@@ -28,7 +28,7 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 - `UPDATE: packages/computer/src/vm.ts` - keep the label on a VM.
 - `UPDATE: packages/computer/src/plugin.ts` - `create` finds or makes the kept machine, and `release`, `keeperOf` and `keptMachine` on the port.
 - `UPDATE: packages/bot/src/chat.ts:1421-1434` - answer the keeper and the bot's owner for a source.
-- `UPDATE: packages/bot/src/provider.ts` - release the machine on a delete.
+- `UPDATE: packages/bot/src/provider.ts` - release the machine on a delete, and on an edit that changes the bot's agent.
 - `UPDATE: packages/bot/test/bot-machine.test.ts` - the keeper of a talk and the delete.
 - `UPDATE: packages/computer/test/computer-bot-machine.test.ts` - one machine for two sessions, no delay, and the release.
 
@@ -45,6 +45,8 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 9. Add `PluginHost.releaseMachine`, which does nothing where the port has no `release`.
 10. Answer `machine: { keeper: 'bot:<slug>', owner }` from `placeSession` for a `disposable:` value.
 11. Release the machine in `delete` after the tombstone, and report a failure as a problem line.
+12. Release a `disposable:` bot's machine when an edit changes the agent that `namedBy` resolves.
+13. Set `agentsWaiting` after that release for a bot whose folder was inside the machine.
 
 ## Validation
 
@@ -53,9 +55,12 @@ No delay removes it, its owner is the bot's owner, and deleting the bot removes 
 - `computer-bot-machine.test.ts`: `release` removes the kept machine, and leaves another keeper's machine.
 - `bot-machine.test.ts`: a talk with a bot from a profile hands the port the keeper and the bot's owner.
 - `bot-machine.test.ts`: a delete asks the port to release `bot:<slug>`.
+- `bot-machine.test.ts`: an agent change releases the kept machine, and an edit that keeps the agent releases nothing.
+- `bot-machine.test.ts`: an agent change of a bot on a `computer://` machine releases nothing.
 - Run `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary`, and expect no error.
 
 ## Resume
 
 Done on 2026-12-04. The keeper label came in task 01. The port finds a bot's machine by inspecting each listed machine, because a listing does not carry every label. A release that fails is a problem line, and the bot is gone all the same.
+On 2026-12-04, after the review, an edit that changes the agent of a bot with a `disposable:` value releases its machine. The agent is `namedBy(bot).agent`, the same one the wake compares, so a model change releases nothing. A release that fails is a problem line, as at a delete.
 

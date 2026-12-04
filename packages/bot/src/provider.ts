@@ -4,7 +4,7 @@ import { RpcError } from '@ahpd/sdk';
 import { computerId, covers, machinePathOf, ownerFilter, ownsSession, refusalReason } from '@ahpd/sdk';
 import { instructionsProblem, readAgents, writeAgents } from './agents.js';
 import { AGENTS_FILE, CLAUDE_FILE, fromAgents, makeFolder, partsOf, readAgentsFile, writeAgentsFile } from './folder.js';
-import { CHAT_PROVIDER, NOT_ITS_OWN_FRONT } from './names.js';
+import { CHAT_PROVIDER, NOT_ITS_OWN_FRONT, namedBy } from './names.js';
 import { talkerOf } from './talks.js';
 import {
   ALREADY_EXISTS, BOT_BODIES, BOT_COLORS, checkRecord, folderHere, isSlug,
@@ -853,6 +853,17 @@ export function botProvider(options: BotOptions): BotProvider {
       const wrong = instructionsProblem(record.instructions ?? '', options.instructionsIn);
       if (wrong !== undefined) throw new RpcError(-32602, wrong);
       /*
+       * A machine of the bot's own is prepared for the agent it was made for,
+       * so an edit that names another agent - as the record resolves it, a
+       * preset before a provider - releases it, and the next talk makes one for
+       * the new agent. A shared `computer://` machine is no bot's to release.
+       * The folder this host mounts and the state volume stay; a folder that
+       * was inside the machine went with it, so its file waits for the next.
+       */
+      const remade = existing !== undefined && record.computer?.startsWith('disposable:') === true
+        && namedBy(existing).agent !== namedBy(record).agent;
+      if (remade) await options.releaseMachine?.(`bot:${slug}`);
+      /*
        * The file is written before the record, because the file is the one copy
        * of the persona: a record written over a file that never got the parts
        * would be the only copy of them, which is the thing this removes.
@@ -887,7 +898,7 @@ export function botProvider(options: BotOptions): BotProvider {
        * while the machine is online. Offline, the record keeps the edit as
        * waiting, and the next start of a Back writes it.
        */
-      else if (!await writeInMachine(record)) {
+      else if (remade || !await writeInMachine(record)) {
         record.agentsWaiting = true;
       }
       await store.put(record);
