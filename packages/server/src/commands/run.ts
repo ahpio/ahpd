@@ -8,6 +8,7 @@
  * itself, and the shutdown both signals reach.
  */
 
+import { gatewayInside } from '../gatewayrelay.js';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -367,6 +368,14 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // The name its configuration gives that service, which only a manager holds
   // a daemon beside another under: a container has no such name.
   const serviceName = service === undefined || service === 'container' ? undefined : options.serviceName;
+  /*
+   * A host started inside a machine that reaches its models through the outer
+   * host's gateway: the variables that hold the token and the URL are passed
+   * to its agents, and a forwarded socket is relayed to a loopback port. Taken
+   * out of the environment at once, like the three above.
+   */
+  const inside = await gatewayInside(process.env);
+  if (inside !== undefined) options = { ...options, childEnvPass: [...(options.childEnvPass ?? []), ...inside.pass] };
 
   /*
    * Whether a clock is running, decided once and then said out loud.

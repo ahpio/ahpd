@@ -1,6 +1,6 @@
 ---
 title: The inner host gets the gateway's URL and the token instead of a key
-status: todo
+status: done
 depends: [task-01-a-session-has-a-token.md]
 layer: "sdk | computer | server | agent-claude"
 refs:
@@ -86,3 +86,11 @@ No key or url value from a profile, the plugin, the record's secret fields or th
 - `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary` pass.
 
 ## Resume
+
+Done 2026-12-04.
+The forward, the wrapper and the forward-failure check are in `packages/computer/src/gateway.ts`; `gatewayStart` in `plugin.ts` uses them.
+`GATEWAY_VARIABLES`, `GATEWAY_SOCKET` and `GATEWAY_URL_VARIABLES` live in `@ahpd/sdk`, since the server and the computer plugin both read them.
+`namedFor` reads a machine again only when it is off this host, so a machine here costs no extra `inspect`.
+The remote Docker cases went into `computer-far-docker.test.ts` and the VM cases into `computer-libvirt.test.ts`, beside the loaders they use.
+`computer-gateway.test.ts` holds the wrapper and forward cases; `gateway-relay.test.ts` and `nested-gateway.test.ts` hold the rest.
+`agent-claude-options.test.ts` and `agent-machine-needs.test.ts` now expect Claude's two gateway needs.

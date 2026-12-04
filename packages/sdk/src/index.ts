@@ -111,7 +111,7 @@ export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.j
 export type { AutomationsOptions } from './automations/automations.js';
 export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, SignIn } from './types/connectors.js';
 export { MODEL_DIALECTS } from './types/connectors.js';
-export { AGENT_RECORD_VARIABLE } from './types/computers.js';
+export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';
 export { disableConditionsOf } from './automations/automations.js';
 export { oneTimeProblem, oneTimeRunAt, oneTimeRunOf, oneTimeTriggerOf } from './automations/onetime.js';
 export { ONE_TIME_TRIGGER, TARGET_KINDS } from './types/automations-next.js';

@@ -39,6 +39,9 @@
  */
 
 import { spawn as startProcess } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { AhpClient, RpcError } from '@microsoft/agent-host-protocol/client';
 import type { AhpTransport, Subscription, TransportFrame } from '@microsoft/agent-host-protocol/client';
@@ -59,7 +62,7 @@ import type { QueuedSource } from '../queued-standing.js';
 import type { Agent, Start } from '../types/agent.js';
 import type { BackgroundTask } from '../types/background.js';
 import type { Bag } from '../types/common.js';
-import type { ComputerPort, HandedAgent, HandedRecord, NestedGateway, NestedHost, NestedStarted } from '../types/computers.js';
+import type { ComputerPort, HandedAgent, HandedRecord, NestedGateway, NestedHost, NestedSpawn, NestedStarted } from '../types/computers.js';
 import type { Chosen, MessageAttachment, MessageFrom, Session, SessionChannel, SteeringMessage, SubagentChat } from '../types/session.js';
 import type { LogLevel } from '../log.js';
 
@@ -220,11 +223,118 @@ export const nestedAgent = (provider: Agent | string, options: NestedOptions): A
 const innerConfig = (settings: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(settings).filter(([key]) => key !== 'computer'));
 
+/** One process for one descriptor, its stdio piped. */
+const spawned = (spawn: NestedSpawn): ChildProcessWithoutNullStreams => startProcess(spawn.command, spawn.args, {
+  stdio: ['pipe', 'pipe', 'pipe'],
+  // On Windows the command is a console program - `ssh.exe`, `docker.exe` -
+  // and a daemon has no console, so without this each session opens a window
+  // that stays for as long as the session runs.
+  windowsHide: true,
+  ...(spawn.env === undefined ? {} : { env: { ...process.env, ...spawn.env } }),
+  ...(spawn.cwd === undefined ? {} : { cwd: spawn.cwd }),
+});
+
+/** How much of a host's stderr is kept for `again` to read. */
+const ENDED_STDERR = 8_192;
+
+/**
+ * A host that may be started more than once before it says anything.
+ *
+ * The descriptor's `input` is written first, then whatever the caller writes.
+ * Until the host's first byte on stdout, what the caller wrote is kept, so a
+ * host that ends then - an ssh whose forward found its port taken - is started
+ * again from `again`, sent the new `input` and the same bytes, and the caller
+ * reads one host that took a little longer to answer. Once it has spoken, or
+ * when `again` answers nothing, its end is the caller's to see.
+ *
+ * Stopping it stops whichever process runs then, and starts no other.
+ */
+const restartable = (first: NestedSpawn): NestedHost => {
+  const events = new EventEmitter();
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const kept: Buffer[] = [];
+  let spoke = false;
+  let stopped = false;
+  let child: ChildProcessWithoutNullStreams;
+  stdin.on('data', (chunk: Buffer) => {
+    if (!spoke) kept.push(chunk);
+    if (child.stdin.writable) child.stdin.write(chunk);
+  });
+  stdin.on('end', () => { child.stdin.end(); });
+  const run = (spawn: NestedSpawn): void => {
+    const one = spawned(spawn);
+    child = one;
+    let said = '';
+    let final = false;
+    let closed: [number | null, NodeJS.Signals | null] | undefined;
+    const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+      stdout.end();
+      stderr.end();
+      events.emit('close', code, signal);
+    };
+    // A host that went before reading its input is an end, not a crash here.
+    one.stdin.on('error', () => { /* the exit says what happened */ });
+    if (spawn.input !== undefined) one.stdin.write(spawn.input);
+    for (const chunk of kept) one.stdin.write(chunk);
+    one.stdout.on('data', (chunk: Buffer) => {
+      if (!spoke) kept.length = 0;
+      spoke = true;
+      stdout.write(chunk);
+    });
+    one.stderr.on('data', (chunk: Buffer) => {
+      if (!spoke && said.length < ENDED_STDERR) said += chunk.toString('utf8');
+      stderr.write(chunk);
+    });
+    one.on('error', (error) => {
+      final = true;
+      events.emit('error', error);
+      if (closed !== undefined) finish(...closed);
+    });
+    one.on('exit', (code, signal) => {
+      void (async () => {
+        const next = !spoke && !stopped && spawn.again !== undefined
+          ? await spawn.again({ code, stderr: said }).catch(() => undefined)
+          : undefined;
+        if (next !== undefined && !stopped) {
+          run(next);
+          return;
+        }
+        final = true;
+        events.emit('exit', code, signal);
+        if (closed !== undefined) finish(...closed);
+      })();
+    });
+    one.on('close', (code, signal) => {
+      closed = [code, signal];
+      if (final) finish(code, signal);
+    });
+  };
+  run(first);
+  const host = {
+    stdin,
+    stdout,
+    stderr,
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      events.on(event, listener);
+      return host;
+    },
+    kill: (signal?: NodeJS.Signals | number) => {
+      stopped = true;
+      return child.kill(signal);
+    },
+  };
+  return host as unknown as NestedHost;
+};
+
 /**
  * The command the default `start` runs: the port's spawn, on this host.
  *
  * The descriptor is the port's; this owns the process and its stdio, which is
- * the same division every backend that spawns through the port keeps.
+ * the same division every backend that spawns through the port keeps. A
+ * descriptor with an `input` or an `again` is a host that may be started more
+ * than once, which `restartable` runs.
  */
 const startInside = async (asked: NestedAsked): Promise<NestedStarted> => {
   if (asked.computers?.nested === undefined) {
@@ -237,15 +347,9 @@ const startInside = async (asked: NestedAsked): Promise<NestedStarted> => {
     ...(asked.gateway === undefined ? {} : { gateway: asked.gateway }),
   });
   if (spawn === undefined) throw new Error(`There is no computer called computer://${asked.id}`);
-  const host = startProcess(spawn.command, spawn.args, {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    // On Windows the command is a console program - `ssh.exe`, `docker.exe` -
-    // and a daemon has no console, so without this each session opens a window
-    // that stays for as long as the session runs.
-    windowsHide: true,
-    ...(spawn.env === undefined ? {} : { env: { ...process.env, ...spawn.env } }),
-    ...(spawn.cwd === undefined ? {} : { cwd: spawn.cwd }),
-  }) as unknown as NestedHost;
+  const host = spawn.input === undefined && spawn.again === undefined
+    ? spawned(spawn) as unknown as NestedHost
+    : restartable(spawn);
   return { host, ...(spawn.workingDirectory === undefined ? {} : { workingDirectory: spawn.workingDirectory }) };
 };
 

@@ -1,7 +1,11 @@
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { clearFolder } from '../../../tools/holders.ts';
 import { createHost } from '../src/host.js';
 import type { Agent } from '../src/types/agent.js';
-import type { ComputerPort, NestedStart } from '../src/types/computers.js';
+import type { ComputerPort, NestedSpawn, NestedStart } from '../src/types/computers.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
 import type { Host } from '../src/types/host.js';
@@ -22,8 +26,10 @@ type Bag = Record<string, any>;
 
 /** Every host a case made, closed after it. */
 const hosts: Host[] = [];
+const folders: string[] = [];
 afterEach(async () => {
   for (const one of hosts.splice(0)) await one.close();
+  for (const one of folders.splice(0)) clearFolder(one);
 });
 
 /** A host inside that stays until its input closes or it is killed. */
@@ -78,7 +84,10 @@ interface Made {
 }
 
 /** A host with one agent and the fake port, its log kept, and a client on it. */
-const made = async (given: { agent?: Agent; gateway?: boolean; at?: string | undefined; script?: string[] } = {}): Promise<Made> => {
+const made = async (given: {
+  agent?: Agent; gateway?: boolean; at?: string | undefined; script?: string[];
+  spawn?: (start: NestedStart) => NestedSpawn;
+} = {}): Promise<Made> => {
   const asked: NestedStart[] = [];
   const lines: string[] = [];
   const computers: ComputerPort = {
@@ -87,7 +96,7 @@ const made = async (given: { agent?: Agent; gateway?: boolean; at?: string | und
     modelGateway: async (id: string) => id === 'box' && given.gateway !== false,
     nested: async (_id, start) => {
       asked.push(start);
-      return { command: process.execPath, args: given.script ?? WAITS };
+      return given.spawn?.(start) ?? { command: process.execPath, args: given.script ?? WAITS };
     },
   };
   const options: HostOptions = {
@@ -187,4 +196,54 @@ it('hands no gateway to a machine whose profile does not set it, nor to an agent
   await open(bare);
   await until(() => bare.asked.length === 1);
   expect(bare.asked[0]?.gateway).toBeUndefined();
+});
+
+it('sends the start\'s input before anything else, and starts it again when it ends before saying anything', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ahpd-nested-gateway-'));
+  folders.push(folder);
+  const heard = join(folder, 'stdin.txt');
+  const ended: { code: number | null; stderr: string }[] = [];
+  // The first start is an ssh whose forward found its port taken; the second
+  // keeps every byte it is sent.
+  const failing = ['-e', 'process.stderr.write("Error: remote port forwarding failed for listen port 34567\\n"); process.exit(255)'];
+  const keeping = ['-e', 'process.stdin.on("data", (chunk) => require("node:fs").appendFileSync(process.argv[1], chunk))', heard];
+  const one = await made({
+    spawn: (start) => ({
+      command: process.execPath,
+      args: failing,
+      input: `${start.gateway?.token ?? ''}\n`,
+      again: async (end) => {
+        ended.push(end);
+        return { command: process.execPath, args: keeping, input: `${start.gateway?.token ?? ''}\n` };
+      },
+    }),
+  });
+  await open(one);
+  await until(() => existsSync(heard) && readFileSync(heard, 'utf8').includes('initialize'));
+  const token = one.asked[0]?.gateway?.token ?? '';
+  const said = readFileSync(heard, 'utf8');
+  // The token first, on a line of its own, then what the client had written.
+  expect(said.startsWith(`${token}\n`)).toBe(true);
+  expect(said.slice(token.length + 1)).toMatch(/^\{.*"method":"initialize"/);
+  expect(ended).toEqual([{ code: 255, stderr: 'Error: remote port forwarding failed for listen port 34567\n' }]);
+  // Still the one start, so the token is still held.
+  expect(one.host.whose(token)).toMatchObject({ session: 'ahp-session:/boxed' });
+  expect(one.lines.join('\n')).not.toContain(token);
+});
+
+it('ends a start that ends before saying anything when nothing starts it again', async () => {
+  const one = await made({
+    spawn: (start) => ({
+      command: process.execPath,
+      args: ['-e', 'process.stderr.write("no host here\\n"); process.exit(4)'],
+      input: `${start.gateway?.token ?? ''}\n`,
+      again: async () => undefined,
+    }),
+  });
+  await open(one);
+  await until(() => failure(one) !== undefined);
+  const token = one.asked[0]?.gateway?.token ?? '';
+  expect(failure(one)).toContain('no host here');
+  expect(failure(one)).not.toContain(token);
+  expect(one.host.whose(token)).toBeUndefined();
 });

@@ -113,6 +113,23 @@ export interface NestedGateway {
 export const AGENT_RECORD_VARIABLE = 'AHPD_AGENT_RECORD';
 
 /**
+ * The variable a host inside a machine reads the names of the model gateway's
+ * variables from, comma-separated: it passes each to its agents, whose child
+ * environment holds a provider's variables back otherwise.
+ */
+export const GATEWAY_VARIABLES = 'AHPD_GATEWAY_VARIABLES';
+
+/**
+ * The variable a host inside a machine reads a forwarded unix socket from, a
+ * forward to the outer host's model gateway: it relays a loopback port of its
+ * own to it.
+ */
+export const GATEWAY_SOCKET = 'AHPD_GATEWAY_SOCKET';
+
+/** The variables a host inside sets to its relay's URL, comma-separated, beside `GATEWAY_SOCKET`. */
+export const GATEWAY_URL_VARIABLES = 'AHPD_GATEWAY_URL_VARIABLES';
+
+/**
  * The record an agent made from a record runs on, as a host inside a machine
  * is handed it.
  *
@@ -144,6 +161,28 @@ export interface NestedSpawn extends Spawn {
    * has no working directory of its own.
    */
   workingDirectory?: string;
+  /**
+   * What the host is sent on its stdin before anything else: a value that must
+   * stay out of every command line, such as the model gateway's token for a
+   * machine reached over ssh, read by the command before it starts the host.
+   * A credential: never logged, never in an error.
+   */
+  input?: string;
+  /**
+   * Another start, for a host that ended before it said anything: a forward
+   * whose port was taken is started again on another. Answers nothing when
+   * the end is not one a new start mends, and the host's end then stands.
+   * What the caller had written by then is written to the new one too.
+   */
+  again?(ended: NestedEnded): Promise<NestedSpawn | undefined>;
+}
+
+/** How a host inside ended before it said anything. */
+export interface NestedEnded {
+  /** Its exit code, or `null` when a signal ended it. */
+  code: number | null;
+  /** What it wrote to stderr until then. */
+  stderr: string;
 }
 
 /** The command a backend wants to run in a machine. */

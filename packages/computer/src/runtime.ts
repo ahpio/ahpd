@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { GatewayForward } from './gateway.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,13 @@ import type { ArchiveEntry, MadePart, Tarball } from './parts.js';
 import type { Cli, CliOptions, DevContainerConfiguration, Reach } from './devcontainer.js';
 import type { ServerReport } from './servercheck.js';
 import type { LogLevel } from '@ahpd/sdk';
+
+
+/**
+ * What a runtime is asked to run: the SDK's options, and the forward to this
+ * host's model gateway a VM reached over ssh carries on that ssh.
+ */
+export type RuntimeSpawnOptions = SpawnOptions & { forward?: GatewayForward };
 
 /**
  * What a machine is, and what a runtime does with one.
@@ -643,7 +651,7 @@ export interface ComputerRuntime {
    * because "there is no such machine" and "the runtime is not answering" are
    * different answers.
    */
-  how(id: string, asked: SpawnOptions): Promise<Spawn | undefined>;
+  how(id: string, asked: RuntimeSpawnOptions): Promise<Spawn | undefined>;
   /**
    * The URL a machine uses for an address of this host's, or nothing when this
    * runtime has no such address for it.
