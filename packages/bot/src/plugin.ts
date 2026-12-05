@@ -899,7 +899,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     store,
     provider,
     botOf: (session: string) => wake.botOf(session),
-    sessionOwner: (uri: string) => host.sessionOwner(uri),
+    // A private session talks for the bot's owner, whom it acts for.
+    sessionOwner: async (uri: string) => await host.sessionActsFor?.(uri) ?? await host.sessionOwner(uri),
     ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
     hasUsers: host.hasUsers === true,
     log: host.log,

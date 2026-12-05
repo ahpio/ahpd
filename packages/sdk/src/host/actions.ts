@@ -10,7 +10,7 @@ import { disableConditionsProblem } from '../automations/automations.js';
 import { localPath } from '../resources/fileuri.js';
 import { reason } from '../utils/values.js';
 import { accessLine, actorOfConnection } from './accesslines.js';
-import { computerNeeds, dispatchNeeds, heldToGrants, ownAgentExcused, ownsSession, pushedPermissionsNeed, sessionOthersRefusal, sessionOwnerKind, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
+import { computerNeeds, dispatchNeeds, heldToGrants, ownAgentExcused, pushedPermissionsNeed, sessionOthersRefusal, sessionOwnerKind, ACTION_HOMES, ACTION_NEEDS, HOME_WORDS, ownIn } from './gate.js';
 import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, isRootChannel, ownerUriOf, ROOT, schemeOf, spaceOf, toolCallOfSubagentChat, WORKER_ACTIONS } from './channels.js';
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
@@ -213,7 +213,8 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         && !ownAgentExcused(ctx, who, channel, 'session:read')) {
         const session = ownerUriOf(ctx.sessionFor(channel));
         const owner = kept.owner(idOf(session));
-        if (!ownsSession(owner, who) && !who.can('session:others')) {
+        // The owner a plugin's session acts for answers it as its own owner does.
+        if (!ctx.ownsOrActsFor(session, who) && !who.can('session:others')) {
           accessLine(ctx.log, 'deny', actorOfConnection(connection), {
             action: 'session:others', method: type, session, 'owner-kind': sessionOwnerKind(owner), reason: 'not-owner',
           });

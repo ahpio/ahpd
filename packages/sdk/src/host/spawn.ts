@@ -643,10 +643,13 @@ export function createSpawn(ctx: HostContext): Spawn {
   const approvesFor = (session: string, turn: Bag | undefined, turnId: string): boolean => {
     if (options.users === undefined) return true;
     const owner = kept.owner(idOf(session));
+    // A plugin's session that acts for a person is that person's as well.
+    const acting = ctx.actingOwner(session);
+    const owns = (sender: Owner): boolean => sender === owner || sender === acting;
     const sender = senderOf(turnId) ?? kept.sender(idOf(session), turnId);
     const origin = ((turn?.message as Bag | undefined)?.origin as Bag | undefined)?.kind;
-    if (origin === 'user') return sender !== undefined && sender === owner;
-    if (sender !== undefined && sender !== owner) return false;
+    if (origin === 'user') return sender !== undefined && owns(sender);
+    if (sender !== undefined && !owns(sender)) return false;
     return options.unattendedAutoApprove !== false;
   };
 
