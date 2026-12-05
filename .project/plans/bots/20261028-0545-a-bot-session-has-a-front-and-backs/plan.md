@@ -112,7 +112,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - **Answered on 2026-12-05:** Softov answered the open question on a mode edit: a plugin and the person set a running Back's config. Task 04 was added for the host, and task 02 sets the mode on a running Back.
 - **Built on 2026-12-05:** task 01, the record's `permissionMode`, and task 04, a config change on a chat a plugin started.
 - **Next action:** [task-02-a-back-starts-in-the-bots-mode.md](task-02-a-back-starts-in-the-bots-mode.md).
-- **Open questions:** none.
+- **Open questions:** task 02 waits on one. Claude's `permissionMode` is a session key, not `chatMutable`, so a running Claude Back refuses a mode change and draws no mode picker. Pi, cofold and ACP mark the mode `chatMutable`, and a Back on them takes the change.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
 ## Final verification checklist
