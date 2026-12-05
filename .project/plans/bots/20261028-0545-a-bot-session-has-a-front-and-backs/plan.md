@@ -83,6 +83,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | The config change opens for a chat a plugin started; a worker chat and a harness's own subagent chat keep VS Code's refusal | `(defaulted: VS Code refuses it for its own subagent chats, and the answer is about a Back)` | 04 |
 | A session's chat summary lists a chat a plugin started, so a client that lists chats shows the Back | `(defaulted: the answer asks that the person reach the Back directly)` | 04 |
 | The sandbox floor reaches a Back that holds a config of its own, as it reaches any chat | `(defaulted: a chat that can turn the sandbox off must be one the floor turns on again)` | 04 |
+| Claude's `permissionMode` is `chatMutable`, so each chat holds its own mode and the session's picker sets it for each chat that holds none. ahpd's session-only key was a gap against VS Code | [VS Code's Claude agent at `9f04a0193e28`](https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L2306-L2308) marks it `sessionMutable` and `chatMutable` | 02 |
 | The plugin sets a Back's mode only when the record's mode changed since it last set it, so a person's own change to the Back stays | `(defaulted: the answer keeps both the plugin and the person able to set it)` | 02 |
 
 ## Proposed architecture
@@ -112,7 +113,8 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - **Answered on 2026-12-05:** Softov answered the open question on a mode edit: a plugin and the person set a running Back's config. Task 04 was added for the host, and task 02 sets the mode on a running Back.
 - **Built on 2026-12-05:** task 01, the record's `permissionMode`, and task 04, a config change on a chat a plugin started.
 - **Next action:** [task-02-a-back-starts-in-the-bots-mode.md](task-02-a-back-starts-in-the-bots-mode.md).
-- **Open questions:** task 02 waits on one. Claude's `permissionMode` is a session key, not `chatMutable`, so a running Claude Back refuses a mode change and draws no mode picker. Pi, cofold and ACP mark the mode `chatMutable`, and a Back on them takes the change.
+- **Built on 2026-12-05 for task 02:** Claude's `permissionMode` is `chatMutable`, as VS Code's is.
+- **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
 ## Final verification checklist

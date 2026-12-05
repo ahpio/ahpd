@@ -609,7 +609,8 @@ describe('a session\'s config across a restart', () => {
     await written();
     expect(sdk.effortsSet).toEqual(['low']);
     expect(stored('peers')).toEqual({ permissionMode: 'plan' });
-    expect(storedChat('peers', 'ahp-chat:/peer')?.configValues).toEqual({ effortLevel: 'low' });
+    // A new chat starts with the per-chat values the default chat runs on, the mode among them, as VS Code starts one.
+    expect(storedChat('peers', 'ahp-chat:/peer')?.configValues).toEqual({ permissionMode: 'plan', effortLevel: 'low' });
   });
 
   it('reads a default chat back after a restart with the value it set for itself, and the session with its own', async () => {
@@ -819,7 +820,9 @@ describe('a chat\'s own config', () => {
       snapshot: { state: { config: { schema: { properties: Record<string, { chatMutable?: boolean }> } } } };
     }).snapshot.state;
     expect(state.config.schema.properties.effortLevel?.chatMutable).toBe(true);
-    expect(state.config.schema.properties.permissionMode?.chatMutable).toBeUndefined();
+    // As VS Code's Claude agent marks it: each chat may hold its own mode.
+    expect(state.config.schema.properties.permissionMode?.chatMutable).toBe(true);
+    expect(state.config.schema.properties.permissions?.chatMutable).toBeUndefined();
   });
 
   it('sets a value for one chat, on its state and its backend, and leaves the session\'s', async () => {
@@ -847,7 +850,7 @@ describe('a chat\'s own config', () => {
       await settle();
       return (p.notes.filter((note) => note.method === 'action').at(-1)?.params as { rejectionReason?: string }).rejectionReason;
     };
-    expect(await set({ permissionMode: 'plan' })).toBe('Session configuration \'permissionMode\' cannot be set for a chat.');
+    expect(await set({ permissions: { allow: [], deny: [] } })).toBe('Session configuration \'permissions\' cannot be set for a chat.');
     expect(await set({ effortLevel: 'enormous' })).toBe('Session configuration \'effortLevel\' does not offer \'enormous\'.');
     expect(sdk.effortsSet).toEqual([]);
   });
