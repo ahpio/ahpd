@@ -20,6 +20,7 @@ import { BEFORE_TOKEN } from '../logins.js';
 import { claudeManagedSettingsOf } from '../managed.js';
 import { HOST_SHELL_TOOL, hostHoldsTasks, hostRunsShell, ownEnvOf, OWN_TASK_TOOLS, queryOptionsOf } from '../options.js';
 import { resolveClaudeAgentName } from './customizations.js';
+import { folderFirst } from './asking.js';
 
 /**
  * The settings files one session loads, from the two answers it was started
@@ -624,9 +625,11 @@ export function createQuery(ctx: SessionContext): Query {
        * exactly as `take` leaves it off.
        */
       ...(ctx.chosen && ctx.chosen !== 'default' ? { model: ctx.chosen } : {}),
-      // On every prompt, what the host asked said on that turn; and at the end
+      // Before every call, the session's folder limit, where it has one; on
+      // every prompt, what the host asked said on that turn; and at the end
       // of each turn, what the CLI still has in hand.
       hooks: {
+        ...(ctx.options.refusesWrite === undefined ? {} : { PreToolUse: [{ hooks: [folderFirst(ctx.options.refusesWrite)] }] }),
         UserPromptSubmit: [{ hooks: [giveHostInstructions] }],
         Stop: [{ hooks: [keepStopped] }],
       },

@@ -885,6 +885,8 @@ export function claude(options: ClaudeOptions): Agent<Session> {
       ...(start.managedSettings === undefined ? {} : { managedSettings: start.managedSettings }),
       // The host's per-call reading of the operator's rule, under `managedRules: checked`.
       ...(start.alwaysAsks === undefined ? {} : { alwaysAsks: start.alwaysAsks }),
+      // The session's folder limit, which the query's `PreToolUse` hook asks in every mode.
+      ...(start.refusesWrite === undefined ? {} : { refusesWrite: start.refusesWrite }),
       // Each one checked the way the first is: a directory this host does not
       // serve is not one an agent may be pointed at, however it arrived.
       ...(start.additional && start.additional.length > 0

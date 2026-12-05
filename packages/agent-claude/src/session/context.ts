@@ -189,6 +189,12 @@ export interface ClaudeSessionOptions extends SessionOptions {
    */
   alwaysAsks?: Start['alwaysAsks'];
   /**
+   * The folder limit of the session, carried from `Start`: why a write to a
+   * path is refused, or nothing. The query's `PreToolUse` hook asks it in
+   * every mode. Absent for a session that is not held to a folder.
+   */
+  refusesWrite?: Start['refusesWrite'];
+  /**
    * The host's seam for a chat of one tool call's own.
    *
    * A subagent is a conversation inside one call, and the host owns what a
