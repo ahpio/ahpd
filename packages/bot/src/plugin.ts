@@ -79,6 +79,7 @@ export const defaults = {
   askIn: 'main',
   secondSession: 'refuse',
   agentChange: 'new',
+  // `permissionMode` has no default: a Back in a person's talk keeps its agent's own mode.
 } as const;
 
 /** What the plugin's connection to the host calls itself, which is how it knows its own frames. */
@@ -486,6 +487,17 @@ export const apply: Plugin['apply'] = (host, options) => {
    * on it, or the Back it had. The schema names the two.
    */
   const agentChange: AgentChange = options.agentChange === 'keep' ? 'keep' : defaults.agentChange;
+  /*
+   * The permission mode a bot's Back starts in where the bot names none, in
+   * its agent's own words. No default: a Back in a person's talk keeps its
+   * agent's own mode, which asks that person. A value that is not a word is
+   * reported and left out.
+   */
+  const askedMode = options.permissionMode;
+  const permissionMode = typeof askedMode === 'string' && askedMode.trim() !== '' ? askedMode.trim() : undefined;
+  if (askedMode !== undefined && typeof askedMode !== 'string') {
+    host.problem(`${name}: permissionMode is ${JSON.stringify(askedMode)}, which is not a mode's name; a Back starts in its bot's mode or its agent's own`);
+  }
   const kept = host.records('templates', { body: 'text' });
   const templates = {
     // A bot file is edited by hand too, so a name is checked again here.
@@ -782,7 +794,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       return frontHandles.get(chat);
     },
     problem: (line) => { host.problem(`${name}: ${line}`); },
-  }, absent, contextIn, agentChange);
+  }, absent, contextIn, agentChange, permissionMode);
   /*
    * A back session's connectors, which are the bot's: the host asks this at
    * each tool list and each call, so an edit to a bot reaches a session it has

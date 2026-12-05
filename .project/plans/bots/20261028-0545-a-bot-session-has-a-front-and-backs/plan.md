@@ -84,6 +84,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | A session's chat summary lists a chat a plugin started, so a client that lists chats shows the Back | `(defaulted: the answer asks that the person reach the Back directly)` | 04 |
 | The sandbox floor reaches a Back that holds a config of its own, as it reaches any chat | `(defaulted: a chat that can turn the sandbox off must be one the floor turns on again)` | 04 |
 | Claude's `permissionMode` is `chatMutable`, so each chat holds its own mode and the session's picker sets it for each chat that holds none. ahpd's session-only key was a gap against VS Code | [VS Code's Claude agent at `9f04a0193e28`](https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L2306-L2308) marks it `sessionMutable` and `chatMutable` | 02 |
+| The plugin reads no list of an agent's modes. It passes the mode, and the host's own start check refuses one the agent does not offer. On that refusal the Back starts with no mode, and the plugin logs it. A running Back's change gets the same check | `(defaulted: the reviewer, 2026-12-05, no new grant and no gate change; the host already checks the value against the agent's schema)` | 02 |
 | The plugin sets a Back's mode only when the record's mode changed since it last set it, so a person's own change to the Back stays | `(defaulted: the answer keeps both the plugin and the person able to set it)` | 02 |
 
 ## Proposed architecture
@@ -98,7 +99,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - A bot names its Backs' permission mode](task-01-a-bot-names-its-backs-mode.md) | done | - |
-| [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | todo | 01, 04 |
+| [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | done | 01, 04 |
 | [03 - The docs name the Back's mode](task-03-the-docs-name-the-backs-mode.md) | todo | 02 |
 | [04 - A Back takes a config change](task-04-a-back-takes-a-config-change.md) | done | - |
 
@@ -106,14 +107,16 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 
 - An owner may name `bypassPermissions` for a bot that others talk to - the docs say what the mode gives away. The host's `eligibleForAutoApproval` rule still asks in every mode.
 - A harness with no `auto` starts a private session's Back in its default, where nobody answers. The docs say to name the harness's own value.
+- Some agents know their modes only once a session runs, such as an ACP agent before its server names them. The host cannot check a mode for such an agent at the start, and hands the mode to it as it is.
 
 ## Resume state
 
 - **Done so far:** moved from plugin/52 p14 on 2026-10-28, when Softov made the `bots` domain. Merged 2026-10-22 from the plugin/52 drafts p4, p6, p9, p11 and the permission mode of p7. The talk moved to [bots/20261113-0817](../20261113-0817-a-bot-talk-is-one-session-with-back-chats/plan.md) on 2026-11-13 and is built. Softov answered every question on 2026-12-04 and split this plan in three; the tasks were written then.
 - **Answered on 2026-12-05:** Softov answered the open question on a mode edit: a plugin and the person set a running Back's config. Task 04 was added for the host, and task 02 sets the mode on a running Back.
 - **Built on 2026-12-05:** task 01, the record's `permissionMode`, and task 04, a config change on a chat a plugin started.
-- **Next action:** [task-02-a-back-starts-in-the-bots-mode.md](task-02-a-back-starts-in-the-bots-mode.md).
 - **Built on 2026-12-05 for task 02:** Claude's `permissionMode` is `chatMutable`, as VS Code's is.
+- **Built on 2026-12-05:** task 02, a Back starts in the bot's mode, and a mode edit reaches a running Back.
+- **Next action:** [task-03-the-docs-name-the-backs-mode.md](task-03-the-docs-name-the-backs-mode.md).
 - **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 

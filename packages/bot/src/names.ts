@@ -227,10 +227,17 @@ export interface CurrentBack {
   agent: string;
   /** The model it named; empty where it named none, and beside a preset, which decides it. */
   model: string;
+  /**
+   * The permission mode the plugin last gave this Back: the bot's, else the
+   * plugin option's, else `auto` for a Back no person watches; empty where it
+   * gave none. A message sets the Back's mode only where the mode the bot names
+   * now differs from this, so a person's own change to the Back stays.
+   */
+  mode: string;
 }
 
 /** What a bot's record names now, as a Back's row keeps it. */
-export const namedBy = (bot: { preset?: string; provider?: string; model?: string }): Omit<CurrentBack, 'chat'> => ({
+export const namedBy = (bot: { preset?: string; provider?: string; model?: string }): Omit<CurrentBack, 'chat' | 'mode'> => ({
   agent: bot.preset ?? bot.provider ?? '',
   model: bot.preset === undefined ? bot.model ?? '' : '',
 });
@@ -254,7 +261,7 @@ export const currentBacks = (rows: (bot: string) => RecordCollection): CurrentBa
     const chat = row?.['chat'];
     if (typeof chat !== 'string' || chat === '') return undefined;
     const word = (key: string): string => (typeof row?.[key] === 'string' ? row[key] as string : '');
-    return { chat, agent: word('agent'), model: word('model') };
+    return { chat, agent: word('agent'), model: word('model'), mode: word('mode') };
   },
 
   put: async (bot, front, back) => {
