@@ -31,7 +31,7 @@ import { pathToFileURL } from 'node:url';
 import { check, type JsonSchema } from '@cofold/commands';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { alertList, childEnvironment, checkIcons, holds, loggerOf, foldHostOptions, frozenCopy, gapLine, grantProblem, grantsRequiredBy, isRecord, isRecordSlug, pluginHost, readSecret, reason, RECORD_SLUG, runtime, schemaGaps, sdkVersion, secretRef, viewDataAt, withViewData } from '@ahpd/sdk';
-import type { Agent, AgentOwner, Alert, AlertList, Catalogs, ComputerPort, InstallAnswer, Contribution, FoldedOptions, Grant, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
+import type { Agent, AgentOwner, Alert, AlertList, Catalogs, ComputerPort, InstallAnswer, Contribution, FoldedOptions, Grant, Host, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
 import { SET } from './commands/config.js';
 import { fetchIcons, ICON_LIMIT, resolveIcons } from './icons.js';
 import type { IconBounds } from './icons.js';
@@ -1046,6 +1046,11 @@ export interface LoadOneOptions {
    */
   agentOwners?: () => ReadonlyMap<string, AgentOwner | undefined>;
   /**
+   * Whom an owner acts for, the host's own `actingFor`, read when a plugin
+   * asks `ownerGrants`. Absent, every owner is answered nothing.
+   */
+  owners?: Host['actingFor'];
+  /**
    * What this host is called, for the work a plugin charges to `root:<host>`.
    *
    * Optional here and defaulted on `PluginContext`, because only the daemon
@@ -1798,6 +1803,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
     ...(options.agentOwners === undefined ? {} : { agentOwners: options.agentOwners }),
     ...(options.usage === undefined ? {} : { usage: options.usage }),
     ...(options.computers === undefined ? {} : { computers: options.computers }),
+    ...(options.owners === undefined ? {} : { owners: options.owners }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),
     ...(options.personKey === undefined ? {} : { personKey: options.personKey }),
     ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
@@ -2008,6 +2014,12 @@ export interface LoadOptions {
   base: HostOptions;
   /** Whether the daemon accepts a token, which a plugin asks through `acceptsToken`. */
   acceptsToken?: (token: string) => Promise<boolean>;
+  /**
+   * Whom an owner acts for, which a plugin asks through `ownerGrants`: the
+   * host's `actingFor`, once the daemon built its host. Absent, every owner is
+   * answered nothing.
+   */
+  owners?: Host['actingFor'];
   /** The directory a bare spec resolves from, and where `npm i` is the install. */
   configDir: string;
   /** The directory a relative path is tried against first. */
@@ -2545,6 +2557,7 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       vault: vaultInForce,
       personKey: (person) => mintPersonKey(id, person),
       ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
+      ...(options.owners === undefined ? {} : { owners: options.owners }),
       ...(options.base.nodes === undefined ? {} : { nodes: options.base.nodes }),
       sessions: () => hosted.then((host) => host.sessions),
       records: () => hosted.then((host) => host.records),

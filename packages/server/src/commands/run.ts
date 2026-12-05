@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalFromCli, check, createRegistry, optionTable, optionsOf, tokenize } from '@cofold/commands';
 import type { Command, JsonSchema, Registry } from '@cofold/commands';
 import { childEnvironment } from '@ahpd/sdk';
-import type { Agent, Alert, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
+import type { Agent, Alert, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import {
   adaptersChannel,
@@ -974,6 +974,12 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   let valuesMoved: () => Promise<void> = async () => {};
   /*
+   * Whom an owner acts for, once there is a host: a plugin asks it through
+   * `ownerGrants` long after it applied, and every `apply` runs before
+   * `createHost` does. Nothing until then, which a plugin refuses on.
+   */
+  let actingFor: Host['actingFor'] = async () => undefined;
+  /*
    * The file a plugin is configured in, which the channel edits and the live
    * apply reads back: one path for both, so a change and the load that answers
    * it are about the same list.
@@ -1929,6 +1935,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const holding: LoadOptions = {
     base,
     acceptsToken: tokenAcceptedBy(door),
+    owners: (owner) => actingFor(owner),
     paths: options.paths,
     configDir: configDir(),
     hostId: hostId(),
@@ -2276,6 +2283,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // The plugin channel's marks reach the host that now serves it.
   markRestart = () => { host.markRestartNeeded(); };
   valuesMoved = () => host.daemonValuesChanged();
+  actingFor = (owner) => host.actingFor(owner);
   /*
    * The host the plugins were loaded for, handed over now that it exists.
    *

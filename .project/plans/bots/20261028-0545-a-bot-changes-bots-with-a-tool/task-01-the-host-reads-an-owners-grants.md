@@ -1,6 +1,6 @@
 ---
 title: The host reads an owner's grants for a plugin
-status: todo
+status: done
 depends: []
 layer: "packages/sdk, packages/server"
 refs:
@@ -44,3 +44,12 @@ A plugin asks the host what the owner of one of its records may do. The answer i
 - `pnpm exec tsc -p tsconfig.json --noEmit` and `pnpm boundary` pass.
 
 ## Resume
+
+Done on 2026-12-04.
+
+- `PluginHost.ownerGrants` and `OwnerGrants` are in `packages/sdk/src/types/plugin.ts`, exported through `types/index.ts`, which `index.ts` re-exports whole.
+- The host had no way out to the daemon for `actingFor`, so `Host` gained `actingFor`, served from the host's own `owners` module.
+- `run.ts` binds it once `createHost` returns, and hands it to the plugin set as `owners`, which `packages/server/src/plugins.ts` gives each plugin host.
+- The plugin host answers `'host'` for every owner on a host with no users directory, and nothing for a person whose `standing` answers false.
+- `packages/server/test/plugin-owner-grants.test.ts` and its fixture check the daemon's wiring, beside the SDK test.
+- Found for task 02: the plugin's own connection sends a Back's turn. `ToolCall.may`, `person` and `teams` answer for `plugin:bot` there, not for the person talking. Only the policy check of the turn is the session owner's.

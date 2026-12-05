@@ -1,7 +1,7 @@
 ---
 title: A bot changes bots with a tool
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-10-18
 revalidated: 2026-12-04
@@ -82,6 +82,8 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 | The tools are opt-in, named in the Back's `tools` as `post_message` is, so no other session is offered them | `(defaulted: a session that is no Back has no bot to act as)` | 02 |
 | A call in a wake with no person behind it changes no bot | `(defaulted: a mention must not let others change bots, and such a wake cannot tell who asked)` | 02 |
 | The owner's reader answers the owner's id, roles, memberships and grants, and never a token | `(defaulted: a Principal can carry a token, and a plugin needs only what the write checks read)` | 01 |
+| The owner's reader answers the host for every owner on a host with no users directory | `(defaulted: ToolCall.may answers true there, and nobody is checked)` | 01 |
+| A person this process met whom the users file no longer holds is answered nothing | `(defaulted: a removed person acts for nobody)` | 01 |
 | A bot whose owner the host cannot resolve, a team or project owner among them, is refused by the tools with a sentence | `(defaulted: actingFor answers nothing for such an owner, and a refusal is the safe answer)` | 02 |
 | The tool writes through the provider's `write`, as the owner, so every check of a person's write holds | `(defaulted: the goal says the same checks as a person's write)` | 02 |
 
@@ -97,7 +99,7 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - The host reads an owner's grants for a plugin](task-01-the-host-reads-an-owners-grants.md) | todo | - |
+| [01 - The host reads an owner's grants for a plugin](task-01-the-host-reads-an-owners-grants.md) | done | - |
 | [02 - A Back makes and edits bots with two tools](task-02-a-back-makes-and-edits-bots.md) | todo | 01 |
 | [03 - A change by a bot is logged](task-03-a-bots-change-is-logged.md) | todo | 02 |
 | [04 - The docs name the bot tools](task-04-the-docs-name-the-bot-tools.md) | todo | 03 |
@@ -111,7 +113,8 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 ## Resume state
 
 - **Done so far:** moved from plugin/52 p10 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-18, and the refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
-- **Next action:** [task-01-the-host-reads-an-owners-grants.md](task-01-the-host-reads-an-owners-grants.md).
+- **Built:** task 01 on 2026-12-04: `PluginHost.ownerGrants`, served from the host's `actingFor`, which the daemon hands each plugin.
+- **Next action:** [task-02-a-back-makes-and-edits-bots.md](task-02-a-back-makes-and-edits-bots.md).
 - **Open questions:** none.
 - **Watch out for:** a group message can come from people the owner does not trust. A mention must not let them change bots. `ToolCall.may` is always true on a host with no users, where the owner's reader answers the host too.
 

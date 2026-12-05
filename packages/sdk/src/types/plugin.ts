@@ -1007,6 +1007,24 @@ export interface ViewHandle {
 export type InstallAnswer = { version: string } | { error: string };
 
 /**
+ * What a person who owns a plugin's record may do, as `ownerGrants` answers it.
+ *
+ * The four things a check of a write reads, and nothing more: no token, no
+ * key scope, no folders. A plugin asks `can` the questions it would ask of
+ * the caller, and the host answers from the file, as it answers the person.
+ */
+export interface OwnerGrants {
+  /** The id on their record. */
+  readonly id: string;
+  /** The roles they hold, as the host holds them now. */
+  readonly roles: readonly string[];
+  /** The teams and projects they belong to, as written. */
+  readonly memberships: readonly string[];
+  /** Whether they may do that. */
+  can(grant: Grant): boolean;
+}
+
+/**
  * What a plugin registers a subject's grants as.
  *
  * A registration names operations and never groups. The group an operation is
@@ -1209,6 +1227,27 @@ export interface PluginHost extends PluginContext {
    * Empty on a host with no agents channel, where every agent is the daemon's.
    */
   agentOwners(): ReadonlyMap<string, AgentOwner | undefined>;
+  /**
+   * What the owner of one of this plugin's records may do, read when called.
+   *
+   * The question a plugin asks before it acts for a record's owner who is not
+   * the caller, such as a bot whose talk is somebody else's: the host answers
+   * the owner as it answers whom a session acts for. A person is their id,
+   * roles, memberships and grants - the person this process met, else the one
+   * the users file names. A `root:` or `plugin:` owner is `'host'`, which may
+   * do anything here, and so is every owner on a host with no users directory.
+   *
+   * Nothing for an owner the host cannot answer for: a person the users file
+   * does not name, and a `team:` or `project:` owner, whose grants are not one
+   * person's. A plugin refuses on nothing, as every caller of the host does.
+   *
+   * The answer carries no token and nothing else of the principal: a plugin is
+   * told what an owner may do, never how to sign in as them.
+   *
+   * Optional, so a host built before it is still a host: a plugin that finds it
+   * absent refuses as it would refuse nothing.
+   */
+  ownerGrants?(owner: Owner): Promise<OwnerGrants | 'host' | undefined>;
   /**
    * The hosts that joined this one, and the socket a session in one runs on.
    *
