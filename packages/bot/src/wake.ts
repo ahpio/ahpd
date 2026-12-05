@@ -286,6 +286,11 @@ export interface Wake {
    */
   ours(session: string): Promise<boolean>;
   /**
+   * The bot `session` is a talk with, or that started it as an older Back
+   * session, by slug; nothing for a session that is no bot's.
+   */
+  botOf(session: string): Promise<string | undefined>;
+  /**
    * Add an answer to the Front turn the chat reaches, opening one where none
    * waits. False for a chat that is under no Front.
    */
@@ -482,7 +487,7 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
    * The chat of the Front's session whose `tool` origin names the Front chat
    * is the one a person comes back to. Where there is none, the Back is started
    * there on the bot's preset, else its provider and model, offered
-   * `post_message`, and made by the Front turn's `subagent` call `callId`. Two
+   * `post_message` and the two tools that change bots, and made by the Front turn's `subagent` call `callId`. Two
    * messages that arrive together for one Front start one Back.
    */
   const backOf = async (bot: BotRecord, message: ChatMessage, callId: string, owner: Owner): Promise<string> => {
@@ -519,7 +524,7 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
         title: backTitle(bot.id, owner),
-        tools: ['post_message', 'send_message'],
+        tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
         origin: { kind: 'tool', chat: message.chat, toolCallId: callId },
       });
       await seams.current.put(bot.id, message.chat, { chat: back, ...namedBy(bot) });
@@ -681,6 +686,11 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
     reach,
 
     ours,
+
+    botOf: async (session) => {
+      await filled;
+      return started.get(session);
+    },
 
     post: async (session, chat, text) => {
       const found = await reach(session, chat);

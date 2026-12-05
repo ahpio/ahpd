@@ -368,7 +368,7 @@ export const mayChat = (bot: BotRecord, reader: Principal | undefined): boolean 
  * there is nobody to check against, the second because a root connection is
  * the host's own key.
  */
-const mayWrite = (bot: BotRecord, writer: Owner | undefined, reader: Principal | undefined): boolean => {
+export const mayWrite = (bot: BotRecord, writer: Owner | undefined, reader: Principal | undefined): boolean => {
   if (writer === undefined || writer.startsWith('root:')) return true;
   if (reader === undefined) return true;
   if (bot.owner === writer) return true;

@@ -12,6 +12,7 @@ import type { TurnHandle } from './chat.js';
 import { prepareAgentsTemplate } from './folder.js';
 import { backSessions, BOTS_DIR, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, sessionsOf } from './names.js';
 import { postMessage } from './post.js';
+import { botCreate, botUpdate } from './bottools.js';
 import { botProvider } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
@@ -828,6 +829,21 @@ export const apply: Plugin['apply'] = (host, options) => {
    * name somebody else's.
    */
   host.registerTool(postMessage(wake));
+  /*
+   * How a Back makes and edits bots: checked against the bot's owner and the
+   * owner of the talk, both read from the host, and written through the
+   * provider as the owner. See `bottools.ts`.
+   */
+  const botTools = {
+    store,
+    provider,
+    botOf: (session: string) => wake.botOf(session),
+    sessionOwner: (uri: string) => host.sessionOwner(uri),
+    ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
+    hasUsers: host.hasUsers === true,
+  };
+  host.registerTool(botCreate(botTools));
+  host.registerTool(botUpdate(botTools));
   /*
    * A turn of a back session a main turn waits on: the message it took up,
    * where it was one the wake sent, waits no more, and the main turn is

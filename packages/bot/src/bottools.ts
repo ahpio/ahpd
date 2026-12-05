@@ -1,0 +1,213 @@
+import { reason } from '@ahpd/sdk';
+import { mayWrite } from './provider.js';
+import type { HostTool, Owner, OwnerGrants, Principal, ToolCall } from '@ahpd/sdk';
+import type { BotProvider } from './provider.js';
+import type { BotRecord } from './record.js';
+import type { BotStore } from './store.js';
+
+/**
+ * The two tools a Back changes bots with: `bot_create` makes one, and
+ * `bot_update` edits one, the calling bot or another.
+ *
+ * A bot can do no more than its owner, and a talk cannot do more than the
+ * person whose talk it is: each call is checked against both, and then written
+ * through the provider's own `write` as the bot's owner, so every check a
+ * person's write is held to holds here too.
+ *
+ * The person talking is the owner of the talk's session, read from the host.
+ * The turn a Back runs is sent on this plugin's own connection, so what the
+ * call itself says about its sender - `at.may`, `at.person` - is the plugin's
+ * and is not asked. Both people's grants come from the host's `ownerGrants`,
+ * which answers the host for every owner on a host with no users directory.
+ *
+ * A Back keeps its own ways too: these are a second way to change a bot, and
+ * the harness's edit of its own `AGENTS.md` is left as it is.
+ */
+
+/** The fields a call may set, which are a bot's persona and the agent it runs on. */
+const FIELDS = [
+  'name', 'description', 'color', 'body', 'labels', 'instructions', 'template', 'provider', 'model', 'preset', 'computer',
+] as const;
+
+/** What the tools read and write through. */
+export interface BotToolSeams {
+  /** The bots, for the one a call edits and the one its session is a talk with. */
+  store: BotStore;
+  /** The provider whose `write` makes and edits a bot. */
+  provider: Pick<BotProvider, 'write'>;
+  /** The bot a session is a talk with, by slug, or nothing for a session that is no bot's. */
+  botOf(session: string): Promise<string | undefined>;
+  /** Whose a session is, or nothing where the host records no owner. */
+  sessionOwner(uri: string): Promise<Owner | undefined>;
+  /** The host's `ownerGrants`; absent on a host that cannot say, where every call is refused. */
+  ownerGrants?(owner: Owner): Promise<OwnerGrants | 'host' | undefined>;
+  /** Whether this host has a users directory. */
+  hasUsers: boolean;
+}
+
+/** A refusal, said to the model as text: a call it can recover from, not a failure of the tool. */
+class Refused extends Error {}
+
+/** Who a call acts for: the bot it is in, its owner's grants and the talker's. */
+interface Acting {
+  bot: BotRecord;
+  owner: OwnerGrants | 'host';
+  talker: OwnerGrants | 'host';
+  /** The talk's owner as the host names it, or nothing on a host with no users directory. */
+  talkerOwner: Owner | undefined;
+}
+
+/** Whether these grants hold `grant`; the host holds every one. */
+const holds = (grants: OwnerGrants | 'host', grant: `${string}:${string}`): boolean => grants === 'host' || grants.can(grant);
+
+/** The grants as the provider reads a writer, or nobody for the host. */
+const readerOf = (grants: OwnerGrants | 'host'): Principal | undefined => (grants === 'host' ? undefined : grants);
+
+/** The bot record's fields a call named, as a write's body. */
+const bodyOf = (input: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+  FIELDS.filter((field) => input[field] !== undefined).map((field) => [field, input[field]]),
+);
+
+/** The JSON schema of the fields both tools take. */
+const fieldSchema = {
+  name: { type: 'string', description: 'What the bot is called.' },
+  description: { type: 'string', description: 'One line about it, for a list of bots.' },
+  color: { type: 'string', description: 'The colour it is drawn in: a name, or #rrggbb.' },
+  body: { type: 'string', description: 'The body it is drawn with.' },
+  labels: { type: 'array', items: { type: 'string' }, description: 'Words a client groups bots by.' },
+  instructions: { type: 'string', description: 'What it is asked to be, written to its AGENTS.md.' },
+  template: { type: 'string', description: 'The template its AGENTS.md is made from, by name.' },
+  provider: { type: 'string', description: 'The agent provider its sessions run on.' },
+  model: { type: 'string', description: 'The model it asks for.' },
+  preset: { type: 'string', description: 'The session preset it starts from.' },
+  computer: { type: 'string', description: 'The machine it runs in: disposable:<profile> or computer://<id>. Needs computer:write.' },
+} as const;
+
+/**
+ * Who a call acts for, or the refusal it is owed.
+ *
+ * The session first, then its talker, then the bot's owner: a call that is no
+ * talk's is told so before anybody's grants are read. A talk whose owner is no
+ * person - none on a host with people, or a plugin's, such as a webhook's - is
+ * one where nobody can say who asked, and it changes no bot.
+ */
+const actingOf = async (seams: BotToolSeams, at: ToolCall): Promise<Acting> => {
+  const slug = await seams.botOf(at.session);
+  const bot = slug === undefined ? undefined : seams.store.get(slug);
+  if (bot === undefined) throw new Refused('This chat is not a talk with a bot, so there is no bot to act as.');
+  const ownerGrants = seams.ownerGrants;
+  if (ownerGrants === undefined) throw new Refused('This host cannot say what a bot\'s owner may do, so a bot changes no bot here.');
+  let talkerOwner: Owner | undefined;
+  let talker: OwnerGrants | 'host' | undefined;
+  if (seams.hasUsers) {
+    talkerOwner = await seams.sessionOwner(at.session);
+    if (talkerOwner === undefined || !(talkerOwner.startsWith('user:') || talkerOwner.startsWith('root:'))) {
+      throw new Refused('Nobody this host knows is behind this talk, so a bot changes no bot from it.');
+    }
+    talker = await ownerGrants(talkerOwner);
+    if (talker === undefined) throw new Refused(`${talkerOwner} is not somebody this host can answer for, so a bot changes no bot for them.`);
+  }
+  else {
+    talker = 'host';
+  }
+  const owner = await ownerGrants(bot.owner);
+  if (owner === undefined) {
+    throw new Refused(`${bot.id} belongs to ${bot.owner}, whose grants this host cannot read, so it changes no bot. A bot of a team or a project cannot use this tool.`);
+  }
+  return { bot, owner, talker, talkerOwner };
+};
+
+/** The checks both people pass before a write, the same a person's own write is asked. */
+const checkBoth = (acting: Acting, input: Record<string, unknown>, target: BotRecord | undefined): void => {
+  const { bot, owner, talker, talkerOwner } = acting;
+  if (!holds(owner, 'bot:put')) throw new Refused(`${bot.owner}, who owns ${bot.id}, may not bot:put, so ${bot.id} may not either.`);
+  if (!holds(talker, 'bot:put')) throw new Refused(`${talkerOwner ?? 'the person talking'} may not bot:put, so this talk changes no bot.`);
+  if (target !== undefined) {
+    // The owner's half is the provider's own check, asked again by its write.
+    if (!mayWrite(target, talkerOwner, readerOf(talker))) {
+      throw new Refused(`${talkerOwner ?? 'the person talking'} may not change ${target.id}: only its owner, a member of its team or project, an admin or this host may.`);
+    }
+  }
+  if (input['computer'] !== undefined && !holds(talker, 'computer:write')) {
+    throw new Refused(`${talkerOwner ?? 'the person talking'} may not computer:write, so this talk names no machine for a bot.`);
+  }
+};
+
+/** Run one call, answering a refusal or the provider's own sentence as text. */
+const answer = async (work: () => Promise<string>): Promise<string> => {
+  try {
+    return await work();
+  }
+  catch (error) {
+    return error instanceof Refused ? error.message : `Not written: ${reason(error)}`;
+  }
+};
+
+/** `bot_create`: a new bot, owned by the calling bot's owner. */
+export function botCreate(seams: BotToolSeams): HostTool {
+  return {
+    definition: {
+      name: 'bot_create',
+      title: 'Create Bot',
+      description: 'Make a new bot. It belongs to your owner, and it is made only where both your owner and the person talking to you may make a bot.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string', description: 'The new bot\'s name in its address, bot://<slug>: lowercase letters, digits and a dash, starting with a letter.' },
+          ...fieldSchema,
+        },
+        required: ['slug', 'name'],
+      },
+      annotations: { title: 'Create Bot', readOnlyHint: false, destructiveHint: false },
+    },
+    // Offered only where a Back's tools name it, as `post_message` is.
+    optIn: true,
+    run: (input, at) => answer(async () => {
+      const slug = typeof input['slug'] === 'string' ? input['slug'].trim() : '';
+      if (slug === '') return 'Which bot should be made? Give bot_create its slug.';
+      const acting = await actingOf(seams, at);
+      checkBoth(acting, input, undefined);
+      await seams.provider.write(`bot://${slug}`, {
+        data: JSON.stringify(bodyOf(input)),
+        encoding: 'utf-8',
+        createOnly: true,
+      }, acting.bot.owner, undefined, readerOf(acting.owner));
+      return `Made bot://${slug}, owned by ${acting.bot.owner}.`;
+    }),
+  };
+}
+
+/** `bot_update`: an edit of one bot, the calling bot where the call names none. */
+export function botUpdate(seams: BotToolSeams): HostTool {
+  return {
+    definition: {
+      name: 'bot_update',
+      title: 'Update Bot',
+      description: 'Change a bot: yourself where no slug is given, or another bot. Only the fields you give change, and the change is made only where both your owner and the person talking to you may change that bot.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string', description: 'The bot to change, bot://<slug>. Absent is yourself.' },
+          ...fieldSchema,
+          ifMatch: { type: 'string', description: 'The updatedAt you last read, so an edit made since is not undone.' },
+        },
+      },
+      annotations: { title: 'Update Bot', readOnlyHint: false, destructiveHint: false },
+    },
+    optIn: true,
+    run: (input, at) => answer(async () => {
+      const acting = await actingOf(seams, at);
+      const asked = typeof input['slug'] === 'string' && input['slug'].trim() !== '' ? input['slug'].trim() : acting.bot.id;
+      const target = seams.store.get(asked);
+      if (target === undefined) return `There is no bot ${asked}; make one with bot_create.`;
+      checkBoth(acting, input, target);
+      const ifMatch = input['ifMatch'];
+      await seams.provider.write(`bot://${asked}`, {
+        data: JSON.stringify(bodyOf(input)),
+        encoding: 'utf-8',
+        ...(typeof ifMatch === 'string' ? { ifMatch } : {}),
+      }, acting.bot.owner, undefined, readerOf(acting.owner));
+      return `Changed bot://${asked}.`;
+    }),
+  };
+}

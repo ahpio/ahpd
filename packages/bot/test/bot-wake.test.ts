@@ -253,9 +253,9 @@ it('starts a Back chat in the Front\'s session on the bot\'s provider and model,
     provider: 'claude',
     model: 'claude-sonnet-5',
     title: '@main/backer/ana',
-    // `post_message` is opt-in, so a chat that does not name it is never
-    // offered it.
-    tools: ['post_message', 'send_message'],
+    // `post_message` and the bot tools are opt-in, so a chat that does not
+    // name them is never offered them.
+    tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
     origin: { kind: 'tool', chat: MAIN },
   });
   // The origin names the call the Front turn shows, which links the Back.

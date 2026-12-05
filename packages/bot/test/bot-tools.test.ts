@@ -1,0 +1,215 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { parseYaml, stringifyYaml } from '@cofold/yaml';
+import { memoryRecords } from '../../sdk/src/resources/records.js';
+import { holds } from '../../sdk/src/access/users.js';
+import { botCreate, botUpdate } from '../src/bottools.js';
+import { botProvider } from '../src/provider.js';
+import { botStore } from '../src/store.js';
+import { clearFolder } from '../../../tools/holders.ts';
+import type { BotToolSeams } from '../src/bottools.js';
+import type { BotRecord } from '../src/record.js';
+import type { OwnerGrants } from '../../sdk/src/types/plugin.js';
+import type { ToolCall } from '../../sdk/src/types/host.js';
+import type { Owner } from '../../sdk/src/types/usage.js';
+import type { Grant } from '../../sdk/src/types/users.js';
+
+/*
+ * The two tools a Back changes bots with.
+ *
+ * A call is checked against the bot's owner and the owner of the talk, both
+ * read through the host's `ownerGrants`, and then written through the
+ * provider's own `write` as the bot's owner. The provider and its store are
+ * real, so a refusal the provider gives a person's write is the one a call
+ * gets. The host's halves are stubs: whose a session is, which bot it talks
+ * with, and what each owner holds.
+ */
+
+let root = '';
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'ahpd-bot-tools-')); });
+afterEach(() => { clearFolder(root); });
+
+const yaml = { parseYaml, stringifyYaml };
+const agents = async (one: BotRecord): Promise<string> => `# ${one.name}\n\n## Instructions\n\n${one.instructions ?? ''}\n`;
+
+/** What each person holds, as the users file would answer them. */
+const PEOPLE: Record<string, { grants: Grant[]; memberships?: string[] }> = {
+  luiz: { grants: ['bot:put'] },
+  maria: { grants: ['bot:chat'] },
+  ana: { grants: ['bot:put'] },
+  boss: { grants: ['*:*'] },
+};
+
+/** The host's `ownerGrants` over that file: the host for `root:`, nothing for a team or a stranger. */
+const ownerGrants = async (owner: Owner): Promise<OwnerGrants | 'host' | undefined> => {
+  if (owner.startsWith('root:') || owner.startsWith('plugin:')) return 'host';
+  if (!owner.startsWith('user:')) return undefined;
+  const id = owner.slice('user:'.length);
+  const person = PEOPLE[id];
+  if (person === undefined) return undefined;
+  return { id, roles: [], memberships: person.memberships ?? [], can: (grant) => holds(new Set<string>(person.grants), grant) };
+};
+
+/** Each session, the bot it is a talk with and whose it is. */
+const TALKS: Record<string, { bot: string; owner?: Owner }> = {
+  'luiz-ello': { bot: 'ello', owner: 'user:luiz' },
+  'maria-ello': { bot: 'ello', owner: 'user:maria' },
+  'boss-ello': { bot: 'ello', owner: 'user:boss' },
+  'ana-chief': { bot: 'chief', owner: 'user:ana' },
+  'luiz-squad': { bot: 'squad', owner: 'user:luiz' },
+  'luiz-orphan': { bot: 'orphan', owner: 'user:luiz' },
+  'nobody-ello': { bot: 'ello' },
+  'webhook-ello': { bot: 'ello', owner: 'plugin:webhook' },
+};
+
+/**
+ * A call made in one session. `may` throws: the turn a Back runs is the
+ * plugin's, so what it says about its sender is never asked.
+ */
+const called = (session: string): ToolCall => ({
+  session,
+  chat: `${session}/back`,
+  may: () => { throw new Error('ToolCall.may answers for the plugin, and is not asked'); },
+  person: () => { throw new Error('ToolCall.person answers for the plugin, and is not asked'); },
+} as unknown as ToolCall);
+
+async function made(hasUsers = true) {
+  const records = memoryRecords();
+  const store = botStore(await records.collection('bots'), await records.collection('bots-gone'), () => {}, { yaml, agents });
+  const provider = botProvider({
+    root: join(root, 'bots'), botsDir: join(root, 'config', 'bots'), store, hostName: 'test', templates: { text: async () => undefined }, yaml, agents,
+  });
+  // The bots, made by this host's own key, which may name any owner.
+  const make = (slug: string, owner: Owner) => provider.write(`bot://${slug}`, { data: JSON.stringify({ name: slug, owner }), encoding: 'utf-8' });
+  await make('ello', 'user:luiz');
+  await make('other', 'user:ana');
+  await make('chief', 'user:boss');
+  await make('squad', 'team:eng');
+  await make('orphan', 'user:gone');
+  const seams: BotToolSeams = {
+    store,
+    provider,
+    botOf: async (session) => TALKS[session]?.bot,
+    sessionOwner: async (uri) => (hasUsers ? TALKS[uri]?.owner : undefined),
+    ownerGrants: hasUsers ? ownerGrants : async () => 'host',
+    hasUsers,
+  };
+  return { store, provider, create: botCreate(seams), update: botUpdate(seams) };
+}
+
+it('makes a bot when its owner talks to it, and the bot is the owner\'s', async () => {
+  const { store, create } = await made();
+
+  const said = await create.run({ slug: 'pip', name: 'Pip', instructions: 'Be brief.' }, called('luiz-ello'));
+
+  expect(said).toBe('Made bot://pip, owned by user:luiz.');
+  expect(store.get('pip')).toMatchObject({ id: 'pip', name: 'Pip', owner: 'user:luiz' });
+});
+
+it('refuses a talker who holds only bot:chat, though the owner may make a bot', async () => {
+  const { store, create } = await made();
+
+  const said = await create.run({ slug: 'pip', name: 'Pip' }, called('maria-ello'));
+
+  expect(said).toBe('user:maria may not bot:put, so this talk changes no bot.');
+  expect(store.get('pip')).toBeUndefined();
+});
+
+it('refuses an edit the owner may not make, with the provider\'s own sentence', async () => {
+  const { store, update } = await made();
+  const before = store.get('other');
+
+  // The talker is an admin, who may change any bot; the owner, Luiz, may not
+  // change Ana's, and a bot can do no more than its owner.
+  const said = await update.run({ slug: 'other', name: 'Mine now' }, called('boss-ello'));
+
+  expect(said).toBe('Not written: Only the owner of other, a member of its team or project, an admin or this host may change it');
+  expect(store.get('other')).toEqual(before);
+});
+
+it('refuses an edit the talker may not make, though the owner may', async () => {
+  const { store, update } = await made();
+  const before = store.get('ello');
+
+  // Chief's owner is an admin; Ana, talking to it, may not change Luiz's bot.
+  const said = await update.run({ slug: 'ello', name: 'Ana\'s now' }, called('ana-chief'));
+
+  expect(said).toBe('user:ana may not change ello: only its owner, a member of its team or project, an admin or this host may.');
+  expect(store.get('ello')).toEqual(before);
+});
+
+it('edits the calling bot where the call names no slug', async () => {
+  const { provider, update } = await made();
+
+  const said = await update.run({ description: 'Answers in one line.', color: 'blue' }, called('luiz-ello'));
+
+  expect(said).toBe('Changed bot://ello.');
+  const read = JSON.parse((await provider.read('bot://ello')).data) as Record<string, unknown>;
+  expect(read).toMatchObject({ description: 'Answers in one line.', color: 'blue', owner: 'user:luiz' });
+});
+
+it('refuses a bot whose owner is a team, whose grants are no one person\'s', async () => {
+  const { store, create } = await made();
+
+  const said = await create.run({ slug: 'pip', name: 'Pip' }, called('luiz-squad'));
+
+  expect(said).toBe('squad belongs to team:eng, whose grants this host cannot read, so it changes no bot. A bot of a team or a project cannot use this tool.');
+  expect(store.get('pip')).toBeUndefined();
+});
+
+it('fails closed on an owner the users file does not name', async () => {
+  const { store, create } = await made();
+
+  const said = await create.run({ slug: 'pip', name: 'Pip' }, called('luiz-orphan'));
+
+  expect(said).toMatch(/^orphan belongs to user:gone, whose grants this host cannot read/);
+  expect(store.get('pip')).toBeUndefined();
+});
+
+it('refuses a call that is no talk with a bot', async () => {
+  const { create, update } = await made();
+
+  expect(await create.run({ slug: 'pip', name: 'Pip' }, called('plain'))).toBe('This chat is not a talk with a bot, so there is no bot to act as.');
+  expect(await update.run({ name: 'X' }, called('plain'))).toBe('This chat is not a talk with a bot, so there is no bot to act as.');
+});
+
+it('refuses a call that nobody is behind: a talk with no owner, or a plugin\'s', async () => {
+  const { store, create } = await made();
+
+  for (const session of ['nobody-ello', 'webhook-ello']) {
+    expect(await create.run({ slug: 'pip', name: 'Pip' }, called(session)))
+      .toBe('Nobody this host knows is behind this talk, so a bot changes no bot from it.');
+  }
+  expect(store.get('pip')).toBeUndefined();
+});
+
+it('refuses a machine the talker may not name, though the owner may', async () => {
+  const { store, create } = await made();
+
+  const said = await create.run({ slug: 'pip', name: 'Pip', computer: 'disposable:dev' }, called('ana-chief'));
+
+  expect(said).toBe('user:ana may not computer:write, so this talk names no machine for a bot.');
+  expect(store.get('pip')).toBeUndefined();
+});
+
+it('acts as the host on a host with no users directory', async () => {
+  const { store, create } = await made(false);
+
+  expect(await create.run({ slug: 'pip', name: 'Pip' }, called('nobody-ello'))).toBe('Made bot://pip, owned by user:luiz.');
+  expect(store.get('pip')?.owner).toBe('user:luiz');
+});
+
+it('is offered only to a chat that names it, and asks the backend\'s policy before it runs', async () => {
+  const { create, update } = await made();
+
+  // A Back names both when it starts (`bot-wake.test.ts`); a chat that names
+  // neither is never offered them.
+  expect(create.optIn).toBe(true);
+  expect(update.optIn).toBe(true);
+  // No `confirm: false`: whether a person approves is the backend's policy.
+  expect(create.confirm).toBeUndefined();
+  expect(update.confirm).toBeUndefined();
+  expect([create.definition.name, update.definition.name]).toEqual(['bot_create', 'bot_update']);
+});
