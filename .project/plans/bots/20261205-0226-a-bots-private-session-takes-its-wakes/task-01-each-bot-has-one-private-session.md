@@ -1,7 +1,8 @@
 ---
 title: Each bot has one private session
 status: todo
-depends: []
+depends:
+  - task-07-a-plugin-session-acts-for-an-owner.md
 layer: "packages/bot"
 refs:
   - "[code://packages/webhook/src/plugin.ts#L235-L290](../../../../packages/webhook/src/plugin.ts#L235-L290) - `makeSession` and `session`, the plugin-owned session the private one copies"
@@ -24,19 +25,22 @@ The bot plugin keeps one private session for each bot, a `bot-chat` session on i
 
 ## Steps
 
-1. Ask open question 1 of the plan, and stop until Softov answers it.
+1. Name the bot's owner as the owner the session acts for, as task 07 lets a plugin.
 2. Add a row for each bot's private session in `names.ts`, apart from the `fronts` rows.
 3. Make the session with `createSession` on the plugin's connection: provider `bot-chat`, `config: { bot }`.
-4. Make it at the bot's first wake, and again where `host.sessionOwner` answers nothing.
-5. Hold one making per bot, so two wakes together make one session.
-6. Send a wake as a message into the session's Front, as a person's message reaches a Front.
-7. Pass `watched: false` to `backOf` for a Back of the bot's private session.
-8. Remove the row with the bot's other rows when a person removes the bot.
+4. Make no session for an owner the host cannot resolve, and write a problem line.
+5. Make it at the bot's first wake, and again where `host.sessionOwner` answers nothing.
+6. Hold one making per bot, so two wakes together make one session.
+7. Send a wake as a message into the session's Front, as a person's message reaches a Front.
+8. Pass `watched: false` to `backOf` for a Back of the bot's private session.
+9. Remove the row with the bot's other rows when a person removes the bot.
 
 ## Validation
 
 - `packages/bot/test/bot-private.test.ts`: the first wake makes the session; the second uses it.
 - Cases: two wakes together make one session; the plugin makes a lost session again; removing the bot removes the row.
+- A case checks that the host answers a Back's tool call in the private session as the bot's owner.
+- A case checks that a bot with a `team:` owner gets no private session, and a problem line.
 - A case checks that the private session's Back starts in `auto` where the bot and the option name no mode.
 - `node tools/test-run.mjs packages/bot` passes.
 

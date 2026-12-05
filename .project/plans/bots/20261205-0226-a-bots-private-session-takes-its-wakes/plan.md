@@ -4,10 +4,11 @@ domain: bots
 status: planned
 priority: medium
 created: 2026-12-04
-revalidated: 2026-12-04
+revalidated: 2026-12-05
 requires:
   - plans/bots/20261028-0545-a-bot-session-has-a-front-and-backs/plan.md
   - plans/bots/20261113-0817-a-bot-talk-is-one-session-with-back-chats/plan.md
+  - plans/bots/20261028-0545-a-bot-changes-bots-with-a-tool/plan.md
 changes:
   - specs/bots.md
 creates: []
@@ -25,7 +26,8 @@ refs:
   - "[code://packages/sdk/src/host/sessionevents.ts#L360-L389](../../../../packages/sdk/src/host/sessionevents.ts#L360-L389) - the parent is the stored link, said each time a child goes quiet or ends"
   - "[code://packages/sdk/src/types/events.ts#L31-L51](../../../../packages/sdk/src/types/events.ts#L31-L51) - the plugin events, where no child event is"
   - "[code://packages/sdk/src/tools/session.ts#L438-L450](../../../../packages/sdk/src/tools/session.ts#L438-L450) - `delegated`: a session `create_session` starts names its source chat"
-  - "[code://packages/sdk/src/host/owners.ts#L112-L116](../../../../packages/sdk/src/host/owners.ts#L112-L116) - `actingFor`: a `plugin:` owner acts as the host"
+  - "[code://packages/sdk/src/host/owners.ts#L112-L116](../../../../packages/sdk/src/host/owners.ts#L112-L116) - `actingFor`: a `plugin:` owner acts as the host, and a `user:` owner as the person"
+  - "[code://.project/plans/bots/20261028-0545-a-bot-changes-bots-with-a-tool/task-01-the-host-reads-an-owners-grants.md](../20261028-0545-a-bot-changes-bots-with-a-tool/task-01-the-host-reads-an-owners-grants.md) - `host.ownerGrants`, the owner reader whose resolution the private session acts by"
   - "[code://packages/sdk/src/types/agent.ts#L366-L500](../../../../packages/sdk/src/types/agent.ts#L366-L500) - `Start`: an automation's start has no `reader`"
   - "[code://docs/sdk/SESSIONS.md#L24](../../../../docs/sdk/SESSIONS.md#L24) - a provisional session that no message reaches is removed after 90 s"
   - "[code://.project/plans/plugin/52-p6-a-bot-wakes-when-a-session-it-started-finishes/plan.md](../../../../.project/plans/plugin/52-p6-a-bot-wakes-when-a-session-it-started-finishes/plan.md) - dropped draft: the finished-session wake"
@@ -65,7 +67,7 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 - A bot has no session of its own, and an automation starts a new session for each run.
 - No wake template exists. What a Back is told is `POST_INSTRUCTION` and the context block, in the code.
 - `childFinished` reaches no plugin.
-- A plugin-owned session acts as the host, as `actingFor` answers for a `plugin:` owner.
+- A plugin-owned session acts as the host, as `actingFor` answers for a `plugin:` owner. Nothing lets a plugin's session act for an owner it names.
 
 ## Answers
 
@@ -78,6 +80,8 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 | The default text of each wake template is in the code, and the plugin writes the file at load or when needed, if it does not exist | Softov, 2026-10-18, "Those templates need to be installed with the ahpd if not existed." | 02 |
 | A session that a bot's Back started wakes that Back when it finishes: the Back of the talk, or of the private session, that started it. This replaces "A session that a bot started wakes the bot's private session when it finishes" | Softov, 2026-12-04, chose "That talk's Back" | 03, 04 |
 | An automation whose session template names the `bot-chat` agent and a bot sends its message to that bot's private session | Softov, 2026-12-04, chose "Template names bot-chat + a bot" | 05 |
+| A Back in the private session acts within the bot owner's grants, resolved as `host.ownerGrants` of [A bot changes bots with a tool](../20261028-0545-a-bot-changes-bots-with-a-tool/plan.md) resolves them | Softov, 2026-12-05, chose "The bot owner's" | 01, 07 |
+| A bot whose owner the host cannot resolve, a team or project owner among them, gets no private session, and the wake is a problem line | `(defaulted: plan A refuses such an owner the same way, and acting as the host is what the answer rules out)` | 01, 07 |
 | The private session of each bot is kept in a row of the bot's, as a talk is kept in `fronts` | `(defaulted: a plugin cannot list the host's sessions, as talks.ts says)` | 01 |
 | The private session is made with its first wake, and made again where the host no longer holds it | `(defaulted: a session no message reaches is removed after 90 s, and the webhook makes its session again the same way)` | 01 |
 | A plugin hears a child's finish as a new host event, `child_finished`, with the parent session and the child | `(defaulted: a plugin hears the host through host.on, and no event carries childFinished today)` | 03 |
@@ -97,26 +101,27 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | todo | - |
+| [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | todo | 07 |
 | [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | todo | - |
 | [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
 | [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | blocked | 01, 02 |
 | [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05 |
+| [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | todo | - |
 
 ## Risks and tradeoffs
 
-- A Back in the private session runs in `auto` as the host - open question 1 asks whose grants bound it.
+- A Back in the private session runs in `auto` - it acts within the bot owner's grants, never as the host.
 - Two sessions that finish together give two wakes, not one lost wake.
 - A child that goes quiet often wakes its Back often - the template tells the Back to post only when there is news.
 
 ## Resume state
 
 - **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
-- **Next action:** ask open question 1, then [task-01-each-bot-has-one-private-session.md](task-01-each-bot-has-one-private-session.md). Task 05 waits for open question 2.
+- **Answered on 2026-12-05:** Softov chose "The bot owner's" for the private session's grants. Task 07 was added for the host, and task 01 depends on it.
+- **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md), after task 01 of plan A gives `host.ownerGrants`. Task 05 waits for open question 1.
 - **Open questions:**
-  1. Whose grants bound the private session's Back, which acts as the host - proposed: the owner's, read as [A bot changes bots with a tool](../20261028-0545-a-bot-changes-bots-with-a-tool/plan.md).
-  2. What becomes of the session an automation's run starts - proposed: the host lets an automation send to an existing session.
+  1. Should an automation's run still make a session of its own, when its message goes to the private session - proposed: no, it sends there.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
 ## Final verification checklist
