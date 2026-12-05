@@ -1359,6 +1359,13 @@ export interface PluginHost extends PluginContext {
    */
   sessionOwner(uri: string): Promise<Owner | undefined>;
   /**
+   * The owner a plugin's session acts for, as its plugin named it under
+   * `ahpd.actsFor`, or nothing: a session that names none, and one this host
+   * cannot open, as `sessionOwner` answers. A plugin that tells a session's
+   * owner, such as push, tells this owner as well.
+   */
+  sessionActsFor?(uri: string): Promise<Owner | undefined>;
+  /**
    * Whether this host can open the session at a URI, under that name: it runs
    * now, or its catalogue restores it.
    *

@@ -4,7 +4,7 @@ import { allowed } from '../resources/resources.js';
 import { isRootChannel, methodIn, ownerUriOf, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
 import { bag } from '../utils/values.js';
 import { ACTS_FOR_META } from '../sessions/actsfor.js';
-import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal, sessionOwnerKind } from './gate.js';
+import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, refusalReason, sessionOthersRefusal, sessionOwnerKind } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import { idOf } from '../sessions/catalog.js';
 import { parseMcpServerLogsChannel } from './mcplogs.js';
@@ -415,7 +415,8 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
     const logs = parseMcpServerLogsChannel(channel);
     const session = ownerUriOf(ctx.sessionFor(logs === undefined ? channel : logs.session));
     const owner = ctx.kept.owner(idOf(session));
-    if (ownsSession(owner, who) || who.can('session:others')) return;
+    // The owner a plugin's session acts for reads it as its own owner does.
+    if (ctx.ownsOrActsFor(session, who) || who.can('session:others')) return;
     accessLine(ctx.log, 'deny', actorOfConnection(connection), {
       action: 'session:others', method, session, 'owner-kind': sessionOwnerKind(owner), reason: 'not-owner',
     });
