@@ -188,13 +188,18 @@ export function createSessionEvents(ctx: HostContext): SessionEvents {
    * and after a wake for one asleep in the catalogue.
    */
   const toParent = (at: string, child: string): void => {
-    if (sessions.has(at)) {
+    // And to each plugin that listens, once for each `childFinished` said.
+    const said = (): void => {
       read('childFinished', at, { child, ...stateOf(at) });
+      void ctx.fire({ type: 'child_finished', session: at, child });
+    };
+    if (sessions.has(at)) {
+      said();
       return;
     }
     if (!ctx.owners.has(at)) return;
     void ctx.wake(at).then(
-      () => { read('childFinished', at, { child, ...stateOf(at) }); },
+      () => { said(); },
       (error: unknown) => { log.warn(`childFinished for ${at} was dropped: ${error instanceof Error ? error.message : String(error)}`); },
     );
   };

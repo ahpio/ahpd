@@ -1,6 +1,6 @@
 ---
 title: A plugin hears a child's finish
-status: todo
+status: done
 depends: []
 layer: "packages/sdk"
 refs:
@@ -36,3 +36,9 @@ The host fires `child_finished` to plugins each time it says `childFinished` on 
 - `pnpm exec tsc -p tsconfig.json --noEmit` passes.
 
 ## Resume
+
+- `ChildFinishedEvent` names `session`, the parent, and `child`. `toParent` fires it beside the trigger, for a live parent and a woken one.
+- A worker chat's `childFinished` fires no event.
+- A worker is a chat of the same session, not a session that a Back started.
+- `docs/plugins/PLUGINS.md` has the event's row in its table of events.
+
