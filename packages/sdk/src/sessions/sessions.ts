@@ -560,6 +560,7 @@ const chatsOf = (value: unknown): StoredChat[] | undefined => {
       ...(Array.isArray(held.tools) && held.tools.every((name) => typeof name === 'string') && held.tools.length > 0
         ? { tools: [...held.tools] as string[] }
         : {}),
+      ...(text(held.plugin) ? { plugin: held.plugin } : {}),
       ...(held.default === true ? { default: true } : {}),
       ...(held.closed === true ? { closed: true } : {}),
       ...(wakeOf(held.wake) ?? {}),

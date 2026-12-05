@@ -376,6 +376,13 @@ export function claude(options: ClaudeOptions): Agent<Session> {
         ].slice(0, offered()),
         default: 'default',
         sessionMutable: true,
+        /*
+         * Each chat may hold its own mode, as VS Code's Claude agent marks it:
+         * every chat runs a CLI of its own, and a chat that sets none runs on
+         * the session's.
+         * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L2306-L2308
+         */
+        chatMutable: true,
       },
       // How hard it thinks, for the session and for each chat that sets its own.
       ...(perModelEffort ? {} : {

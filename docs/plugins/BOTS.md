@@ -19,6 +19,7 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `provider` | The agent provider a session of it runs on, AHP's `provider`, where a bot chooses one |
 | `model` | The model it asks for |
 | `preset` | The session preset it starts from. Where one is set it wins over `provider` and `model` |
+| `permissionMode` | The permission mode its Backs start in, in its agent's own words, such as `acceptEdits` or `auto` on Claude. Absent is the plugin's option, then the agent's own - [The Back's permission mode](#the-backs-permission-mode) |
 | `workspace` | The folder it works in, under `root`. Its own, and never moved |
 | `computer` | The machine it runs in for its whole life, where it names one: `disposable:<profile>` for a machine of its own, or `computer://<id>` for one it shares - [A bot in a machine](#a-bot-in-a-machine) |
 | `machineFolder` | Where its folder is in that machine: `mounted` or `inside`. The host answers it, and a body that carries it back changes nothing |
@@ -193,6 +194,18 @@ time: <ISO time with the host's offset>
 
 The block says what changes from message to message; the system prompt does not. The Front shows and keeps only the person's own words. With the plugin's `contextIn` at `meta`, the Back is handed the words as they were said, and the Front they came from only in the message's `_meta['vscode.chat.delegation']`, as [VS Code's host](https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L2615-L2621) delegates a prompt another session's agent wrote: the model reads no person or time then.
 
+### The Back's permission mode
+
+A Back starts in the permission mode its bot's `permissionMode` names, else the one the plugin's `permissionMode` option names. Where neither names one, a Back in a person's talk starts on its agent's own default, which asks that person, and a Back no person watches, such as one in the bot's private session once it has one, starts in `auto`. The value is the agent's own word: Claude and pi offer `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions` and `dontAsk`, and an ACP agent offers its server's modes.
+
+The plugin reads no list of modes. It passes the mode, and the host checks it against the schema of the Back's agent, as it checks any chat's. A mode the agent does not offer is refused there, and the Back starts on the agent's own mode, with a problem line that names the mode. An agent that knows its modes only once a session runs, such as an ACP agent before its server names them, cannot be checked at the start, and the host hands it the mode as it is.
+
+A mode edit reaches a running Back at its next message, as a `chat/configChanged` the host checks the same way. While the bot names the same mode, the plugin leaves the Back alone, so a mode a person set on the Back stays until the bot's mode changes. A blank `permissionMode` names no mode, and the running Back keeps the one it has. Which mode the plugin last gave each Back is kept in its `backs/` row.
+
+A Back is a chat like any other to its person. The session's chat list shows it with its `tool` origin, the person talks in it directly, and they change its model, permission mode, effort and the rest of its config as they change any chat's. The plugin changes it on its own connection. Each change needs what any change in the talk needs: the talk's owner, or a person the host grants `session:others`.
+
+`auto` lets the agent decide when to ask, and `bypassPermissions` asks nothing. A bot that names either for a talk that other people use takes the same choice for each of them. Under `managedRules: checked`, a tool the operator's [`eligibleForAutoApproval`](../server/CONFIGURE.md) sets `false` still asks in every mode.
+
 ### What the Back answers with
 
 The Front turn stays open while the Back works, and it shows the Back as a `subagent` tool call whose content opens the Back. The Back is writable: a turn the person types in it is that chat's own, as a turn VS Code's host starts is the turn of the chat it was started on, and the Front shows no turn for it. The call completes when the Back's turn completes, as VS Code completes a subagent's call with its work, whether or not the Back posted; a Front turn that is stopped or fails leaves it cancelled. Each time the Back calls `post_message`, the text is added to the turn the person is waiting on. The Back may post more than once, and the Front turn ends when the Back's turn ends. A message the person sends meanwhile waits in the Back's queue, and the Front turn then ends with the turn that message becomes. The tool is offered only to a Back, and it posts only to the Front the Back's origin names, so a chat cannot post into another one. It is marked as running without a confirmation, and a deny list a session carries still refuses it.
@@ -354,7 +367,7 @@ A bot that runs on a provider of its own, with something to be:
 }
 ```
 
-An edit keeps every field its body leaves out. A blank clears a `description`, `instructions`, `template`, `provider`, `model`, `preset` or `computer`: `{ "provider": "" }` puts a bot back on the host's default agent.
+An edit keeps every field its body leaves out. A blank clears a `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode` or `computer`: `{ "provider": "" }` puts a bot back on the host's default agent.
 
 An edit that asks for a provider, leaving everything else as it was:
 
@@ -373,6 +386,7 @@ An edit that asks for a provider, leaving everything else as it was:
 | `askIn` | `main` | Where the Back's question or approval is shown: `main`, copied into the Front turn and answered there, or `own`, left in the Back and listed on the talk's `inputNeeded`, as VS Code lists a subagent's requests on its session - [What the Back answers with](#what-the-back-answers-with) |
 | `secondSession` | `refuse` | What a person's second session with the same bot gets: `refuse`, refused naming their talk, or `allow`, opened, and the bot answers the one they used last - [A talk and its Back chat](#a-talk-and-its-back-chat) |
 | `agentChange` | `new` | What the next message gets after the bot's agent or model changes: `new`, a Back chat on it, or `keep`, the Back it had - [The Back a message wakes](#the-back-a-message-wakes) |
+| `permissionMode` | none | The permission mode a Back starts in where its bot names none, in its agent's own words. A value that is not a word is a problem line, and is left out - [The Back's permission mode](#the-backs-permission-mode) |
 
 ```json
 { "plugins": [{ "name": "@ahpd/bot", "options": { "root": "/srv/bots" } }] }

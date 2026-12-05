@@ -2225,6 +2225,7 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
       ctx.withoutSourceContext.delete(chatUri);
       ctx.chatInteractivity.delete(chatUri);
       ctx.chatTools.delete(chatUri);
+      ctx.pluginChats.delete(chatUri);
       ctx.links.forgetChat(chatUri);
       // After `byChat` has let the chat go, so the store says nothing on a
       // channel nobody can reach any more.

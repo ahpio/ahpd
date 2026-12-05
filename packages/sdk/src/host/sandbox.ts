@@ -269,7 +269,8 @@ export function createSandbox(ctx: HostContext): Sandbox {
    * allow becomes `on`, a chat's own and the session's, unless a client made
    * it and the floor allows bypass and has not moved since, or the floor fails
    * closed, which keeps the selection and leaves the sandbox on. A tool's chat
-   * takes its spawning chat's selection and moves none of its own.
+   * takes its spawning chat's selection and moves none of its own, unless a
+   * plugin started it.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentConfigurationService.ts#L1088-L1127
    */
   const publish = (session: string, chosen = false): void => {
@@ -291,7 +292,9 @@ export function createSandbox(ctx: HostContext): Sandbox {
     if (floor?.failClosed === true) return;
     for (const chat of held.chats.keys()) {
       const chatPreserved = !moved && chosenFor.has(chat) && floor?.allowBypass === true;
-      if (chatPreserved || held.backends.has(chat) || ctx.getChatOrigin(chat).kind === 'tool') continue;
+      // A chat a plugin started holds a config of its own, so the floor reaches it as any chat.
+      const spawned = ctx.getChatOrigin(chat).kind === 'tool' && !ctx.pluginChats.has(chat);
+      if (chatPreserved || held.backends.has(chat) || spawned) continue;
       if (ctx.getChatOwnConfigValues(session, chat)[SANDBOX_ENABLED_KEY] !== 'off') continue;
       if (resolveSandboxEnabled('off', floor, appliedState(session, chat)?.enabled) === 'on') writeChat(session, chat, 'on', false);
     }

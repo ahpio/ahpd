@@ -2462,6 +2462,9 @@ export function createTooling(ctx: HostContext): Tooling {
     if (asked.origin !== undefined && asked.origin.kind !== 'user') ctx.madeFrom.set(chatUri, asked.origin);
     if (asked.interactivity !== undefined && asked.interactivity !== 'full') ctx.chatInteractivity.set(chatUri, asked.interactivity);
     if (asked.tools !== undefined && asked.tools.length > 0) ctx.chatTools.set(chatUri, [...asked.tools]);
+    // A chat a plugin started, such as a bot's Back, which the person and the
+    // plugin may set the config of: kept with the chat, so a restart knows.
+    if (calling === undefined && asked.by !== undefined) ctx.pluginChats.set(chatUri, asked.by);
     const roomed: Room = budget === undefined || calling === undefined ? {} : await room(budget, 'chats', calling.chatUri);
     try {
       let chat: Session;
@@ -2472,6 +2475,7 @@ export function createTooling(ctx: HostContext): Tooling {
         ctx.madeFrom.delete(chatUri);
         ctx.chatInteractivity.delete(chatUri);
         ctx.chatTools.delete(chatUri);
+        ctx.pluginChats.delete(chatUri);
         throw error;
       }
       log(`opened ${chatUri} in ${at}`);
@@ -2522,6 +2526,7 @@ export function createTooling(ctx: HostContext): Tooling {
           ctx.madeFrom.delete(chatUri);
           ctx.chatInteractivity.delete(chatUri);
           ctx.chatTools.delete(chatUri);
+          ctx.pluginChats.delete(chatUri);
           kept.setChatTitle(idOf(at), chatUri, '');
           ctx.dropChat(at, chatUri);
           ctx.forgetChatOutputs(at, chatUri);

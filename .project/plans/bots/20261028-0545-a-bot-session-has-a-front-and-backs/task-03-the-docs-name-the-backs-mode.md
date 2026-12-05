@@ -1,6 +1,6 @@
 ---
 title: The docs name the Back's mode
-status: todo
+status: done
 depends:
   - task-02-a-back-starts-in-the-bots-mode.md
 layer: "docs, .project"
@@ -25,7 +25,7 @@ The docs and the spec say where a Back's mode comes from, and what `auto` gives 
 ## Steps
 
 1. Write the order: the bot's mode, the option, then `auto` only where no person watches.
-2. Say that a mode the harness does not offer is not passed.
+2. Say that the host refuses a mode the harness does not offer, and the Back starts with none.
 3. Say that a mode edit reaches a running Back at its next message, and that a person's own change stays.
 4. Add the scenario to the spec, and the release line.
 5. Run the prose linter on the spec.
@@ -36,3 +36,10 @@ The docs and the spec say where a Back's mode comes from, and what `auto` gives 
 - The prose linter reports nothing on the spec.
 
 ## Resume
+
+Built on 2026-12-05.
+`docs/plugins/BOTS.md` has the field, the option and the section *The Back's permission mode*.
+`docs/sdk/SESSIONS.md` says what a chat a plugin started takes, in *Configuration keys*.
+The spec has the scenarios *The mode of a Back* and *A person changes a Back's config*.
+`docs/updates/v0_17.md` has one line for Claude's own chat mode and three for the bot plugin.
+The domain file `00-bots.md` drops the gap this plan closed.

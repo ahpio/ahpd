@@ -81,6 +81,12 @@ export interface BotKept {
   model?: string;
   /** The session preset it starts from. */
   preset?: string;
+  /**
+   * The permission mode its Backs start in, in the words its agent names its
+   * own `permissionMode` with: `acceptEdits` or `auto` on Claude, for one.
+   * Absent is the plugin's option, then the agent's own default.
+   */
+  permissionMode?: string;
   /** The folder it works in, which is its own and never moves. */
   workspace: string;
   /** The machine it runs in, where it names one. */
@@ -194,6 +200,8 @@ export interface BotDraft {
   provider?: string | undefined;
   model?: string | undefined;
   preset?: string | undefined;
+  /** The permission mode its Backs start in; a blank clears it. */
+  permissionMode?: string | undefined;
   computer?: string | undefined;
   connectors?: Record<string, string> | undefined;
 }
@@ -201,7 +209,7 @@ export interface BotDraft {
 /** The keys a body may carry: a bot's own fields, and nothing else. */
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
-  'provider', 'model', 'preset', 'workspace', 'computer', 'connectors', 'owner',
+  'provider', 'model', 'preset', 'permissionMode', 'workspace', 'computer', 'connectors', 'owner',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -377,6 +385,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     provider: edited(body, 'provider', existing?.provider),
     model: edited(body, 'model', existing?.model),
     preset: edited(body, 'preset', existing?.preset),
+    permissionMode: edited(body, 'permissionMode', existing?.permissionMode),
     computer: edited(body, 'computer', existing?.computer),
     // Absent rather than empty where the body named none: a bot with no
     // connectors and one whose map nobody has read are the same bot, and the
