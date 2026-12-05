@@ -28,8 +28,9 @@ The docs, the spec and the domain reference say what `folderOnly` does, what a m
 1. Write how a template marks a manager, and how an edit clears it.
 2. Say that the limit holds in every chat of its talk, and that it delegates with `independent`.
 3. Name the backends that hold the limit in every mode.
-4. Add the scenario to the spec, and remove the gap from the domain reference.
-5. Run the prose linter on the `.project` files.
+4. Say that the sandbox starts on, that the talk's owner may turn it off, and what the warning means.
+5. Add the scenario to the spec, and remove the gap from the domain reference.
+6. Run the prose linter on the `.project` files.
 
 ## Validation
 
