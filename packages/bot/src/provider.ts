@@ -7,7 +7,7 @@ import { AGENTS_FILE, CLAUDE_FILE, fromAgents, makeFolder, partsOf, readAgentsFi
 import { CHAT_PROVIDER, NOT_ITS_OWN_FRONT, namedBy } from './names.js';
 import { talkerOf } from './talks.js';
 import {
-  ALREADY_EXISTS, BOT_BODIES, BOT_COLORS, checkRecord, folderHere, isSlug,
+  ALREADY_EXISTS, BOT_BODIES, BOT_COLORS, BOT_TOOLS, checkRecord, folderHere, isSlug,
 } from './record.js';
 import type { InstructionsIn, Yaml } from './agents.js';
 import type { BotCatalogue } from './catalogue.js';
@@ -307,6 +307,12 @@ const manifest = (hostName: string) => ({
       propertyNames: { pattern: '^[a-z][a-z0-9-]{0,39}$' },
       additionalProperties: { type: 'string', pattern: '^connectors://[^/]+/.+$' },
       description: 'The connectors its sessions may use, by alias: the word a model says, and the connectors://<adapter>/<id> it stands for.',
+    },
+    tools: {
+      type: 'array',
+      items: { type: 'string', enum: [...BOT_TOOLS] },
+      uniqueItems: true,
+      description: 'The opt-in tools its Backs may use. Absent is none of bot_create, bot_update and group_create; post_message is offered to every Back.',
     },
     owner: {
       type: 'string',
@@ -843,6 +849,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.computer === undefined ? {} : { computer: draft.computer }),
         ...(machineFolder === undefined ? {} : { machineFolder }),
         ...(draft.connectors === undefined ? {} : { connectors: draft.connectors }),
+        ...(draft.tools === undefined ? {} : { tools: draft.tools }),
         owner: whose,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,

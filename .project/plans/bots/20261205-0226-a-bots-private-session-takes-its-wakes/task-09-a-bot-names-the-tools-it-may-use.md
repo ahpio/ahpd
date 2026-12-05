@@ -1,6 +1,6 @@
 ---
 title: A bot names the tools it may use
-status: todo
+status: done
 depends: []
 layer: "packages/bot"
 refs:
@@ -35,3 +35,12 @@ A bot record keeps `tools`, the opt-in tools its Backs may use: `bot_create`, `b
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- `BOT_TOOLS` names the four, and `tools` is on `BotKept`, `BotDraft`, the provider's write and the manifest, with the four as its `enum`. A name outside them is refused with -32602, and an empty list clears the field.
+- A new Back is offered `post_message` and `send_message` as before, and the tools the bot names. `post_message` stays on for every Back until the plan's open question 1 is answered.
+- A plugin cannot change a running chat's opt-in tools: the host keeps them from the chat's start, and `PluginHost` has no call that changes them.
+- So a running Back keeps the list it started with. A tool the bot names since reaches its next Back.
+- `bot_create` and `bot_update` read the record at each call, so a tool the bot no longer names is refused at once.
+- `bot_update` takes no `tools`, so a bot cannot widen its own list. A person's write sets it.
+- A hand edit keeps the names of the four and drops the rest.
+

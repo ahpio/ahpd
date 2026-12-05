@@ -601,7 +601,8 @@ export function botWake(
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
         title: watched ? backTitle(bot.id, owner) : privateBackTitle(bot.id),
-        tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
+        // `post_message` and `send_message` as before, and the opt-in tools the bot names.
+        tools: ['post_message', 'send_message', ...(bot.tools ?? []).filter((one) => one !== 'post_message')],
         origin: { kind: 'tool', chat: message.chat, toolCallId: callId },
       };
       let back: string;
