@@ -21,7 +21,8 @@ import { botProvider } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf, wakeFilled } from './template.js';
+import { agentsTextOf, WAKE_AUTOMATION, wakeFilled } from './template.js';
+import { timeWithOffset } from './context.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
 import type { InstructionsIn, Yaml } from './agents.js';
 import type { AskIn } from './ask.js';
@@ -1024,5 +1025,28 @@ export const apply: Plugin['apply'] = (host, options) => {
     wake.stopped(session, turnId).catch((error: unknown) => {
       host.problem(`${name}: the work behind ${turnId} in ${session} was not stopped: ${reason(error)}`);
     });
-  }, talks, frontHandles, name));
+  }, talks, frontHandles, name, async (settings, run) => {
+    /*
+     * An automation's run on a bot goes into the bot's private session, made
+     * where it is not there yet, worded with `wake-automation.md`. A bot with
+     * no private session answers nothing, and the problem line says why.
+     */
+    const asked = settings['bot'];
+    const slug = typeof asked === 'string' ? asked.trim() : '';
+    await store.ready();
+    const bot = slug === '' ? undefined : store.get(slug);
+    if (bot === undefined) return undefined;
+    const session = await privates.session(bot);
+    if (session === undefined) return undefined;
+    const { channels } = await connection();
+    const front = await channels.hold(session, (state) => state?.['defaultChat']);
+    if (typeof front !== 'string') return undefined;
+    const text = wakeFilled(host.configDir, WAKE_AUTOMATION, {
+      automation: run.automation,
+      event: run.event ?? 'its schedule or a person',
+      time: timeWithOffset(new Date()),
+      instructions: run.text,
+    });
+    return { session, chat: front, text };
+  }));
 };

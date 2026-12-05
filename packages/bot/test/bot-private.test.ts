@@ -9,6 +9,8 @@ import { createHost, ROOT } from '../../sdk/src/host.js';
 import { idOf } from '../../sdk/src/sessions/catalog.js';
 import { foldHostOptions, pluginHost } from '../../sdk/src/plugins/plugins.js';
 import { memoryRecords } from '../../sdk/src/resources/records.js';
+import { memoryAutomations } from '../../sdk/src/automations/automations.js';
+import { AUTOMATIONS } from '../../sdk/src/host/channels.js';
 import { fileRecords } from '../../server/src/records.js';
 import { fileResources } from '../../sdk/src/resources/resources.js';
 import { memorySessions } from '../../sdk/src/sessions/sessions.js';
@@ -167,7 +169,7 @@ it('forgets a removed bot', async () => {
 
 const RECORD = { resource: 'ahpd://users', resource_name: 'ahpd users', authorization_servers: ['https://example.test'], required: false };
 
-const PEOPLE: Record<string, Grant[]> = { soft: ['bot:*', 'session:*', 'chat:*'] };
+const PEOPLE: Record<string, Grant[]> = { soft: ['bot:*', 'session:*', 'chat:*', 'automation:*'] };
 
 const directory = (): Users => ({
   resource: RECORD,
@@ -213,6 +215,7 @@ async function hosted() {
     sessions,
     records,
     users: directory(),
+    automations: memoryAutomations(),
   }, [contribution]);
   const host = createHost(options);
   contribution.connects.host = host;
@@ -293,3 +296,41 @@ it('removes the private session\'s row when a person removes the bot', async () 
   // The row goes with the bot's folder, and nothing writes it back.
   expect(existsSync(join(one.configDir, 'bots', 'ello'))).toBe(false);
 });
+
+it('sends two automation runs on bot-chat with Ello into Ello\'s private session, worded with wake-automation.md', async () => {
+  const one = await hosted();
+  const automation = 'ahp-automation:/digest';
+  await one.client.handle({ method: 'subscribe', params: { channel: AUTOMATIONS } });
+  await one.client.handle({
+    method: 'dispatchAction',
+    params: {
+      channel: AUTOMATIONS,
+      action: {
+        type: 'automation/createRequested', resource: automation,
+        definition: { title: 'Digest', enabled: true, message: { text: 'sum up the day' }, session: { provider: 'bot-chat', config: { bot: 'ello' } }, triggers: [] },
+      },
+    },
+  });
+  const press = async (requestId: string): Promise<string> =>
+    ((await one.client.handle({ method: 'runAutomation', params: { channel: AUTOMATIONS, automation, requestId } })) as { resource: string }).resource;
+  const sessionsOf = async (run: string): Promise<string[]> =>
+    ((await one.client.handle({ method: 'subscribe', params: { channel: run } })) as { snapshot: { state: { sessions: string[] } } }).snapshot.state.sessions;
+  // The plugin's own rows, which its first run writes.
+  const rows = privateRows((slug) => one.plugin.records(privatesOf(slug)));
+
+  const first = await press('r1');
+  await until(async () => (await sessionsOf(first)).length > 0);
+  const session = (await rows.get('ello'))!;
+  expect(await sessionsOf(first)).toEqual([session]);
+  const front = (await one.channels.hold(session, (state) => state?.['defaultChat'])) as string;
+  const texts = async (): Promise<string[]> => ((await one.channels.hold(front, (state) => state?.['turns'])) as { message: { text: string } }[] ?? [])
+    .map((turn) => turn.message.text);
+  await until(async () => (await texts()).length > 0);
+  expect((await texts())[0]).toMatch(/^<context>\nautomation: ahp-automation:\/digest\nevent: its schedule or a person\ntime: [^\n]+\n<\/context>\n\nThe automation ahp-automation:\/digest woke you[\s\S]*sum up the day/);
+
+  const second = await press('r2');
+  expect(second).not.toBe(first);
+  await until(async () => (await sessionsOf(second)).length > 0);
+  expect(await sessionsOf(second)).toEqual([session]);
+});
+

@@ -1,6 +1,6 @@
 ---
 title: An automation's run wakes the bot
-status: todo
+status: done
 depends:
   - task-01-each-bot-has-one-private-session.md
   - task-02-wake-templates-ship-as-defaults.md
@@ -43,3 +43,11 @@ An automation whose session template names the `bot-chat` agent and a bot sends 
 - `node tools/test-run.mjs packages/sdk` and `packages/bot` pass.
 
 ## Resume
+
+- `Agent.runsIn(settings, run)` is told the automation, the run's text and its event, and answers a session, a chat and the text to send there.
+- `beginAutomation` asks it for a `newSession` target whose template names the agent. It checks the owner's use of the agent, and sends the run with `beginInChat`.
+- `beginInChat` lets the owner a session acts for count as its owner. Another person's automation is refused, as a `chat` target into their session is.
+- `StartSession.event` carries the event's title from an event wake, so `{{event}}` has a value. A clock or a person fills it with "its schedule or a person".
+- The bot fills `wake-automation.md` in its `runsIn`, so `wake.ts` needs no change for this task.
+- The run's message is the filled template, and the wake puts its usual context block in front of it in the Back.
+

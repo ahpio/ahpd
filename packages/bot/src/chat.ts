@@ -571,6 +571,7 @@ const talkFor = (start: Start): { owner: Owner | undefined } | undefined => {
  *
  * `self` is the bot plugin's own name: its own connection makes each bot's
  * private session, and reads every bot as the plugin that keeps them.
+ * `runsIn` answers an automation's run on a bot with its private session.
  */
 export function botChatAgent(
   configDir: string,
@@ -580,6 +581,7 @@ export function botChatAgent(
   talks?: Talks,
   fronts?: Map<string, TurnHandle>,
   self?: string,
+  runsIn?: Agent['runsIn'],
 ): Agent<Promise<Session>> {
   /**
    * One chat: the turns it holds and the bot it is a chat with.
@@ -1399,6 +1401,7 @@ export function botChatAgent(
 
   return {
     provider: CHAT_PROVIDER,
+    ...(runsIn === undefined ? {} : { runsIn }),
     displayName: 'Bot chat',
     description: 'A chat with a bot. What you say is kept here; the bot answers through the work it is doing.',
 

@@ -42,6 +42,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/automations.ts', "if (options.users !== undefined && owner?.startsWith('user:') === true) {", 'grant', "the `user:` owner a plugin's session is for and its session:create; the plugin is asked through its starts"],
   ['host/automations.ts', "if (options.users !== undefined && owner?.startsWith('user:') === true) {", 'grant', "the `user:` owner a plugin's chat is for and its chat:create; the plugin is asked through its starts"],
   ['host/automations.ts', 'if (owner === undefined && options.users !== undefined) return [];', 'identity', "which connections an owner's work may be asked of"],
+  ['host/automations.ts', "if (!mayUseAgentFor(acting, ownershipOf(options.agentOwners?.(), wanted.provider), { hasDirectory: options.users !== undefined })) {", 'grant', "mayUseAgent for a run an agent's runsIn sends into its own session, which asks heldToGrants"],
   ['host/chatactions.ts', 'const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)', 'grant', 'keeping a decision, through heldToGrants'],
   ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {", 'grant', 'Allow All, through heldToGrants'],
   ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) break;', 'identity', "where a person's rules are kept"],
