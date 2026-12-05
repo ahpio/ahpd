@@ -579,6 +579,16 @@ export function piSession(
    * call still refuses it, and `dontAsk` refuses what it would have asked.
    */
   const decide = (toolName: string, input: Bag): ToolCallEventResult | 'ask' | undefined => {
+    /*
+     * The session's folder limit, before the mode or the operator's rule: a
+     * write or an edit of a path out of the folder is refused in every mode,
+     * with the host's sentence, and the turn goes on.
+     */
+    if (PI_PERMISSIONS[toolName] === 'write' && typeof input.path === 'string' && input.path !== '') {
+      const named = piPath(input.path);
+      const refused = start.refusesWrite?.(isAbsolute(named) ? named : resolve(where, named));
+      if (refused !== undefined) return { block: true, reason: refused };
+    }
     const mode = modeOf(values.permissionMode);
     if (start.alwaysAsks?.(toolName) !== true) return byMode(toolName, input, mode);
     if (mode === 'dontAsk') return { block: true, reason: `${toolName} would need approval and the mode is dontAsk` };
