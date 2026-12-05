@@ -392,6 +392,12 @@ export interface ChildFinishedEvent {
   session: string;
   /** The child session that went quiet or ended. */
   child: string;
+  /** The chat of the parent whose turn started the child, where the host recorded it. */
+  chat?: string;
+  /** The child's title, where it has one. */
+  title?: string;
+  /** True once the child has ended; false while it is only quiet. */
+  ended: boolean;
 }
 
 /** One line the host already writes to its own log. */

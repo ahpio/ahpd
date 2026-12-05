@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { idOf, openLink, reason } from '@ahpd/sdk';
 import { contextBlock, timeWithOffset } from './context.js';
 import { prepareFolder } from './folder.js';
+import { WAKE_FINISHED } from './template.js';
 import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, privateBackTitle, userOf } from './names.js';
 import type { Bag, ChatRequest, Owner } from '@ahpd/sdk';
 import type { ChatMessage, TurnHandle } from './chat.js';
@@ -146,8 +147,29 @@ export interface WakeSeams {
    * Front.
    */
   front?(session: string, chat: string): Promise<TurnHandle | undefined>;
+  /**
+   * The default chat of a session: the Front of a talk or of a private
+   * session, or nothing where the host does not answer one.
+   */
+  frontOf?(session: string): Promise<string | undefined>;
+  /** One wake template, read and filled with `words`. */
+  wakeText?(name: string, words: Readonly<Record<string, string>>): string;
   /** Say what went wrong, for the operator to read. */
   problem(line: string): void;
+}
+
+/** A session that a Back started has gone quiet or ended, as the host's `child_finished` says. */
+export interface ChildFinished {
+  /** The session the Back is a chat of. */
+  session: string;
+  /** The session the Back started. */
+  child: string;
+  /** The chat whose turn started the child, where the host recorded it. */
+  chat?: string;
+  /** The child's title, where it has one. */
+  title?: string;
+  /** True once the child has ended. */
+  ended: boolean;
 }
 
 /** The Front's open turn that one Back chat is answering. */
@@ -346,6 +368,14 @@ export interface Wake {
    * revoke of every connector looks like from here.
    */
   bindings(session: string): Record<string, string> | undefined;
+  /**
+   * A session a bot's Back started went quiet or ended: send the filled
+   * `wake-finished.md` to that Back as a queued message, one for each event.
+   * The Back is the chat that started the child, walked up to the Back where a
+   * worker under it did; else the Back of the session's Front. Nothing for a
+   * session that is no talk and no private session of a bot.
+   */
+  childFinished(event: ChildFinished): Promise<void>;
 }
 
 /**
@@ -742,8 +772,59 @@ export function botWake(
     held.handle.complete();
   };
 
+  /**
+   * The Back a finished child wakes: the chat that started it, or the Back
+   * above it where a worker of that Back started it, found by the `tool`
+   * origins up to a Front; else the current Back of the session's Front.
+   */
+  const backOfChild = async (bot: string, session: string, chat: string | undefined): Promise<string | undefined> => {
+    let at = chat;
+    // A few steps, so a loop in the origins ends.
+    for (let step = 0; at !== undefined && step < 8; step += 1) {
+      const parent = await seams.parentOf?.(session, at);
+      if (parent === undefined || parent === at) break;
+      if (await seams.front?.(session, parent) !== undefined) return at;
+      at = parent;
+    }
+    const front = await seams.frontOf?.(session);
+    if (front === undefined) return undefined;
+    const row = await seams.current.get(bot, front);
+    return await seams.backChat(session, front, row?.chat) ?? await seams.backChat(session, front);
+  };
+
   return {
     main: (backChat) => answering.get(backChat),
+
+    childFinished: async (event) => {
+      // Only a talk or a private session of a bot: any other parent is not ours to read.
+      if (!await ours(event.session)) return;
+      const slug = started.get(event.session);
+      if (slug === undefined) return;
+      const back = await backOfChild(slug, event.session, event.chat);
+      if (back === undefined) {
+        seams.problem(`${event.child} finished, and ${event.session} has no Back to wake`);
+        return;
+      }
+      const text = seams.wakeText?.(WAKE_FINISHED, {
+        session: event.child,
+        title: event.title ?? event.child,
+        status: event.ended ? 'ended' : 'idle',
+        time: timeWithOffset(new Date()),
+      }) ?? `${event.child} finished.`;
+      let refused: string | undefined;
+      try {
+        refused = await seams.send(back, {
+          type: 'chat/pendingMessageSet',
+          kind: 'queued',
+          id: randomUUID(),
+          message: { text, origin: { kind: 'agent' } },
+        });
+      }
+      catch (error) {
+        refused = reason(error);
+      }
+      if (refused !== undefined) seams.problem(`${back} was not told that ${event.child} finished: ${refused}`);
+    },
 
     reach,
 

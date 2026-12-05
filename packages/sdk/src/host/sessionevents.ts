@@ -187,11 +187,22 @@ export function createSessionEvents(ctx: HostContext): SessionEvents {
    * A child's `childFinished`, said on its parent: at once for a live parent,
    * and after a wake for one asleep in the catalogue.
    */
-  const toParent = (at: string, child: string): void => {
-    // And to each plugin that listens, once for each `childFinished` said.
+  const toParent = (at: string, child: string, gone = false): void => {
+    /*
+     * And to each plugin that listens, once for each `childFinished` said,
+     * with the chat that started the child and its title, which a plugin
+     * cannot read off a session that is not its own.
+     */
     const said = (): void => {
       read('childFinished', at, { child, ...stateOf(at) });
-      void ctx.fire({ type: 'child_finished', session: at, child });
+      const made = kept.createdBy?.(idOf(child));
+      const chat = made !== undefined && idOf(made.session) === idOf(at) ? made.chat : undefined;
+      const title = kept.customTitle?.(idOf(child));
+      void ctx.fire({
+        type: 'child_finished', session: at, child, ended: gone,
+        ...(chat === undefined ? {} : { chat }),
+        ...(title === undefined || title === '' ? {} : { title }),
+      });
     };
     if (sessions.has(at)) {
       said();
@@ -391,7 +402,7 @@ export function createSessionEvents(ctx: HostContext): SessionEvents {
     ended(uri) {
       const parent = kept.parent?.(idOf(uri));
       if (parent === undefined) return;
-      toParent(nameOf(parent), uri);
+      toParent(nameOf(parent), uri, true);
     },
     /*
      * A chat this stream was following is gone.

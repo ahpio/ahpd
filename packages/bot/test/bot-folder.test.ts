@@ -200,7 +200,7 @@ it('reads an edited wake template at the next wake, and fills it without its fro
   prepareAgentsTemplate(config);
   const filled = wakeFilled(config, WAKE_FINISHED, { session: 'ahp-session:/one', title: 'Port', status: 'idle', time: 'now' });
   expect(filled.startsWith('<context>\nsession: ahp-session:/one\ntitle: Port\nstatus: idle\ntime: now\n</context>')).toBe(true);
-  expect(filled).toContain('The session ahp-session:/one that you started, Port, is idle.');
+  expect(filled).toContain('The session ahp-session:/one that you started, Port, stopped working. Its status is idle');
   expect(filled).not.toContain('{{');
 
   writeFileSync(wakeTemplatePath(config, WAKE_FINISHED), '---\ntitle: Ours\n---\nDone: {{session}}, {{other}}.\n');

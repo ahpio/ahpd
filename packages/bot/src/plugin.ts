@@ -21,7 +21,7 @@ import { botProvider } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf } from './template.js';
+import { agentsTextOf, wakeFilled } from './template.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
 import type { InstructionsIn, Yaml } from './agents.js';
 import type { AskIn } from './ask.js';
@@ -810,6 +810,13 @@ export const apply: Plugin['apply'] = (host, options) => {
     // A bot's private session is watched by no person.
     watched: (session) => !privates.is(session),
     privates: (bot) => privateRowsOf.get(bot),
+    frontOf: async (session) => {
+      const { channels } = await connection();
+      const front = await channels.hold(session, (state) => state?.['defaultChat']);
+      return typeof front === 'string' ? front : undefined;
+    },
+    // Read at each wake, so a person's edit is what the next wake says.
+    wakeText: (template, words) => wakeFilled(host.configDir, template, words),
     /*
      * A Front's handle, the host bringing the talk back where it does not hold
      * it: a subscribe of the session restores it, and one of the chat starts
@@ -864,6 +871,16 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   });
   host.on('input_needed_removed', (event) => { ask.withdrawn(event.session, event.id); });
+  /*
+   * A session that a bot's Back started went quiet or ended: that Back is
+   * told with `wake-finished.md`, in a talk or in the private session, and
+   * posts into its Front where there is news.
+   */
+  host.on('child_finished', (event) => {
+    void wake.childFinished(event).catch((error: unknown) => {
+      host.problem(`${name}: the finish of ${event.child} did not reach its Back: ${reason(error)}`);
+    });
+  });
   /*
    * How a back session answers a main turn: the `post_message` tool, which
    * adds what the session says to it, and the end of the session's own turn,

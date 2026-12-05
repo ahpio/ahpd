@@ -51,7 +51,7 @@ function area(over: { parentAsleep?: boolean; noParent?: boolean } = {}) {
     log: { warn: () => {}, error: () => {} },
   } as unknown as HostContext);
   const children = (): HostEvent[] => fired.filter((one) => one.type === 'child_finished');
-  return { made, fired, children, woken };
+  return { made, fired, children, woken, kept };
 }
 
 /** A turn of the child that starts and ends with nothing queued behind it. */
@@ -64,7 +64,7 @@ it('fires one child_finished on the parent when a child goes quiet, and one more
   const { made, children } = area();
 
   quiet(made, 't1');
-  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD }]);
+  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD, ended: false }]);
 
   quiet(made, 't2');
   expect(children()).toHaveLength(2);
@@ -75,7 +75,7 @@ it('fires one child_finished when a child ends', () => {
 
   made.ended(CHILD);
 
-  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD }]);
+  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD, ended: true }]);
 });
 
 it('fires none for a session that has no parent', () => {
@@ -95,5 +95,17 @@ it('wakes a parent asleep in the catalogue, then fires on it', async () => {
   const end = Date.now() + WAIT_MS;
   while (children().length === 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
   expect(woken).toEqual([PARENT]);
-  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD }]);
+  expect(children()).toEqual([{ type: 'child_finished', session: PARENT, child: CHILD, ended: true }]);
+});
+
+it('names the chat of the parent that started the child, and the child\'s title', () => {
+  const { made, children, kept } = area();
+  kept.setCreatedBy?.('child-1', { session: PARENT, chat: 'echo:/parent-1/back', turnId: 'p1' });
+  kept.setCustomTitle?.('child-1', 'Port the makefile');
+
+  quiet(made, 't1');
+
+  expect(children()).toEqual([{
+    type: 'child_finished', session: PARENT, child: CHILD, ended: false, chat: 'echo:/parent-1/back', title: 'Port the makefile',
+  }]);
 });
