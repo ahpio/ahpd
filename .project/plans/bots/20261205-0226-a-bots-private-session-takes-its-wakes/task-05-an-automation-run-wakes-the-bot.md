@@ -13,7 +13,7 @@ refs:
 
 ## Objective
 
-An automation whose session template names the `bot-chat` agent and a bot sends its message, filled into `wake-automation.md`, to that bot's private session. Blocked on open question 2 of the plan: what becomes of the run's own session.
+An automation whose session template names the `bot-chat` agent and a bot sends its message, filled into `wake-automation.md`, to that bot's private session. Blocked on open question 1 of the plan: whether the host still makes the run's own session.
 
 ## Files
 
@@ -22,11 +22,11 @@ An automation whose session template names the `bot-chat` agent and a bot sends 
 
 ## Steps
 
-1. Ask open question 2 of the plan, and stop until Softov answers it.
+1. Ask open question 1 of the plan, and stop until Softov answers it.
 2. Read how a run reaches `create`, and which field tells it apart from a person's start.
 3. Fill `wake-automation.md` with the automation, its event, the time and the run's text.
 4. Send the filled text to the bot's private session.
-5. Build the run's own session as the answer to open question 2 says.
+5. Build the run's own session as the answer to open question 1 says.
 
 ## Validation
 

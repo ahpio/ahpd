@@ -104,7 +104,7 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 - **Open questions:**
   1. How a bot makes a group - proposed: a `group_create` tool of the bot plugin, opt-in as `post_message` is.
   2. How the owner adds a member - proposed: a session key `members` that only the owner may change.
-- **Watch out for:** a private session that acts as the host could read any group with `ahp_resource`, which "mention-only" forbids. The private session plan's open question 1 decides whose grants bound it.
+- **Watch out for:** the private session's Back acts within the bot owner's grants, so `ahp_resource` can still read a group its owner reads. The "mention-only" row does not allow that; ask Softov before task 03.
 
 ## Final verification checklist
 

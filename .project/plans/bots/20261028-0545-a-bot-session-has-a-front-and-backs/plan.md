@@ -4,7 +4,7 @@ domain: bots
 status: planned
 priority: medium
 created: 2026-10-22
-revalidated: 2026-12-04
+revalidated: 2026-12-05
 requires:
   - plans/plugin/52-p3-a-message-wakes-the-bot-and-it-replies/plan.md
   - plans/host/107-a-chat-is-served-by-a-backend-of-its-own/plan.md
@@ -20,7 +20,11 @@ refs:
   - "[code://packages/agent-pi/src/types.ts#L52](../../../../packages/agent-pi/src/types.ts#L52) - pi's `permissionMode` values, `auto` among them"
   - "[code://packages/agent-acp/src/session/config.ts#L120-L141](../../../../packages/agent-acp/src/session/config.ts#L120-L141) - an ACP agent's `permissionMode` is the server's own `mode` option, whatever its values"
   - "[code://packages/bot/src/ask.ts#L5-L30](../../../../packages/bot/src/ask.ts#L5-L30) - a Back's approval or question is copied into the Front, where the person answers it"
-  - "[code://packages/sdk/src/host/chatactions.ts#L573-L582](../../../../packages/sdk/src/host/chatactions.ts#L573-L582) - a chat with a `tool` origin refuses `chat/configChanged`, so a Back keeps the config it started with"
+  - "[code://packages/sdk/src/host/chatactions.ts#L573-L582](../../../../packages/sdk/src/host/chatactions.ts#L573-L582) - a chat with a `tool` origin refuses `chat/configChanged`, so neither the person nor the plugin changes a running Back's config"
+  - "[code://packages/sdk/src/host/chatactions.ts#L770-L799](../../../../packages/sdk/src/host/chatactions.ts#L770-L799) - a chat's own config change, checked against the schema of the agent that serves the chat and handed to it"
+  - "[code://packages/sdk/src/host/catalogue.ts#L589](../../../../packages/sdk/src/host/catalogue.ts#L589) - a session's chat summary leaves out every `tool`-origin chat, so a client that lists chats does not list a Back"
+  - "[code://packages/sdk/src/host/sandbox.ts#L292-L296](../../../../packages/sdk/src/host/sandbox.ts#L292-L296) - the sandbox floor skips a `tool`-origin chat, which held no config of its own until now"
+  - "[code://packages/sdk/src/host/tooling.ts#L2405-L2416](../../../../packages/sdk/src/host/tooling.ts#L2405-L2416) - `startChat` for a plugin, which knows the plugin that asked"
   - "[code://packages/bot/src/record.ts#L66-L119](../../../../packages/bot/src/record.ts#L66-L119) - `BotKept`, where the bot's `permissionMode` goes"
   - "[code://packages/bot/src/plugin.ts#L72-L81](../../../../packages/bot/src/plugin.ts#L72-L81) - the plugin's option defaults, where `permissionMode` goes"
   - "[code://packages/bot/src/wake.ts#L465-L478](../../../../packages/bot/src/wake.ts#L465-L478) - `currentBack`, which starts a new Back when the record names another agent"
@@ -32,6 +36,7 @@ refs:
 A Back starts in the permission mode its bot names, else the one the bot plugin's option names.
 Where neither names one, a Back in a bot's private session runs in `auto`.
 A Back in a person's talk then keeps the harness default, which asks.
+The person and the bot plugin can change a running Back's config, and the person talks to the Back directly, as before.
 This plan was the merged session plan. On 2026-12-04 Softov split it into three, and this folder keeps the permission mode.
 The private session and its wakes are [bots/20261205-0226-a-bots-private-session-takes-its-wakes](../20261205-0226-a-bots-private-session-takes-its-wakes/plan.md), and group chats are [bots/20261205-0226-a-group-chat-wakes-a-mentioned-bot](../20261205-0226-a-group-chat-wakes-a-mentioned-bot/plan.md).
 
@@ -44,7 +49,9 @@ The refs were checked again at `ebcee5390` on 2026-12-04, and at `f737613e2` for
 
 - `git grep -n "permissionMode\|config:" -- packages/bot/src/wake.ts` - `backOf` passes no `config`, so no mode.
 - `git grep -n "permissionMode" -- packages/agent-claude/src packages/agent-pi/src packages/agent-acp/src packages/agent-cofold/src` - each harness has its own values; Claude and pi offer `auto`, and an ACP agent offers its server's modes.
-- `git grep -n "chat/configChanged" -- packages/sdk/src/host` - a `tool`-origin chat refuses a config change.
+- `git grep -n "chat/configChanged" -- packages/sdk/src/host` - a `tool`-origin chat refuses a config change; a chat of another agent is checked against that agent's schema.
+- `git grep -n "kind === 'tool'\|kind !== 'tool'" -- packages/sdk/src/host` - the refusal, the chat summary, the sandbox floor, the archive refusal and the start values treat a `tool`-origin chat apart.
+- `git grep -n "workerOf" -- packages/sdk/src/host/chatactions.ts` - only a worker chat refuses a person's turn, so a person already talks in a Back.
 
 ### Runtime path
 
@@ -56,7 +63,8 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 
 - `backOf` sets no permission mode, so a Back starts in the harness default.
 - A bot record has no mode, and the plugin has no option for one.
-- A Back keeps the config it started with, so a mode edit does not reach a Back that runs.
+- The host refuses `chat/configChanged` on a `tool`-origin chat, so neither the person nor the plugin changes a running Back's model, mode or effort.
+- A session's chat summary leaves a Back out, so a client that draws a session's chats from it does not list the Back.
 
 ## Answers
 
@@ -71,12 +79,17 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | The record's field and the plugin option are both `permissionMode`, the key every harness names its mode with | `(defaulted: one word for one thing)` | 01, 02 |
 | The plugin option has no default value | `(defaulted: the answer gives auto only to the private session, and the harness default elsewhere)` | 02 |
 | A blank `permissionMode` in an edit clears the field, as every other field clears | `(defaulted: the spec's "An edit clears a field")` | 01 |
+| The host lets the bot plugin set a running Back's config, its model, permission mode, effort and the rest, and the person changes a Back's config and talks to the Back directly, as before. Only the gate's check of who may do it stays: the session's owner, whom the gate already allows, and the plugin. This replaces the options for a mode edit on a running Back | Softov, 2026-12-05, "lets a plugin set a back config. like If I wanted to just change model, auto mode to ask, effort, those things. I need to be able. I think you are overthinking and locking to much things, mainly how back session is referenced. so user also need to be able to interact direct with the back session as we were before. that way it can do things on it if possible." | 02, 04 |
+| The config change opens for a chat a plugin started; a worker chat and a harness's own subagent chat keep VS Code's refusal | `(defaulted: VS Code refuses it for its own subagent chats, and the answer is about a Back)` | 04 |
+| A session's chat summary lists a chat a plugin started, so a client that lists chats shows the Back | `(defaulted: the answer asks that the person reach the Back directly)` | 04 |
+| The sandbox floor reaches a Back that holds a config of its own, as it reaches any chat | `(defaulted: a chat that can turn the sandbox off must be one the floor turns on again)` | 04 |
+| The plugin sets a Back's mode only when the record's mode changed since it last set it, so a person's own change to the Back stays | `(defaulted: the answer keeps both the plugin and the person able to set it)` | 02 |
 
 ## Proposed architecture
 
 - **Data flow** - The record keeps `permissionMode`. `backOf` resolves the mode: the record's, else the plugin option, else `auto` for a Back no person watches. It passes the value in `startChat`'s `config` where the harness offers it.
-- **State flow** - The Back keeps the config it started with. What a mode edit does to a running Back is the open question.
-- **Layer responsibilities** - `packages/bot`: the field, the option, the resolution and the start. `docs/plugins/BOTS.md`: the field and the option.
+- **State flow** - A Back keeps its own config, which the person and the plugin change with `chat/configChanged`. The plugin's row for each Front names the mode it last set.
+- **Layer responsibilities** - `packages/sdk`: a Back's config change, its place in the chat summary and the sandbox floor. `packages/bot`: the field, the option, the resolution, the start and the change. `docs/plugins/BOTS.md` and `docs/sdk/SESSIONS.md`: all of it.
 - **Source-of-truth files** - [`code://packages/bot/src/wake.ts`](../../../../packages/bot/src/wake.ts), [`code://packages/bot/src/record.ts`](../../../../packages/bot/src/record.ts)
 
 ## Tasks
@@ -84,8 +97,9 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - A bot names its Backs' permission mode](task-01-a-bot-names-its-backs-mode.md) | todo | - |
-| [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | todo | 01 |
+| [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | todo | 01, 04 |
 | [03 - The docs name the Back's mode](task-03-the-docs-name-the-backs-mode.md) | todo | 02 |
+| [04 - A Back takes a config change](task-04-a-back-takes-a-config-change.md) | todo | - |
 
 ## Risks and tradeoffs
 
@@ -95,10 +109,10 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 ## Resume state
 
 - **Done so far:** moved from plugin/52 p14 on 2026-10-28, when Softov made the `bots` domain. Merged 2026-10-22 from the plugin/52 drafts p4, p6, p9, p11 and the permission mode of p7. The talk moved to [bots/20261113-0817](../20261113-0817-a-bot-talk-is-one-session-with-back-chats/plan.md) on 2026-11-13 and is built. Softov answered every question on 2026-12-04 and split this plan in three; the tasks were written then.
-- **Next action:** [task-01-a-bot-names-its-backs-mode.md](task-01-a-bot-names-its-backs-mode.md). Ask open question 1 before step 6 of task 02.
-- **Open questions:**
-  1. What a mode edit does to a running Back, which refuses a config change - proposed: the next message starts a new Back.
-- **Watch out for:** a Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
+- **Answered on 2026-12-05:** Softov answered the open question on a mode edit: a plugin and the person set a running Back's config. Task 04 was added for the host, and task 02 sets the mode on a running Back.
+- **Next action:** [task-01-a-bot-names-its-backs-mode.md](task-01-a-bot-names-its-backs-mode.md) and [task-04-a-back-takes-a-config-change.md](task-04-a-back-takes-a-config-change.md), which do not depend on each other.
+- **Open questions:** none.
+- **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
 ## Final verification checklist
 
@@ -107,3 +121,6 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - [ ] A Back started as unwatched, with no mode named, starts in `auto` on Claude and pi.
 - [ ] A mode an ACP agent does not offer is not passed, and the Back starts.
 - [ ] `node tools/test-run.mjs packages/bot` passes, and `specs/bots.md` and `docs/plugins/BOTS.md` name the mode.
+- [ ] A person changes a running Back's model and mode in a client, and the next Back turn uses them.
+- [ ] A mode edit on the bot reaches a running Back at the next message.
+- [ ] A person's own change to a Back's mode stays until the record's mode changes again.
