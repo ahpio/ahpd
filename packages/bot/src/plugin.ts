@@ -506,6 +506,14 @@ export const apply: Plugin['apply'] = (host, options) => {
       const text = (await kept.get(name))?.['text'];
       return typeof text === 'string' ? text : undefined;
     },
+    // The record's own fields are its frontmatter, read by the store's YAML.
+    frontmatter: async (name: string): Promise<Record<string, unknown> | undefined> => {
+      if (!isSlug(name)) return undefined;
+      const held = await kept.get(name);
+      if (held === undefined) return undefined;
+      const { text: _text, ...fields } = held;
+      return fields;
+    },
   };
   /*
    * The `AGENTS.md` a bot with no file is given: the template record it names,
