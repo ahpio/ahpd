@@ -1,7 +1,7 @@
 ---
 title: A bot changes bots with a tool
 domain: bots
-status: draft
+status: planned
 priority: medium
 created: 2026-10-18
 revalidated: 2026-12-04
@@ -19,6 +19,9 @@ refs:
   - "[code://packages/bot/src/post.ts#L44-L97](../../../../packages/bot/src/post.ts#L44-L97) - `post_message`, the opt-in host tool to copy"
   - "[code://packages/bot/src/plugin.ts#L830](../../../../packages/bot/src/plugin.ts#L830) - the plugin registers `post_message`; a new tool is registered the same way"
   - "[code://packages/sdk/src/types/host.ts#L1959-L1987](../../../../packages/sdk/src/types/host.ts#L1959-L1987) - `ToolCall.person` and `ToolCall.may`: the person who sent the turn, else the session's owner"
+  - "[code://packages/sdk/src/host/owners.ts#L112-L116](../../../../packages/sdk/src/host/owners.ts#L112-L116) - `actingFor`, the host's answer for an owner: a person it met or the users file names, or the host itself for `root:` and `plugin:`"
+  - "[code://packages/sdk/src/types/plugin.ts#L1160-L1211](../../../../packages/sdk/src/types/plugin.ts#L1160-L1211) - the optional `PluginHost` readers that the owner's reader joins"
+  - "[code://packages/sdk/src/plugins/plugins.ts#L1795-L1810](../../../../packages/sdk/src/plugins/plugins.ts#L1795-L1810) - where the plugin host serves those readers"
   - "[code://packages/bot/src/plugin.ts#L652-L653](../../../../packages/bot/src/plugin.ts#L652-L653) - `mayUse`, the one question the plugin asks about an owner who is not the caller"
   - "[code://packages/sdk/src/host/accesslines.ts#L154-L218](../../../../packages/sdk/src/host/accesslines.ts#L154-L218) - `ActorKind` and `actorOf`: the host log names an `agent-instance` as an actor"
   - "[code://packages/bot/src/agentswatch.ts#L7-L20](../../../../packages/bot/src/agentswatch.ts#L7-L20) - an edit a bot makes to its own `AGENTS.md` reaches the catalogue as an edit of the bot"
@@ -69,19 +72,53 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 
 | What | Source | Task |
 | --- | --- | --- |
-| A bot gets tools to change bot records, of itself and of other bots | Softov, 2026-10-18, chose "Bot profile tools" | - |
-| A bot can do no more than its owner | Softov, 2026-10-18, "Basically the bot can't do more than its owner. If a owner can create bots, the bot can also create bots." | - |
-| The tools are opt-in, named in the Back's `tools` as `post_message` is, so no other session is offered them | `(defaulted: a session that is no Back has no bot to act as)` | - |
-| A call in a wake with no person behind it changes no bot | `(defaulted: a mention must not let others change bots, and such a wake cannot tell who asked)` | - |
+| A bot gets tools to change bot records, of itself and of other bots | Softov, 2026-10-18, chose "Bot profile tools" | 02 |
+| A bot can do no more than its owner | Softov, 2026-10-18, "Basically the bot can't do more than its owner. If a owner can create bots, the bot can also create bots." | 01, 02 |
+| A tool call needs the grants of the bot's owner and of the person talking, both; the host gets a new optional `PluginHost` reader for the owner's grants | Softov, 2026-12-04, chose "Both owner and talker" | 01, 02 |
+| Two tools, `bot_create` and `bot_update` | Softov, 2026-12-04, chose "bot_create + bot_update" | 02 |
+| No grant narrows a bot below its owner for now | Softov, 2026-12-04, chose "Not now" | - |
+| A change by a bot is a host log line, written with `accessLine` and `actorOf`, that names the bot and its owner | Softov, 2026-12-04, chose "A host log line" | 03 |
+| A Back still edits its own `AGENTS.md` parts with the harness's edit tool, as today; the tools are a second way | Softov, 2026-12-04, chose "Yes, as today" | - |
+| The tools are opt-in, named in the Back's `tools` as `post_message` is, so no other session is offered them | `(defaulted: a session that is no Back has no bot to act as)` | 02 |
+| A call in a wake with no person behind it changes no bot | `(defaulted: a mention must not let others change bots, and such a wake cannot tell who asked)` | 02 |
+| The owner's reader answers the owner's id, roles, memberships and grants, and never a token | `(defaulted: a Principal can carry a token, and a plugin needs only what the write checks read)` | 01 |
+| A bot whose owner the host cannot resolve, a team or project owner among them, is refused by the tools with a sentence | `(defaulted: actingFor answers nothing for such an owner, and a refusal is the safe answer)` | 02 |
+| The tool writes through the provider's `write`, as the owner, so every check of a person's write holds | `(defaulted: the goal says the same checks as a person's write)` | 02 |
+
+## Proposed architecture
+
+- **Data flow** - A Back calls `bot_create` or `bot_update`. The tool finds the calling chat's bot and checks the person talking with `ToolCall.may` and `mayWrite`. It reads the owner's grants through the new host reader, then calls the provider's `write` as the owner.
+- **Event flow** - The write is what a person's write is: the record, the `AGENTS.md` parts and the catalogue change. One log line names the bot, its owner and the talker.
+- **State flow** - Nothing new is kept. The host reader resolves the owner on each call.
+- **Layer responsibilities** - `packages/sdk`: the optional reader and its wiring. `packages/server`: hands the host's answer to each plugin. `packages/bot`: the two tools, their checks and the log line. `docs/plugins/BOTS.md`: the tools.
+- **Source-of-truth files** - [`code://packages/bot/src/provider.ts`](../../../../packages/bot/src/provider.ts), [`code://packages/sdk/src/types/plugin.ts`](../../../../packages/sdk/src/types/plugin.ts)
+
+## Tasks
+
+| Task | Status | Depends on |
+| --- | --- | --- |
+| [01 - The host reads an owner's grants for a plugin](task-01-the-host-reads-an-owners-grants.md) | todo | - |
+| [02 - A Back makes and edits bots with two tools](task-02-a-back-makes-and-edits-bots.md) | todo | 01 |
+| [03 - A change by a bot is logged](task-03-a-bots-change-is-logged.md) | todo | 02 |
+| [04 - The docs name the bot tools](task-04-the-docs-name-the-bot-tools.md) | todo | 03 |
+
+## Risks and tradeoffs
+
+- A bot owned by `root:` holds every grant through its owner - the talker's grants still bound each call.
+- A team bot cannot use the tools until a team's grants can be read - the refusal says so.
+- The reader hands a plugin another person's grants - it answers only what the write checks read, and only the bot plugin calls it.
 
 ## Resume state
 
-- **Done so far:** moved from plugin/52 p10 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-18. The refs were checked again at `ebcee5390` on 2026-12-04. No tasks yet.
-- **Next action:** ask the open questions, then write the tasks.
-- **Open questions:**
-  1. Whose grants the tool writes with, since a talk is the person's session - proposed: both the owner's and the person's.
-  2. One tool or two - proposed: `bot_create` and `bot_update`.
-  3. A grant to narrow a bot below its owner - proposed: not now; a grant later can only narrow.
-  4. How a change by a bot is recorded - proposed: a host log line that names the bot and its owner.
-  5. Whether a Back still edits its own `AGENTS.md` parts with the harness's edit tool - proposed: yes, as today; the tool is a second way.
-- **Watch out for:** a group message can come from people the owner does not trust. A mention must not let them change bots. A bot owned by `root:` passes `mayWrite` for every bot.
+- **Done so far:** moved from plugin/52 p10 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-18, and the refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
+- **Next action:** [task-01-the-host-reads-an-owners-grants.md](task-01-the-host-reads-an-owners-grants.md).
+- **Open questions:** none.
+- **Watch out for:** a group message can come from people the owner does not trust. A mention must not let them change bots. `ToolCall.may` is always true on a host with no users, where the owner's reader answers the host too.
+
+## Final verification checklist
+
+- [ ] Ello, owned by Luiz, makes a bot when Luiz talks to it, and is refused when Maria, who holds only `bot:chat`, asks the same.
+- [ ] A Back's `bot_update` of a bot its owner may not write is refused with the provider's sentence.
+- [ ] Each change by a bot is one host log line that names the bot and its owner.
+- [ ] `node tools/test-run.mjs packages/bot` and `packages/sdk` pass, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
+- [ ] `specs/bots.md` and `docs/plugins/BOTS.md` name the tools.
