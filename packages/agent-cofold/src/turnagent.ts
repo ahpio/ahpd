@@ -425,6 +425,14 @@ export const createTurnAgent = (
        */
       hooks: {
         beforeTool: async ({ call, tool, run }) => {
+          /*
+           * The session's folder limit, before the operator's rule, the mode
+           * or an approval cofold remembers: a tool that writes a path out of
+           * the folder is refused in every mode, with the host's sentence.
+           */
+          const written = start.refusesWrite === undefined ? undefined : tool.writes?.(call.input);
+          const refused = written === undefined ? undefined : start.refusesWrite?.(written);
+          if (refused !== undefined) return { decision: 'deny', reason: refused };
           const asks = start.alwaysAsks?.(tool.name) === true;
           if (asks) {
             if (modeOf(values) === 'dontAsk') return { decision: 'deny', reason: `${tool.name} would need approval and the mode is dontAsk` };

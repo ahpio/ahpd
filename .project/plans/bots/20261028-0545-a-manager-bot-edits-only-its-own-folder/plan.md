@@ -103,7 +103,7 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 | [01 - A manager template marks the bot](task-01-a-manager-template-marks-the-bot.md) | done | - |
 | [02 - The host holds a session to its folder](task-02-the-host-holds-a-session-to-a-folder.md) | done | 01 |
 | [03 - Claude and ACP hold the folder in every mode](task-03-claude-and-acp-hold-the-folder.md) | done | 02 |
-| [04 - pi and cofold hold the folder in every mode](task-04-pi-and-cofold-hold-the-folder.md) | todo | 02 |
+| [04 - pi and cofold hold the folder in every mode](task-04-pi-and-cofold-hold-the-folder.md) | done | 02 |
 | [05 - A manager's commands run in the sandbox](task-05-a-managers-commands-run-sandboxed.md) | todo | 02 |
 | [06 - The docs name a manager bot](task-06-the-docs-name-a-manager-bot.md) | todo | 03, 04, 05 |
 
@@ -118,8 +118,8 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 
 - **Done so far:** moved from plugin/52 p7 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-16. host/100 p2 and host/101 are built. The refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
 - **Answered on 2026-12-05:** Softov replaced the three defaulted rows on a host with no sandbox, the mode and a sandbox turned off. Task 05 follows them.
-- **Built on 2026-12-05:** task 01, the `folderOnly` key on a template and on the record. Task 02, the kept `writesOnlyIn`, `Start.refusesWrite` and the host's refusal. Task 03, Claude's `PreToolUse` hook and ACP's file port.
-- **Next action:** [task-04-pi-and-cofold-hold-the-folder.md](task-04-pi-and-cofold-hold-the-folder.md).
+- **Built on 2026-12-05:** task 01, the `folderOnly` key on a template and on the record. Task 02, the kept `writesOnlyIn`, `Start.refusesWrite` and the host's refusal. Task 03, Claude's `PreToolUse` hook and ACP's file port. Task 04, pi's `decide` and cofold's `beforeTool`.
+- **Next action:** [task-05-a-managers-commands-run-sandboxed.md](task-05-a-managers-commands-run-sandboxed.md).
 - **Open questions:** none.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
 
