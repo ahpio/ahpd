@@ -296,6 +296,8 @@ const manifest = (hostName: string) => ({
     provider: { type: 'string', description: 'The agent provider a session of it runs on.' },
     model: { type: 'string', description: 'The model it asks for.' },
     preset: { type: 'string', description: 'The session preset it starts from.' },
+    // No `enum`: each agent names its own modes, and the Back's agent is the one that checks it.
+    permissionMode: { type: 'string', description: "The permission mode its Backs start in, in its agent's own words, such as acceptEdits or auto. Absent is the plugin's option, then the agent's default." },
     workspace: { type: 'string', description: 'The folder it works in, under the plugin root. Its own, and never moved.' },
     computer: { type: 'string', description: 'The machine it runs in for its whole life: disposable:<profile> for one of its own, or computer://<id> for one it shares. Needs computer:write.' },
     // Named here because a write takes it, and a schema a client follows says
@@ -836,6 +838,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.provider === undefined ? {} : { provider: draft.provider }),
         ...(draft.model === undefined ? {} : { model: draft.model }),
         ...(draft.preset === undefined ? {} : { preset: draft.preset }),
+        ...(draft.permissionMode === undefined ? {} : { permissionMode: draft.permissionMode }),
         workspace: workspaceFor(slug, draft.workspace, existing, !here),
         ...(draft.computer === undefined ? {} : { computer: draft.computer }),
         ...(machineFolder === undefined ? {} : { machineFolder }),

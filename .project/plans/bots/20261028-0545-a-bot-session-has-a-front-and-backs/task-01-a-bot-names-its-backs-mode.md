@@ -1,6 +1,6 @@
 ---
 title: A bot names its Backs' permission mode
-status: todo
+status: done
 depends: []
 layer: "packages/bot"
 refs:
@@ -40,3 +40,7 @@ A bot record keeps an optional `permissionMode`, a string the bot's harness name
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+Built on 2026-12-05: `permissionMode` is a field of `BotKept` and `BotDraft`, and `checkRecord` reads it with a blank as a clear.
+The manifest names it with no `enum`, and the record a write composes keeps it.
+The bot tools `bot_create` and `bot_update` do not take it, since the task names none of their fields.

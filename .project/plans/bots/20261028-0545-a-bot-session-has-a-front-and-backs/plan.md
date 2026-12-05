@@ -1,7 +1,7 @@
 ---
 title: A Back's permission mode comes from the bot
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-10-22
 revalidated: 2026-12-05
@@ -96,7 +96,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A bot names its Backs' permission mode](task-01-a-bot-names-its-backs-mode.md) | todo | - |
+| [01 - A bot names its Backs' permission mode](task-01-a-bot-names-its-backs-mode.md) | done | - |
 | [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | todo | 01, 04 |
 | [03 - The docs name the Back's mode](task-03-the-docs-name-the-backs-mode.md) | todo | 02 |
 | [04 - A Back takes a config change](task-04-a-back-takes-a-config-change.md) | todo | - |
@@ -110,7 +110,8 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 
 - **Done so far:** moved from plugin/52 p14 on 2026-10-28, when Softov made the `bots` domain. Merged 2026-10-22 from the plugin/52 drafts p4, p6, p9, p11 and the permission mode of p7. The talk moved to [bots/20261113-0817](../20261113-0817-a-bot-talk-is-one-session-with-back-chats/plan.md) on 2026-11-13 and is built. Softov answered every question on 2026-12-04 and split this plan in three; the tasks were written then.
 - **Answered on 2026-12-05:** Softov answered the open question on a mode edit: a plugin and the person set a running Back's config. Task 04 was added for the host, and task 02 sets the mode on a running Back.
-- **Next action:** [task-01-a-bot-names-its-backs-mode.md](task-01-a-bot-names-its-backs-mode.md) and [task-04-a-back-takes-a-config-change.md](task-04-a-back-takes-a-config-change.md), which do not depend on each other.
+- **Built on 2026-12-05:** task 01, the record's `permissionMode`.
+- **Next action:** [task-04-a-back-takes-a-config-change.md](task-04-a-back-takes-a-config-change.md).
 - **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
