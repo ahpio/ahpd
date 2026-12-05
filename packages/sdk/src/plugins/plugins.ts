@@ -18,7 +18,7 @@ import type { SessionConfigAnswerer } from '../types/completions.js';
 import type { ServedAdapter } from '../types/connectors.js';
 import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers } from '../types/events.js';
 import type { HostOptions, HostTool, NodeRegistry } from '../types/host.js';
-import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
+import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
 import type { ResourceProvider } from '../types/resources.js';
 import type { SessionStore } from '../types/sessions.js';
@@ -26,7 +26,7 @@ import { servedList } from '../lists/channel.js';
 import { PROCESS_STOP, PROCESSES_SCHEME, servedProcesses } from '../lists/processes.js';
 import type { ServedTunnelKind } from '../types/tunnels.js';
 import type { ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
-import type { Usage } from '../types/usage.js';
+import type { Owner, Usage } from '../types/usage.js';
 import type { ComputerPort } from '../types/computers.js';
 import { placeOf, readOwnFile, writeOwnFile } from '../machines/computers.js';
 import type { Grant, Principal } from '../types/users.js';
@@ -1354,6 +1354,16 @@ export interface HostRecordingOptions {
    */
   computers?: () => ComputerPort | undefined;
   /**
+   * Whom an owner acts for, read when `ownerGrants` is called: the host's own
+   * `actingFor`.
+   *
+   * A function the host calls at each use, for the reason `computers` is one:
+   * the daemon's host is built after every plugin applied, and a person's
+   * roles are read from the file afresh at each question. Absent, every owner
+   * is answered nothing, so a plugin in a test host acts for nobody.
+   */
+  owners?: (owner: Owner) => Promise<{ root: true } | { principal: Principal } | undefined>;
+  /**
    * Where a plugin's `personKey` is minted, read when it is called.
    *
    * The daemon keeps the key in its own memory and answers it at the door as
@@ -1484,6 +1494,37 @@ export interface HostRecordingOptions {
    */
   nodes?: NodeRegistry;
 }
+
+/**
+ * What a plugin is told an owner may do: `'host'`, four fields of a person, or
+ * nothing.
+ *
+ * No reader is nothing, so a host that cannot say refuses rather than guesses.
+ * A host with no users directory has nobody to check, and every owner there is
+ * the host, as every caller there is. A person is copied field by field, so no
+ * token, key scope or folder of theirs reaches the plugin, and one the file no
+ * longer names is nothing even where this process met them.
+ */
+const ownerGrantsOf = async (
+  owners: HostRecordingOptions['owners'],
+  hasUsers: boolean,
+  owner: Owner,
+): Promise<OwnerGrants | 'host' | undefined> => {
+  if (owners === undefined) return undefined;
+  if (!hasUsers) return 'host';
+  if (typeof owner !== 'string') return undefined;
+  const acting = await owners(owner);
+  if (acting === undefined) return undefined;
+  if ('root' in acting) return 'host';
+  const { principal } = acting;
+  if (principal.standing?.() === false) return undefined;
+  return Object.freeze({
+    id: principal.id,
+    roles: Object.freeze([...principal.roles]),
+    memberships: Object.freeze([...principal.memberships ?? []]),
+    can: (grant: Grant) => principal.can(grant),
+  });
+};
 
 /**
  * The `PluginHost` one plugin's `apply` is handed.
@@ -1796,6 +1837,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // Empty rather than absent on a host with no agents channel: every agent
     // there is the daemon's own, which is what a map with no entry says.
     agentOwners: () => options.agentOwners?.() ?? new Map(),
+    ownerGrants: async (owner) => await ownerGrantsOf(options.owners, given.hasUsers === true, owner),
     // Read from the live port, and refused rather than answered when there is
     // none: a record that names a machine nobody checked fails later, in front
     // of somebody who did not write it.

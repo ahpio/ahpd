@@ -1,6 +1,6 @@
 ---
 title: A change by a bot is logged
-status: todo
+status: done
 depends:
   - task-02-a-back-makes-and-edits-bots.md
 layer: "packages/bot"
@@ -34,3 +34,10 @@ Each call of `bot_create` or `bot_update` writes one host log line. It names the
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- The line goes to the plugin's `host.log`, which the daemon writes to its own log with no prefix, so `parseAccessLine` reads it.
+- The fields are `action`, `resource`, `owner`, `talker`, `session` and, on a refusal, `reason`.
+- A call that is no talk with a bot has no bot to name, so its line names the actor `nobody`.
+- A missing slug and a missing bot are refusals too, so every call is one line.

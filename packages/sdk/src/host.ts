@@ -2334,6 +2334,8 @@ export function createHost(options: HostOptions): Host {
      */
     sessionlessTools: (caller) => ctx.sessionlessTools(caller),
     whose: (token) => ctx.sessionTokens.whose(token),
+    // The one answer the host gives for an owner, asked again at each call.
+    actingFor: (owner) => ctx.actingFor(owner),
     replace: (folded) => {
       /*
        * A port or a scheme the host was built over is not swapable while

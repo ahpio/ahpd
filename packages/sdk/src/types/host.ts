@@ -30,7 +30,7 @@ import type { SessionTokenHolder } from '../session-tokens.js';
 import type { ComputerPort, HandedAgent, NestedStart, NestedStarted } from './computers.js';
 import type { ContainerPort } from './containers.js';
 import type { ClientPlugins } from './clientplugins.js';
-import type { Usage } from './usage.js';
+import type { Owner, Usage } from './usage.js';
 import type { MinuteMeter } from '../usage/minute.js';
 import type { Policies } from './policies.js';
 import type { PayOrder } from '../usage/charge.js';
@@ -2715,6 +2715,17 @@ export interface Host {
    * nothing answers it once the chat closes or the session is removed.
    */
   whose(token: string): SessionTokenHolder | undefined;
+  /**
+   * Whom work for an owner acts for: the host itself, a person, or nothing.
+   *
+   * The answer a host tool call and a model gateway token get for a session's
+   * owner, handed to the daemon so a plugin can ask it about the owner of one
+   * of its records. A `root:` or `plugin:` owner, and no owner at all, is the
+   * host. A `user:` owner is the person this process met, else the one the
+   * users file names. Anybody else - a person the file does not name, a team,
+   * a project - is nothing, which every caller refuses on.
+   */
+  actingFor(owner: Owner | undefined): Promise<{ root: true } | { principal: Principal } | undefined>;
   /**
    * Take a new fold of the options, keeping every open session.
    *

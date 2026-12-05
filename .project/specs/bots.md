@@ -17,6 +17,7 @@ refs:
   - "[code://packages/bot/src/provider.ts#L562-L574](../../packages/bot/src/provider.ts#L562-L574) - `remove`, which leaves a tombstone"
   - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started"
   - "[code://packages/bot/src/talks.ts](../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person"
+  - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, and the turn a restart left open"
   - "[code://packages/bot/src/template.ts#L59-L67](../../packages/bot/src/template.ts#L59-L67) - `firstTurn`, the filled template for each new chat"
   - "[code://packages/bot/src/catalogue.ts#L68-L193](../../packages/bot/src/catalogue.ts#L68-L193) - `botCatalogue`, the `x-ahpd-bots://` channel"
@@ -183,6 +184,17 @@ WHEN a write names a slug that has a tombstone
 THEN the plugin refuses it with -32010
 AND a make-only write to a slug that exists is refused with -32010
 AND a write whose `ifMatch` differs from the record's `updatedAt` is refused with -32011.
+
+### A bot changes a bot
+
+WHEN a Back calls `bot_create` or `bot_update`
+THEN the plugin checks the bot's owner and the owner of the talk, both read with the host's `ownerGrants`
+AND each needs `bot:put`, an edit also one of the ways into the edited bot, and a `computer` also `computer:write` of the talker
+AND the plugin writes through the provider's `write` as the bot's owner, so a made bot is the owner's
+AND the plugin refuses a bot of a team or a project, and a talk that a plugin or nobody owns
+AND each call writes one `access` line that names the bot, its owner, the talker and the changed bot.
+A bot can do no more than its owner, and a talk can do no more than the person whose talk it is.
+A Back still edits its own `AGENTS.md` with its harness's tools, and a person still uses a Back directly.
 
 ### A bot is removed
 

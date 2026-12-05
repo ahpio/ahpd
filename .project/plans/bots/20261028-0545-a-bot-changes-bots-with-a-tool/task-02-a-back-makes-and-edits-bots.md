@@ -1,6 +1,6 @@
 ---
 title: A Back makes and edits bots with two tools
-status: todo
+status: done
 depends:
   - task-01-the-host-reads-an-owners-grants.md
 layer: "packages/bot"
@@ -10,7 +10,7 @@ refs:
   - "[code://packages/bot/src/provider.ts#L371-L381](../../../../packages/bot/src/provider.ts#L371-L381) - `mayWrite`, asked of the person talking too"
   - "[code://packages/bot/src/wake.ts#L518-L524](../../../../packages/bot/src/wake.ts#L518-L524) - the Back's `tools`, where the two names join"
   - "[code://packages/bot/src/plugin.ts#L830](../../../../packages/bot/src/plugin.ts#L830) - where the plugin registers its host tools"
-  - "[code://packages/sdk/src/types/host.ts#L1933-L2015](../../../../packages/sdk/src/types/host.ts#L1933-L2015) - `ToolCall`: `person`, `may`, `refusal` and `teams` of the person talking"
+  - "[code://packages/sdk/src/types/host.ts#L1933-L2015](../../../../packages/sdk/src/types/host.ts#L1933-L2015) - `ToolCall`: `session`, where the talk is read from"
 ---
 
 ## Objective
@@ -29,10 +29,10 @@ A Back calls `bot_create` to make a bot and `bot_update` to edit one, itself or 
 
 1. Find the calling chat's bot from `at.session` and `at.chat`, as `post_message` finds its Front.
 2. Refuse a call that is not in a Back with a sentence, before any check.
-3. Refuse a call that nobody is behind, such as a wake with no person, with a sentence.
+3. Read the talker as the owner of the talk's session with `host.sessionOwner`, and refuse a session with no owner.
 4. Read the owner's grants with `host.ownerGrants`, and refuse an owner it cannot answer with a sentence.
-5. Check the person talking: `at.may('bot:put')` for a make, and `mayWrite` with `at.person()` and `at.teams()` for an edit.
-6. Check `at.may('computer:write')` when the input names a `computer`.
+5. Read the talker's grants with `host.ownerGrants`, and check `bot:put` for both, and `mayWrite` for an edit.
+6. Check the talker's `computer:write` when the input names a `computer`.
 7. Call the provider's `write` with the owner as writer and the owner's grants as reader.
 8. Give `bot_create` the make inputs and `createOnly`, and `bot_update` a slug, the fields and `ifMatch`.
 9. Mark both tools `optIn: true`, and leave `confirm` unset so the backend's policy asks.
@@ -49,3 +49,11 @@ A Back calls `bot_create` to make a bot and `bot_update` to edit one, itself or 
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- The bot of a call is the bot its session is a talk with, from the new `Wake.botOf`. A person who uses a Back directly is in that same talk, so nothing changes for them.
+- The talker is the owner of the talk's session, read with `host.sessionOwner` and `host.ownerGrants`, as Softov chose on 2026-12-05.
+- A refusal is a sentence for the model, and a refusal of the provider's `write` is its own sentence after `Not written:`.
+- `packages/bot/package.json` names both tools in `contracts.tools`, and `bot-wake.test.ts` checks the Back's `tools`.
+- A Back started before this change does not name the tools, so it is not offered them until a new Back starts.
