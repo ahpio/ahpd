@@ -3224,9 +3224,11 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
      */
     const owned = ownershipOf(ctx.options.agentOwners?.(), provider);
     const checked = { hasDirectory: ctx.options.users !== undefined };
-    const allowed = by?.sender !== undefined
-      ? mayUseAgent(by.principal, owned, { ...checked, root: by.sender.root === true })
-      : mayUseAgentFor(by, owned, checked);
+    const allowed = by?.actsFor !== undefined
+      ? mayUseAgentFor(by.actsFor, owned, checked)
+      : by?.sender !== undefined
+        ? mayUseAgent(by.principal, owned, { ...checked, root: by.sender.root === true })
+        : mayUseAgentFor(by, owned, checked);
     if (!allowed) throw new RpcError(-32002, noProvider(provider));
     /*
      * A binding names a connector, so a start that carries one is checked

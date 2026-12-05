@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -10,7 +10,11 @@ import { botMethods } from './commands.js';
 import { botChatAgent, openTalks } from './chat.js';
 import type { TurnHandle } from './chat.js';
 import { prepareAgentsTemplate } from './folder.js';
-import { backSessions, BOTS_DIR, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, sessionsOf } from './names.js';
+import {
+  backSessions, BOTS_DIR, CHAT_PROVIDER, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, privateRows,
+  privatesOf, sessionsOf,
+} from './names.js';
+import { privateSessions } from './private.js';
 import { postMessage } from './post.js';
 import { botCreate, botUpdate } from './bottools.js';
 import { botProvider } from './provider.js';
@@ -651,6 +655,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     remove: (bot) => {
       catalogue.remove(bot);
       agentsFiles.drop(bot.id);
+      // The private session's row went with the bot's folder.
+      privates.forget(bot.id);
     },
   };
   /*
@@ -723,6 +729,29 @@ export const apply: Plugin['apply'] = (host, options) => {
    * Front through when no message of the person's waits. `bot-chat` keeps it.
    */
   const frontHandles = new Map<string, TurnHandle>();
+  /*
+   * Each bot's private session, where no person talks: a `bot-chat` session
+   * on the plugin's own connection, acting for the bot's owner, so each turn
+   * there is checked as that owner. One row for each bot names it. See
+   * `private.ts`.
+   */
+  const privateRowsOf = privateRows((bot) => collection(privatesOf(bot)));
+  const privates = privateSessions({
+    rows: privateRowsOf,
+    exists: async (uri) => await host.sessionOwner(uri) !== undefined,
+    create: async (uri, bot, owner) => {
+      const { conn } = await connection();
+      await conn.request('createSession', { channel: uri, provider: CHAT_PROVIDER, config: { bot }, _meta: { [ACTS_FOR_META]: owner } });
+    },
+    front: async (uri) => {
+      const { channels } = await connection();
+      const front = await channels.hold(uri, (state) => state?.['defaultChat']);
+      return typeof front === 'string' ? front : undefined;
+    },
+    send,
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  void store.ready().then(() => privates.load(store.all().map((bot) => bot.id)), () => {});
   /** The chat whose tool call made `chat`, read off its `tool` origin in the session's chat list. */
   const parentOf = async (session: string, chat: string): Promise<string | undefined> => {
     const { channels } = await connection();
@@ -778,6 +807,9 @@ export const apply: Plugin['apply'] = (host, options) => {
     send,
     mayUse,
     parentOf,
+    // A bot's private session is watched by no person.
+    watched: (session) => !privates.is(session),
+    privates: (bot) => privateRowsOf.get(bot),
     /*
      * A Front's handle, the host bringing the talk back where it does not hold
      * it: a subscribe of the session restores it, and one of the chat starts
@@ -974,5 +1006,5 @@ export const apply: Plugin['apply'] = (host, options) => {
     wake.stopped(session, turnId).catch((error: unknown) => {
       host.problem(`${name}: the work behind ${turnId} in ${session} was not stopped: ${reason(error)}`);
     });
-  }, talks, frontHandles));
+  }, talks, frontHandles, name));
 };

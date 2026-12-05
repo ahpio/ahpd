@@ -763,9 +763,9 @@ it('reads the current Back off its row in another daemon', async () => {
 });
 
 /*
- * The permission mode a Back starts in: the bot's, else the plugin option's,
- * else `auto` for a Back no person watches. A Back in a person's talk with
- * none named keeps its agent's own, which asks that person. A mode the agent
+ * The permission mode a Back starts in: the bot's, else the plugin option's.
+ * A Back with none named keeps its agent's own, which asks: a person in their
+ * talk, and the bot's owner in its private session. A mode the agent
  * does not offer is not passed, and a mode edit reaches a running Back at its
  * next message, where a person's own change stays until the bot's changes.
  */
@@ -788,14 +788,21 @@ it('starts a Back in the plugin option where the bot names none', async () => {
   expect(startedWith(one)).toEqual([{ permissionMode: 'acceptEdits' }]);
 });
 
-it('starts a watched Back with no mode where neither names one, and an unwatched one in auto', async () => {
+it('starts a Back nobody watches with no mode where neither names one, and in auto where the bot names it', async () => {
   const watched = await sitting(bot(), undefined, {}, 'new', {});
   await answered(watched, 't1', BACK);
   expect(startedWith(watched)).toEqual([undefined]);
 
+  // A private session's Back asks the bot's owner, as any session asks.
   const unwatched = await sitting(bot(), undefined, {}, 'new', { unwatched: [CHAT] });
   await answered(unwatched, 't1', BACK);
-  expect(startedWith(unwatched)).toEqual([{ permissionMode: 'auto' }]);
+  expect(startedWith(unwatched)).toEqual([undefined]);
+  expect(unwatched.starts[0]?.wanted.title).toBe('@main/backer/private');
+
+  // A bot whose mode is auto runs alone.
+  const alone = await sitting(bot({ permissionMode: 'auto' }), undefined, {}, 'new', { unwatched: [CHAT] });
+  await answered(alone, 't1', BACK);
+  expect(startedWith(alone)).toEqual([{ permissionMode: 'auto' }]);
 });
 
 it('starts the Back on its agent\'s own mode where the host refuses a mode the agent does not offer, and says so', async () => {

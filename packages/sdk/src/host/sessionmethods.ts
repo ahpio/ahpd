@@ -19,7 +19,7 @@ import {
   newChatScratchFolder, readCreateChatWorkspaceMeta, removeScratchFolder, requireNonScratchChatFolder,
   requireWorkspaceAuthority,
 } from './chatworkspace.js';
-import { mayUseAgent, ownershipOf } from '../agents/usable.js';
+import { mayUseAgent, mayUseAgentFor, ownershipOf } from '../agents/usable.js';
 import { multipleChatProvidersOn } from '../vscoderootconfig.js';
 import { freshTurnIds, readCreateSessionImportMeta, takeImport } from './sessionimport.js';
 import { chatIdFor, named, ROOT, schemeOf, spaceOf } from './channels.js';
@@ -1501,21 +1501,6 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
         const unavailable = agentRefusal(options.disabledAgents?.(), options.pausedAgents?.(), provider);
         if (unavailable !== undefined) throw new RpcError(-32002, unavailable);
         /*
-         * An agent this caller may not use answers as one this host does not
-         * serve, before anything is claimed or made: an id it is refused is an
-         * id it is not told exists.
-         */
-        if (!mayUseAgent(connection.principal, ownershipOf(options.agentOwners?.(), provider), {
-          root: connection.root === true,
-          hasDirectory: options.users !== undefined,
-        }))
-          throw new RpcError(-32002, noProvider(provider));
-        /*
-         * The conversation the client staged, or sent inline, for the session
-         * it is making. Read before anything is claimed: a staged transfer is
-         * taken once, and a request refused below does not put it back.
-         */
-        /*
          * The owner a plugin's session acts for, named in `_meta` by the plugin
          * that makes it on its own connection: its turns are then checked as
          * that owner, and never as the host. Only a plugin names one, and only
@@ -1536,7 +1521,35 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
           }
           // A host with no users directory acts for nobody but itself.
           if (options.users !== undefined) actsFor = checked;
+          /*
+           * The owner's own `session:create`, as a plugin's `startSession`
+           * asks it: a plugin makes no session for a person that the person
+           * could not have made. The agent is asked of the owner below.
+           */
+          const person = actsFor?.principal;
+          if (person !== undefined && !person.can('session:create')) {
+            accessLine(log, 'deny', actorOf(person.id, { principal: person }), { action: 'session:create', method: 'createSession', provider, rule: 'grant', grant: 'session:create', reason: refusalReason(person.id, 'session:create') });
+            throw new RpcError(-32009, refusalReason(person.id, 'session:create'), {});
+          }
         }
+        /*
+         * An agent this caller may not use answers as one this host does not
+         * serve, before anything is claimed or made: an id it is refused is an
+         * id it is not told exists. A session that acts for an owner asks that
+         * owner, as a plugin's `startSession` does.
+         */
+        if (actsFor !== undefined
+          ? !mayUseAgentFor({ owner: actsFor.owner, ...(actsFor.principal === undefined ? {} : { principal: actsFor.principal }) }, ownershipOf(options.agentOwners?.(), provider), { hasDirectory: true })
+          : !mayUseAgent(connection.principal, ownershipOf(options.agentOwners?.(), provider), {
+            root: connection.root === true,
+            hasDirectory: options.users !== undefined,
+          }))
+          throw new RpcError(-32002, noProvider(provider));
+        /*
+         * The conversation the client staged, or sent inline, for the session
+         * it is making. Read before anything is claimed: a staged transfer is
+         * taken once, and a request refused below does not put it back.
+         */
         const imported = readCreateSessionImportMeta(bag(params._meta), (transferId) => takeImport(conn.imports, transferId));
         if (imported === 'invalid')
           throw new RpcError(INVALID_PARAMS, 'Invalid createSession importConversation metadata');

@@ -568,6 +568,9 @@ const talkFor = (start: Start): { owner: Owner | undefined } | undefined => {
  * resumed one alike, and `cancelled` as its `onCancel`. `fronts` holds every
  * chat's handle by its chat URI while the chat is open, so a Back reaches its
  * Front with no message of the person's waiting.
+ *
+ * `self` is the bot plugin's own name: its own connection makes each bot's
+ * private session, and reads every bot as the plugin that keeps them.
  */
 export function botChatAgent(
   configDir: string,
@@ -576,6 +579,7 @@ export function botChatAgent(
   cancelled?: (session: string, turnId: string) => void,
   talks?: Talks,
   fronts?: Map<string, TurnHandle>,
+  self?: string,
 ): Agent<Promise<Session>> {
   /**
    * One chat: the turns it holds and the bot it is a chat with.
@@ -1524,7 +1528,8 @@ export function botChatAgent(
        * one they may read but not talk to is the same answer: a talk is
        * `bot:chat`, apart from the read.
        */
-      const reader = start.reader;
+      // The bot plugin itself, making a bot's private session, reads every bot.
+      const reader = self !== undefined && start.reader?.plugin === self ? undefined : start.reader;
       // A plugin's own connection, such as the webhook's, is no person: it
       // talks for its callers, so it holds no talk of its own.
       const person = reader !== undefined && reader.plugin === undefined ? reader : undefined;
