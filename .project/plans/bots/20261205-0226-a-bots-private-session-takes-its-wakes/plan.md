@@ -117,7 +117,7 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | done | - |
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | done | 02, 03 |
 | [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | done | 01, 02 |
-| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
+| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | done | 04, 05, 08, 09 |
 | [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | done | - |
 | [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | done | 01, 07 |
 | [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | done | - |
@@ -142,7 +142,8 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Built on 2026-12-05:** task 08. The bot's owner lists the private session, answers its approvals, and hears it on their push devices.
 - **Built on 2026-12-05:** task 05. An automation on `bot-chat` with a bot sends each run into that bot's private session.
 - **Built on 2026-12-05:** task 09. A bot names its opt-in tools in `tools`, and names none by default.
-- **Next action:** [task-06-the-docs-name-the-private-session.md](task-06-the-docs-name-the-private-session.md).
+- **Built on 2026-12-05:** task 06. The docs, the spec and the domain reference say all of it.
+- **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
 - **Open questions:**
   1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
