@@ -34,7 +34,7 @@ refs:
 ## Goal
 
 A Back starts in the permission mode its bot names, else the one the bot plugin's option names.
-Where neither names one, a Back in a bot's private session runs in `auto`.
+Where neither names one, a Back keeps its agent's default, and in a bot's private session the bot's owner answers its approvals.
 A Back in a person's talk then keeps the harness default, which asks.
 The person and the bot plugin can change a running Back's config, and the person talks to the Back directly, as before.
 This plan was the merged session plan. On 2026-12-04 Softov split it into three, and this folder keeps the permission mode.
@@ -71,7 +71,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | What | Source | Task |
 | --- | --- | --- |
 | The session plan splits into three: a Back's permission mode, the private session with its wakes and templates, and group chats; this folder keeps the permission mode. This replaces "One plan for the session model and its wakes" of 2026-10-22 | Softov, 2026-12-04, chose "Split into three" | - |
-| A Back's permission mode comes from the bot, then a host option. Where neither names one, a Back in the private session runs in `auto` and a Back in a talk keeps asking. This replaces the `auto` default for talks of "A Back's permission mode comes from the bot, then a host option, then `auto`" of 2026-10-18 | Softov, 2026-12-04, chose "Only where nobody watches"; Softov, 2026-10-18, chose "Bot permission mode" | 01, 02 |
+| A Back's permission mode comes from the bot, then a host option. Where neither names one, a Back keeps its agent's default, which asks; in the private session the bot's owner answers, as the private session plan's row of 2026-12-05 says, which replaces `auto` there. This replaces the `auto` default for talks of "A Back's permission mode comes from the bot, then a host option, then `auto`" of 2026-10-18 | Softov, 2026-12-04, chose "Only where nobody watches"; Softov, 2026-10-18, chose "Bot permission mode" | 01, 02 |
 | A person's Front and Back are one session with two chats, and the bot provider owns the session | Softov, 2026-10-18, chose "Bot provider owns it" | built by bots/20261113-0817 |
 | The chat where the person talks to the bot is the Front, and the harness chat is the Back | Softov, 2026-10-18, "Lets call the part where we send message to the bot Front. and with harness the Back." | built by bots/20261113-0817 |
 | A Back chat can use another harness than another Back chat | Softov, 2026-10-18, "even another harness on another chat, right?" | built by bots/20261113-0817 |
@@ -117,6 +117,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - **Built on 2026-12-05 for task 02:** Claude's `permissionMode` is `chatMutable`, as VS Code's is.
 - **Built on 2026-12-05:** task 02, a Back starts in the bot's mode, and a mode edit reaches a running Back.
 - **Built on 2026-12-05:** task 03, the docs, the spec and the release notes.
+- **Changed on 2026-12-05:** Softov replaced the `auto` default for a Back nobody watches; it asks the bot's owner. [The private session plan](../20261205-0226-a-bots-private-session-takes-its-wakes/plan.md) changes the code in its task 08.
 - **Next action:** every task is done; the plan waits for its `implemented.md` and the final checks before it is closed.
 - **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.

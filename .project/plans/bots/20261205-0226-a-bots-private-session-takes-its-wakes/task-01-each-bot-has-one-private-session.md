@@ -13,7 +13,7 @@ refs:
 
 ## Objective
 
-The bot plugin keeps one private session for each bot, a `bot-chat` session on its own connection. A row names it, and the bot's first wake makes it. Its Back starts unwatched, so it runs in `auto` where no mode is named.
+The bot plugin keeps one private session for each bot, a `bot-chat` session on its own connection. A row names it, and the bot's first wake makes it. Its Back starts in the mode the bot names, else its agent's default, as task 08 says.
 
 ## Files
 
@@ -41,7 +41,7 @@ The bot plugin keeps one private session for each bot, a `bot-chat` session on i
 - Cases: two wakes together make one session; the plugin makes a lost session again; removing the bot removes the row.
 - A case checks that the host answers a Back's tool call in the private session as the bot's owner.
 - A case checks that a bot with a `team:` owner gets no private session, and a problem line.
-- A case checks that the private session's Back starts in `auto` where the bot and the option name no mode.
+- A case checks that the private session's Back starts in its agent's default where the bot names no mode.
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume

@@ -60,7 +60,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 ### Runtime path
 
 ```
-first wake of a bot -> private session: createSession(bot-chat, bot) on the plugin's connection -> row -> message in its Front -> backOf unwatched: auto -> Back turn
+first wake of a bot -> private session: createSession(bot-chat, bot) on the plugin's connection -> row -> message in its Front -> backOf: the agent's default -> an approval goes to the bot's owner -> Back turn
 child session goes quiet -> child_finished on the parent -> the bot's Back that started it -> wake-finished template -> queued message -> post_message to its Front
 automation run on bot-chat with a bot -> the agent answers its private session -> beginInChat, as a chat target -> the run's message, in wake-automation -> its Back
 ```
@@ -78,7 +78,9 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | --- | --- | --- |
 | Each bot has one private session, where no person chats, and only system instructions and wake automations send to it | Softov, 2026-10-18, "each bot will have its own private session.. no one can chat on it.. only system instructions or wake automations." This replaces "No, new per fire" of 2026-10-16 | 01 |
 | The private session is a `bot-chat` session that the bot plugin owns, one for each bot | Softov, 2026-12-04, chose "A bot-chat session, plugin-owned" | 01 |
-| A Back in the private session runs in `auto` where neither the bot nor the plugin option names a mode | Softov, 2026-12-04, chose "Only where nobody watches" | 01 |
+| A Back nobody watches starts in its agent's default and asks. Its approvals go to the bot's owner like any session that needs them: the private session shows as needing them in the owner's session list and through the push plugin, and the bot waits for the answer. A bot whose mode is `auto` runs alone. This replaces "Only where nobody watches" of 2026-12-04 for the private session | Softov, 2026-12-05, "then when a bot need something like a tool call. it can ask for permission?", and chose "Ask the bot's owner" | 08 |
+| Each bot names the tools its Backs may use in a list on its record, off by default: `bot_create`, `bot_update`, `group_create` and `post_message` | Softov, 2026-12-05, "onto the bot I think we should be able to to some of those things be configurable. like if it can read or cannot the others groups and so on.", and chose all four settings | 09 |
+| The record's field is `tools`, set when the bot is made or edited, as every field is | `(defaulted: one word for one thing, as ChatRequest names a chat's opt-in tools)` | 09 |
 | Each wake instruction is a template in `<configDir>/templates/bots/`, shipped as a default like `AGENTS.md` | Softov, 2026-10-18, "we need examples of those instructions on /home/softov/.config/ahpd/templates" | 02 |
 | The default text of each wake template is in the code, and the plugin writes the file at load or when needed, if it does not exist | Softov, 2026-10-18, "Those templates need to be installed with the ahpd if not existed." | 02 |
 | A session that a bot's Back started wakes that Back when it finishes: the Back of the talk, or of the private session, that started it. This replaces "A session that a bot started wakes the bot's private session when it finishes" | Softov, 2026-12-04, chose "That talk's Back" | 03, 04 |
@@ -111,12 +113,14 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
 | [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | todo | 01, 02 |
-| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05 |
+| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
 | [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | todo | - |
+| [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | todo | 01, 07 |
+| [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | todo | - |
 
 ## Risks and tradeoffs
 
-- A Back in the private session runs in `auto` - it acts within the bot owner's grants, never as the host.
+- A bot waits until its owner answers an approval - the owner sees it in the session list and on their push devices.
 - Two sessions that finish together give two wakes, not one lost wake.
 - A child that goes quiet often wakes its Back often - the template tells the Back to post only when there is news.
 
@@ -125,8 +129,10 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
 - **Answered on 2026-12-05:** Softov chose "The bot owner's" for the private session's grants. Task 07 was added for the host, and task 01 depends on it.
 - **Answered on 2026-12-05:** Softov chose "Send into the bot's session" for an automation's run. Task 05 is unblocked, with the host work it needs.
+- **Answered on 2026-12-05:** Softov chose "Ask the bot's owner" for an approval nobody watches, and made the bot's tools a setting. Tasks 08 and 09 were added.
 - **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md); plan A built `host.ownerGrants` on 2026-12-04. Tasks 02 and 03 depend on nothing and can run beside it.
-- **Open questions:** none.
+- **Open questions:**
+  1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
 ## Final verification checklist

@@ -18,7 +18,7 @@ A Back calls `group_create` to make a group chat. The call runs only where both 
 
 - `UPDATE: packages/bot/src/bottools.ts` - `groupCreate`, with the owner-and-talker check of `actingOf`.
 - `UPDATE: packages/bot/src/group.ts` - make a group for a bot: its owner, its title, the bot as a member.
-- `UPDATE: packages/bot/src/wake.ts` - name `group_create` in each new Back's `tools`.
+- `UPDATE: packages/bot/src/wake.ts` - name `group_create` where the bot's `tools` names it.
 - `UPDATE: packages/bot/src/plugin.ts:858-859` - register `group_create` beside the bot tools.
 - `UPDATE: packages/bot/test/bot-tools.test.ts` - the cases of `group_create`.
 
@@ -28,7 +28,7 @@ A Back calls `group_create` to make a group chat. The call runs only where both 
 2. Ask both for `session:create`, and refuse with a sentence where either lacks it.
 3. Make the group with the bot's owner as its owner, and the bot in its bots.
 4. Take a title and the first people for `members` as inputs.
-5. Mark the tool `optIn: true`, and name it in each new Back's `tools`.
+5. Mark the tool `optIn: true`, and name it in a Back's `tools` only where the bot's `tools` names it.
 6. Write the call's log line through `answer`, as the bot tools do.
 
 ## Validation
