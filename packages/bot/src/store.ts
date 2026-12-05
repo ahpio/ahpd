@@ -1,5 +1,5 @@
 import { AGENTS_FILE, makeFolder, partsOf, readAgentsFile, withAgents, writeAgentsFile } from './folder.js';
-import { BOT_BODIES, folderHere, isBotColor, isSlug, withoutParts } from './record.js';
+import { BOT_BODIES, BOT_TOOLS, folderHere, isBotColor, isSlug, withoutParts } from './record.js';
 import type { AgentsParts, InstructionsIn, Yaml } from './agents.js';
 import type { BotRecord, KeptBot } from './record.js';
 import type { RecordChange, RecordCollection, StoredRecord } from '@ahpd/sdk';
@@ -98,6 +98,12 @@ const kept = (said: unknown): KeptBot | undefined => {
   // dropped rather than refused.
   const { session: _session, ...kept } = one;
   const rest: Record<string, unknown> = { ...kept, body };
+  // A list edited by hand keeps the tools a bot may name, and drops the rest.
+  if (kept['tools'] !== undefined) {
+    const tools = Array.isArray(kept['tools']) ? BOT_TOOLS.filter((tool) => (kept['tools'] as unknown[]).includes(tool)) : [];
+    if (tools.length === 0) delete rest['tools'];
+    else rest['tools'] = tools;
+  }
   return rest as unknown as KeptBot;
 };
 

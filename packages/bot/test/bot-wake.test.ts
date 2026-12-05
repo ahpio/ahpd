@@ -6,6 +6,7 @@ import { memoryRecords } from '../../sdk/src/resources/records.js';
 import { backSessions, currentBacks, frontSessions, frontsOf, sessionsOf } from '../src/names.js';
 import { botStore } from '../src/store.js';
 import { botWake } from '../src/wake.js';
+import { checkRecord } from '../src/record.js';
 import type { ChatMessage, TurnHandle } from '../src/chat.js';
 import type { AgentChange, BotSessions, WakeSeams } from '../src/wake.js';
 import type { BotRecord } from '../src/record.js';
@@ -261,9 +262,9 @@ it('starts a Back chat in the Front\'s session on the bot\'s provider and model,
     provider: 'claude',
     model: 'claude-sonnet-5',
     title: '@main/backer/ana',
-    // `post_message` and the bot tools are opt-in, so a chat that does not
-    // name them is never offered them.
-    tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
+    // `post_message` is opt-in, so a chat that does not name it is never
+    // offered it; the bot tools are the bot's to name, and it names none.
+    tools: ['post_message', 'send_message'],
     origin: { kind: 'tool', chat: MAIN },
   });
   // The origin names the call the Front turn shows, which links the Back.
@@ -927,5 +928,32 @@ it('queues two messages for two finishes together', async () => {
   expect(finishedSent(one)).toHaveLength(2);
   const ids = one.sent.slice(-2).map((each) => each.action['id']);
   expect(new Set(ids).size).toBe(2);
+});
+
+/*
+ * The opt-in tools a bot names: `bot_create`, `bot_update`, `group_create` and
+ * `post_message`, off by default. `post_message` is offered to every Back as
+ * before, until the plan's open question on it is answered.
+ */
+
+it('offers a bot that names no tools none of bot_create, bot_update and group_create', async () => {
+  const one = await sitting(bot());
+  await one.wake.woken(message('t1', 'hello'), turn().handle);
+  expect(one.starts[0]?.wanted.tools).toEqual(['post_message', 'send_message']);
+});
+
+it('offers a bot the tools it names', async () => {
+  const one = await sitting(bot({ tools: ['bot_create', 'post_message'] }));
+  await one.wake.woken(message('t1', 'hello'), turn().handle);
+  expect(one.starts[0]?.wanted.tools).toEqual(['post_message', 'send_message', 'bot_create']);
+});
+
+it('refuses a write that names a tool outside the four, and keeps the four in their own order', () => {
+  expect(() => checkRecord('backer', { name: 'Backer', tools: ['bot_create', 'rm_rf'] })).toThrow('rm_rf is not a tool a bot may name');
+  expect(() => checkRecord('backer', { name: 'Backer', tools: 'bot_create' })).toThrow(/tools is a list/);
+  expect(checkRecord('backer', { name: 'Backer', tools: ['group_create', 'bot_create', 'bot_create'] }).tools).toEqual(['bot_create', 'group_create']);
+  // An empty list clears it, and an edit that leaves it out keeps it.
+  expect(checkRecord('backer', { name: 'Backer', tools: [] }).tools).toBeUndefined();
+  expect(checkRecord('backer', { name: 'Backer' }, bot({ tools: ['bot_update'] })).tools).toEqual(['bot_update']);
 });
 
