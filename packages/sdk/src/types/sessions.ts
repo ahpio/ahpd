@@ -242,6 +242,12 @@ export interface StoredChat {
   interactivity?: 'full' | 'read-only' | 'hidden';
   /** The opt-in host tools its maker asked for this chat alone, beside the session's. */
   tools?: string[];
+  /**
+   * The plugin that started it with `startChat`, such as a bot's Back. A chat
+   * a plugin started takes a config change and shows in its session's summary
+   * after a restart as before one. Absent for every other chat.
+   */
+  plugin?: string;
   /** Whether this is the chat a client gets when it names none. */
   default?: boolean;
   /**

@@ -451,6 +451,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       ctx.withoutSourceContext.delete(chatUri);
       ctx.chatInteractivity.delete(chatUri);
       ctx.chatTools.delete(chatUri);
+      ctx.pluginChats.delete(chatUri);
       ctx.links.forgetChat(chatUri);
       // The chat is gone with the session, so its canvases are too. Said
       // nothing, because nothing can reach the channel any more.

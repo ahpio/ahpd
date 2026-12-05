@@ -1,6 +1,6 @@
 ---
 title: A Back takes a config change
-status: todo
+status: done
 depends: []
 layer: "packages/sdk"
 refs:
@@ -44,3 +44,10 @@ A chat that a plugin started with `startChat`, such as a bot's Back, takes `chat
 - `node tools/test-run.mjs packages/sdk` passes, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
 
 ## Resume
+
+Built on 2026-12-05: `ctx.pluginChats` names the plugin of each chat a plugin started, and `StoredChat.plugin` keeps it for a restart.
+The refusal, the chat summary and the sandbox floor read it, and the archive refusal is as it was.
+A worker case is in `packages/sdk/test/subagent-chat.test.ts`, and the other cases are in `packages/sdk/test/plugin-chat-config.test.ts`.
+The sandbox floor still skips every chat on another backend than its session's.
+So it reaches a Back only where the Back runs on its session's backend.
+A Back started before this change has no mark, so it refuses a config change until the bot starts a new Back.

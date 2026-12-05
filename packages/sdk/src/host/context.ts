@@ -326,6 +326,12 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   /** The opt-in host tools each chat was asked to be offered beside its session's, by URI. */
   chatTools: Map<string, string[]>;
   /**
+   * The chats a plugin started with `startChat`, by URI, naming the plugin.
+   * Such a chat takes a config change and shows in its session's summary,
+   * where a harness's own `tool`-origin chat does not.
+   */
+  pluginChats: Map<string, string>;
+  /**
    * The chats a client is giving a workspace to, by URI, while the move runs.
    *
    * A chat in here is refused a second workspace request and its first turn:

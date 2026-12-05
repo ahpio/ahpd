@@ -573,10 +573,14 @@ export function chatAction(
   const worker = ctx.workerOf(channel) !== undefined;
   /*
    * A worker's chat runs on the config of the chat that spawned it, so a
-   * value set on one is refused, in VS Code's words.
+   * value set on one is refused, in VS Code's words, and so is one set on a
+   * harness's own `tool`-origin chat. A chat a plugin started, such as a
+   * bot's Back, is the exception: it runs on a config of its own, which its
+   * session's owner and the plugin change as they change any chat's.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L13337-L13339
    */
-  if (type === 'chat/configChanged' && (worker || ctx.getChatOrigin(channel).kind === 'tool')) {
+  if (type === 'chat/configChanged'
+    && (worker || (ctx.getChatOrigin(channel).kind === 'tool' && !ctx.pluginChats.has(channel)))) {
     refuse(connection.peer, channel, action, origin, 'A subagent chat inherits its config from the chat that spawned it.');
     return;
   }

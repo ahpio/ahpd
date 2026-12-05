@@ -585,8 +585,10 @@ export function createCatalogue(ctx: HostContext): Catalogue {
    * session's chats from without subscribing to any of them, and it carries
    * neither of a `ChatSummary`'s `activity` and `modifiedAt`.
    */
+  // A chat a plugin started, such as a bot's Back, is listed with its `tool`
+  // origin, so a person finds it and talks in it.
   const toSessionSummaryChats = (chats: Bag[]): SummaryChat[] => chats
-    .filter((chat) => (chat.origin as Bag | undefined)?.kind !== 'tool')
+    .filter((chat) => (chat.origin as Bag | undefined)?.kind !== 'tool' || ctx.pluginChats.has(String(chat.resource)))
     .map((chat) => ({
       resource: String(chat.resource),
       title: String(chat.title),
