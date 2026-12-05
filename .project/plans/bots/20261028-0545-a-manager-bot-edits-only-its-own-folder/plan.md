@@ -120,7 +120,11 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 - **Answered on 2026-12-05:** Softov replaced the three defaulted rows on a host with no sandbox, the mode and a sandbox turned off. Task 05 follows them.
 - **Built on 2026-12-05:** task 01, the `folderOnly` key on a template and on the record. Task 02, the kept `writesOnlyIn`, `Start.refusesWrite` and the host's refusal. Task 03, Claude's `PreToolUse` hook and ACP's file port. Task 04, pi's `decide` and cofold's `beforeTool`.
 - **Next action:** [task-05-a-managers-commands-run-sandboxed.md](task-05-a-managers-commands-run-sandboxed.md).
-- **Open questions:** none.
+- **Open questions:** task 05 waits for Softov.
+  No backend runs its commands in the chat sandbox: none calls `Start.computers.sandboxed`, and none declares `sandboxEnabled`.
+  Claude runs Bash in its CLI's own sandbox, from the agent's `sandbox` field.
+  pi has a `spawnHook`, cofold a `shell` option, and ACP the host's terminals.
+  The question is how a manager's commands are sandboxed in each backend, since the chat sandbox alone holds none of them.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
 
 ## Final verification checklist
