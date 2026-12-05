@@ -4,6 +4,8 @@ status: todo
 depends:
   - task-04-a-finished-session-wakes-its-back.md
   - task-05-an-automation-run-wakes-the-bot.md
+  - task-08-the-private-session-asks-the-owner.md
+  - task-09-a-bot-names-the-tools-it-may-use.md
 layer: "docs, .project"
 refs:
   - "[code://docs/plugins/BOTS.md](../../../../docs/plugins/BOTS.md) - the bot plugin's page"
@@ -24,11 +26,12 @@ The docs, the spec and the domain reference say what the private session is, whi
 
 ## Steps
 
-1. Write the private session, its row and its `auto` mode in `docs/plugins/BOTS.md`.
-2. Write each template's words and where a person edits it.
-3. Add the three scenarios to the spec.
-4. Remove the private session's line from the domain's *Known gaps*.
-5. Run the prose linter on the spec and the domain reference.
+1. Write the private session, its row, and how its approvals reach the bot's owner in `docs/plugins/BOTS.md`.
+2. Write the bot's `tools` list and its default.
+3. Write each template's words and where a person edits it.
+4. Add the three scenarios to the spec.
+5. Remove the private session's line from the domain's *Known gaps*.
+6. Run the prose linter on the spec and the domain reference.
 
 ## Validation
 

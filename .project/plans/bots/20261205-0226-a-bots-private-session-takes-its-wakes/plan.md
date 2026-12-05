@@ -16,9 +16,11 @@ refs:
   - git://f737613e2 - the commit of ahpd this plan was checked at
   - "[code://packages/webhook/src/plugin.ts#L235-L290](../../../../packages/webhook/src/plugin.ts#L235-L290) - the webhook's one plugin-owned session with each bot, the shape the private session copies"
   - "[code://packages/bot/src/chat.ts#L549-L557](../../../../packages/bot/src/chat.ts#L549-L557) - `talkFor`: a plugin's session is no talk, so it is never refused as a second one"
-  - "[code://packages/bot/src/chat.ts#L1517-L1562](../../../../packages/bot/src/chat.ts#L1517-L1562) - `create`, which an automation's run reaches"
+  - "[code://packages/sdk/src/automations/targets.ts#L16-L31](../../../../packages/sdk/src/automations/targets.ts#L16-L31) - `targetOf`: a `chat` target sends each run into one chat that exists"
+  - "[code://packages/sdk/src/host/automations.ts#L1146-L1157](../../../../packages/sdk/src/host/automations.ts#L1146-L1157) - `beginAutomation`, where a `chat` target goes to `beginInChat` and makes no session"
+  - "[code://packages/sdk/src/types/agent.ts#L1130-L1144](../../../../packages/sdk/src/types/agent.ts#L1130-L1144) - `placeSession`, the agent's say over a session a client creates, the shape a run's new question copies"
   - "[code://packages/bot/src/names.ts#L181](../../../../packages/bot/src/names.ts#L181) - `FrontSessions`, the rows the private session's row copies"
-  - "[code://packages/bot/src/wake.ts#L488-L532](../../../../packages/bot/src/wake.ts#L488-L532) - `backOf`, which starts the private session's Back unwatched"
+  - "[code://packages/bot/src/wake.ts#L118-L122](../../../../packages/bot/src/wake.ts#L118-L122) - the wake's `watched` seam, which part 1 built; the private session answers it false"
   - "[code://packages/bot/src/template.ts#L37-L60](../../../../packages/bot/src/template.ts#L37-L60) - the default `AGENTS.md` template and its folder `templates/bots/`"
   - "[code://packages/bot/src/folder.ts#L52-L63](../../../../packages/bot/src/folder.ts#L52-L63) - `prepareAgentsTemplate`, which writes the default at load where it is absent"
   - "[code://packages/bot/src/context.ts#L28-L32](../../../../packages/bot/src/context.ts#L28-L32) - `contextBlock`, the shape the wake templates keep"
@@ -52,19 +54,20 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 - `git grep -n "createSession" -- packages/webhook/src` - the webhook makes its session with the bot on its own connection, with `config: { bot }`.
 - `git grep -n "childFinished" -- packages/sdk/src packages/bot/src` - an automation trigger kind, said on the parent session; no plugin event carries it.
 - `git grep -n "bot" -- packages/sdk/src/types/automations.ts` - no automation action names a bot.
+- `git grep -n "targetOf\|beginInChat" -- packages/sdk/src` - an automation with a `chat` target already sends into a chat that exists, and makes no session.
 - `ls ~/.config/ahpd/templates/bots/` - `AGENTS.md`, `wake-mention.md` and `wake-automation.md`.
 
 ### Runtime path
 
 ```
-first wake of a bot -> private session: createSession(bot-chat, bot) on the plugin's connection -> row -> message in its Front -> backOf unwatched: auto -> Back turn
+first wake of a bot -> private session: createSession(bot-chat, bot) on the plugin's connection -> row -> message in its Front -> backOf: the agent's default -> an approval goes to the bot's owner -> Back turn
 child session goes quiet -> child_finished on the parent -> the bot's Back that started it -> wake-finished template -> queued message -> post_message to its Front
-automation run on bot-chat with a bot -> create -> the run's message, in wake-automation, to the private session
+automation run on bot-chat with a bot -> the agent answers its private session -> beginInChat, as a chat target -> the run's message, in wake-automation -> its Back
 ```
 
 ### Gaps
 
-- A bot has no session of its own, and an automation starts a new session for each run.
+- A bot has no session of its own, and an automation starts a new session for each run unless it names a chat target.
 - No wake template exists. What a Back is told is `POST_INSTRUCTION` and the context block, in the code.
 - `childFinished` reaches no plugin.
 - A plugin-owned session acts as the host, as `actingFor` answers for a `plugin:` owner. Nothing lets a plugin's session act for an owner it names.
@@ -75,11 +78,15 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 | --- | --- | --- |
 | Each bot has one private session, where no person chats, and only system instructions and wake automations send to it | Softov, 2026-10-18, "each bot will have its own private session.. no one can chat on it.. only system instructions or wake automations." This replaces "No, new per fire" of 2026-10-16 | 01 |
 | The private session is a `bot-chat` session that the bot plugin owns, one for each bot | Softov, 2026-12-04, chose "A bot-chat session, plugin-owned" | 01 |
-| A Back in the private session runs in `auto` where neither the bot nor the plugin option names a mode | Softov, 2026-12-04, chose "Only where nobody watches" | 01 |
+| A Back nobody watches starts in its agent's default and asks. Its approvals go to the bot's owner like any session that needs them: the private session shows as needing them in the owner's session list and through the push plugin, and the bot waits for the answer. A bot whose mode is `auto` runs alone. This replaces "Only where nobody watches" of 2026-12-04 for the private session | Softov, 2026-12-05, "then when a bot need something like a tool call. it can ask for permission?", and chose "Ask the bot's owner" | 08 |
+| Each bot names the tools its Backs may use in a list on its record, off by default: `bot_create`, `bot_update`, `group_create` and `post_message` | Softov, 2026-12-05, "onto the bot I think we should be able to to some of those things be configurable. like if it can read or cannot the others groups and so on.", and chose all four settings | 09 |
+| The record's field is `tools`, set when the bot is made or edited, as every field is | `(defaulted: one word for one thing, as ChatRequest names a chat's opt-in tools)` | 09 |
 | Each wake instruction is a template in `<configDir>/templates/bots/`, shipped as a default like `AGENTS.md` | Softov, 2026-10-18, "we need examples of those instructions on /home/softov/.config/ahpd/templates" | 02 |
 | The default text of each wake template is in the code, and the plugin writes the file at load or when needed, if it does not exist | Softov, 2026-10-18, "Those templates need to be installed with the ahpd if not existed." | 02 |
 | A session that a bot's Back started wakes that Back when it finishes: the Back of the talk, or of the private session, that started it. This replaces "A session that a bot started wakes the bot's private session when it finishes" | Softov, 2026-12-04, chose "That talk's Back" | 03, 04 |
 | An automation whose session template names the `bot-chat` agent and a bot sends its message to that bot's private session | Softov, 2026-12-04, chose "Template names bot-chat + a bot" | 05 |
+| Such an automation sends into the bot's private session and makes no session for each run | Softov, 2026-12-05, chose "Send into the bot's session" | 05 |
+| The host asks the template's agent for a session it already has, and runs there as a `chat` target runs | `(defaulted: beginInChat already sends a run into a chat that exists, and only the agent knows its bot's private session)` | 05 |
 | A Back in the private session acts within the bot owner's grants, resolved as `host.ownerGrants` of [A bot changes bots with a tool](../20261028-0545-a-bot-changes-bots-with-a-tool/plan.md) resolves them | Softov, 2026-12-05, chose "The bot owner's" | 01, 07 |
 | A bot whose owner the host cannot resolve, a team or project owner among them, gets no private session, and the wake is a problem line | `(defaulted: plan A refuses such an owner the same way, and acting as the host is what the answer rules out)` | 01, 07 |
 | The private session of each bot is kept in a row of the bot's, as a talk is kept in `fronts` | `(defaulted: a plugin cannot list the host's sessions, as talks.ts says)` | 01 |
@@ -92,9 +99,9 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 ## Proposed architecture
 
 - **Data flow** - The plugin makes the private session on its own connection, as the webhook does, and keeps it in a row. A wake fills a template and sends it as a queued message to the session's Front, which wakes its Back.
-- **Event flow** - The host fires `child_finished` on the parent session. The bot plugin finds the Back and sends the filled `wake-finished.md`. An automation's run reaches `create`, which sends the run's message to the private session.
+- **Event flow** - The host fires `child_finished` on the parent session. The bot plugin finds the Back and sends the filled `wake-finished.md`. An automation's run asks the template's agent first. The bot plugin answers the private session's Front, and the run goes there as a `chat` target's run goes.
 - **State flow** - One row for each bot names its private session. The templates are files under `<configDir>/templates/bots/`.
-- **Layer responsibilities** - `packages/sdk`: the `child_finished` event. `packages/bot`: the private session, the templates, the two wakes. `docs/plugins/BOTS.md`: all of it.
+- **Layer responsibilities** - `packages/sdk`: the `child_finished` event, the owner a plugin's session acts for, and a run sent into an agent's own session. `packages/bot`: the private session, the templates, the two wakes. `docs/plugins/BOTS.md`: all of it.
 - **Source-of-truth files** - [`code://packages/bot/src/wake.ts`](../../../../packages/bot/src/wake.ts), [`code://packages/bot/src/chat.ts`](../../../../packages/bot/src/chat.ts)
 
 ## Tasks
@@ -105,13 +112,15 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 | [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | todo | - |
 | [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
-| [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | blocked | 01, 02 |
-| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05 |
+| [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | todo | 01, 02 |
+| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
 | [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | todo | - |
+| [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | todo | 01, 07 |
+| [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | todo | - |
 
 ## Risks and tradeoffs
 
-- A Back in the private session runs in `auto` - it acts within the bot owner's grants, never as the host.
+- A bot waits until its owner answers an approval - the owner sees it in the session list and on their push devices.
 - Two sessions that finish together give two wakes, not one lost wake.
 - A child that goes quiet often wakes its Back often - the template tells the Back to post only when there is news.
 
@@ -119,9 +128,11 @@ automation run on bot-chat with a bot -> create -> the run's message, in wake-au
 
 - **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
 - **Answered on 2026-12-05:** Softov chose "The bot owner's" for the private session's grants. Task 07 was added for the host, and task 01 depends on it.
-- **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md), after task 01 of plan A gives `host.ownerGrants`. Task 05 waits for open question 1.
+- **Answered on 2026-12-05:** Softov chose "Send into the bot's session" for an automation's run. Task 05 is unblocked, with the host work it needs.
+- **Answered on 2026-12-05:** Softov chose "Ask the bot's owner" for an approval nobody watches, and made the bot's tools a setting. Tasks 08 and 09 were added.
+- **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md); plan A built `host.ownerGrants` on 2026-12-04. Tasks 02 and 03 depend on nothing and can run beside it.
 - **Open questions:**
-  1. Should an automation's run still make a session of its own, when its message goes to the private session - proposed: no, it sends there.
+  1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
 ## Final verification checklist

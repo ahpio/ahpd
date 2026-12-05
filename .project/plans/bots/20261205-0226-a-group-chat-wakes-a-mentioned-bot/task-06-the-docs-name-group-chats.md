@@ -4,6 +4,7 @@ status: todo
 depends:
   - task-03-a-mention-wakes-the-bot.md
   - task-04-a-bot-posts-into-its-group.md
+  - task-07-a-bots-group-settings.md
 layer: "docs, .project"
 refs:
   - "[code://docs/plugins/BOTS.md](../../../../docs/plugins/BOTS.md) - the bot plugin's page"
@@ -18,7 +19,7 @@ The docs, the spec and the domain reference say what a group is and who sees it.
 
 ## Files
 
-- `UPDATE: docs/plugins/BOTS.md` - groups, mentions, the two options and `post_message`'s `chat`.
+- `UPDATE: docs/plugins/BOTS.md` - groups, mentions, the two options, the bot's three group fields and `post_message`'s `chat`.
 - `UPDATE: docs/sdk/SESSIONS.md:198-213` - a session's members and what they may do.
 - `UPDATE: .project/specs/bots.md` - scenarios "A group chat", "A mention wakes a bot" and "A bot posts into a group".
 - `UPDATE: .project/plans/bots/00-bots.md` - the glossary's group and member, and the known gaps.

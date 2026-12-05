@@ -13,7 +13,7 @@ refs:
 
 ## Objective
 
-A session of an agent that declares members keeps a list of people. A member sees the session and writes in it as its owner does, and only the owner changes the list.
+A session of an agent that declares members has a `members` setting, a config key that lists people. A member sees the session and writes in it as its owner does, and only the owner changes the setting.
 
 ## Files
 
@@ -26,7 +26,7 @@ A session of an agent that declares members keeps a list of people. A member see
 
 ## Steps
 
-1. Ask open question 2 of the plan, and build the list where its answer says.
+1. Add `members` as a session config key, offered only by an agent that declares members.
 2. Keep the list with the session, as `user:<id>` owners, so a restart keeps it.
 3. Refuse a list on a session whose agent does not declare `members`.
 4. Refuse a change of the list from anybody but the owner, or an admin with `*:*`.

@@ -4,9 +4,10 @@ domain: bots
 status: planned
 priority: medium
 created: 2026-12-04
-revalidated: 2026-12-04
+revalidated: 2026-12-05
 requires:
   - plans/bots/20261205-0226-a-bots-private-session-takes-its-wakes/plan.md
+  - plans/bots/20261028-0545-a-bot-changes-bots-with-a-tool/plan.md
 changes:
   - specs/bots.md
 creates: []
@@ -19,6 +20,7 @@ refs:
   - "[code://packages/sdk/src/types/agent.ts#L1006](../../../../packages/sdk/src/types/agent.ts#L1006) - `Agent`, where an agent declares that its sessions take members"
   - "[code://packages/bot/src/chat.ts#L572](../../../../packages/bot/src/chat.ts#L572) - `botChatAgent`, the agent with no model that a group agent copies"
   - "[code://packages/bot/src/post.ts#L44-L97](../../../../packages/bot/src/post.ts#L44-L97) - `post_message`, which gains `chat`"
+  - "[code://packages/bot/src/bottools.ts#L112-L178](../../../../packages/bot/src/bottools.ts#L112-L178) - `actingOf` and `answer`: the owner-and-talker check that `group_create` reuses"
   - "[code://docs/sdk/SESSIONS.md#L198-L213](../../../../docs/sdk/SESSIONS.md#L198-L213) - session grants are by role, and a session has no member list"
   - "[code://.project/plans/plugin/52-p4-a-group-chat-has-members-and-mentions/plan.md](../../../../.project/plans/plugin/52-p4-a-group-chat-has-members-and-mentions/plan.md) - dropped draft: group chats"
   - file:///home/softov/.config/ahpd/templates/bots/wake-mention.md - the example mention template, with its words
@@ -64,7 +66,13 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 | A mention waits a delay, then wakes the bot's private session with the group's URI and its last messages | Softov, 2026-10-18, "When someone mention a bot on a group call. it wait X seconds and make a wake on that bot." | 03 |
 | A mention waits 10 s, and a new mention in that time restarts the wait; a wake gives the last 20 messages; both are plugin options | Softov, 2026-12-04, chose "10 s, last 20, both plugin options" | 03 |
 | Only the group's owner adds a member | Softov, 2026-12-04, chose "Owner adds" | 01, 02 |
-| A bot reads a group only through a mention's wake, which gives the last messages the template names | Softov, 2026-12-04, chose "mention-only" | 03 |
+| Mention-only is about waking: only a mention wakes a bot, and a private-session Back may read a group it was not mentioned in, within its owner's grants. This replaces "A bot reads a group only through a mention's wake" of 2026-12-04 | Softov, 2026-12-05, chose "Yes, let it read" | 03 |
+| A bot makes a group with a `group_create` tool, opt-in in a Back's `tools` as `post_message` is, with plan A's owner-and-talker check | Softov, 2026-12-05, chose "A group_create tool" | 05 |
+| The owner adds members through a `members` setting on the group, a session config key only the group's owner may change | Softov, 2026-12-05, chose "A 'members' setting on the group" | 01, 02 |
+| Each bot says whether it reads groups it was not mentioned in, yes by default, and how long a mention waits and how many messages a wake gives, falling back to the plugin options | Softov, 2026-12-05, "onto the bot I think we should be able to to some of those things be configurable. like if it can read or cannot the others groups and so on.", and chose all four settings | 03, 07 |
+| The record's fields are `readsGroups`, `mentionDelay` and `wakeMessages`, set when the bot is made or edited | `(defaulted: the plugin options' own words, and one more for reading)` | 07 |
+| `group_create` is offered only to a bot whose `tools` names it | `(defaulted: the private session plan's tools list, off by default)` | 05 |
+| A group a bot makes is owned by the bot's owner, and the bot is its first member | `(defaulted: a bot owns nothing, and its owner answers for what it makes, as a bot made by bot_create is)` | 05 |
 | A bot posts into a group with a `chat` argument on `post_message`, limited to groups where the bot is a member | Softov, 2026-12-04, chose "post_message chat arg" | 04 |
 | The bot plugin serves a group as an agent of its own, `bot-group`, with no model | `(defaulted: the bot plugin serves bot-chat the same way)` | 02 |
 | Only a session of an agent that declares members takes a member list | `(defaulted: no other session is opened to more people than its owner)` | 01 |
@@ -86,10 +94,11 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 | --- | --- | --- |
 | [01 - A session keeps its members](task-01-a-session-keeps-its-members.md) | todo | - |
 | [02 - A group chat is a session of the bot plugin](task-02-a-group-chat-is-a-session.md) | todo | 01 |
-| [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | todo | 02 |
+| [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | todo | 02, 07 |
 | [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | todo | 02 |
-| [05 - A bot makes a group](task-05-a-bot-makes-a-group.md) | blocked | 02 |
-| [06 - The docs name group chats](task-06-the-docs-name-group-chats.md) | todo | 03, 04 |
+| [05 - A bot makes a group](task-05-a-bot-makes-a-group.md) | todo | 02 |
+| [06 - The docs name group chats](task-06-the-docs-name-group-chats.md) | todo | 03, 04, 07 |
+| [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | todo | - |
 
 ## Risks and tradeoffs
 
@@ -100,11 +109,11 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 ## Resume state
 
 - **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
-- **Next action:** ask open question 2, then [task-01-a-session-keeps-its-members.md](task-01-a-session-keeps-its-members.md). Task 05 waits for open question 1.
-- **Open questions:**
-  1. How a bot makes a group - proposed: a `group_create` tool of the bot plugin, opt-in as `post_message` is.
-  2. How the owner adds a member - proposed: a session key `members` that only the owner may change.
-- **Watch out for:** the private session's Back acts within the bot owner's grants, so `ahp_resource` can still read a group its owner reads. The "mention-only" row does not allow that; ask Softov before task 03.
+- **Answered on 2026-12-05:** Softov chose "A group_create tool", "A 'members' setting on the group" and "Yes, let it read". Task 05 is unblocked.
+- **Answered on 2026-12-05:** Softov made the group settings per bot. Task 07 was added.
+- **Next action:** [task-01-a-session-keeps-its-members.md](task-01-a-session-keeps-its-members.md), once the private session plan is built.
+- **Open questions:** none.
+- **Watch out for:** a group message is text from people the owner may not trust; the mention template says so.
 
 ## Final verification checklist
 

@@ -4,7 +4,7 @@ domain: bots
 status: planned
 priority: medium
 created: 2026-10-16
-revalidated: 2026-12-04
+revalidated: 2026-12-05
 requires:
   - plans/plugin/52-p3-a-message-wakes-the-bot-and-it-replies/plan.md
   - plans/host/100-p2-a-session-gets-its-owners-command-check/plan.md
@@ -79,17 +79,18 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 | The chat sandbox runs a manager's commands, with the bot's folder as its one read-write path | Softov, 2026-12-04, chose "Chat sandbox, folder writable" | 05 |
 | Every chat of a manager's talk is held to the bot's folder, and a manager delegates only through `independent` sessions | Softov, 2026-12-04, chose "No, the whole talk is limited" | 02, 05 |
 | A refused call tells the agent why, and the turn goes on | [code://packages/sdk/src/host/spawn.ts#L807-L816](../../../../packages/sdk/src/host/spawn.ts#L807-L816) | 02 |
-| The limit holds in every permission mode | `(defaulted: a limit that a mode turns off limits nothing; host/101's rule holds in every mode the same way)` | 03, 04 |
+| The folder limit holds in every permission mode. This replaces the defaulted row "The limit holds in every permission mode" | Softov, 2026-12-05, chose "Limit stays in every mode" | 03, 04 |
 | The template key and the record field are both `folderOnly`, `true` or absent | `(defaulted: one word for one thing)` | 01 |
 | A read outside the folder is allowed | `(defaulted: a manager reads code to plan, as the plan's watch-out said since 2026-10-16)` | 02, 05 |
 | The bot's private session is held to the folder too | `(defaulted: it is a session the plugin runs for the bot, and the whole talk is limited)` | 02 |
-| A manager's talk on a host with no sandbox runtime is refused with a sentence | `(defaulted: a limit the host cannot hold is refused, not dropped)` | 05 |
+| On a host with no sandbox runtime a manager's talk runs: the host still holds its file edits to the folder, its commands are not sandboxed, and the talk shows a warning that says so. This replaces the defaulted row "A manager's talk on a host with no sandbox runtime is refused with a sentence" | Softov, 2026-12-05, chose "Run it, warn, edits still limited" | 05 |
+| The sandbox starts on for every chat of a manager's talk, and the talk's owner may turn it off on a chat like any other setting. This replaces task 05's step that kept it on whatever a client set | Softov, 2026-12-05, chose "Yes, the owner can turn it off" | 05 |
 | An edit of the record may clear `folderOnly`, as any field clears; the bot's owner writes it | `(defaulted: the spec's "An edit clears a field")` | 01 |
 
 ## Proposed architecture
 
 - **Data flow** - A make reads `folderOnly` from the named template's frontmatter and keeps it on the record. `placeSession` answers the folder as the talk's limit.
-- **Event flow** - Each backend asks the new `Start` hook before its own mode, as it asks `alwaysAsks`. A write outside the folder is refused with `host_policy`. A command runs in the chat sandbox.
+- **Event flow** - Each backend asks the new `Start` hook before its own mode, as it asks `alwaysAsks`. A write outside the folder is refused with `host_policy`. A command runs in the chat sandbox, which starts on and which the talk's owner may turn off. Where the host has no sandbox runtime, the talk shows a warning.
 - **State flow** - The limit is kept with the session, so a restart and every chat of the talk keep it.
 - **Layer responsibilities** - `packages/sdk`: the session's folder limit, the hook, the refusal and the sandbox paths. Each agent package: its hook. `packages/bot`: the template key, the record field and `placeSession`. The docs: `docs/plugins/BOTS.md`.
 - **Source-of-truth files** - [`code://packages/sdk/src/types/agent.ts`](../../../../packages/sdk/src/types/agent.ts), [`code://packages/bot/src/chat.ts`](../../../../packages/bot/src/chat.ts)
@@ -110,10 +111,12 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 - A manager cannot hand work to a `currentSession` chat, since the whole talk is limited - the docs say to delegate with `independent`.
 - A path's real place is what is compared, so a link out of the folder is refused - the check resolves each path as `fileAccess` does.
 - A backend with no hook yet has only the host's refusal - each backend gets a task, and the docs name the ones that hold.
+- A manager's commands run unsandboxed where the host has no sandbox runtime, or the owner turned it off - the edit limit holds.
 
 ## Resume state
 
 - **Done so far:** moved from plugin/52 p7 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-16. host/100 p2 and host/101 are built. The refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
+- **Answered on 2026-12-05:** Softov replaced the three defaulted rows on a host with no sandbox, the mode and a sandbox turned off. Task 05 follows them.
 - **Next action:** [task-01-a-manager-template-marks-the-bot.md](task-01-a-manager-template-marks-the-bot.md).
 - **Open questions:** none.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
@@ -125,3 +128,5 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 - [ ] Its Back's `touch ../x` fails in the sandbox, and `touch ./x` works.
 - [ ] A `currentSession` chat of its talk is held too, and an `independent` session it starts is not.
 - [ ] `node tools/test-run.mjs` passes for `packages/bot`, `packages/sdk` and the four agent packages, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
+- [ ] On a host with no sandbox runtime, a manager's talk runs with a warning, and its edits outside the folder are still refused.
+- [ ] The talk's owner turns the sandbox off on one chat, and that chat's commands run without it.
