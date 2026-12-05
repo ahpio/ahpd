@@ -91,6 +91,7 @@ githubMcpServerEnabled -> the GitHub server among the host's servers -> the reco
 | A host pushes `githubMcpServerEnabled: false` to the host inside a machine, so a session there is not offered the server and its token never enters the machine | (defaulted: the goal's "no machine keeps the token") | 01 |
 | A token reaches a session's MCP server only from a person who owns the session, when the host has a users file | (defaulted: the server's token is its person's own, never another person's) | 02 |
 | A token lent for the host's GitHub resource never reaches the server; only a sign-in for the server's own resource does | (defaulted: as the goal says) | 02 |
+| A remote server the Claude CLI reports `failed` that answers an unsigned `initialize` with 401 or 403 needs a sign-in, as one it reports `needs-auth`; the host asks it once per failure, with its headers less `Authorization` | (defaulted: the CLI 2.1.325 runs its own OAuth on GitHub's 401 and fails it, "does not support dynamic client registration"; with an `Authorization` header set it runs none) | 02 |
 
 ## Proposed architecture
 
@@ -123,7 +124,7 @@ githubMcpServerEnabled -> the GitHub server among the host's servers -> the reco
 
 ## Resume state
 
-- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; tasks 01, 02, 03 and 04.
+- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; tasks 01, 02, 03 and 04; merged as #682. A Claude session drew the server failed on Softov's daemon, and a fix on `host/github-mcp-server-claude-sign-in` draws it as needing a sign-in.
 - **Next action:** Softov's review; then `implemented.md` closes the plan.
 - **Open questions:** none.
 - **Watch out for:** task 04 changes agent-cofold the way `pi/20261202-0142-pi-reaches-the-hosts-mcp-servers` changes agent-pi; copy its shape.
