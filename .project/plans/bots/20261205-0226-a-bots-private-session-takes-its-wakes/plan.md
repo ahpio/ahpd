@@ -1,0 +1,128 @@
+---
+title: A bot's private session takes its wakes
+domain: bots
+status: planned
+priority: medium
+created: 2026-12-04
+revalidated: 2026-12-04
+requires:
+  - plans/bots/20261028-0545-a-bot-session-has-a-front-and-backs/plan.md
+  - plans/bots/20261113-0817-a-bot-talk-is-one-session-with-back-chats/plan.md
+changes:
+  - specs/bots.md
+creates: []
+refs:
+  - git://f737613e2 - the commit of ahpd this plan was checked at
+  - "[code://packages/webhook/src/plugin.ts#L235-L290](../../../../packages/webhook/src/plugin.ts#L235-L290) - the webhook's one plugin-owned session with each bot, the shape the private session copies"
+  - "[code://packages/bot/src/chat.ts#L549-L557](../../../../packages/bot/src/chat.ts#L549-L557) - `talkFor`: a plugin's session is no talk, so it is never refused as a second one"
+  - "[code://packages/bot/src/chat.ts#L1517-L1562](../../../../packages/bot/src/chat.ts#L1517-L1562) - `create`, which an automation's run reaches"
+  - "[code://packages/bot/src/names.ts#L181](../../../../packages/bot/src/names.ts#L181) - `FrontSessions`, the rows the private session's row copies"
+  - "[code://packages/bot/src/wake.ts#L488-L532](../../../../packages/bot/src/wake.ts#L488-L532) - `backOf`, which starts the private session's Back unwatched"
+  - "[code://packages/bot/src/template.ts#L37-L60](../../../../packages/bot/src/template.ts#L37-L60) - the default `AGENTS.md` template and its folder `templates/bots/`"
+  - "[code://packages/bot/src/folder.ts#L52-L63](../../../../packages/bot/src/folder.ts#L52-L63) - `prepareAgentsTemplate`, which writes the default at load where it is absent"
+  - "[code://packages/bot/src/context.ts#L28-L32](../../../../packages/bot/src/context.ts#L28-L32) - `contextBlock`, the shape the wake templates keep"
+  - "[code://packages/sdk/src/host/sessionevents.ts#L185-L199](../../../../packages/sdk/src/host/sessionevents.ts#L185-L199) - `toParent`: the host says `childFinished` on the parent session"
+  - "[code://packages/sdk/src/host/sessionevents.ts#L360-L389](../../../../packages/sdk/src/host/sessionevents.ts#L360-L389) - the parent is the stored link, said each time a child goes quiet or ends"
+  - "[code://packages/sdk/src/types/events.ts#L31-L51](../../../../packages/sdk/src/types/events.ts#L31-L51) - the plugin events, where no child event is"
+  - "[code://packages/sdk/src/tools/session.ts#L438-L450](../../../../packages/sdk/src/tools/session.ts#L438-L450) - `delegated`: a session `create_session` starts names its source chat"
+  - "[code://packages/sdk/src/host/owners.ts#L112-L116](../../../../packages/sdk/src/host/owners.ts#L112-L116) - `actingFor`: a `plugin:` owner acts as the host"
+  - "[code://packages/sdk/src/types/agent.ts#L366-L500](../../../../packages/sdk/src/types/agent.ts#L366-L500) - `Start`: an automation's start has no `reader`"
+  - "[code://docs/sdk/SESSIONS.md#L24](../../../../docs/sdk/SESSIONS.md#L24) - a provisional session that no message reaches is removed after 90 s"
+  - "[code://.project/plans/plugin/52-p6-a-bot-wakes-when-a-session-it-started-finishes/plan.md](../../../../.project/plans/plugin/52-p6-a-bot-wakes-when-a-session-it-started-finishes/plan.md) - dropped draft: the finished-session wake"
+  - "[code://.project/plans/plugin/52-p11-a-bot-has-a-private-session/plan.md](../../../../.project/plans/plugin/52-p11-a-bot-has-a-private-session/plan.md) - dropped draft: the private session and the wake templates"
+  - file:///home/softov/.config/ahpd/templates/bots/wake-automation.md - the example automation template, with its words
+---
+
+## Goal
+
+Each bot has one private session, where no person chats, and every wake with no person behind it goes there.
+A wake's text is a template a person can edit, shipped as a default like `AGENTS.md`.
+A session that a bot's Back started wakes that Back when it finishes.
+An automation can wake a bot.
+This is part 2 of the session plan that Softov split on 2026-12-04; part 1 is [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md).
+
+## Reconnaissance
+
+The files read and the patterns to reuse are the `refs` in the frontmatter, each with its note.
+
+### Searches performed
+
+- `git grep -n "createSession" -- packages/webhook/src` - the webhook makes its session with the bot on its own connection, with `config: { bot }`.
+- `git grep -n "childFinished" -- packages/sdk/src packages/bot/src` - an automation trigger kind, said on the parent session; no plugin event carries it.
+- `git grep -n "bot" -- packages/sdk/src/types/automations.ts` - no automation action names a bot.
+- `ls ~/.config/ahpd/templates/bots/` - `AGENTS.md`, `wake-mention.md` and `wake-automation.md`.
+
+### Runtime path
+
+```
+first wake of a bot -> private session: createSession(bot-chat, bot) on the plugin's connection -> row -> message in its Front -> backOf unwatched: auto -> Back turn
+child session goes quiet -> child_finished on the parent -> the bot's Back that started it -> wake-finished template -> queued message -> post_message to its Front
+automation run on bot-chat with a bot -> create -> the run's message, in wake-automation, to the private session
+```
+
+### Gaps
+
+- A bot has no session of its own, and an automation starts a new session for each run.
+- No wake template exists. What a Back is told is `POST_INSTRUCTION` and the context block, in the code.
+- `childFinished` reaches no plugin.
+- A plugin-owned session acts as the host, as `actingFor` answers for a `plugin:` owner.
+
+## Answers
+
+| What | Source | Task |
+| --- | --- | --- |
+| Each bot has one private session, where no person chats, and only system instructions and wake automations send to it | Softov, 2026-10-18, "each bot will have its own private session.. no one can chat on it.. only system instructions or wake automations." This replaces "No, new per fire" of 2026-10-16 | 01 |
+| The private session is a `bot-chat` session that the bot plugin owns, one for each bot | Softov, 2026-12-04, chose "A bot-chat session, plugin-owned" | 01 |
+| A Back in the private session runs in `auto` where neither the bot nor the plugin option names a mode | Softov, 2026-12-04, chose "Only where nobody watches" | 01 |
+| Each wake instruction is a template in `<configDir>/templates/bots/`, shipped as a default like `AGENTS.md` | Softov, 2026-10-18, "we need examples of those instructions on /home/softov/.config/ahpd/templates" | 02 |
+| The default text of each wake template is in the code, and the plugin writes the file at load or when needed, if it does not exist | Softov, 2026-10-18, "Those templates need to be installed with the ahpd if not existed." | 02 |
+| A session that a bot's Back started wakes that Back when it finishes: the Back of the talk, or of the private session, that started it. This replaces "A session that a bot started wakes the bot's private session when it finishes" | Softov, 2026-12-04, chose "That talk's Back" | 03, 04 |
+| An automation whose session template names the `bot-chat` agent and a bot sends its message to that bot's private session | Softov, 2026-12-04, chose "Template names bot-chat + a bot" | 05 |
+| The private session of each bot is kept in a row of the bot's, as a talk is kept in `fronts` | `(defaulted: a plugin cannot list the host's sessions, as talks.ts says)` | 01 |
+| The private session is made with its first wake, and made again where the host no longer holds it | `(defaulted: a session no message reaches is removed after 90 s, and the webhook makes its session again the same way)` | 01 |
+| A plugin hears a child's finish as a new host event, `child_finished`, with the parent session and the child | `(defaulted: a plugin hears the host through host.on, and no event carries childFinished today)` | 03 |
+| A wake follows each `child_finished` the host says, which is each time the child goes quiet | `(defaulted: the host's own meaning of childFinished)` | 04 |
+| The Back woken is the one whose chat started the child, read from the child's delegation source chat; else the Back of the session's default Front | `(defaulted: create_session names the source chat, and a talk has one Front)` | 04 |
+| The templates are `wake-automation.md` and `wake-finished.md`; the group plan adds `wake-mention.md` | `(defaulted: the names of the example files, and one more for the finished-session wake)` | 02 |
+
+## Proposed architecture
+
+- **Data flow** - The plugin makes the private session on its own connection, as the webhook does, and keeps it in a row. A wake fills a template and sends it as a queued message to the session's Front, which wakes its Back.
+- **Event flow** - The host fires `child_finished` on the parent session. The bot plugin finds the Back and sends the filled `wake-finished.md`. An automation's run reaches `create`, which sends the run's message to the private session.
+- **State flow** - One row for each bot names its private session. The templates are files under `<configDir>/templates/bots/`.
+- **Layer responsibilities** - `packages/sdk`: the `child_finished` event. `packages/bot`: the private session, the templates, the two wakes. `docs/plugins/BOTS.md`: all of it.
+- **Source-of-truth files** - [`code://packages/bot/src/wake.ts`](../../../../packages/bot/src/wake.ts), [`code://packages/bot/src/chat.ts`](../../../../packages/bot/src/chat.ts)
+
+## Tasks
+
+| Task | Status | Depends on |
+| --- | --- | --- |
+| [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | todo | - |
+| [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | todo | - |
+| [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
+| [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
+| [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | blocked | 01, 02 |
+| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05 |
+
+## Risks and tradeoffs
+
+- A Back in the private session runs in `auto` as the host - open question 1 asks whose grants bound it.
+- Two sessions that finish together give two wakes, not one lost wake.
+- A child that goes quiet often wakes its Back often - the template tells the Back to post only when there is news.
+
+## Resume state
+
+- **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
+- **Next action:** ask open question 1, then [task-01-each-bot-has-one-private-session.md](task-01-each-bot-has-one-private-session.md). Task 05 waits for open question 2.
+- **Open questions:**
+  1. Whose grants bound the private session's Back, which acts as the host - proposed: the owner's, read as [A bot changes bots with a tool](../20261028-0545-a-bot-changes-bots-with-a-tool/plan.md).
+  2. What becomes of the session an automation's run starts - proposed: the host lets an automation send to an existing session.
+- **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
+
+## Final verification checklist
+
+- [ ] Ello's first wake makes one private session, and the second wake uses it.
+- [ ] A session that Ello's Back started wakes that Back when it goes quiet, and Ello posts into the Front that started it.
+- [ ] An automation on `bot-chat` with Ello sends its message to Ello's private session.
+- [ ] A person edits `wake-finished.md`, and the next wake uses the edit.
+- [ ] `node tools/test-run.mjs packages/bot` and `packages/sdk` pass, and `specs/bots.md` and `docs/plugins/BOTS.md` say all of it.
