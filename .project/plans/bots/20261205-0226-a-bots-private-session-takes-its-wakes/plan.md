@@ -1,7 +1,7 @@
 ---
 title: A bot's private session takes its wakes
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-12-04
 revalidated: 2026-12-05
@@ -114,7 +114,7 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
 | [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | todo | 01, 02 |
 | [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
-| [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | todo | - |
+| [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | done | - |
 | [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | todo | 01, 07 |
 | [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | todo | - |
 
@@ -130,7 +130,8 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Answered on 2026-12-05:** Softov chose "The bot owner's" for the private session's grants. Task 07 was added for the host, and task 01 depends on it.
 - **Answered on 2026-12-05:** Softov chose "Send into the bot's session" for an automation's run. Task 05 is unblocked, with the host work it needs.
 - **Answered on 2026-12-05:** Softov chose "Ask the bot's owner" for an approval nobody watches, and made the bot's tools a setting. Tasks 08 and 09 were added.
-- **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md); plan A built `host.ownerGrants` on 2026-12-04. Tasks 02 and 03 depend on nothing and can run beside it.
+- **Built on 2026-12-05:** task 07. A plugin's `createSession` names an owner under `ahpd.actsFor`, and the session's turns are checked as that owner.
+- **Next action:** [task-01-each-bot-has-one-private-session.md](task-01-each-bot-has-one-private-session.md). Tasks 02, 03 and 09 depend on nothing and can run beside it.
 - **Open questions:**
   1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.

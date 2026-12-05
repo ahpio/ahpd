@@ -66,6 +66,8 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/lifecycle.ts', 'const checked = { hasDirectory: ctx.options.users !== undefined };', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/owners.ts', 'if (options.users === undefined) return undefined;', 'identity', 'a session records no owner with no directory'],
   ['host/owners.ts', 'const nobody = answer === undefined && principal === undefined && options.users !== undefined;', 'identity', 'an owner nobody signed in as'],
+  ['host/owners.ts', 'if (options.users === undefined) return { owner: named };', 'identity', "the owner a plugin's session acts for; with no directory every owner is the host"],
+  ['host/sessionmethods.ts', 'if (options.users !== undefined) actsFor = checked;', 'identity', "whether a plugin's session keeps the owner it acts for; with no directory it acts as the host"],
   ['host/chatactions.ts', ": connection.principal ?? (heldToGrants(connection, ctx.options.users !== undefined) ? undefined : 'host');", 'grant', 'whose standing a relayed queued message waits on, through heldToGrants'],
   ['host/relay.ts', 'if (ctx.options.users === undefined || one.root === true) return true;', 'identity', 'claimsId: who answers for a client id'],
   ['host/root.ts', '(options.users !== undefined && connection !== undefined && connection.root !== true ? connection.principal?.id : undefined);', 'identity', 'the person a connection is'],
