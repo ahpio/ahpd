@@ -7,7 +7,7 @@ import { backSessions, currentBacks, frontSessions, frontsOf, sessionsOf } from 
 import { botStore } from '../src/store.js';
 import { botWake } from '../src/wake.js';
 import type { ChatMessage, TurnHandle } from '../src/chat.js';
-import type { AgentChange, BotSessions } from '../src/wake.js';
+import type { AgentChange, BotSessions, WakeSeams } from '../src/wake.js';
 import type { BotRecord } from '../src/record.js';
 import type { Bag } from '../../sdk/src/types/common.js';
 import type { ChatRequest } from '../../sdk/src/types/plugin.js';
@@ -147,6 +147,8 @@ async function sitting(
   agentChange: AgentChange = 'new',
   /** The plugin's option, the sessions nobody watches, and the refusal of a start that names a mode its agent does not offer. */
   modes: { option?: string; unwatched?: string[]; refuseConfig?: string } = {},
+  /** Seams a case adds, given the chats of each session. */
+  more: (chats: Map<string, Listed[]>) => Partial<WakeSeams> = () => ({}),
 ) {
   const records = memoryRecords();
   const store = botStore(
@@ -224,6 +226,7 @@ async function sitting(
     ...(mayUse === undefined ? {} : { mayUse }),
     ...(modes.unwatched === undefined ? {} : { watched: (session: string) => !modes.unwatched?.includes(session) }),
     problem: (line) => { problems.push(line); },
+    ...more(chats),
   }, 'post', 'text', agentChange, modes.option);
 
   return {
@@ -841,5 +844,88 @@ it('says a mode the host refused on a running Back, and goes on with the message
   one.refuseSend('A subagent chat inherits its config from the chat that spawned it.');
   await one.wake.woken(message('t2', 'hello'), turn().handle);
   expect(one.problems).toContain(`${BACK} kept its permission mode: A subagent chat inherits its config from the chat that spawned it.`);
+});
+
+/*
+ * A session a Back started wakes that Back when it goes quiet or ends: the
+ * host's `child_finished` names the parent and the chat that started the
+ * child, and the Back is told with the filled `wake-finished.md`.
+ */
+
+/** The seams a finished child is found through: the `tool` origins, the Front of each session, and the template. */
+const finishing = (chats: Map<string, Listed[]>): Partial<WakeSeams> => ({
+  parentOf: async (session, chat) => {
+    const origin = (chats.get(session) ?? []).find((one) => one.resource === chat)?.origin;
+    return origin?.['kind'] === 'tool' && typeof origin['chat'] === 'string' ? origin['chat'] : undefined;
+  },
+  front: async (session, chat) => (session === CHAT && chat === MAIN ? turn().handle : undefined),
+  frontOf: async (session) => (session === CHAT ? MAIN : undefined),
+  wakeText: (name, words) => `${name}: ${words['session']} ${words['title']} ${words['status']}`,
+});
+
+/** The finished wakes sent, as `<chat> <text>`. */
+const finishedSent = (one: Awaited<ReturnType<typeof sitting>>): string[] => one.sent
+  .filter((each) => String((each.action['message'] as Bag | undefined)?.['text'] ?? '').startsWith('wake-finished.md'))
+  .map((each) => `${each.channel} ${String((each.action['message'] as Bag)['text'])}`);
+
+const CHILD = 'ahp-session:/child';
+
+it('wakes the Back of a talk that started a session, when that session goes quiet', async () => {
+  const one = await sitting(bot(), undefined, {}, 'new', {}, finishing);
+  await answered(one, 't1', BACK);
+
+  await one.wake.childFinished({ session: CHAT, child: CHILD, chat: BACK, title: 'Port', ended: false });
+
+  expect(finishedSent(one)).toEqual([`${BACK} wake-finished.md: ${CHILD} Port idle`]);
+  const action = one.sent.at(-1)?.action;
+  expect(action).toMatchObject({ type: 'chat/pendingMessageSet', kind: 'queued', message: { origin: { kind: 'agent' } } });
+});
+
+it('wakes the Back above a worker that started the session, and the Front\'s Back where no chat is named', async () => {
+  const one = await sitting(bot(), undefined, {}, 'new', {}, finishing);
+  await answered(one, 't1', BACK);
+  one.chats.set(CHAT, [...one.chats.get(CHAT) ?? [], { resource: 'ahp-chat:/worker', origin: { kind: 'tool', chat: BACK } }]);
+
+  await one.wake.childFinished({ session: CHAT, child: CHILD, chat: 'ahp-chat:/worker', ended: true });
+  await one.wake.childFinished({ session: CHAT, child: CHILD, ended: true });
+
+  expect(finishedSent(one)).toEqual([
+    `${BACK} wake-finished.md: ${CHILD} ${CHILD} ended`,
+    `${BACK} wake-finished.md: ${CHILD} ${CHILD} ended`,
+  ]);
+});
+
+it('wakes the Back of a bot\'s private session, which no person watches', async () => {
+  const one = await sitting(bot(), undefined, {}, 'new', { unwatched: [CHAT] }, finishing);
+  await answered(one, 't1', BACK);
+
+  await one.wake.childFinished({ session: CHAT, child: CHILD, chat: BACK, ended: false });
+
+  expect(finishedSent(one)).toEqual([`${BACK} wake-finished.md: ${CHILD} ${CHILD} idle`]);
+});
+
+it('wakes nothing for a child of a session that is no bot\'s', async () => {
+  const one = await sitting(bot(), undefined, {}, 'new', {}, finishing);
+  await answered(one, 't1', BACK);
+  const before = one.sent.length;
+
+  await one.wake.childFinished({ session: 'ahp-session:/other', child: CHILD, chat: 'ahp-chat:/other', ended: false });
+
+  expect(one.sent).toHaveLength(before);
+  expect(one.problems).toEqual([]);
+});
+
+it('queues two messages for two finishes together', async () => {
+  const one = await sitting(bot(), undefined, {}, 'new', {}, finishing);
+  await answered(one, 't1', BACK);
+
+  await Promise.all([
+    one.wake.childFinished({ session: CHAT, child: CHILD, chat: BACK, ended: false }),
+    one.wake.childFinished({ session: CHAT, child: 'ahp-session:/second', chat: BACK, ended: false }),
+  ]);
+
+  expect(finishedSent(one)).toHaveLength(2);
+  const ids = one.sent.slice(-2).map((each) => each.action['id']);
+  expect(new Set(ids).size).toBe(2);
 });
 

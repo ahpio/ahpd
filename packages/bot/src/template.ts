@@ -136,7 +136,7 @@ The automation {{automation}} woke you because of this event: {{event}}.
 Nobody is waiting for a reply in this session. When there is nothing to tell, end your turn without a post.
 `;
 
-/** The text ahpd ships as `wake-finished.md`: `{{session}}`, `{{title}}`, `{{status}}` and `{{time}}`. */
+/** The text ahpd ships as `wake-finished.md`: `{{session}}`, `{{title}}`, `{{status}}`, `idle` or `ended`, and `{{time}}`. */
 export const DEFAULT_WAKE_FINISHED = `---
 title: A session you started finished
 ---
@@ -147,7 +147,7 @@ status: {{status}}
 time: {{time}}
 </context>
 
-The session {{session}} that you started, {{title}}, is {{status}}.
+The session {{session}} that you started, {{title}}, stopped working. Its status is {{status}}: idle while it waits, ended once it is gone.
 
 Read what it did with get_session_context when you need it. Post to your main chat with post_message only when there is news for the person there. When there is none, end your turn without a post.
 `;
