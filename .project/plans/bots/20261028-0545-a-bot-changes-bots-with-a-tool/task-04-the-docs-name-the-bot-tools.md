@@ -1,6 +1,6 @@
 ---
 title: The docs name the bot tools
-status: todo
+status: done
 depends:
   - task-03-a-bots-change-is-logged.md
 layer: "docs, .project"
@@ -35,3 +35,10 @@ The docs and the spec say what the two tools do, whose grants they need, and wha
 - Read each sentence of the new section against `bottools.ts`.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- `docs/plugins/BOTS.md` has the section *A bot that changes bots*, and its Back paragraph links it.
+- `docs/plugins/PLUGINS.md` has the section *What a record's owner may do*, for `host.ownerGrants` of task 01.
+- `docs/updates/v0_17.md` has one line on `ownerGrants` and one on the tools, under *Plugins*.
+- `.project/specs/bots.md` has the scenario *A bot changes a bot* and a ref to `bottools.ts`.

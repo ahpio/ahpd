@@ -1377,6 +1377,18 @@ if (!(await host.acceptsToken(presented))) return refuse();
 
 It is not the door's answer. A daemon with no connection token opens its door to any connection, so on a host with no token and no users every token answers `false`. A person whose record requires the issuer is not signed in by a local token, so theirs answers `false` too. The check is made at each call, so a token revoked since the last call answers `false` at the next one.
 
+### What a record's owner may do
+
+`host.ownerGrants(owner)` answers what the owner of one of your records may do, for a plugin that acts for an owner who is not the caller, as the bot plugin acts for a bot's owner:
+
+```ts
+const grants = await host.ownerGrants?.('user:luiz');
+if (grants === undefined) return refuse();
+const may = grants === 'host' || grants.can('bot:put');
+```
+
+The answer is the host's own answer for whom a session's owner acts for. A person is `{ id, roles, memberships, can }`: the person this process met, else the one the users file names, and `can` reads the file at each question. A `root:` or `plugin:` owner is `'host'`, which may do anything, and so is every owner on a host with no users. A person the file does not name, or no longer names, and a `team:` or `project:` owner are `undefined`, and a plugin refuses on that. The answer carries no token, key scope or folder of the person. The method is optional: a host that does not have it, and one built with no reader, answers nothing.
+
 ### A new chat's preamble
 
 `host.registerChatPreamble(preamble)` gives text to each new chat that a person or a tool opens.
