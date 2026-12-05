@@ -1,6 +1,6 @@
 ---
 title: A plugin's session acts for an owner it names
-status: todo
+status: done
 depends: []
 layer: "packages/sdk"
 refs:
@@ -38,3 +38,13 @@ A plugin that creates a session on its own connection may name an owner the sess
 - `node tools/test-run.mjs packages/sdk` passes, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
 
 ## Resume
+
+- A plugin names the owner under `ACTS_FOR_META` (`ahpd.actsFor`) in the `_meta` of `createSession`. The SDK exports the key.
+- The session store keeps it as `actsFor`, beside `trustedFolder`. A chat moved out of the session and a session that `create_session` makes from it keep it too.
+- `ctx.actingOwner(uri)` answers it, else the session's owner. A turn the plugin or nobody sent there is checked as that owner.
+- That owner answers `personOf`, `personOfCall`, the turn's policy check, folder reach, the model gateway token, the approval rules and connectors.
+- `Start.owner` stays the session's own owner, because `talkFor` in the bot plugin tells a plugin's session from a person's talk by it.
+- A spawn reads the owner from the users file, so a turn after a restart is checked as that person before the person connects.
+- `ctx.ownsOrActsFor` is written for task 08 and used by the two `mayOpen` reads of the host tools.
+- A host with no users directory keeps no such owner, as every session there acts as the host.
+
