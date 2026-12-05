@@ -15,7 +15,8 @@ refs:
   - "[code://packages/bot/src/provider.ts#L372-L391](../../packages/bot/src/provider.ts#L372-L391) - `mayLink` and `workspaceFor`"
   - "[code://packages/bot/src/provider.ts#L471-L547](../../packages/bot/src/provider.ts#L471-L547) - `write`, make and edit of a bot"
   - "[code://packages/bot/src/provider.ts#L562-L574](../../packages/bot/src/provider.ts#L562-L574) - `remove`, which leaves a tombstone"
-  - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started"
+  - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started, and the mode it starts in"
+  - "[code://packages/sdk/src/host/chatactions.ts](../../packages/sdk/src/host/chatactions.ts) - `chat/configChanged`, which a chat a plugin started takes"
   - "[code://packages/bot/src/talks.ts](../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person"
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, and the turn a restart left open"
@@ -86,9 +87,29 @@ AND the old Back stays a chat of the session.
 A row for each Front, in the bot's `backs/`, names its current Back and what it was started on.
 A Back with no row is taken as one that the record names now.
 
+### The mode of a Back
+
+WHEN the plugin starts a Back
+THEN it passes the bot's `permissionMode`, else the plugin option `permissionMode`, in the config of `startChat`
+AND it passes `auto` for a Back that no person watches, where neither names a mode.
+A Back in a person's talk with no mode named starts on its agent's own default, which asks that person.
+The host checks the mode against the schema of the Back's agent, and refuses a mode that the agent does not offer.
+On that refusal, the Back starts with no mode, and the plugin reports a problem.
+At the next message, a running Back takes the bot's mode as a `chat/configChanged` where the mode changed since the plugin last set it.
+While the mode of the bot stays the same, the plugin leaves the Back alone, so a mode that a person set stays.
+The row of each Front keeps the mode that the plugin last set.
+
+### A person changes a Back's config
+
+WHEN the owner of a talk, or a person with `session:others`, sends `chat/configChanged` on a Back
+THEN the host takes it as it takes a change on any chat, checked against the schema of the Back's agent
+AND the plugin's own connection changes the Back the same way.
+The chat list of the session shows the Back with its `tool` origin, and the person talks in the Back directly.
+A worker chat and a chat that a harness's own tool call made still refuse a config change.
+
 ### An edit clears a field
 
-WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset` or `computer`
+WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode` or `computer`
 THEN the bot has that field no more.
 A field that the edit leaves out stays.
 

@@ -100,7 +100,7 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 | --- | --- | --- |
 | [01 - A bot names its Backs' permission mode](task-01-a-bot-names-its-backs-mode.md) | done | - |
 | [02 - A Back starts in the bot's mode](task-02-a-back-starts-in-the-bots-mode.md) | done | 01, 04 |
-| [03 - The docs name the Back's mode](task-03-the-docs-name-the-backs-mode.md) | todo | 02 |
+| [03 - The docs name the Back's mode](task-03-the-docs-name-the-backs-mode.md) | done | 02 |
 | [04 - A Back takes a config change](task-04-a-back-takes-a-config-change.md) | done | - |
 
 ## Risks and tradeoffs
@@ -116,7 +116,8 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - **Built on 2026-12-05:** task 01, the record's `permissionMode`, and task 04, a config change on a chat a plugin started.
 - **Built on 2026-12-05 for task 02:** Claude's `permissionMode` is `chatMutable`, as VS Code's is.
 - **Built on 2026-12-05:** task 02, a Back starts in the bot's mode, and a mode edit reaches a running Back.
-- **Next action:** [task-03-the-docs-name-the-backs-mode.md](task-03-the-docs-name-the-backs-mode.md).
+- **Built on 2026-12-05:** task 03, the docs, the spec and the release notes.
+- **Next action:** every task is done; the plan waits for its `implemented.md` and the final checks before it is closed.
 - **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
