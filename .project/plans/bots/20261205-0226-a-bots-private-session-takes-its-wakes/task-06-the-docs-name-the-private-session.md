@@ -1,6 +1,6 @@
 ---
 title: The docs name the private session
-status: todo
+status: done
 depends:
   - task-04-a-finished-session-wakes-its-back.md
   - task-05-an-automation-run-wakes-the-bot.md
@@ -39,3 +39,10 @@ The docs, the spec and the domain reference say what the private session is, whi
 - The prose linter reports nothing on the two `.project` files.
 
 ## Resume
+
+- `docs/plugins/BOTS.md` has *A bot's private session*, *The wake templates*, the `tools` row, and the mode and tool lines changed.
+- `docs/plugins/PLUGINS.md` says how a plugin names `ahpd.actsFor` and reads it back, and `docs/sdk/AGENT.md` has `runsIn`.
+- `.project/specs/bots.md` has the three scenarios this task names, and two more: *A bot names its tools* and *The wake templates*.
+- `.project/plans/bots/00-bots.md` has the private session's runtime path, and its known gap is gone.
+- `docs/updates/v0_17.md` has one line for each change, under *Plugins*. The anchors use the VitePress spelling, `a-bot-s-private-session`.
+
