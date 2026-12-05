@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { idOf, openLink, reason } from '@ahpd/sdk';
 import { contextBlock, timeWithOffset } from './context.js';
 import { prepareFolder } from './folder.js';
-import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, userOf } from './names.js';
+import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, privateBackTitle, userOf } from './names.js';
 import type { Bag, ChatRequest, Owner } from '@ahpd/sdk';
 import type { ChatMessage, TurnHandle } from './chat.js';
 import type { BackSessions, FrontSessions, CurrentBack, CurrentBacks } from './names.js';
@@ -120,6 +120,11 @@ export interface WakeSeams {
    * is watched, as every talk is; a bot's private session is not.
    */
   watched?(session: string): boolean;
+  /**
+   * The private session of one bot, as its row names it, read once at load so
+   * a private session a restart left is answered with its bot's connectors.
+   */
+  privates?(bot: string): Promise<string | undefined>;
   /**
    * Whether a bot's owner may start a session on the agent its record names.
    *
@@ -454,7 +459,8 @@ export function botWake(
     if (!store) return;
     await store.ready();
     for (const bot of store.all()) {
-      const sessions = [...await seams.fronts.sessions(bot.id), ...await seams.backs.sessions(bot.id)];
+      const own = await seams.privates?.(bot.id);
+      const sessions = [...await seams.fronts.sessions(bot.id), ...await seams.backs.sessions(bot.id), ...(own === undefined ? [] : [own])];
       for (const session of sessions) {
         // A session one bot's rows name is that bot's: another bot naming the
         // same one is a row somebody wrote by hand, and the first bot wins.
@@ -476,7 +482,7 @@ export function botWake(
    * the old one runs a turn or a Front turn waits on it, whose steers and
    * answers are its own, so the change waits for a later message.
    */
-  const currentBack = async (bot: BotRecord, message: ChatMessage, watched: boolean): Promise<string | undefined> => {
+  const currentBack = async (bot: BotRecord, message: ChatMessage): Promise<string | undefined> => {
     const row = await seams.current.get(bot.id, message.chat);
     const found = await seams.backChat(message.session, message.chat, row?.chat);
     if (found === undefined) return undefined;
@@ -487,17 +493,16 @@ export function botWake(
     const kept = row === undefined || agentChange === 'keep' || (row.agent === now.agent && row.model === now.model)
       || answering.has(found) || (await seams.look(found)).turn !== undefined;
     if (!kept) return undefined;
-    await modeChanged(bot, message, { ...held, chat: found }, watched);
+    await modeChanged(bot, message, { ...held, chat: found });
     return found;
   };
 
   /**
    * The permission mode a Back of `bot` is given: the bot's, else the plugin
-   * option's, else `auto` for a Back no person watches. A Back in a person's
-   * talk with none named keeps its agent's default, which asks that person.
+   * option's. A Back with none named keeps its agent's default, which asks: a
+   * person in their talk, and the bot's owner in its private session.
    */
-  const modeNamed = (bot: BotRecord, watched: boolean): string | undefined =>
-    bot.permissionMode ?? permissionMode ?? (watched ? undefined : 'auto');
+  const modeNamed = (bot: BotRecord): string | undefined => bot.permissionMode ?? permissionMode;
 
   /**
    * A running Back's mode, set where the mode the bot names now is not the
@@ -507,8 +512,8 @@ export function botWake(
    * bot names the same mode, the Back is left alone, so a person's change to
    * it stays. A mode the bot no longer names leaves the Back's as it is.
    */
-  const modeChanged = async (bot: BotRecord, message: ChatMessage, row: CurrentBack, watched: boolean): Promise<void> => {
-    const named = modeNamed(bot, watched) ?? '';
+  const modeChanged = async (bot: BotRecord, message: ChatMessage, row: CurrentBack): Promise<void> => {
+    const named = modeNamed(bot) ?? '';
     if (named === row.mode) return;
     await seams.current.put(bot.id, message.chat, { ...row, mode: named });
     if (named === '') return;
@@ -548,7 +553,7 @@ export function botWake(
     const running = starting.get(message.chat);
     if (running !== undefined) return running;
     const begun = (async (): Promise<string> => {
-      const held = await currentBack(bot, message, watched);
+      const held = await currentBack(bot, message);
       if (held !== undefined) return held;
       /*
        * The folder before the chat, because the chat starts in it and reads
@@ -561,11 +566,11 @@ export function botWake(
       // A folder inside the bot's machine gets an edit that waited, or gives
       // the record the parts it says now.
       else await seams.sync?.(bot);
-      const mode = modeNamed(bot, watched);
+      const mode = modeNamed(bot);
       const wanted: ChatRequest = {
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
-        title: backTitle(bot.id, owner),
+        title: watched ? backTitle(bot.id, owner) : privateBackTitle(bot.id),
         tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
         origin: { kind: 'tool', chat: message.chat, toolCallId: callId },
       };
@@ -898,8 +903,9 @@ export function botWake(
         const callId = `call-${randomUUID()}`;
         let back: string;
         let looked: Looked;
+        const watched = seams.watched?.(message.session) ?? true;
         try {
-          back = await backOf(bot, message, callId, owner, seams.watched?.(message.session) ?? true);
+          back = await backOf(bot, message, callId, owner, watched);
           looked = await seams.look(back);
         }
         catch (error) {
@@ -928,7 +934,8 @@ export function botWake(
           ['main chat', message.chat],
           // The Back's own address, which a subagent sends to with send_message.
           ['this chat', openLink(message.session, CHAT_PROVIDER, idOf(back))],
-          ['from', userOf(owner)],
+          // A private session's message is a wake, with no person behind it.
+          ['from', watched ? userOf(owner) : 'a wake, no person'],
           ['time', timeWithOffset(new Date())],
         ])}\n\n${message.text}`;
         /*

@@ -37,8 +37,8 @@ const context = (): LoaderContext => ({
   path: DIR, paths: [DIR], version: sdkVersion(), hostName: 'test', configDir: DIR, log: loggerOf(() => {}), say: () => {},
 });
 
-/** soft reads and writes nothing else; the plugin may do every session and chat thing. */
-const PEOPLE: Record<string, Grant[]> = { soft: ['session:read'], boss: ['*:*'], maker: ['session:*', 'chat:*'] };
+/** soft holds the session grants and no chat grant; reader only reads; the plugin's grants are its case's. */
+const PEOPLE: Record<string, Grant[]> = { soft: ['session:*'], reader: ['session:read'], boss: ['*:*'], maker: ['session:*', 'chat:*'] };
 
 /** The directory, with the reader a restart asks for a person it has not met. */
 const users = (): Users => ({
@@ -46,16 +46,16 @@ const users = (): Users => ({
   principalOf: async (id: string) => (PEOPLE[id] === undefined ? undefined : { id, roles: ['r'], can: can(PEOPLE[id]) }),
 });
 
-/** A tool that says whom its call is for, and whether it may write a session and read one. */
+/** A tool that says whom its call is for, and whether it may write a session and make a chat. */
 const who: HostTool = {
   definition: { name: 'who', description: 'who', inputSchema: { type: 'object', properties: {} } },
   run: (_input: Record<string, unknown>, at: ToolCall) =>
-    JSON.stringify({ person: at.person(), write: at.may('session:write'), read: at.may('session:read') }),
+    JSON.stringify({ person: at.person(), write: at.may('session:write'), chat: at.may('chat:create') }),
 };
 
-/** A host with users, the `who` tool and the plugin `bots`, whose grants are every session and chat grant. */
-function hosting(sessions: SessionStore = memorySessions()) {
-  const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'chat:*'] });
+/** A host with users, the `who` tool and the plugin `bots`, whose grants are every session and chat grant unless a case says. */
+function hosting(sessions: SessionStore = memorySessions(), grants: Grant[] = ['session:*', 'chat:*']) {
+  const { host: plugin, contribution } = pluginHost('bots', context(), { grants });
   const { options } = foldHostOptions({
     path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: [who, ...hostTools()], sessions, users: users(),
   }, [contribution]);
@@ -83,8 +83,8 @@ const tool = async (name: string, input: unknown = {}): Promise<string> => {
 };
 
 /** What the newest session's `who` tool answers. */
-const asked = async (): Promise<{ person: string; write: boolean; read: boolean }> =>
-  JSON.parse(await tool('who')) as { person: string; write: boolean; read: boolean };
+const asked = async (): Promise<{ person: string; write: boolean; chat: boolean }> =>
+  JSON.parse(await tool('who')) as { person: string; write: boolean; chat: boolean };
 
 /** Wait by the clock until `check` holds. */
 const until = async (check: () => boolean): Promise<void> => {
@@ -101,8 +101,8 @@ it('checks a tool call in the session with the named person\'s grants and no mor
 
   await conn.request('createSession', { channel: 'ahp-session:/acts', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
 
-  // soft reads and does not write, though the plugin's own grants would.
-  expect(await asked()).toEqual({ person: 'soft', write: false, read: true });
+  // soft makes no chat, though the plugin's own grants would.
+  expect(await asked()).toEqual({ person: 'soft', write: true, chat: false });
 });
 
 it('checks a turn the plugin sent in the session as the named person', async () => {
@@ -119,7 +119,7 @@ it('checks a turn the plugin sent in the session as the named person', async () 
   });
   await until(() => sdk.said.includes('hello'));
 
-  expect(await asked()).toEqual({ person: 'soft', write: false, read: true });
+  expect(await asked()).toEqual({ person: 'soft', write: true, chat: false });
 });
 
 it('refuses an owner the host cannot answer for', async () => {
@@ -181,7 +181,7 @@ it('keeps the owner it acts for with the session, so a restart acts for the same
   await until(() => sdk.built.length > built && sdk.said.includes('again'));
 
   // Nobody has signed in since, and the call is still soft's.
-  expect(await asked()).toEqual({ person: 'soft', write: false, read: true });
+  expect(await asked()).toEqual({ person: 'soft', write: true, chat: false });
 });
 
 it('makes a session from it that acts for the same person, and never as the host', async () => {
@@ -198,12 +198,18 @@ it('makes a session from it that acts for the same person, and never as the host
   expect(sessions.actsFor?.(id!)).toBe('user:maker');
 });
 
-it('refuses a new session to soft, who may not write one, though the plugin may', async () => {
-  const { plugin } = hosting();
+it('asks the named owner\'s session:create, and not the plugin\'s', async () => {
+  const { plugin, sessions } = hosting(memorySessions(), []);
   const conn = await connected(plugin);
-  await conn.request('createSession', { channel: 'ahp-session:/reader', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
 
-  const said = await tool('create_session', { relationship: 'independent', workspace: WORK, title: 'Child', prompt: 'go', worktree: false });
+  // A plugin with no grants makes a session for soft, who may make one.
+  await conn.request('createSession', { channel: 'ahp-session:/granted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  expect(sessions.actsFor?.('granted')).toBe('user:soft');
 
-  expect(said).toMatch(/soft may not session:write/);
+  // And none for a person who may not, whatever the plugin holds.
+  const said = await outcome(conn.request('createSession', { channel: 'ahp-session:/ungranted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:reader' } }));
+  expect(said).toMatchObject({ refused: 'reader may not session:create here' });
+  // A plugin with no grants makes no session that acts as the host.
+  const plain = await outcome(conn.request('createSession', { channel: 'ahp-session:/plain', provider: 'claude' }));
+  expect(plain).toMatchObject({ refused: expect.stringMatching(/session:create/) });
 });

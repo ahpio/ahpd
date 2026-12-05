@@ -2,6 +2,8 @@ import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerSource } from '../machines/computers.js';
 import { allowed } from '../resources/resources.js';
 import { isRootChannel, methodIn, ownerUriOf, parseResourceWatchChannelUri, schemeOf, servedIn } from './channels.js';
+import { bag } from '../utils/values.js';
+import { ACTS_FOR_META } from '../sessions/actsfor.js';
 import { NEEDS, UNGATED, channelRead, heldToGrants, ownAgentExcused, ownIn, ownsSession, refusalReason, sessionOthersRefusal, sessionOwnerKind } from './gate.js';
 import { CHAT_WORKSPACE_META } from './chatworkspace.js';
 import { idOf } from '../sessions/catalog.js';
@@ -457,6 +459,12 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
      */
     const channel = typeof params.channel === 'string' ? params.channel : '';
     const own = needed.filter((one) => ownAgentExcused(ctx, who, channel, one));
+    /*
+     * A plugin's session that acts for an owner it names is asked of that
+     * owner, as a plugin's `startSession` is: `createSession` asks the owner's
+     * `session:create` itself, so the plugin's own is not asked here.
+     */
+    if (method === 'createSession' && who.plugin !== undefined && bag(params._meta)[ACTS_FOR_META] !== undefined) own.push('session:create');
     const excused = ownRecord(method, params, who)
       ? new Set<Grant>(['user:get'])
       : excusedBy(method, params, who);
