@@ -292,6 +292,15 @@ export interface SessionPlace {
    * session's own.
    */
   machine?: MachineKeeper;
+  /**
+   * The one folder, as a path or a `file://` URI, that every chat of the
+   * session may write in. Kept with the session, so a restart and each new
+   * chat keep it. A write whose real path is outside it is refused in every
+   * permission mode, a link or a `..` out of it included, and each chat starts
+   * with the sandbox on, with this folder as its one read-write path. A read
+   * goes anywhere. Absent is a session that writes where its mode lets it.
+   */
+  writesOnlyIn?: string;
 }
 
 /**
@@ -447,6 +456,17 @@ export interface Start {
    * nothing here.
    */
   alwaysAsks?(toolName: string, contributor?: unknown): boolean;
+  /**
+   * Why a write to this path is refused, or nothing where it may go: the
+   * folder limit of a session an agent placed with `writesOnlyIn`.
+   *
+   * A backend asks it for each write or edit tool's path before its own mode,
+   * any approval it remembers, or `alwaysAsks` settles the call, and refuses
+   * the call with the sentence in every mode, `bypassPermissions` included. A
+   * relative path is read from the session's folder, and links and `..` are
+   * resolved first. Absent for a session that is not held to a folder.
+   */
+  refusesWrite?(path: string): string | undefined;
   /**
    * Whether managed policy forbids elevated auto-approval, the root config's
    * `autoApprovePolicyRestricted` a VS Code window forwards from its policy,

@@ -33,6 +33,7 @@ import {
 } from './permissions.js';
 import { permissionRuleProblem } from '../access/permissionrules.js';
 import { mcpServerOf } from './permissions.js';
+import { refusesWriteIn } from './folderlimit.js';
 import type { PermissionRules, ToolApproval } from './permissions.js';
 import { vscodeRootProperties } from '../vscoderootconfig.js';
 import { PENDING_CONFIRMATION_FIELDS } from '../types/agent.js';
@@ -805,13 +806,22 @@ export function createSpawn(ctx: HostContext): Spawn {
       || pathsOfCall(hostedTool?.paths, calledWith).some((one) => asksFor(ownerAsks, one.path)));
     const managed = signal.managedApprovalRequired === true || managedSays === 'ask' || pathAsks || !eligible;
     const forbidden = isForbiddenSnapshotWrite(approval);
-    if (managedSays === 'deny' || forbidden || isDeniedByPermissions(approval, subCommands)) {
+    /*
+     * A write outside the folder the session is held to, by the request's own
+     * path or a host tool's declared one. Refused in every mode, as a deny rule
+     * is, whatever `managedRules` says: the limit is the agent's placing of the
+     * session, not the operator's policy.
+     */
+    const limit = kept.writesOnlyIn?.(idOf(session));
+    const outside = limit !== undefined && approval.request.kind === 'write' && approval.request.path !== undefined
+      && refusesWriteIn(limit, approval.request.path) !== undefined;
+    if (managedSays === 'deny' || forbidden || outside || isDeniedByPermissions(approval, subCommands)) {
       // The host answers this call itself, and no person is asked: one refusal, as the session's owner, who the call acts for.
       const owner = kept.owner(idOf(session));
       const person = ctx.principalFor(owner);
       accessLine(ctx.log, 'deny', person === undefined ? actorOf(owner ?? 'nobody') : actorOf(person.id, { principal: person }), {
         action: 'tool', resource: approval.request.path, tool: toolName, kind: approval.request.kind, session, chat,
-        rule: managedSays === 'deny' ? 'managed' : forbidden ? 'snapshot' : 'permissions', reason: 'host_policy',
+        rule: managedSays === 'deny' ? 'managed' : forbidden ? 'snapshot' : outside ? 'folder' : 'permissions', reason: 'host_policy',
       });
       queueMicrotask(() => { backend()?.confirm(toolCallId, false, undefined, 'host_policy'); });
       return undefined;
@@ -1719,10 +1729,13 @@ export function createSpawn(ctx: HostContext): Spawn {
       const permissions = managed.permissions ?? {};
       return { ...policy, managedSettings: { ...managed, permissions: { ...permissions, ask: [...(permissions.ask ?? []), ...own] } } };
     })();
+    // The folder every chat of the session writes in, where its agent placed it in one.
+    const writesOnlyIn = kept.writesOnlyIn?.(idOf(uri));
     const wired: Start = {
       uri,
       chatUri,
       trusted: trustedBy,
+      ...(writesOnlyIn === undefined ? {} : { refusesWrite: (path: string) => refusesWriteIn(writesOnlyIn, path) }),
       // The operator's `eligibleForAutoApproval`, read for the backend at each call by the same reading as a question's.
       ...(options.managedRules === 'handed' ? {} : {
         alwaysAsks: (toolName: string, contributor?: unknown) => alwaysAsks(options.eligibleForAutoApproval, toolName,
