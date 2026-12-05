@@ -109,7 +109,7 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 | --- | --- | --- |
 | [01 - The host reads an owner's grants for a plugin](task-01-the-host-reads-an-owners-grants.md) | done | - |
 | [02 - A Back makes and edits bots with two tools](task-02-a-back-makes-and-edits-bots.md) | done | 01 |
-| [03 - A change by a bot is logged](task-03-a-bots-change-is-logged.md) | todo | 02 |
+| [03 - A change by a bot is logged](task-03-a-bots-change-is-logged.md) | done | 02 |
 | [04 - The docs name the bot tools](task-04-the-docs-name-the-bot-tools.md) | todo | 03 |
 
 ## Risks and tradeoffs
@@ -123,7 +123,8 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 - **Done so far:** moved from plugin/52 p10 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-18, and the refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
 - **Built:** task 01 on 2026-12-04: `PluginHost.ownerGrants`, served from the host's `actingFor`, which the daemon hands each plugin.
 - **Built:** task 02 on 2026-12-05: `bot_create` and `bot_update` in `packages/bot/src/bottools.ts`, named in each new Back's `tools`.
-- **Next action:** [task-03-a-bots-change-is-logged.md](task-03-a-bots-change-is-logged.md).
+- **Built:** task 03 on 2026-12-05: each call of either tool writes one `access` line to the host log.
+- **Next action:** [task-04-the-docs-name-the-bot-tools.md](task-04-the-docs-name-the-bot-tools.md).
 - **Open questions:** none.
 - **Watch out for:** a group message can come from people the owner does not trust. A mention must not let them change bots. The owner's reader answers the host for every owner on a host with no users.
 

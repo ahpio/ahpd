@@ -841,6 +841,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     sessionOwner: (uri: string) => host.sessionOwner(uri),
     ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
     hasUsers: host.hasUsers === true,
+    log: host.log,
   };
   host.registerTool(botCreate(botTools));
   host.registerTool(botUpdate(botTools));

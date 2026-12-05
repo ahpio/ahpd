@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
+import { loggerOf } from '@ahpd/sdk';
+import { parseAccessLine } from '../../sdk/src/host/accesslines.js';
 import { memoryRecords } from '../../sdk/src/resources/records.js';
 import { holds } from '../../sdk/src/access/users.js';
 import { botCreate, botUpdate } from '../src/bottools.js';
@@ -76,6 +78,8 @@ const called = (session: string): ToolCall => ({
 } as unknown as ToolCall);
 
 async function made(hasUsers = true) {
+  /** The host log's lines, with the level each was written at. */
+  const logged: { line: string; level: string | undefined }[] = [];
   const records = memoryRecords();
   const store = botStore(await records.collection('bots'), await records.collection('bots-gone'), () => {}, { yaml, agents });
   const provider = botProvider({
@@ -95,8 +99,9 @@ async function made(hasUsers = true) {
     sessionOwner: async (uri) => (hasUsers ? TALKS[uri]?.owner : undefined),
     ownerGrants: hasUsers ? ownerGrants : async () => 'host',
     hasUsers,
+    log: loggerOf((line: string, level?: string) => { logged.push({ line, level }); }),
   };
-  return { store, provider, create: botCreate(seams), update: botUpdate(seams) };
+  return { store, provider, logged, create: botCreate(seams), update: botUpdate(seams) };
 }
 
 it('makes a bot when its owner talks to it, and the bot is the owner\'s', async () => {
@@ -212,4 +217,47 @@ it('is offered only to a chat that names it, and asks the backend\'s policy befo
   expect(create.confirm).toBeUndefined();
   expect(update.confirm).toBeUndefined();
   expect([create.definition.name, update.definition.name]).toEqual(['bot_create', 'bot_update']);
+});
+
+it('writes one allow line for a make, naming the bot, its owner, the talker and the new bot', async () => {
+  const { logged, create } = await made();
+
+  await create.run({ slug: 'pip', name: 'Pip' }, called('luiz-ello'));
+
+  expect(logged).toHaveLength(1);
+  expect(logged[0]!.level).toBe('info');
+  const read = parseAccessLine(logged[0]!.line);
+  if (read === undefined || !read.ok) throw new Error(`not an access line: ${logged[0]!.line}`);
+  expect(read.record.decision).toBe('allow');
+  expect(read.record.fields).toMatchObject({
+    actor: 'bot:ello', owner: 'user:luiz', talker: 'user:luiz', action: 'bot_create', resource: 'bot://pip', session: 'luiz-ello',
+  });
+  expect(read.record.fields).not.toHaveProperty('reason');
+});
+
+it('writes one deny line for a refused edit, with its reason', async () => {
+  const { logged, update } = await made();
+
+  const said = await update.run({ slug: 'ello', name: 'Ana\'s now' }, called('ana-chief'));
+
+  expect(logged).toHaveLength(1);
+  expect(logged[0]!.level).toBe('warn');
+  const read = parseAccessLine(logged[0]!.line);
+  if (read === undefined || !read.ok) throw new Error(`not an access line: ${logged[0]!.line}`);
+  expect(read.record.decision).toBe('deny');
+  expect(read.record.fields).toMatchObject({
+    actor: 'bot:chief', owner: 'user:boss', talker: 'user:ana', action: 'bot_update', resource: 'bot://ello', reason: said,
+  });
+});
+
+it('writes a deny line naming nobody for a call that is no talk with a bot', async () => {
+  const { logged, create } = await made();
+
+  await create.run({ slug: 'pip', name: 'Pip' }, called('plain'));
+
+  expect(logged).toHaveLength(1);
+  const read = parseAccessLine(logged[0]!.line);
+  if (read === undefined || !read.ok) throw new Error(`not an access line: ${logged[0]!.line}`);
+  expect(read.record.decision).toBe('deny');
+  expect(read.record.fields).toMatchObject({ actor: 'nobody', action: 'bot_create', session: 'plain' });
 });
