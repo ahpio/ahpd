@@ -111,7 +111,7 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | --- | --- | --- |
 | [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | done | 07 |
 | [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | done | - |
-| [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
+| [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | done | - |
 | [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
 | [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | todo | 01, 02 |
 | [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
@@ -134,7 +134,8 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Built on 2026-12-05:** task 07. A plugin's `createSession` names an owner under `ahpd.actsFor`, and the session's turns are checked as that owner.
 - **Built on 2026-12-05:** task 01, with step 1 of task 08. Each bot has one private session, made at its first wake.
 - **Built on 2026-12-05:** task 02. The two wake templates ship as defaults under `<configDir>/templates/bots/`.
-- **Next action:** [task-03-a-plugin-hears-a-child-finish.md](task-03-a-plugin-hears-a-child-finish.md), then tasks 04, 08 and 05.
+- **Built on 2026-12-05:** task 03. A plugin hears `child_finished` on the parent session.
+- **Next action:** [task-04-a-finished-session-wakes-its-back.md](task-04-a-finished-session-wakes-its-back.md), then tasks 08 and 05.
 - **Open questions:**
   1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.

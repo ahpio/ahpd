@@ -46,6 +46,7 @@ export type EventName =
   | 'resource_write'
   | 'users_changed'
   | 'terminal_open'
+  | 'child_finished'
   | 'listening'
   | 'stopping'
   | 'log';
@@ -377,6 +378,22 @@ export interface StoppingEvent {
   type: 'stopping';
 }
 
+/**
+ * A session that the `create_session` tool started from another one has gone
+ * quiet or ended, said on the session that started it.
+ *
+ * Raised each time the host says `childFinished` on the parent, which is each
+ * time the child's last turn ends with nothing queued behind it, and once more
+ * when the child ends. A parent asleep in the catalogue is woken first.
+ */
+export interface ChildFinishedEvent {
+  type: 'child_finished';
+  /** The parent session: the one whose turn started the child. */
+  session: string;
+  /** The child session that went quiet or ended. */
+  child: string;
+}
+
 /** One line the host already writes to its own log. */
 export interface LogEvent {
   type: 'log';
@@ -405,6 +422,7 @@ export type HostEvent =
   | ResourceWriteEvent
   | UsersChangedEvent
   | TerminalOpenEvent
+  | ChildFinishedEvent
   | ListeningEvent
   | StoppingEvent
   | LogEvent;

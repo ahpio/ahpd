@@ -1525,6 +1525,7 @@ does not stop the next handler or the action it observed.
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |
+| `child_finished` | `session`, the session whose turn started a child with `create_session`, and `child`. Raised each time the host says `childFinished` on the parent: each time the child goes quiet, and once more when it ends. A parent asleep in the catalogue is woken first |
 | `listening` | `runtime`, `host`, `port`, `guarded`, and `connectionToken` where one is required, the daemon's endpoint record for the plugins in its own process, as VS Code's local endpoint record carries it |
 | `stopping` | nothing |
 | `log` | `line`, the same string `onEvent` receives |
