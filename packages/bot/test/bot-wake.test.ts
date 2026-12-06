@@ -948,6 +948,15 @@ it('offers a bot the tools it names', async () => {
   expect(one.starts[0]?.wanted.tools).toEqual(['post_message', 'send_message', 'bot_create']);
 });
 
+it('offers group_create to a bot whose tools name it, and only to that bot', async () => {
+  const named = await sitting(bot({ tools: ['group_create'] }));
+  await named.wake.woken(message('t1', 'hello'), turn().handle);
+  expect(named.starts[0]?.wanted.tools).toEqual(['post_message', 'send_message', 'group_create']);
+  const other = await sitting(bot({ tools: ['bot_update'] }));
+  await other.wake.woken(message('t1', 'hello'), turn().handle);
+  expect(other.starts[0]?.wanted.tools).not.toContain('group_create');
+});
+
 it('refuses a write that names a tool outside the four, and keeps the four in their own order', () => {
   expect(() => checkRecord('backer', { name: 'Backer', tools: ['bot_create', 'rm_rf'] })).toThrow('rm_rf is not a tool a bot may name');
   expect(() => checkRecord('backer', { name: 'Backer', tools: 'bot_create' })).toThrow(/tools is a list/);

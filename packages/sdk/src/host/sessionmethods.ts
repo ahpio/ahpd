@@ -10,6 +10,9 @@ import { localPath } from '../resources/fileuri.js';
 import { bag, ownerFilter } from '../utils/values.js';
 import { configOf } from '../sessions/remotesession.js';
 import { ACTS_FOR_META } from '../sessions/actsfor.js';
+import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
+import { GROUP_PROVIDER } from '../groups/agent.js';
+import { checkParticipants, PARTICIPANT_META, PARTICIPANTS_KEY, peopleOf } from '../groups/participants.js';
 import { agentRefusal, CLOSING, noProvider } from './common.js';
 import { defaultAgentFor } from './defaultagent.js';
 import { heldToGrants, refusalReason } from './gate.js';
@@ -179,6 +182,8 @@ export function createChatMover(ctx: HostContext): (
       // And whom it acts for, so a chat moved out of a plugin's session that
       // acts for a person does not come to act as the host.
       kept.setActsFor?.(idOf(into), kept.actsFor?.(idOf(found.uri)));
+      // And the participant it speaks for, so a group it may not read stays shut.
+      kept.setParticipant?.(idOf(into), kept.participant?.(idOf(found.uri)));
       kept.setConfig(idOf(into), { ...(held.backends.get(chatUri)?.config ?? held.config) });
     }
     /*
@@ -1508,6 +1513,25 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
          * person's grants this way and nothing reaches the host's.
          */
         const namedActing = bag(params._meta)[ACTS_FOR_META];
+        /*
+         * The group participant the session speaks for, named by the plugin
+         * that makes it on its own connection, and only one of that plugin's
+         * own kind: a client names none, as it names no owner to act for.
+         */
+        const namedParticipant = bag(params._meta)[PARTICIPANT_META];
+        let participant: string | undefined;
+        if (namedParticipant !== undefined) {
+          const plugin = connection.principal?.plugin;
+          if (plugin === undefined) {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'participant', reason: 'not-a-plugin' });
+            throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection names the participant a session speaks for (${PARTICIPANT_META}).`);
+          }
+          if (typeof namedParticipant !== 'string' || !namedParticipant.startsWith(`${plugin}:`) || namedParticipant.length <= plugin.length + 1) {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'participant', reason: 'not-its-kind' });
+            throw new RpcError(-32009, `This session cannot be made: ${plugin} speaks only for its own participants, ${plugin}:<id>.`);
+          }
+          participant = namedParticipant;
+        }
         let actsFor: { owner: Owner; principal?: Principal } | undefined;
         if (namedActing !== undefined) {
           if (connection.principal?.plugin === undefined) {
@@ -1559,6 +1583,32 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
         const agent = agents.get(provider);
         if (imported !== undefined && agent?.importConversation === undefined)
           throw new RpcError(INVALID_PARAMS, `The agent ${provider} cannot import a conversation.`);
+        /*
+         * A member list only on a session of an agent that declares members,
+         * and in its own shape. Whoever makes the session owns it, so the
+         * first list is theirs to give.
+         */
+        const asked = bag(params.config);
+        /*
+         * A group's participants, with the person who makes it first among
+         * them, and its `members` written from the people: the host is the one
+         * writer of both, so a client names the participants and never the
+         * members.
+         */
+        if (provider === GROUP_PROVIDER && ctx.groups !== undefined) {
+          if (Object.hasOwn(asked, MEMBERS_KEY)) throw new RpcError(INVALID_PARAMS, `A group's ${MEMBERS_KEY} follow its ${PARTICIPANTS_KEY}; name those`);
+          const named = checkParticipants(asked[PARTICIPANTS_KEY] ?? []);
+          if (typeof named === 'string') throw new RpcError(INVALID_PARAMS, named);
+          const maker = actsFor?.owner ?? ctx.ownerFor(connection);
+          const participants = maker === undefined || !maker.startsWith('user:') || named.some((one) => one.id === maker) ? named : [{ id: maker }, ...named];
+          params.config = { ...asked, [PARTICIPANTS_KEY]: participants, [MEMBERS_KEY]: peopleOf(participants) };
+        }
+        else if (Object.hasOwn(asked, PARTICIPANTS_KEY)) throw new RpcError(INVALID_PARAMS, `${PARTICIPANTS_KEY} is a setting only of a group`);
+        else if (Object.hasOwn(asked, MEMBERS_KEY)) {
+          if (agent?.members !== true) throw new RpcError(INVALID_PARAMS, `${MEMBERS_KEY} is a setting only of a session whose agent takes members`);
+          const checked = checkMembers(asked[MEMBERS_KEY]);
+          if (typeof checked === 'string') throw new RpcError(INVALID_PARAMS, checked);
+        }
         /*
          * The creator's entry names the creator. The protocol says its
          * `clientId` MUST match the one this connection gave at `initialize`,
@@ -1758,9 +1808,15 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
               });
             }
             await createProviderSession(uri, provider, config, running, undefined, conn.tokensFor(provider), peers, retainedTitle,
-              { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }) },
+              { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }), ...(participant === undefined ? {} : { participant }) },
               // Whether it loads the person's settings, where its agent said.
               placed?.userSettings === undefined ? undefined : { userSettings: placed.userSettings }, progress);
+            /*
+             * A group is made with its participants, and is no draft waiting
+             * for a first message: it is brought up now, so its people list it
+             * and it outlives the grace an unused session gets.
+             */
+            if (provider === GROUP_PROVIDER && ctx.groups !== undefined) ctx.materialized(uri);
           }
           catch (error) {
             // Nothing came of it, so nothing is in it: the presence written

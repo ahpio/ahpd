@@ -373,6 +373,33 @@ THEN the host refuses the deletion with error -32009.
 
 A host with no people refuses no deletion.
 
+### A session's members
+
+WHEN a session's agent declares `members`
+AND its `members` setting names a person as `user:<id>`
+THEN that person lists it, reads it and writes in it as its owner does
+AND does so from a client and through a host tool
+AND may not delete it, nor change the list.
+WHEN anybody but the owner, the person the session acts for, or a holder of `*:*` changes the list
+THEN the host refuses it.
+WHEN a session's agent does not declare `members`
+THEN the host refuses a list at its making and later.
+The list is kept with the session's config, and the session's `setConfig` is asked about each new list first.
+An entry that is not `user:<id>` lets nobody in.
+
+### A backend is told who sent a turn
+
+WHEN the host hands a turn to its backend
+THEN `TurnOptions.sender` is the sender the host recorded, where it recorded one, and never a client's word.
+
+### A plugin's session speaks for a participant
+
+WHEN a plugin's own connection names `ahpd.participant` on `createSession`
+AND it is `<plugin>:<id>` of that plugin
+THEN the session store keeps it, and a session made from that one keeps it too.
+WHEN a client, or a plugin naming another kind, names it
+THEN the host refuses the create.
+
 ### An attachment's bytes are written to disk
 
 WHEN a message carries an embedded resource, or a `file://` resource that is not on this host

@@ -82,10 +82,10 @@
       "grants": ["bot"],
       "resourceProviders": ["bot"],
       "methods": ["x-ahpd/bots/put", "x-ahpd/bots/remove"],
-      "tools": ["post_message", "bot_create", "bot_update"],
+      "tools": ["post_message", "bot_create", "bot_update", "group_create"],
       "bindings": ["*"],
       "folders": ["the bots' workspaces, one folder per bot under root"],
-      "closers": ["the watch on each bot's AGENTS.md"]
+      "closers": ["the watch on each bot's AGENTS.md", "the wait of each mention in a group chat"]
     },
     "optionsSchema": {
       "type": "object",
@@ -123,6 +123,16 @@
         "permissionMode": {
           "type": "string",
           "description": "The permission mode a bot's work chat starts in where the bot names none, in its agent's own words, such as acceptEdits or auto. No default: a work chat in a person's talk keeps its agent's own mode, which asks that person. A mode the agent does not offer is not passed."
+        },
+        "mentionDelay": {
+          "type": "number",
+          "minimum": 1,
+          "description": "How many seconds a mention of a bot in a group chat waits before it wakes the bot; a new mention starts the wait again. Defaults to 10. A bot's own mentionDelay wins."
+        },
+        "wakeMessages": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many of a group chat's last messages a mention's wake gives the bot. Defaults to 20. A bot's own wakeMessages wins."
         }
       }
     }

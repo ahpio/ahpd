@@ -12,6 +12,7 @@
  * composes several contributions into one option object.
  */
 
+import type { GroupCalls, Participant } from './groups.js';
 import type { AutomationTriggerDefinition, CanvasState, ChatOrigin, ChatSummary, Icon } from '@microsoft/agent-host-protocol';
 import type { Logger } from '../log.js';
 
@@ -286,6 +287,12 @@ export interface PluginStarts {
    * the same pair a subscribe is answered from.
    */
   opens?: (uri: string) => Promise<boolean>;
+  /**
+   * The host's group chats, set by the host where it serves them, and absent
+   * where it does not. `PluginHost`'s group methods end here, once each has
+   * checked the participant is of this plugin's own kind.
+   */
+  groups?: GroupCalls;
   /**
    * The folders this plugin said are its own, with `registerFolder`.
    *
@@ -678,7 +685,8 @@ export type PortKey =
   | 'policies'
   | 'vault'
   | 'records'
-  | 'commandParser';
+  | 'commandParser'
+  | 'groups';
 
 /**
  * What one port key holds.
@@ -1359,6 +1367,31 @@ export interface PluginHost extends PluginContext {
    */
   sessionOwner(uri: string): Promise<Owner | undefined>;
   /**
+   * The participants of one of the host's group chats, where it has one of
+   * this plugin's own kind: an id `<plugin>:<id>`, the plugin's name before
+   * the colon. Nothing for any other session, and on a host with no groups.
+   */
+  groupParticipants(uri: string): Promise<Participant[] | undefined>;
+  /**
+   * The last messages of a group with a participant of this plugin's kind,
+   * oldest first, each the protocol's turn with `ahpd.participant` on its
+   * message. Refused for any other group.
+   */
+  groupMessages(uri: string, last?: number): Promise<Record<string, unknown>[]>;
+  /**
+   * Post into a group as one of its participants of this plugin's own kind,
+   * and answer the turn's id. `replyTo` names the turn it replies to. Refused
+   * for a participant the group does not name, and for any other kind.
+   */
+  groupPost(uri: string, participant: string, text: string, replyTo?: string): Promise<string>;
+  /**
+   * Change what one of a group's participants of this plugin's own kind says
+   * of its speaking and its reading. Nothing else of the entry moves.
+   */
+  groupSetParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
+  /** The groups, by session URI, whose participants name this one of the plugin's own kind; none on a host with no groups. */
+  groupsWith(participant: string): Promise<string[]>;
+  /**
    * The owner a plugin's session acts for, as its plugin named it under
    * `ahpd.actsFor`, or nothing: a session that names none, and one this host
    * cannot open, as `sessionOwner` answers. A plugin that tells a session's
@@ -1704,6 +1737,14 @@ export interface PluginHost extends PluginContext {
    * database several daemons share moves every plugin's records with one call.
    */
   registerRecords(store: PortOf<'records'>, when?: 'replace'): void;
+  /**
+   * Set `HostOptions.groups`, or take the daemon's over with `'replace'`.
+   *
+   * The store a group chat's participants and messages are kept in, so a
+   * plugin over sqlite or a database several daemons share moves every group
+   * with one call - the same shape `registerUsage` is offered.
+   */
+  registerGroups(store: PortOf<'groups'>, when?: 'replace'): void;
   /**
    * Set `HostOptions.commandParser`, or take the daemon's over with `'replace'`.
    *

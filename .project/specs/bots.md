@@ -21,7 +21,9 @@ refs:
   - "[code://packages/bot/src/private.ts](../../packages/bot/src/private.ts) - `privateSessions`, the one private session for each bot"
   - "[code://packages/sdk/src/sessions/actsfor.ts](../../packages/sdk/src/sessions/actsfor.ts) - `ACTS_FOR_META`, the owner a plugin's session acts for"
   - "[code://packages/bot/src/template.ts](../../packages/bot/src/template.ts) - the default `AGENTS.md` and the two wake templates"
-  - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
+  - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create`, `bot_update` and `group_create`, the tools a Back changes bots and makes groups with"
+  - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
+  - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
   - "[code://packages/sdk/src/host/sandbox.ts](../../packages/sdk/src/host/sandbox.ts) - a manager's chat sandbox, on with its folder the one writable path"
@@ -81,7 +83,7 @@ WHEN a message arrives in the Front, which is the default chat of a talk
 THEN the plugin sends it to the Back: the chat of the same session whose `tool` origin names the Front
 AND starts the Back with `startChat` when there is none, on the preset, or on the provider and the model.
 The origin of a new Back names the `subagent` call that the Front turn shows.
-The Back gets the tools `post_message` and `send_message`, and the opt-in tools that the bot's `tools` names. `post_message` posts only into the Front that the origin of the Back names.
+The Back gets the tools `post_message` and `send_message`, and the opt-in tools that the bot's `tools` names. With no `chat`, `post_message` posts only into the Front that the origin of the Back names.
 
 ### The agent of a bot changes
 
@@ -252,6 +254,41 @@ A bot that names none gets none of `bot_create`, `bot_update` and `group_create`
 `bot_update` takes no `tools`, so a bot cannot widen its own list.
 A running Back keeps the tools it started with, and a new Back gets the list as it is then.
 
+### A bot's group settings
+
+WHEN a write names `readsGroups`, `mentionDelay` or `wakeMessages`
+THEN `readsGroups` is `true` or `false`, or the write is refused with -32602
+AND `mentionDelay` is a number of at least 1, and `wakeMessages` a whole number of at least 1, or the write is refused with -32602
+AND a blank clears each, so the plugin's option applies again.
+WHEN a bot joins a group chat, or an edit changes its `readsGroups`
+THEN the plugin copies it onto the bot's entry in each group it is in as `reads`, where the entry says otherwise.
+The private session reads only the bot's own groups with `reads` on, and no group its owner is in that the bot is not.
+A bot the owner adds with `speaks: observe` reads its group, and no message calls it.
+
+### A mention wakes a bot
+
+WHEN a person's message in a group chat calls a bot participant, as its entry's `speaks` says, `mention` where it names none
+AND the group's owner may read the bot
+THEN the plugin waits the bot's `mentionDelay`, else the option's 10 s, and a new call in that time starts the wait again
+AND sends the bot's private session the filled `wake-mention.md`, with the group's last `wakeMessages` messages, else the option's 20.
+A bot's post calls no bot, its own self included.
+Each message is one line inside a `<messages>` block that no message can close.
+The private session speaks for `bot:<slug>` in a group, named under `ahpd.participant` when the plugin makes it.
+
+### A bot posts into a group
+
+WHEN a Back calls `post_message` with `chat` naming a group chat
+AND the group's participants name the calling session's bot, and its owner may read it
+THEN the host posts the text as a turn of `bot:<slug>` in the group.
+Any other `chat`, a talk among them, is a sentence for the model, and nothing is posted.
+
+### A bot makes a group
+
+WHEN a Back calls `group_create`
+AND the bot's `tools` names it, and both the bot's owner and the person talking hold `session:create`
+THEN the plugin makes a group chat on its own connection, acting for the bot's owner, with the bot and the people the call names
+AND writes one `access` line, as the bot tools do.
+
 ### A bot's private session
 
 WHEN a wake with no person behind it reaches a bot
@@ -283,7 +320,7 @@ The automation's owner has to own the session or be the owner it acts for, and m
 ### The wake templates
 
 WHEN the plugin loads
-THEN it writes `wake-automation.md` and `wake-finished.md` under `<configDir>/templates/bots/` where each is absent
+THEN it writes `wake-automation.md`, `wake-finished.md` and `wake-mention.md` under `<configDir>/templates/bots/` where each is absent
 AND it reads each at every wake, so an edit is what the next wake says.
 A file that cannot be read gives the text ahpd ships, and only the body after the frontmatter is sent.
 

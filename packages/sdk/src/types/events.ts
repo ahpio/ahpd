@@ -13,6 +13,7 @@
  * of a turn is a client.
  */
 
+import type { Participant } from './groups.js';
 import type { ErrorInfo, SessionInputRequestKind } from '@microsoft/agent-host-protocol';
 import type { LogLevel } from '../log.js';
 
@@ -47,6 +48,8 @@ export type EventName =
   | 'users_changed'
   | 'terminal_open'
   | 'child_finished'
+  | 'group_message'
+  | 'participants_changed'
   | 'listening'
   | 'stopping'
   | 'log';
@@ -213,6 +216,35 @@ export interface InputNeededRemovedEvent {
   session: string;
   /** The `id` of the request that is no longer wanted. */
   id: string;
+}
+
+/**
+ * A message kept in one of the host's group chats: a person's, or a post a
+ * plugin made for one of its participants. Said once the group has kept it.
+ */
+export interface GroupMessageEvent {
+  type: 'group_message';
+  /** The group's session channel URI. */
+  session: string;
+  /** The group's chat. */
+  chat: string;
+  /** The turn the message is. */
+  turn: string;
+  /** What was said. */
+  text: string;
+  /** Who said it: a person's `user:<id>`, a plugin's `<plugin>:<id>`, or nothing on a host with no users. */
+  participant?: string;
+  /** The turn it replies to, where its message named one. */
+  replyTo?: string;
+}
+
+/** A group whose participants changed, or that was made with its first ones. */
+export interface ParticipantsChangedEvent {
+  type: 'participants_changed';
+  /** The group's session channel URI. */
+  session: string;
+  /** Its participants now. */
+  participants: Participant[];
 }
 
 /** A message a client sent as a turn. */
@@ -429,6 +461,8 @@ export type HostEvent =
   | UsersChangedEvent
   | TerminalOpenEvent
   | ChildFinishedEvent
+  | GroupMessageEvent
+  | ParticipantsChangedEvent
   | ListeningEvent
   | StoppingEvent
   | LogEvent;
