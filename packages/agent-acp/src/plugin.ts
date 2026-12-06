@@ -121,7 +121,10 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
   cwd: { type: 'string', description: "The directory the server runs in; the session's working directory when absent." },
   authenticate: {
     type: 'object',
-    properties: { methodId: { type: 'string' } },
+    properties: {
+      methodId: { type: 'string' },
+      fromEnv: { type: 'array', items: { type: 'string' }, description: 'The variables this sign-in reads its key from: it is sent only once env, or a machine\'s env, sets one of them. Absent, it is always sent.' },
+    },
     required: ['methodId'],
     description: 'The sign-in to send after the handshake, as the methodId of a method the server lists in authMethods. A value naming one it does not offer fails the turn that opened.',
   },
@@ -474,17 +477,32 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ? config['args'].filter((one): one is string => typeof one === 'string')
     : row?.args;
   const own = config['authenticate'] === undefined ? undefined : bag(config['authenticate']);
-  const authenticate = own !== undefined && typeof own['methodId'] === 'string' && own['methodId'] !== ''
-    ? { methodId: own['methodId'] as string }
-    : undefined;
-  /*
-   * A row's sign-in is decided after its `env` is settled, because a variable
-   * written as a `$secret` is only a variable once it has been read.
-   */
+  const ownMethod = own !== undefined && typeof own['methodId'] === 'string' && own['methodId'] !== '' ? own['methodId'] : undefined;
+  const ownFrom = Array.isArray(own?.['fromEnv'])
+    ? (own['fromEnv'] as unknown[]).filter((one): one is string => typeof one === 'string' && one !== '')
+    : [];
   const wanted = row?.authenticate;
-  const signedIn = authenticate ?? (wanted !== undefined && wanted.fromEnv.some((one) => env[one] !== undefined)
-    ? { methodId: wanted.methodId }
-    : undefined);
+  /*
+   * The sign-in, and the variables it waits for. The record's own wins over
+   * the row's. Its `fromEnv` is the record's, else the row's when it names the
+   * row's method, as a record made from a template before templates carried
+   * `fromEnv` does: that sign-in reads a key the template left empty, and sent
+   * without one it asks the server for a key nobody gave. A method with no
+   * variables to wait for is always sent.
+   */
+  const chosen: { methodId: string; fromEnv?: string[] } | undefined = ownMethod === undefined
+    ? wanted
+    : {
+        methodId: ownMethod,
+        ...(ownFrom.length > 0 ? { fromEnv: ownFrom } : wanted?.methodId === ownMethod ? { fromEnv: wanted.fromEnv } : {}),
+      };
+  /*
+   * Decided after `env` is settled, because a variable written as a `$secret`
+   * is only a variable once it has been read.
+   */
+  const signedIn = chosen !== undefined && (chosen.fromEnv === undefined || chosen.fromEnv.some((one) => env[one] !== undefined))
+    ? { methodId: chosen.methodId }
+    : undefined;
   const cwd = typeof config['cwd'] === 'string' && config['cwd'] !== '' ? config['cwd'] : undefined;
   const hostTools = typeof config['hostTools'] === 'boolean' ? config['hostTools'] : shared.hostTools;
   const toolsChanged = changedOf(config['toolsChanged']) ?? shared.toolsChanged;
@@ -520,9 +538,9 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const machine = machineUnder(row?.machine, config['machine'] === undefined ? undefined : machineOf(config['machine'], record.id));
   // A machine also has the block's variables, so a row's variable written
   // there signs a session in that machine in. Only the name is looked for.
-  const inMachine = own === undefined && signedIn === undefined && wanted !== undefined
-    && wanted.fromEnv.some((one) => machine?.env?.[one] !== undefined)
-    ? { methodId: wanted.methodId }
+  const inMachine = signedIn === undefined && chosen?.fromEnv !== undefined
+    && chosen.fromEnv.some((one) => machine?.env?.[one] !== undefined)
+    ? { methodId: chosen.methodId }
     : undefined;
   return {
     command,
