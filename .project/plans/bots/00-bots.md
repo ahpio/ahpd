@@ -45,7 +45,6 @@ createSession(bot-chat) -> placeSession -> create: bot:chat, one talk, fronts ro
 
 ## Known gaps
 
-- A wake session of a manager bot can edit outside the bot's folder ([plan](20261028-0545-a-manager-bot-edits-only-its-own-folder/plan.md)).
 - A bot has no tool that makes a bot or changes a bot's record ([plan](20261028-0545-a-bot-changes-bots-with-a-tool/plan.md)).
 - A bot has no private session, and no wake with no person behind it ([plan](20261205-0226-a-bots-private-session-takes-its-wakes/plan.md)).
 - A bot has no group chats ([plan](20261205-0226-a-group-chat-wakes-a-mentioned-bot/plan.md)).

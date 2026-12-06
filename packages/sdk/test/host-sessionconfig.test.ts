@@ -31,10 +31,11 @@ describe('choosing a model', () => {
     expect(cfg.schema.type).toBe('object');
     // `schema.properties`, not `properties`. One level up draws no controls
     // at all. These are VS Code's Claude's keys, the platform's shell init
-    // script beside them, and the session's effort while no model has one.
+    // script beside them, the session's effort while no model has one, and
+    // the sandbox picker, since no preset turns the sandbox on.
     // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L2273-L2309
     const keys = Object.keys(cfg.schema.properties);
-    expect(keys.sort()).toEqual(['effortLevel', 'permissionMode', 'permissions', 'sensitiveEditLocations', 'shellInitScripts']);
+    expect(keys.sort()).toEqual(['effortLevel', 'permissionMode', 'permissions', 'sandboxEnabled', 'sensitiveEditLocations', 'shellInitScripts']);
     // VS Code's five modes and the SDK's `dontAsk`, which a record's `dontAsk` offers by default.
     expect(cfg.schema.properties.permissionMode?.enum).toEqual(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions', 'dontAsk']);
     expect(cfg.values.permissionMode).toBe('default');
@@ -786,22 +787,27 @@ describe('a session\'s config across a restart', () => {
     expect(options?.settings).toEqual({ sandbox: { enabled: true } });
   });
 
-  it('lets a preset that says off turn off a stored sandbox on, in both spellings it was written in', async () => {
-    // `'on'` is what the control the schema dropped actually wrote; `true` is
-    // the same value in the shape a client could have sent it. A preset saying
-    // off is somebody asking for no sandbox, so it wins over that stored value.
+  it('lets a stored sandbox on win over a preset that says off', async () => {
+    // A preset whose sandbox is not on offers the session the picker, so the
+    // session's word wins (Softov, 2026-12-06).
     expect((await resumedQuery({ sandboxEnabled: 'on' }, { sandbox: 'off' }))?.settings)
-      .toEqual({ sandbox: { enabled: false } });
+      .toEqual({ sandbox: { enabled: true } });
+    // The picker offers `default`, `on` and `off`, so the host keeps no `true`
+    // a client once sent in their place, and the preset decides.
     expect((await resumedQuery({ sandboxEnabled: true }, { sandbox: 'off' }))?.settings)
       .toEqual({ sandbox: { enabled: false } });
   });
 
-  it('lets a stored sandbox that is off, default or false leave the preset in charge', async () => {
+  it('keeps a preset\'s own sandbox on whatever the store holds, and lets a stored off turn it off elsewhere', async () => {
     for (const held of ['off', 'default', false]) {
+      // A preset with the sandbox on offers no picker, so nothing stored turns it off.
       expect((await resumedQuery({ sandboxEnabled: held }, { sandbox: 'on' }))?.settings, String(held))
         .toEqual({ sandbox: { enabled: true } });
-      expect((await resumedQuery({ sandboxEnabled: held }))?.settings, String(held)).toBeUndefined();
     }
+    expect((await resumedQuery({ sandboxEnabled: 'off' }))?.settings).toEqual({ sandbox: { enabled: false } });
+    // `default` leaves the preset in charge, and so does a `false` the picker does not offer; this preset says nothing.
+    expect((await resumedQuery({ sandboxEnabled: 'default' }))?.settings).toBeUndefined();
+    expect((await resumedQuery({ sandboxEnabled: false }))?.settings).toBeUndefined();
   });
 });
 
