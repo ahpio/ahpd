@@ -350,6 +350,37 @@ it('applies a row\'s sign-in once the record\'s own env has its variable, and no
   expect(own.said.join('\n')).toContain('codex offers api-key, not oauth');
 });
 
+/*
+ * A template names its row's sign-in with the variables the key is read from,
+ * so a record made from it with its key left empty sends no sign-in rather
+ * than asking the server for a key nobody gave. A record written before that,
+ * whose sign-in is the row's own method alone, is read the same way.
+ */
+it('signs a record made from a template in only once its key is set', async () => {
+  delete process.env.CODEX_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  const { kind } = await load();
+  const template = (kind.templates ?? []).find((one) => one.config?.['command'] === knownAgents['codex']?.command);
+  const authenticate = template?.config?.['authenticate'] as Bag | undefined;
+  expect(authenticate).toEqual({ methodId: 'api-key', fromEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'] });
+
+  const empty = await turnOf(kind, 'codex', { authenticate, env: { CODEX_API_KEY: '' } }, { flags: ['--signin'] });
+  expect(empty.signedIn).toBeUndefined();
+
+  const keyed = await turnOf(kind, 'codex', { authenticate, env: { CODEX_API_KEY: 'sk-record' } }, { flags: ['--signin'] });
+  expect(keyed.signedIn).toMatchObject({ params: { methodId: 'api-key' } });
+
+  // A record made before templates carried fromEnv: the row's method alone.
+  const older = await turnOf(kind, 'codex', { authenticate: { methodId: 'api-key' } }, { flags: ['--signin'] });
+  expect(older.signedIn).toBeUndefined();
+  const olderKeyed = await turnOf(kind, 'codex', { authenticate: { methodId: 'api-key' }, env: { OPENAI_API_KEY: 'sk-record' } }, { flags: ['--signin'] });
+  expect(olderKeyed.signedIn).toMatchObject({ params: { methodId: 'api-key' } });
+
+  // A record's own fromEnv is the one it waits for.
+  const ownFrom = await turnOf(kind, 'codex', { authenticate: { methodId: 'api-key', fromEnv: ['MY_CODEX_KEY'] }, env: { CODEX_API_KEY: 'sk-record' } }, { flags: ['--signin'] });
+  expect(ownFrom.signedIn).toBeUndefined();
+});
+
 it('sends no sign-in for a row that needs none', async () => {
   const { kind } = await load();
   delete process.env.CURSOR_API_KEY;

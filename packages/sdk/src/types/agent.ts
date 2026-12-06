@@ -1263,8 +1263,33 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * an agent that answers a program is passed over. Absent, or nothing, is a
    * backend with no program to miss, or one it finds. It answers for this host
    * alone and says nothing about a sign-in.
+   *
+   * Also asked by the agents channel each time it sends an agent record's row,
+   * which reads `unavailable` with a `program` alert while this names one.
    */
   missingProgram?(): string | undefined;
+
+  /**
+   * What a person is told installs the program `missingProgram` names: an
+   * install line, or the vendor's page.
+   *
+   * Only shown, never run, so it may come from a record its owner can edit.
+   * Absent, or nothing, is a sentence that says to install the program or put
+   * its folder on the daemon's PATH.
+   */
+  installHint?(): string | undefined;
+
+  /**
+   * The vendor's own line that installs the missing program on this host, and
+   * a way to run it once, while `missingProgram` names one.
+   *
+   * Only a line the backend ships may be answered here, never one its record
+   * holds, because a record's text is its owner's to edit and running it would
+   * run any command an owner wrote. The agents channel offers it as the
+   * `install` operation, for `config:change` alone, and checks the record again
+   * after a run. Absent, or nothing, offers no install.
+   */
+  installer?(): AgentInstaller | undefined;
 
   /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
@@ -1490,4 +1515,23 @@ export interface Endpoint {
   expectedStatus?: number;
   /** Text the body is expected to carry, when it is read at all. */
   expectedContent?: string;
+}
+
+/**
+ * How one run of an agent's install ended: whether the line exited with 0, its
+ * exit code where it had one, and the end of what it wrote, with every
+ * credential value replaced.
+ */
+export interface AgentInstall {
+  ok: boolean;
+  exitCode: number | null;
+  output: string;
+}
+
+/** The line an agent's install runs, and the run itself, which nothing calls but a person's request. */
+export interface AgentInstaller {
+  /** The vendor's line, as the operation's answer and a client show it. */
+  line: string;
+  /** Run the line once on this host. Never rejects: a failure is an answer with `ok: false`. */
+  run(): Promise<AgentInstall>;
 }
