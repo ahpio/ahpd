@@ -11,6 +11,8 @@ import { bag, ownerFilter } from '../utils/values.js';
 import { configOf } from '../sessions/remotesession.js';
 import { ACTS_FOR_META } from '../sessions/actsfor.js';
 import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
+import { GROUP_PROVIDER } from '../groups/agent.js';
+import { checkParticipants, PARTICIPANTS_KEY, peopleOf } from '../groups/participants.js';
 import { agentRefusal, CLOSING, noProvider } from './common.js';
 import { defaultAgentFor } from './defaultagent.js';
 import { heldToGrants, refusalReason } from './gate.js';
@@ -1566,7 +1568,22 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
          * first list is theirs to give.
          */
         const asked = bag(params.config);
-        if (Object.hasOwn(asked, MEMBERS_KEY)) {
+        /*
+         * A group's participants, with the person who makes it first among
+         * them, and its `members` written from the people: the host is the one
+         * writer of both, so a client names the participants and never the
+         * members.
+         */
+        if (provider === GROUP_PROVIDER && ctx.groups !== undefined) {
+          if (Object.hasOwn(asked, MEMBERS_KEY)) throw new RpcError(INVALID_PARAMS, `A group's ${MEMBERS_KEY} follow its ${PARTICIPANTS_KEY}; name those`);
+          const named = checkParticipants(asked[PARTICIPANTS_KEY] ?? []);
+          if (typeof named === 'string') throw new RpcError(INVALID_PARAMS, named);
+          const maker = actsFor?.owner ?? ctx.ownerFor(connection);
+          const participants = maker === undefined || !maker.startsWith('user:') || named.some((one) => one.id === maker) ? named : [{ id: maker }, ...named];
+          params.config = { ...asked, [PARTICIPANTS_KEY]: participants, [MEMBERS_KEY]: peopleOf(participants) };
+        }
+        else if (Object.hasOwn(asked, PARTICIPANTS_KEY)) throw new RpcError(INVALID_PARAMS, `${PARTICIPANTS_KEY} is a setting only of a group`);
+        else if (Object.hasOwn(asked, MEMBERS_KEY)) {
           if (agent?.members !== true) throw new RpcError(INVALID_PARAMS, `${MEMBERS_KEY} is a setting only of a session whose agent takes members`);
           const checked = checkMembers(asked[MEMBERS_KEY]);
           if (typeof checked === 'string') throw new RpcError(INVALID_PARAMS, checked);

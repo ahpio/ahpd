@@ -1,5 +1,6 @@
 /** The protocol server: channels, subscriptions and requests. */
 
+import type { GroupStore } from './groups.js';
 import type { ServedList } from './lists.js';
 import type { AnnotationsAction, AnnotationsState, ProjectInfo, ToolDefinition, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { LogLevel } from '../log.js';
@@ -728,6 +729,15 @@ export interface HostOptions {
    * with this package and the daemon uses it.
    */
   usage?: Usage;
+  /**
+   * Where the host's group chats are kept: each group's head, its
+   * participants and its messages.
+   *
+   * The host serves its group agent only where this is set. `memoryGroups()`
+   * ships with this package; the daemon hands it a file store, and a plugin
+   * that keeps groups in a database takes it over with `registerGroups`.
+   */
+  groups?: GroupStore;
   /**
    * What each key used in this minute, which a `minute` limit reads.
    *

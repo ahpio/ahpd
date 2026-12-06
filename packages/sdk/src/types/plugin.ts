@@ -678,7 +678,8 @@ export type PortKey =
   | 'policies'
   | 'vault'
   | 'records'
-  | 'commandParser';
+  | 'commandParser'
+  | 'groups';
 
 /**
  * What one port key holds.
@@ -1704,6 +1705,14 @@ export interface PluginHost extends PluginContext {
    * database several daemons share moves every plugin's records with one call.
    */
   registerRecords(store: PortOf<'records'>, when?: 'replace'): void;
+  /**
+   * Set `HostOptions.groups`, or take the daemon's over with `'replace'`.
+   *
+   * The store a group chat's participants and messages are kept in, so a
+   * plugin over sqlite or a database several daemons share moves every group
+   * with one call - the same shape `registerUsage` is offered.
+   */
+  registerGroups(store: PortOf<'groups'>, when?: 'replace'): void;
   /**
    * Set `HostOptions.commandParser`, or take the daemon's over with `'replace'`.
    *
