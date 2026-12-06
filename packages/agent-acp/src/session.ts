@@ -26,12 +26,14 @@
 import { resolve, sep } from 'node:path';
 import { ensureWorkspacelessScratchDir, statusOf, uriOf } from '@ahpd/sdk';
 import type { Bag, Chosen, Session, Start } from '@ahpd/sdk';
+import { NO_ANTIGRAVITY } from './antigravity.js';
 import { bag, UNTITLED } from './session/common.js';
 import { createClientCalls } from './session/clientcalls.js';
 import { createConfig } from './session/config.js';
 import type { Choice } from './session/config.js';
 import type { SessionContext } from './session/context.js';
 import { createHandlers } from './session/handlers.js';
+import { createLogins } from './session/logins.js';
 import { createOpening, publishServers, serverNames, signInNeeded } from './session/opening.js';
 import { createTurn } from './session/turn.js';
 import type { AcpOptions, AcpTurn, ConfirmationOption, PermissionAnswer, WatchedSession, WatchedTurn } from './types.js';
@@ -162,8 +164,11 @@ export function acpSession(
     resumes: false,
     forks: false,
     promptCapabilities: undefined,
+    antigravity: { ...NO_ANTIGRAVITY },
+    heldExecutorChunks: [],
     replay: [],
     loading: false,
+    switchingLogin: false,
     opening: undefined,
     failedOpen: undefined,
     startedWith: '',
@@ -184,6 +189,7 @@ export function acpSession(
 
   Object.assign(ctx, createConfig(ctx));
   Object.assign(ctx, createHandlers(ctx));
+  Object.assign(ctx, createLogins(ctx));
   Object.assign(ctx, createOpening(ctx));
   Object.assign(ctx, createTurn(ctx));
   Object.assign(ctx, createClientCalls(ctx));
@@ -518,5 +524,10 @@ export function acpSession(
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentHostStateManager.ts#L2476-L2493
    */
   if (ctx.refreshOptions() !== undefined) return Promise.resolve(session);
+  if (ctx.usesLogins()) {
+    const initial = ctx.loginFor();
+    if (initial === undefined) return Promise.resolve(session);
+    ctx.login = initial;
+  }
   return ctx.open().then(() => session, () => session);
 }
