@@ -1,6 +1,6 @@
 ---
 title: A session on it fails at once
-status: todo
+status: done
 depends: [task-01-a-missing-program-is-unavailable.md]
 layer: agent-acp
 refs:
@@ -18,6 +18,7 @@ A session placed in a machine by its own `computer` setting is not checked again
 
 - `UPDATE: packages/agent-acp/src/agent.ts` - reject `create` with the sentence when the program is missing and `machineAsked(start)` names no machine.
 - `UPDATE: packages/agent-acp/src/connection.ts:171-178` - say a spawn's `ENOENT` with the same sentence and the hint the connection is given.
+- `UPDATE: packages/agent-acp/src/types.ts` - add `installHint` to `AcpConnectionOptions`, given only to a spawn on this host.
 - `UPDATE: packages/agent-acp/src/catalog.ts` - hand the hint to the listing's spawn.
 - `UPDATE: packages/agent-acp/src/session/opening.ts` - hand the hint to the session's spawn.
 - `UPDATE: packages/agent-acp/src/adapter.ts:82` - read the new sentence as a server that could not start.
@@ -42,4 +43,8 @@ A session placed in a machine by its own `computer` setting is not checked again
 - `node tools/test-run.mjs <file>` for each file.
 
 ## Resume
+
+Done 2026-12-06.
+The host's `createSession` asks the backend for the session at once, so the create itself is refused with the sentence as `INVALID_PARAMS`.
+The two cases that had a session start on a missing command now start it on a command that goes missing before the first turn.
 

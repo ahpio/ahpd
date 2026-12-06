@@ -79,7 +79,7 @@ export const probePreset = async (
     const message = redactSecret(raw, login.secret);
     const classified = classifyLoginFailure(why, Date.now(), preset.classifyFailure);
     if (classified?.kind === 'refused') return { result: 'denied', message };
-    if (/was not found|could not be started|check timed out|ENOENT|ECONNREFUSED|ETIMEDOUT/iu.test(raw)) {
+    if (/was not found|is not installed|could not be started|check timed out|ENOENT|ECONNREFUSED|ETIMEDOUT/iu.test(raw)) {
       return { result: 'unreachable', message };
     }
     return { result: 'failed', message };
