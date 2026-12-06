@@ -182,3 +182,42 @@ it('clears a line an edit blanks, keeps one it leaves out, and makes a bot witho
   // The name is the one line a bot always has.
   expect(checkRecord('motion', { name: '' }, held).name).toBe('Motion');
 });
+
+it('keeps whether a bot reads groups, how long a mention waits and how many messages a wake gives', () => {
+  const made = checkRecord('motion', { name: 'Motion', readsGroups: false, mentionDelay: 3.5, wakeMessages: '5' });
+  expect(made).toMatchObject({ readsGroups: false, mentionDelay: 3.5, wakeMessages: 5 });
+
+  // An edit that leaves them out keeps them, and a blank clears each.
+  const was: BotRecord = { ...WAS, readsGroups: false, mentionDelay: 30, wakeMessages: 40 };
+  expect(checkRecord('motion', { labels: [] }, was)).toMatchObject({ readsGroups: false, mentionDelay: 30, wakeMessages: 40 });
+  const cleared = checkRecord('motion', { readsGroups: '', mentionDelay: '', wakeMessages: null }, was);
+  expect(cleared.readsGroups).toBeUndefined();
+  expect(cleared.mentionDelay).toBeUndefined();
+  expect(cleared.wakeMessages).toBeUndefined();
+});
+
+it('leaves a bot that names no group setting to read groups and to the plugin options', () => {
+  const made = checkRecord('motion', { name: 'Motion' });
+  // Absent is yes for reading, and the plugin's own option for the two counts.
+  expect(made.readsGroups).toBeUndefined();
+  expect(made.mentionDelay).toBeUndefined();
+  expect(made.wakeMessages).toBeUndefined();
+});
+
+it('refuses a mention wait or a message count under 1, and a reading that is no yes or no', () => {
+  const refused = (body: Record<string, unknown>) => {
+    try {
+      checkRecord('motion', { name: 'Motion', ...body });
+      return undefined;
+    }
+    catch (error) {
+      return { code: (error as { code?: number }).code, message: (error as Error).message };
+    }
+  };
+  expect(refused({ mentionDelay: 0 })).toEqual({ code: -32602, message: 'mentionDelay is a number of at least 1' });
+  expect(refused({ mentionDelay: -2 })).toMatchObject({ code: -32602 });
+  expect(refused({ mentionDelay: 'soon' })).toMatchObject({ code: -32602 });
+  expect(refused({ wakeMessages: 0 })).toEqual({ code: -32602, message: 'wakeMessages is a whole number of at least 1' });
+  expect(refused({ wakeMessages: 2.5 })).toMatchObject({ code: -32602 });
+  expect(refused({ readsGroups: 'no' })).toEqual({ code: -32602, message: 'readsGroups is true or false' });
+});

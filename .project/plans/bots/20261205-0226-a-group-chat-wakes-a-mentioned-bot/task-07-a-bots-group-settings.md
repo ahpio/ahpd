@@ -1,6 +1,6 @@
 ---
 title: A bot's group settings are on its record
-status: todo
+status: doing
 depends: []
 layer: "packages/bot"
 refs:
@@ -34,3 +34,9 @@ A bot record keeps `readsGroups`, yes by default, and `mentionDelay` and `wakeMe
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- **Steps 1 to 3 built on 2026-12-05.** `BotKept` and `BotDraft` hold `readsGroups`, `mentionDelay` and `wakeMessages`, and `manifest` names each with its default.
+- A write refuses a count under 1, a fraction of `wakeMessages` and a `readsGroups` that is no boolean, with -32602. A blank or a null clears each field.
+- A hand edit that a write would refuse drops the field, so the plugin option applies.
+- `bot-record.test.ts` and `bot-provider.test.ts` hold the cases.
+- **Step 4 waits** on Softov: how `readsGroups: false` refuses a read of another group.

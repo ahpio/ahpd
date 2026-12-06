@@ -76,6 +76,7 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 | A bot posts into a group with a `chat` argument on `post_message`, limited to groups where the bot is a member | Softov, 2026-12-04, chose "post_message chat arg" | 04 |
 | The `members` setting lists people as `user:<id>` and the group's bots as `bot:<slug>`; the host lets in only the people, and the session's agent judges and keeps the rest | `(defaulted: Softov's one setting for the members a group has, and a bot is no principal the host could check)` | 01, 02 |
 | The host hands each turn's recorded sender to its backend as `TurnOptions.sender` | `(defaulted: a client writes a message's _meta, so only the host's record says which member wrote)` | 01, 02 |
+| A member counts wherever `ownsOrActsFor` answers, so a host tool that names a session lets a member in and keeps a non-member out, as the client gate does | Softov, 2026-12-01, "Every action (Recommended)", in [another person's session needs a grant](../../host/20261202-0142-another-persons-session-needs-a-grant/plan.md). The tools take it on branch `host/a-session-tool-reaches-only-what-it-lists` | 01 |
 | The bot plugin serves a group as an agent of its own, `bot-group`, with no model | `(defaulted: the bot plugin serves bot-chat the same way)` | 02 |
 | Only a session of an agent that declares members takes a member list | `(defaulted: no other session is opened to more people than its owner)` | 01 |
 | The host keeps the people of a group, and the bot plugin keeps its bots | `(defaulted: a member the host checks is a principal, and a bot is none)` | 01, 02 |
@@ -100,7 +101,7 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 | [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | todo | 02 |
 | [05 - A bot makes a group](task-05-a-bot-makes-a-group.md) | todo | 02 |
 | [06 - The docs name group chats](task-06-the-docs-name-group-chats.md) | todo | 03, 04, 07 |
-| [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | todo | - |
+| [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | doing | - |
 
 ## Risks and tradeoffs
 
@@ -114,8 +115,9 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 - **Answered on 2026-12-05:** Softov chose "A group_create tool", "A 'members' setting on the group" and "Yes, let it read". Task 05 is unblocked.
 - **Answered on 2026-12-05:** Softov made the group settings per bot. Task 07 was added.
 - **Built on 2026-12-05:** task 01. A session of an agent that declares `members` takes a member list, and only its owner changes it.
-- **Next action:** [task-07-a-bots-group-settings.md](task-07-a-bots-group-settings.md), then [task-02-a-group-chat-is-a-session.md](task-02-a-group-chat-is-a-session.md).
-- **Open questions:** `get_session_context` and `send_message` find a session by a grant alone. So a non-member's own agent reads and writes a group. Task 07 step 4 also needs a seam to refuse a Back's read of another group. Both wait on Softov before task 07 step 4 and task 02.
+- **Built on 2026-12-05:** task 07 steps 1 to 3. A bot record keeps `readsGroups`, `mentionDelay` and `wakeMessages`.
+- **Next action:** [task-02-a-group-chat-is-a-session.md](task-02-a-group-chat-is-a-session.md), then tasks 04 and 05. Task 07 step 4 waits on Softov.
+- **Open questions:** how `readsGroups: false` refuses a Back's read of another group waits on Softov, so task 07 step 4 is not built. A host tool reaches a group only through `mayOpen` once `host/a-session-tool-reaches-only-what-it-lists` merges into main.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 
 ## Final verification checklist
