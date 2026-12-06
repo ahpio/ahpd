@@ -12,10 +12,11 @@
  * catalogue is `catalog.ts`.
  */
 
-import { machineAsked, notInstalled, onPath } from '@ahpd/sdk';
+import { looksLikeCredentialName, machineAsked, notInstalled, onPath } from '@ahpd/sdk';
 import type { Agent, Bag, Listed, MachineNeed, Offered, Session, SessionAt, SessionMachine, Start } from '@ahpd/sdk';
 import { isAbsolute } from 'node:path';
 import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, machineFor, stateFile } from './catalog.js';
+import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
@@ -210,6 +211,23 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
 
     // The line or page the record, else its shipped row, gives for its command.
     installHint: () => current().installHint,
+
+    /*
+     * The shipped row's own line, while the command is missing: never the
+     * record's `install`, which its owner can edit. Run with the daemon's child
+     * environment, and with the record's credential values kept out of what is
+     * answered.
+     */
+    installer: () => {
+      const now = current();
+      const line = now.installLine;
+      if (line === undefined || missingOf(now) === undefined) return undefined;
+      const secrets = Object.entries(now.env ?? {}).filter(([name]) => looksLikeCredentialName(name)).map(([, value]) => value);
+      return {
+        line,
+        run: () => runInstall({ line, ...(now.childEnv === undefined ? {} : { base: now.childEnv() }), secrets }),
+      };
+    },
 
     /*
      * The server's own session list where it has one, and this process's record

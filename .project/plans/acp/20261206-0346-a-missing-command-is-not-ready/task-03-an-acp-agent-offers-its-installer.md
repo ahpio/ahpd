@@ -1,6 +1,6 @@
 ---
 title: An ACP agent offers its installer
-status: todo
+status: done
 depends: [task-01-a-missing-program-is-unavailable.md]
 layer: "sdk, agent-acp"
 refs:
@@ -19,7 +19,12 @@ The operation runs the shipped line for this platform once, for a caller with `c
 
 - `UPDATE: packages/sdk/src/types/agent.ts` - add `installer?()`, the shipped line and a `run` that runs it once.
 - `UPDATE: packages/sdk/src/agents/channel.ts` - list `install` with `config:change`, offer it on a missing record with an installer, run it outside the queue, and check again.
+- `UPDATE: packages/sdk/src/types/index.ts` - export `AgentInstall` and `AgentInstaller`.
+- `UPDATE: packages/sdk/src/i18n/pt.json` - the `install` operation's words in Portuguese.
+- `UPDATE: packages/sdk/src/i18n/es.json` - the `install` operation's words in Spanish.
+- `UPDATE: packages/sdk/test/agents-channel.test.ts` - the listed operations now hold `install`.
 - `UPDATE: packages/agent-acp/src/types.ts` - add `installLine`, the shipped line this host may run, to `AcpOptions`.
+- `UPDATE: packages/agent-acp/src/session/opening.ts` - add `installLine` to the keys a fresh read puts on a session's options.
 - `UPDATE: packages/agent-acp/src/plugin.ts` - set `installLine` from `knownAgents` only when the record's command is its shipped row's.
 - `CREATE: packages/agent-acp/src/install.ts` - run one line in the system shell with the allowlist, stdin closed, a limit and redacted output.
 - `UPDATE: packages/agent-acp/src/agent.ts` - answer `installer` from `installLine` while the program is missing.
@@ -58,4 +63,9 @@ The operation runs the shipped line for this platform once, for a caller with `c
 - `node tools/test-run.mjs <file>` for each file.
 
 ## Resume
+
+Done 2026-12-06.
+The channel also serves the fixed command `x-ahpd/agents/install`, with the grant `config:change`, as every other operation has one.
+A caller without `config:change` is refused by the gate before the operation runs, so the refusal names `operation:invoke`, as for every operation today.
+The run's output keeps the last 8000 characters after the secrets are replaced.
 

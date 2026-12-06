@@ -4,15 +4,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { agentsChannel } from '../src/agents/channel.js';
 import { invokeOperation } from '../src/kinds/operations.js';
-import { createHost } from '../src/host.js';
+import { createHost, refusalReason } from '../src/host.js';
 import { fileUsers } from '../src/access/users.js';
 import { memoryRecords } from '../src/resources/records.js';
 import { servedRecords } from '../src/resources/recordschannel.js';
 import { notInstalled } from '../src/machines/agents.js';
 import { echo } from '../../../examples/echo/agent.js';
-import type { Agent } from '../src/types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller } from '../src/types/agent.js';
 import type { AgentView, ServedEngine } from '../src/types/agents.js';
-import type { HostOptions, Users } from '../src/types/index.js';
+import type { Grant, HostOptions, Users } from '../src/types/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -32,21 +32,25 @@ type Bag = Record<string, any>;
 
 const SCHEMA: Record<string, unknown> = { type: 'object', properties: { target: { type: 'string' } } };
 
-/** What the engine's agents say of their program, which a case moves. */
-const program: { missing: string | undefined; hint: string | undefined } = { missing: undefined, hint: undefined };
+/** What the engine's agents say of their program and their install, which a case moves. */
+const program: { missing: string | undefined; hint: string | undefined; install: AgentInstaller | undefined } = {
+  missing: undefined, hint: undefined, install: undefined,
+};
 
 let home: string;
 let usersFile: string;
 beforeEach(() => {
   program.missing = undefined;
   program.hint = undefined;
+  program.install = undefined;
   home = mkdtempSync(join(tmpdir(), 'ahpd-missing-'));
   usersFile = join(home, 'users.json');
   writeFileSync(usersFile, JSON.stringify({
     roles: {
       maker: ['agent:list', 'agent:put', 'agent:remove', 'session:create', 'session:write'],
+      admin: ['agent:list', 'agent:put', 'agent:remove', 'agent:host', 'config:change'],
     },
-    users: [{ id: 'cy', roles: ['maker'] }],
+    users: [{ id: 'cy', roles: ['maker'] }, { id: 'ad', roles: ['admin'] }],
   }));
 });
 afterEach(() => { clearFolder(home); });
@@ -67,6 +71,7 @@ const engine = (): ServedEngine => ({
       displayName: record.name,
       missingProgram: () => program.missing,
       installHint: () => program.hint,
+      installer: () => (program.missing === undefined ? undefined : program.install),
     };
   },
 });
@@ -128,11 +133,17 @@ const as = async (host: ReturnType<typeof createHost>, users: Users, id: string)
     const records = (answer['result'] as Bag)['snapshot'].state.records as { id: string; record: Bag }[];
     return Object.fromEntries(records.map((one) => [one.id, one.record]));
   };
+  /** The operations the channel lists, by id. */
+  const operations = async (): Promise<Record<string, Bag>> => {
+    const answer = await call('subscribe', { channel: URI }) as Bag;
+    const listed = (answer['result'] as Bag)['snapshot'].state.operations as Bag[];
+    return Object.fromEntries(listed.map((one) => [one['id'], one]));
+  };
   const agents = async (): Promise<string[]> => {
     const answer = await call('subscribe', { channel: ROOT }) as Bag;
     return ((answer['result'] as Bag)['snapshot'].state.agents as { provider: string }[]).map((one) => one.provider);
   };
-  return { call, rows, agents, seen };
+  return { call, rows, operations, agents, seen };
 };
 
 /** Wait by the clock until `check` holds. */
@@ -209,5 +220,127 @@ it('gives a record that is off no program alert', async () => {
   const row = (await cy.rows())['mine'];
   expect(row?.['state']).toBe('disabled');
   expect(row?.['alerts']).toBeUndefined();
+  await close();
+});
+
+/** An installer whose run is counted, and which finds the program when `works`. */
+const installer = (works: boolean, output = 'installed'): { made: AgentInstaller; runs: () => number } => {
+  let runs = 0;
+  return {
+    made: {
+      line: 'curl -fsSL https://example.test/install.sh | bash',
+      run: async (): Promise<AgentInstall> => {
+        runs += 1;
+        if (works) program.missing = undefined;
+        return { ok: works, exitCode: works ? 0 : 1, output };
+      },
+    },
+    runs: () => runs,
+  };
+};
+
+/** The host record the admin makes, which the install is run on. */
+const hostPut = { ...put, owner: 'host' };
+
+it('lists install with config:change, and says it runs a script from the internet', async () => {
+  const { host, users, close } = await served();
+  const ad = await as(host, users, 'ad');
+  const listed = (await ad.operations())['install'];
+  expect(listed).toMatchObject({ grant: 'config:change', scopes: ['agent'] });
+  expect(String(listed?.['confirmation'])).toContain('from the internet');
+  await close();
+});
+
+it('offers install only while the program is missing and the agent ships a line', async () => {
+  program.missing = 'agy';
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/agents/put', put);
+  // No line shipped: the program is installed by hand.
+  expect((await cy.rows())['mine']?.['operations']).not.toContain('install');
+
+  program.install = installer(true).made;
+  expect((await cy.rows())['mine']?.['operations']).toContain('install');
+
+  program.missing = undefined;
+  expect((await cy.rows())['mine']?.['operations']).not.toContain('install');
+  await close();
+});
+
+it('refuses the install to a caller without config:change, in the host\'s words, and runs nothing', async () => {
+  program.missing = 'agy';
+  const made = installer(true);
+  program.install = made.made;
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/agents/put', put);
+
+  const invoked = await cy.call('x-ahpd/invokeOperation', { channel: URI, operationId: 'install', target: { id: 'mine' } });
+  // The gate's refusal, as for every operation a caller holds no grant for.
+  expect(invoked).toEqual({ code: -32009, message: refusalReason('cy', 'operation:invoke' as Grant) });
+  expect(await cy.call('x-ahpd/agents/install', { id: 'mine' })).toEqual({ code: -32009, message: refusalReason('cy', 'config:change' as Grant) });
+  expect(made.runs()).toBe(0);
+  await close();
+});
+
+it('runs the install once for config:change, checks the record again and answers its row', async () => {
+  program.missing = 'agy';
+  const made = installer(true);
+  program.install = made.made;
+  const { host, users, close } = await served();
+  const ad = await as(host, users, 'ad');
+  await ad.call('x-ahpd/agents/put', hostPut);
+  // Nothing runs by itself: a put, a read and a refresh do not install.
+  await ad.rows();
+  expect(made.runs()).toBe(0);
+
+  const answer = await ad.call('x-ahpd/invokeOperation', { channel: URI, operationId: 'install', target: { id: 'mine' } }) as Bag;
+  expect(made.runs()).toBe(1);
+  expect(answer['result']).toMatchObject({ ok: true, exitCode: 0, output: 'installed', line: 'curl -fsSL https://example.test/install.sh | bash' });
+  expect(answer['result']['row']).toMatchObject({ id: 'mine', state: 'ready' });
+  expect(answer['result']['row']['alerts']).toBeUndefined();
+  expect((await ad.rows())['mine']?.['state']).toBe('ready');
+  await close();
+});
+
+it('keeps a failed install as an alert, and the record unavailable', async () => {
+  program.missing = 'agy';
+  program.install = installer(false, 'downloading\ncurl: (6) Could not resolve host').made;
+  const { host, users, close } = await served();
+  const ad = await as(host, users, 'ad');
+  await ad.call('x-ahpd/agents/put', hostPut);
+
+  const answer = await ad.call('x-ahpd/agents/install', { id: 'mine' }) as Bag;
+  expect(answer['result']).toMatchObject({ ok: false, exitCode: 1 });
+  const row = (await ad.rows())['mine'];
+  expect(row?.['state']).toBe('unavailable');
+  expect(row?.['alerts']).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ref: 'install', level: 'error', text: 'The install failed with exit code 1: curl: (6) Could not resolve host' }),
+    expect.objectContaining({ ref: 'program' }),
+  ]));
+  await close();
+});
+
+it('refuses a second install of one record while one runs', async () => {
+  program.missing = 'agy';
+  let release: () => void = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  let runs = 0;
+  program.install = {
+    line: 'curl -fsSL https://example.test/install.sh | bash',
+    run: async () => { runs += 1; await held; program.missing = undefined; return { ok: true, exitCode: 0, output: '' }; },
+  };
+  const { host, users, close } = await served();
+  const ad = await as(host, users, 'ad');
+  await ad.call('x-ahpd/agents/put', hostPut);
+
+  const first = ad.call('x-ahpd/agents/install', { id: 'mine' });
+  await until(() => runs === 1);
+  expect(await ad.call('x-ahpd/agents/install', { id: 'mine' })).toMatchObject({ message: 'An install of mine is already running.' });
+  // A check is not held behind the install.
+  expect(await ad.call('x-ahpd/agents/check', { id: 'mine' })).toMatchObject({ result: { id: 'mine' } });
+  release();
+  expect(await first).toMatchObject({ result: { ok: true } });
+  expect(runs).toBe(1);
   await close();
 });
