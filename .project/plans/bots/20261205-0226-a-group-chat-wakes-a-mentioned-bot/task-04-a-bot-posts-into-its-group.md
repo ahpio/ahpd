@@ -10,7 +10,7 @@ refs:
 
 ## Objective
 
-`post_message` takes an optional `chat`. A bot posts into that group with `groupPost` only where it is a member. With no `chat`, it posts into its Front as today.
+`post_message` takes an optional `chat`. A bot posts into that group with `groupPost` only where it is a participant. With no `chat`, it posts into its Front as today.
 
 ## Files
 
@@ -28,8 +28,8 @@ refs:
 
 ## Validation
 
-- `packages/bot/test/bot-post.test.ts`: a member bot posts into its group, as `bot:<slug>`.
-- Security cases: the tool refuses a group where the bot is no member, and a talk's chat.
+- `packages/bot/test/bot-post.test.ts`: a bot participant posts into its group, as `bot:<slug>`.
+- Security cases: the tool refuses a group where the bot is no participant, and a talk's chat.
 - A case: a call with no `chat` posts into the Front.
 - `node tools/test-run.mjs packages/bot` passes.
 
