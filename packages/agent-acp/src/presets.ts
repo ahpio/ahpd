@@ -22,7 +22,9 @@
  * Only an agent that ships an ACP server is here. Crush has none.
  */
 
-import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentTemplate, type Seed } from '@ahpd/sdk';
+import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
+import { readAntigravityUsage } from './antigravity.js';
+import type { AcpLoginFailure } from './logins.js';
 import type { AcpMachine } from './types.js';
 
 /** One shipped agent: the fields `AcpOptions` takes, less the id and the sign-in. */
@@ -82,6 +84,16 @@ export interface AcpPreset {
    * person fills its variable in their own record's `machine.env`.
    */
   machine?: AcpMachine;
+  /**
+   * Optional out-of-band quota usage reader for `acp-login` connectors naming
+   * this preset, called with the login's merged spawn environment.
+   */
+  usage?: (env: Readonly<Record<string, string>>) => Promise<QuotaSnapshots | undefined>;
+  /**
+   * Optional vendor-specific failure classifier for login failover, consulted
+   * before the generic ACP/HTTP failure matcher.
+   */
+  classifyFailure?: (why: unknown) => AcpLoginFailure | undefined;
 }
 
 /**
@@ -303,6 +315,7 @@ export const presets: Record<string, AcpPreset> = {
       { id: 'plan', name: 'Plan' },
     ],
     authenticate: { methodId: 'gemini-api-key', fromEnv: ['GEMINI_API_KEY'] },
+    usage: (env) => readAntigravityUsage(env),
   },
 };
 

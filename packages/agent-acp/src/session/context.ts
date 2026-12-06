@@ -6,6 +6,7 @@ import type { AcpConnection, AcpOptions, AcpTurn, ConfirmationOption, Permission
 import type { ClientCalls } from './clientcalls.js';
 import type { Choice, Config } from './config.js';
 import type { Handlers } from './handlers.js';
+import type { SessionLogins } from './logins.js';
 import type { HostToolsAnswer, Opening } from './opening.js';
 import type { Turn } from './turn.js';
 
@@ -63,7 +64,7 @@ export interface HeldTerminal {
  * than copied onto a factory's own scope at construction - so the order the
  * areas are built in never matters and nothing is frozen.
  */
-export interface SessionContext extends Config, Handlers, Opening, Turn, ClientCalls {
+export interface SessionContext extends Config, Handlers, Opening, Turn, ClientCalls, SessionLogins {
   /** The backend's identity and wiring. */
   options: AcpOptions;
   /** What this particular session was told. */
@@ -267,6 +268,15 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
   replay: SessionUpdate[];
   /** Whether the session is opening, so an update it sends is replay. */
   loading: boolean;
+  /**
+   * Whether the current open is reopening after failing over to another login.
+   *
+   * Two logins may hold isolated profile stores (e.g. separate `HOME` folders),
+   * so a `NOT_FOUND` on `session/resume` or `session/load` — or a server that
+   * cannot resume — falls back cleanly to `session/new` while preserving prior
+   * host turns on screen.
+   */
+  switchingLogin: boolean;
   /** The one opening, shared by every caller, so one server is spawned. */
   opening: Promise<{ connection: AcpConnection; sessionId: string }> | undefined;
   /**

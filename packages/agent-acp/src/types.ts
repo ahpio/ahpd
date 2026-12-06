@@ -49,6 +49,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import type { Account, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
+import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
 /**
  * What a machine needs for one agent to run in it, as the agent declares it.
@@ -338,6 +339,18 @@ export interface AcpOptions {
    * it was registered with are what it keeps.
    */
   presetOf?: () => AcpOptions;
+  /**
+   * Connector ids of `acp-login` logins this agent tries in order.
+   *
+   * Absent or empty, the agent runs on its own environment and sign-in.
+   */
+  logins?: string[];
+  /** Shared open logins registry and owner callback supplied by the plugin engine. */
+  agentLogins?: AgentLogins;
+  /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
+  presetAuthenticate?: { methodId: string; fromEnv: string[] };
+  /** Optional vendor-specific login failure classifier from the shipped row. */
+  classifyLoginFailure?: (why: unknown) => AcpLoginFailure | undefined;
 }
 
 /**
