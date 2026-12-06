@@ -15,7 +15,7 @@ The daemon serves group chats with `fileGroups()`, one file for each group under
 
 ## Files
 
-- `CREATE: packages/server/src/groupstore.ts` - `fileGroups()`: one JSON-lines file for each group, its head first.
+- `CREATE: packages/server/src/groupstore.ts` - `fileGroups()`: one JSON-lines file for each group, its head and its participants first.
 - `UPDATE: packages/server/src/commands/run.ts:1707` - hand the host `groups: fileGroups(...)` beside its other file stores.
 - `CREATE: packages/server/test/groupstore.test.ts` - the cases of the file store.
 
@@ -23,13 +23,13 @@ The daemon serves group chats with `fileGroups()`, one file for each group under
 
 1. Write `fileGroups()` in the shape of `fileResourceAnnotations`: a folder, a file for each group, and `onProblem`.
 2. Name each file by a hash of the group id, so any id makes a safe name.
-3. Append each message as one line.
+3. Append each message as one line, and write a change of participants as a line too.
 4. Report a line that does not parse with `onProblem`, and keep the lines around it.
 5. Hand the store to the host in `commands/run.ts`, so a daemon serves groups with no plugin.
 
 ## Validation
 
-- `packages/server/test/groupstore.test.ts`: a group written and read again, and its messages in order.
+- `packages/server/test/groupstore.test.ts`: a group written and read again, its participants as last written, and its messages in order.
 - A case checks that a restart of the store reads the same group.
 - A case: the store reports a broken line and keeps the lines around it.
 - `node tools/test-run.mjs packages/server` passes.
