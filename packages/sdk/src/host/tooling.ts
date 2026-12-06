@@ -38,7 +38,7 @@ import { HOST_ASK } from './asking.js';
 import { unattended } from './shellauth.js';
 import { preambleOf } from './preamble.js';
 import { chatFlag, readAggregate, sessionFlag, startsRead } from './chatactions.js';
-import { heldToGrants, ownsSession, refusalReason } from './gate.js';
+import { heldToGrants, refusalReason } from './gate.js';
 import { tokensForConnection } from './auth.js';
 import { createChatMover } from './sessionmethods.js';
 import type { Bag } from '../types/common.js';
@@ -691,7 +691,7 @@ export function createTooling(ctx: HostContext): Tooling {
       // reads a file from and writes one to.
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
       principalOf: (uri) => {
-        const owner = kept.owner(idOf(uri));
+        const owner = ctx.actingOwner(uri);
         const person = principalFor(owner);
         // A person not met since the start has no grants to read, and a call
         // that ran as the daemon would pass every connector's check.
@@ -2123,6 +2123,18 @@ export function createTooling(ctx: HostContext): Tooling {
   const actingFor = (owner: Owner | undefined): Promise<Pick<Connection, 'root' | 'principal'> | undefined> => ctx.actingFor(owner);
 
   /**
+   * The owner a session made from `uri` acts for: the one `uri` acts for, so a
+   * child of a plugin's session that acts for a person acts for them too, and
+   * never as the host.
+   */
+  const actsForOf = (uri: string): { actsFor?: { owner: Owner; principal?: Principal } } => {
+    const owner = kept.actsFor?.(idOf(uri));
+    if (owner === undefined) return {};
+    const principal = principalFor(owner);
+    return { actsFor: { owner, ...(principal === undefined ? {} : { principal }) } };
+  };
+
+  /**
    * A path a tool resolved itself, held to the folders of whom its call acts
    * for, as a declared path input is: the session's owner, or a sessionless
    * caller. An owner the users file does not name reaches no folder.
@@ -2192,9 +2204,21 @@ export function createTooling(ctx: HostContext): Tooling {
    */
   const personOf = (chatUri: string): Principal | 'nobody' | undefined => {
     if (options.users === undefined) return undefined;
+    /*
+     * A plugin's session that acts for an owner is that owner's: a turn the
+     * plugin sent, or nobody, is checked as them, and never as the plugin.
+     * A turn a person sent there is that person's, as anywhere.
+     */
+    const session = byChat.get(chatUri)?.uri;
+    const acting = session === undefined ? undefined : kept.actsFor?.(idOf(session));
     const turn = activeTurnOf(chatUri);
+    const sent = turn === undefined ? undefined : senderOf(turn);
+    if (session !== undefined && acting !== undefined && (sent === undefined || sent === kept.owner(idOf(session)))) {
+      if (acting.startsWith('root:')) return undefined;
+      return principalFor(acting) ?? 'nobody';
+    }
     if (turn === undefined) return 'nobody';
-    const owner = senderOf(turn);
+    const owner = sent;
     if (owner === undefined) return 'nobody';
     // A wake a root turn set keeps the owner and not the connection, so the
     // name is what says the host asked for this.
@@ -2245,6 +2269,10 @@ export function createTooling(ctx: HostContext): Tooling {
   const personOfCall = (uri: string, chatUri: string): string => {
     const turn = activeTurnOf(chatUri);
     const sender = turn === undefined ? undefined : senderOf(turn);
+    const acting = kept.actsFor?.(idOf(uri));
+    if (acting !== undefined && (sender === undefined || sender === kept.owner(idOf(uri)))) {
+      return acting.startsWith('root:') ? 'host' : principalFor(acting)?.id ?? acting;
+    }
     if (sender !== undefined) {
       return sender.startsWith('root:') ? 'host' : principalFor(sender)?.id ?? sender;
     }
@@ -2399,7 +2427,7 @@ export function createTooling(ctx: HostContext): Tooling {
      */
     const ownFront = asked.provider === undefined && asked.by !== undefined
       && options.agentStarts?.[held.agent.provider]?.by === asked.by;
-    const owner = kept.owner(idOf(at));
+    const owner = ctx.actingOwner(at);
     const standard = ownFront ? defaultAgentFor(ctx, {
       may: owner === undefined ? () => true : ownerMay(ctx, { owner, ...person(owner) }),
       by: asked.by,
@@ -2624,7 +2652,7 @@ export function createTooling(ctx: HostContext): Tooling {
    * own agents alone.
    */
   const agentNamesOf = (uri: string): { provider: string; name: string }[] => {
-    const owner = kept.owner(idOf(uri));
+    const owner = ctx.actingOwner(uri);
     if (owner === undefined || owner.startsWith('root:')) return agentNames(undefined, true);
     return agentNames(principalFor(owner) ?? 'nobody', false);
   };
@@ -2756,7 +2784,7 @@ export function createTooling(ctx: HostContext): Tooling {
     ...(call?.opened === undefined ? {} : { opened: call.opened }),
     turn: () => activeTurnOf(chatUri),
     reach: async (path) => {
-      const owner = kept.owner(idOf(uri));
+      const owner = ctx.actingOwner(uri);
       await reachFor(await actingFor(owner), owner, path);
     },
     person: () => personOfCall(uri, chatUri),
@@ -2784,7 +2812,7 @@ export function createTooling(ctx: HostContext): Tooling {
       const person = personOf(chatUri);
       if (person === undefined || person === 'nobody') return true;
       if (person.can('session:others')) return true;
-      return ownsSession(kept.owner(idOf(session)), person);
+      return ctx.ownsOrActsFor(session, person);
     },
     chats: chatsOf,
     multipleDirectories: () =>
@@ -2859,7 +2887,7 @@ export function createTooling(ctx: HostContext): Tooling {
        * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/shared/sessionServerTools.ts#L1208-L1233
        */
       const defaults = creationDefaults({ uri, chatUri });
-      const owner = kept.owner(idOf(uri));
+      const owner = ctx.actingOwner(uri);
       const provider = asked.provider ?? defaults.agent?.provider ?? defaultAgentFor(ctx, {
         may: owner === undefined ? () => true : ownerMay(ctx, { owner, ...person(owner) }),
         onComputer: asked.config?.computer !== undefined,
@@ -2917,7 +2945,7 @@ export function createTooling(ctx: HostContext): Tooling {
         // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L10100-L10116
         const legacyChatUris = turn !== undefined && sentBy.get(turn)?.legacyChatUris === true;
         await createProviderSession(made, provider, { ...config, _meta: { [CREATED_BY_META]: madeFrom } }, where, undefined, undefined, undefined,
-          asked.title, { ...forWhom(kept.owner(idOf(uri))), legacyChatUris });
+          asked.title, { ...forWhom(kept.owner(idOf(uri))), legacyChatUris, ...actsForOf(uri) });
         /*
          * The session this one was made inside, kept with its record.
          *
@@ -2968,7 +2996,9 @@ export function createTooling(ctx: HostContext): Tooling {
        */
       const turn = activeTurnOf(chatUri);
       const asking = turn === undefined ? undefined : senderOf(turn);
-      const by = asking === undefined ? forWhom(kept.owner(idOf(uri))) : forWhom(asking);
+      const by = asking === undefined || (kept.actsFor?.(idOf(uri)) !== undefined && asking === kept.owner(idOf(uri)))
+        ? forWhom(ctx.actingOwner(uri))
+        : forWhom(asking);
       await removeSession(session, by?.principal ?? by?.owner);
     },
     archive: async (session, chat) => archiveOf(session, chat),
@@ -3169,7 +3199,7 @@ export function createTooling(ctx: HostContext): Tooling {
       mayOpen: (session) => {
         if (caller.principal === undefined) return true;
         if (caller.principal.can('session:others')) return true;
-        return ownsSession(kept.owner(idOf(session)), caller.principal);
+        return ctx.ownsOrActsFor(session, caller.principal);
       },
       chats: chatsOf,
       // A call with no session has no chat to keep a folder of its own.
@@ -3516,7 +3546,7 @@ export function createTooling(ctx: HostContext): Tooling {
              * the host itself or a plugin, is not bounded.
              */
             if (one.paths !== undefined) {
-              const owner = kept.owner(idOf(uri));
+              const owner = ctx.actingOwner(uri);
               const who = await actingFor(owner);
               if (who !== undefined) await holdCallToFolders(options, who, definition.name, one.paths, input, ctx.log, one.namesFolders);
               else if (bounded(options, {}) && pathsOfCall(one.paths, input).length > 0) {

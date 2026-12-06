@@ -1,6 +1,6 @@
 ---
 title: Each bot has one private session
-status: todo
+status: done
 depends:
   - task-07-a-plugin-session-acts-for-an-owner.md
 layer: "packages/bot"
@@ -45,3 +45,14 @@ The bot plugin keeps one private session for each bot, a `bot-chat` session on i
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- `private.ts` keeps one private session for each bot, in the row `bots/<slug>/private`, and sends a wake as a queued message into its Front.
+- The plugin makes the session on its own connection, with `ahpd.actsFor` set to the bot's owner.
+- The host checks that owner's `session:create` and use of `bot-chat`, so the plugin's entry still needs no grants.
+- `bot-chat` lets the bot plugin's own connection read every bot when it makes a private session.
+- The wake's `watched` seam answers false for a private session, whose Back is titled `@main/<bot>/private`.
+- Step 1 of task 08 is built here, because this task's validation needs it.
+- A Back starts in the bot's mode, else the plugin option, else its agent's default.
+- A bot's delete removes its folder, and the row with it, so the plugin only forgets the session it held.
+- `bot-private.test.ts` checks the row, the owner the session acts for, and the Back's mode on a host with users. The tool call as the owner is proved by `plugin-session-acts-for.test.ts`.
+

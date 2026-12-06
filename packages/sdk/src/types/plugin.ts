@@ -1359,6 +1359,13 @@ export interface PluginHost extends PluginContext {
    */
   sessionOwner(uri: string): Promise<Owner | undefined>;
   /**
+   * The owner a plugin's session acts for, as its plugin named it under
+   * `ahpd.actsFor`, or nothing: a session that names none, and one this host
+   * cannot open, as `sessionOwner` answers. A plugin that tells a session's
+   * owner, such as push, tells this owner as well.
+   */
+  sessionActsFor?(uri: string): Promise<Owner | undefined>;
+  /**
    * Whether this host can open the session at a URI, under that name: it runs
    * now, or its catalogue restores it.
    *
@@ -1444,6 +1451,14 @@ export interface PluginHost extends PluginContext {
    *
    * One connection per call, and it is the plugin's to close. Every one still
    * open when the daemon raises `stopping` is closed for it.
+   *
+   * A session the plugin makes on it with `createSession` is the plugin's, as
+   * `plugin:<name>`, and acts as the host. Name a `user:` or `root:` owner
+   * under `ACTS_FOR_META` (`ahpd.actsFor`) in the request's `_meta`, and the
+   * session acts for that owner instead: each turn the plugin or nobody sent
+   * there is checked with that owner's grants, folders and policies, a session
+   * made from it acts for them too, and a restart keeps it. An owner the host
+   * cannot answer for, a team or a project among them, refuses the create.
    *
    * Available from `listening` on, which is once a host has been built over
    * this plugin. A plugin that asks while `apply` runs is told rather than

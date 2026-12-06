@@ -1,6 +1,6 @@
 ---
 title: The private session asks the bot's owner
-status: todo
+status: done
 depends:
   - task-01-each-bot-has-one-private-session.md
   - task-07-a-plugin-session-acts-for-an-owner.md
@@ -44,3 +44,11 @@ A Back of the private session starts in the mode the bot names, else its agent's
 - `node tools/test-run.mjs` passes for `packages/bot`, `packages/sdk` and `packages/push`.
 
 ## Resume
+
+- Step 1 was built with task 01: `modeNamed` gives no `auto` to a Back nobody watches, and `bot-wake.test.ts` checks both cases.
+- `ctx.ownsOrActsFor` answers the session list, the action gate and the command gate.
+- So the owner a session acts for lists it, reads it, sends in it and answers its approvals.
+- `approvesFor` counts that owner as the session's owner too. A turn the plugin sends gets that owner's approval rules, and a call they do not allow asks them.
+- `PluginHost.sessionActsFor` reads the owner a session acts for. Push tells that owner's devices, and the bot tools take that owner as the talker of a private session.
+- Another person without `session:others` neither lists the session nor subscribes to it.
+

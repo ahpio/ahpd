@@ -101,3 +101,90 @@ export const agentsTextOf = async (
   const named = bot.template === undefined ? undefined : await templates.text(bot.template);
   return agentsFilled(bot, named ?? defaultAgentsTemplate(configDir));
 };
+
+/*
+ * The wake templates: what a Back is told when a wake with no person behind it
+ * reaches the bot's private session, or when a session it started finishes.
+ *
+ * Each is a file a person edits, under `<configDir>/templates/bots/` beside the
+ * default `AGENTS.md`, written at load where it is absent and read at each
+ * wake, so an edit is what the next wake says. The frontmatter holds its
+ * `title` for the person, and only the body is sent. A word not in the list a
+ * wake fills stays as written.
+ */
+
+/** The template an automation's run fills, in the bot's private session. */
+export const WAKE_AUTOMATION = 'wake-automation.md';
+
+/** The template a finished session fills, in the Back that started it. */
+export const WAKE_FINISHED = 'wake-finished.md';
+
+/** The text ahpd ships as `wake-automation.md`: `{{automation}}`, `{{event}}`, `{{time}}` and `{{instructions}}`. */
+export const DEFAULT_WAKE_AUTOMATION = `---
+title: An automation wakes the bot
+---
+<context>
+automation: {{automation}}
+event: {{event}}
+time: {{time}}
+</context>
+
+The automation {{automation}} woke you because of this event: {{event}}.
+
+{{instructions}}
+
+Nobody is waiting for a reply in this session. When there is nothing to tell, end your turn without a post.
+`;
+
+/** The text ahpd ships as `wake-finished.md`: `{{session}}`, `{{title}}`, `{{status}}`, `idle` or `ended`, and `{{time}}`. */
+export const DEFAULT_WAKE_FINISHED = `---
+title: A session you started finished
+---
+<context>
+session: {{session}}
+title: {{title}}
+status: {{status}}
+time: {{time}}
+</context>
+
+The session {{session}} that you started, {{title}}, stopped working. Its status is {{status}}: idle while it waits, ended once it is gone.
+
+Read what it did with get_session_context when you need it. Post to your main chat with post_message only when there is news for the person there. When there is none, end your turn without a post.
+`;
+
+/** Each wake template ahpd ships, by its file name. */
+export const WAKE_TEMPLATES: Readonly<Record<string, string>> = {
+  [WAKE_AUTOMATION]: DEFAULT_WAKE_AUTOMATION,
+  [WAKE_FINISHED]: DEFAULT_WAKE_FINISHED,
+};
+
+/** Where one wake template sits, under the daemon's configuration folder. */
+export const wakeTemplatePath = (configDir: string, name: string): string => join(configDir, AGENTS_TEMPLATE_FOLDER, name);
+
+/**
+ * The text of one wake template: the file a person may edit, or the text ahpd
+ * ships where the file cannot be read. Read when it is asked for, so an edit
+ * is what the next wake says.
+ */
+export function wakeTemplate(configDir: string, name: string): string {
+  try {
+    return readFileSync(wakeTemplatePath(configDir, name), 'utf8');
+  }
+  catch {
+    return WAKE_TEMPLATES[name] ?? '';
+  }
+}
+
+/** A template's body: the text after its frontmatter, or all of it where it has none. */
+const bodyOf = (text: string): string => {
+  const opened = /^---[ \t]*\r?\n/.exec(text);
+  if (opened === null) return text;
+  const closed = /\r?\n---[ \t]*(\r?\n|$)/.exec(text.slice(opened[0].length));
+  return closed === null ? text : text.slice(opened[0].length + closed.index + closed[0].length);
+};
+
+/** One wake template, read and filled with `words`, without its frontmatter. */
+export function wakeFilled(configDir: string, name: string, words: Readonly<Record<string, string>>): string {
+  return fillWords(bodyOf(wakeTemplate(configDir, name)), words).trim();
+}
+
