@@ -59,8 +59,10 @@ A bot or a contact gets no access by being a participant.
 WHEN a person who is no member asks for a group, from a client or through a host tool
 THEN the host refuses it, as for any session that is not theirs.
 WHEN a plugin's session speaks for a participant, named under `ahpd.participant`
-AND the group's entry for that participant says `reads: false`
-THEN `ToolCall.mayOpen` shuts the group to the session and to each session made from it, whatever its owner may open.
+AND the group names no entry for that participant, or its entry says `reads: false`
+THEN `ToolCall.mayOpen` shuts the group to the session and to each session made from it, whatever its owner may open
+AND `list_sessions` shows the session no such group.
+A participant added with `speaks: observe` reads its group, and no message calls it.
 
 ### A plugin's participant posts
 

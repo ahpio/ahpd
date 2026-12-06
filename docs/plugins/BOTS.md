@@ -278,7 +278,7 @@ A message a bot posted calls no bot, its own self included. A call waits `mentio
 
 The Back answers with `post_message` and `chat` set to the group's URI. The post is a turn of the bot's own in the group, with `bot:<slug>` as its participant and the text as its answer. The tool posts only into a group whose participants name the bot and whose owner may read it; any other `chat`, a talk among them, is a sentence for the model, and nothing is posted. With no `chat`, it posts into the Front as before.
 
-A Back reads a group with the host's session tools, as the person it acts for may. The bot's `readsGroups` is copied onto its entry in each group as `reads`: when the bot joins a group, and in every group it is in when an edit changes it. Where it is `false`, the host shuts that group to the private session and to each session it makes, whatever the owner may open; the wake still carries the group's last messages.
+A Back in the private session reads only its bot's own groups: a group whose participants name the bot with `reads` on. Every other group is shut to it and to each session it makes, the groups its owner is in among them, whatever the owner may read. The bot's `readsGroups` is copied onto its entry in each group as `reads`: when the bot joins a group, and in every group it is in when an edit changes it. Where it is `false`, the bot reads no group at all, and a wake still carries the group's last messages. To let a bot read a group without speaking in it, the group's owner adds it with `speaks` set to `observe`: no message calls it, and it reads the group as a participant.
 
 `group_create` makes a group chat for the bot's owner, with the bot in it. It is off by default: a Back is offered it only where its bot's `tools` names it.
 
