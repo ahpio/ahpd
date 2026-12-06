@@ -19,6 +19,8 @@ import type { LoaderContext } from '../../sdk/src/types/plugin.js';
 import type { Peer } from '../../sdk/src/types/rpc.js';
 import type { Grant, Users } from '../../sdk/src/types/users.js';
 import { CONTRACTS } from './manifest.js';
+import { privateRows, privatesOf } from '../src/names.js';
+import { holders } from '../src/plugin.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -57,7 +59,7 @@ const until = async (check: () => Promise<boolean>): Promise<void> => {
 };
 
 /** A host with users, group chats and the bot plugin, soft signed in. */
-async function hosted() {
+async function hosted(pluginOptions: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'ahpd-bot-groups-'));
   loose.push(root);
   const context: LoaderContext = {
@@ -67,19 +69,25 @@ async function hosted() {
   const sessions = memorySessions();
   const records = memoryRecords();
   const groups = memoryGroups();
-  const { host: plugin, contribution } = pluginHost('bot', context, { contracts: CONTRACTS, sessions: () => sessions, records: () => records, grants: [] });
-  apply(plugin, { root: join(root, 'bots') });
+  // Whom an owner acts for, as the daemon answers it: the host's own, once it is built.
+  let built: ReturnType<typeof createHost> | undefined;
+  const { host: plugin, contribution } = pluginHost('bot', context, {
+    contracts: CONTRACTS, sessions: () => sessions, records: () => records, grants: [],
+    owners: async (owner) => await built?.actingFor(owner),
+  });
+  apply(plugin, { root: join(root, 'bots'), ...pluginOptions });
   const { options } = foldHostOptions({
     path: root,
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'base', displayName: 'Base' }],
     resources: fileResources(), sessions, records, users: directory(), groups,
   }, [contribution]);
   const host = createHost(options);
+  built = host;
   contribution.connects.host = host;
   const client = host.accept(peer());
   await client.handle({ method: 'initialize', params: { clientId: 'soft', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
   await client.handle({ method: 'authenticate', params: { channel: ROOT, resource: RECORD.resource, token: 'soft' } });
-  return { client, groups };
+  return { client, groups, plugin };
 }
 
 /** A group of soft's with `participants`. */
@@ -125,4 +133,30 @@ it('copies an edit of the setting into every group the bot is in', async () => {
 
   await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { readsGroups: false } } });
   await until(async () => (await entry(groups, 'g1', 'ello'))?.reads === false && (await entry(groups, 'g2', 'ello'))?.reads === false);
+});
+
+it('wakes a mentioned bot\'s private session with the group\'s messages, through the plugin', async () => {
+  const { client, plugin } = await hosted({ mentionDelay: 1 });
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', provider: 'base' }, createOnly: true } });
+  await group(client, 'group:/g1', [{ id: 'bot:ello' }]);
+  const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
+  const chat = opened.snapshot.state.defaultChat;
+  await client.handle({ method: 'subscribe', params: { channel: chat } });
+  client.handle({ method: 'dispatchAction', params: { channel: chat, action: { type: 'chat/turnStarted', turnId: 'm1', startedAt: new Date().toISOString(), message: { text: '@ello can you look?', origin: { kind: 'user' } } } } });
+
+  const rows = privateRows((slug) => plugin.records(privatesOf(slug)));
+  await until(async () => await rows.get('ello') !== undefined);
+  const conn = plugin.connect();
+  await conn.request('initialize', { clientId: 'groups-test', protocolVersions: ['0.9.0'] });
+  const channels = holders(conn);
+  const session = (await rows.get('ello'))!;
+  const front = (await channels.hold(session, (state) => state?.['defaultChat'])) as string;
+  const texts = async (): Promise<string[]> => ((await channels.hold(front, (state) => state?.['turns'])) as { message: { text: string } }[] ?? [])
+    .map((turn) => turn.message.text);
+  await until(async () => (await texts()).length > 0);
+
+  const woke = (await texts())[0] ?? '';
+  expect(woke).toMatch(/^<context>\ngroup: group:\/g1\nfrom: user:soft\n/);
+  expect(woke).toContain('user:soft at ');
+  expect(woke).toContain(': @ello can you look?\n</messages>');
 });

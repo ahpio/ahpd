@@ -1,6 +1,6 @@
 ---
 title: A mention wakes the bot
-status: todo
+status: done
 depends:
   - task-09-a-plugin-posts-for-its-members.md
   - task-10-a-session-speaks-for-a-participant.md
@@ -52,3 +52,10 @@ A bot participant speaks as its entry's `speaks` says, `mention` where it says n
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- **Built on 2026-12-06.** `botMentions` in `packages/bot/src/mention.ts` hears `group_message` and holds one wait for each group and bot.
+- A bot entry speaks on `mention` where it names no mode. A reply calls a bot only where the turn it names is that bot's own post.
+- Each message reaches the template in a `<messages>` block, one line each, and a message that writes the block's tags has them taken apart.
+- `wake-mention.md` ships word for word as the example file, and is written at load with the other wake templates.
+- `mentionDelay` and `wakeMessages` are plugin options of 10 and 20, and a value that is no count of at least 1 is a problem line.
+- A test host hands the plugin `owners`, as the daemon does, or `ownerGrants` answers nothing and no bot wakes.
