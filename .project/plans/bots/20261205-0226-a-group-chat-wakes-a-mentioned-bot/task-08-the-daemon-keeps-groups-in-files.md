@@ -1,6 +1,6 @@
 ---
 title: The daemon keeps groups in files
-status: todo
+status: done
 depends:
   - task-02-a-group-chat-is-a-session.md
 layer: "packages/server"
@@ -35,3 +35,8 @@ The daemon serves group chats with `fileGroups()`, one file for each group under
 - `node tools/test-run.mjs packages/server` passes.
 
 ## Resume
+
+- **Built on 2026-12-06.** `fileGroups()` in `packages/server/src/groupstore.ts` keeps one JSON-lines file for each group under `<configDir>/groups/`, named by a hash of its id.
+- The head is the first line, each change of participants is a line whose last stands, and each message is a line.
+- `commands/run.ts` hands it to the host as `groups`, so a daemon serves group chats with no plugin.
+- With the daemon serving `group`, a host whose plugins load no backend still lists one agent. The group agent is never the default agent, and a nested session never runs on it, which task 02's commit holds.
