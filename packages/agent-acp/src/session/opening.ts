@@ -2,6 +2,7 @@ import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
 import { bag, childEnvironment, idOf, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource, withMcpServerLogs } from '@ahpd/sdk';
 import type { Bag, ProxyEndpoint, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
+import { antigravityAccountOf, antigravityCapabilitiesOf, antigravityOpeningMeta } from '../antigravity.js';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
 import { callPartOf, HOST_TOOLS, ready } from '../mapping.js';
@@ -510,8 +511,10 @@ export function createOpening(ctx: SessionContext): Opening {
     if (ctx.record !== undefined) ctx.emit('session', { type: 'session/metaChanged' });
   };
 
-  /** Keep an opening answer's `_meta`, and say so when it moved. */
+  /** Keep an opening answer's `_meta`, report any advertised tier, and say so when `_meta` moved. */
   const keptMeta = (meta: Record<string, unknown> | null | undefined): void => {
+    const account = antigravityAccountOf(ctx.antigravity, meta);
+    if (account !== undefined) start.onAccount?.(account);
     const next = meta ?? undefined;
     if (JSON.stringify(ctx.openedMeta) === JSON.stringify(next)) return;
     ctx.openedMeta = next;
@@ -825,6 +828,7 @@ export function createOpening(ctx: SessionContext): Opening {
       // And for the agent, which offers a fork only where its server can make one.
       heardCapabilities(options, agentCapabilities);
       ctx.promptCapabilities = agentCapabilities?.promptCapabilities ?? undefined;
+      ctx.antigravity = antigravityCapabilitiesOf(agentCapabilities);
       extras = advertised(agentCapabilities?.sessionCapabilities?.additionalDirectories);
       authMethods = (initializeResponse.authMethods ?? []).map((one) => one.id);
       await authenticate(connection, moved !== undefined);
@@ -840,6 +844,8 @@ export function createOpening(ctx: SessionContext): Opening {
       const extra = extras && start.additional !== undefined && start.additional.length > 0
         ? { additionalDirectories: start.additional }
         : {};
+      const openingMeta = antigravityOpeningMeta(ctx.antigravity, start.instructions);
+      const meta = openingMeta === undefined ? {} : { _meta: openingMeta };
       /*
        * The servers this session is opened with: the host's own, less what the
        * handshake says this server cannot take, plus the host's tools as one
@@ -921,6 +927,7 @@ export function createOpening(ctx: SessionContext): Opening {
           cwd: told,
           mcpServers: servers,
           ...extra,
+          ...meta,
         }), connection);
         keptMeta(created._meta);
         ctx.learnModes(created.modes);
@@ -960,6 +967,7 @@ export function createOpening(ctx: SessionContext): Opening {
           cwd: told,
           mcpServers: servers,
           ...extra,
+          ...meta,
         }), connection);
         ctx.acpSessionId = copied.sessionId;
         keptMeta(copied._meta);
@@ -994,6 +1002,7 @@ export function createOpening(ctx: SessionContext): Opening {
           cwd: told,
           mcpServers: servers,
           ...extra,
+          ...meta,
         };
         /*
          * A record written before this backend named its own conversation holds

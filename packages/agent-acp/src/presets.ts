@@ -289,6 +289,21 @@ export const presets: Record<string, AcpPreset> = {
     ...rowOf('omp'),
     args: ['acp'],
   },
+  antigravity: {
+    ...rowOf('antigravity'),
+    // `--process-per-session` runs each session in an isolated worker process
+    // and advertises `mcpCapabilities.http: true`, which the host's tools and
+    // HTTP MCP servers require.
+    args: ['acp', '--process-per-session'],
+    // The modes `agy acp` advertises on `session/new`.
+    modes: [
+      { id: 'default', name: 'Default' },
+      { id: 'accept-edits', name: 'Accept edits' },
+      { id: 'auto', name: 'Auto' },
+      { id: 'plan', name: 'Plan' },
+    ],
+    authenticate: { methodId: 'gemini-api-key', fromEnv: ['GEMINI_API_KEY'] },
+  },
 };
 
 /**
