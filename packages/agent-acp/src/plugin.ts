@@ -512,7 +512,11 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ? Object.fromEntries(Object.entries(config['toolRequestBounds'])
       .filter((one): one is [string, number] => typeof one[1] === 'number' && Number.isInteger(one[1]) && one[1] >= 0))
     : undefined;
-  const installHint = hintOf(config, row === undefined || command !== row.command ? undefined : (shipped[record.id] === undefined ? base : record.id));
+  // The shipped row whose command the record runs, which alone may name a line to run.
+  const rowId = row === undefined || command !== row.command ? undefined : (shipped[record.id] === undefined ? base : record.id);
+  const installHint = hintOf(config, rowId);
+  const known = rowId === undefined ? undefined : knownAgents[rowId];
+  const shippedLine = known === undefined ? undefined : installLine(known, process.platform);
   const machine = machineUnder(row?.machine, config['machine'] === undefined ? undefined : machineOf(config['machine'], record.id));
   // A machine also has the block's variables, so a row's variable written
   // there signs a session in that machine in. Only the name is looked for.
@@ -545,6 +549,7 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(perMethod === undefined ? {} : { toolRequestBounds: perMethod }),
     ...(logins === undefined || logins.length === 0 ? {} : { logins }),
     ...(installHint === undefined ? {} : { installHint }),
+    ...(shippedLine === undefined ? {} : { installLine: shippedLine }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.

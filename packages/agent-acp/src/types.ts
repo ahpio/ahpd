@@ -354,6 +354,13 @@ export interface AcpOptions {
    * here is ever run.
    */
   installHint?: string;
+  /**
+   * The vendor's own line that installs `command` on this system, from the
+   * shipped row in `knownAgents`, set only when the record runs that row's own
+   * command. The one line this agent's `installer` runs; a record's own
+   * `install` is never put here.
+   */
+  installLine?: string;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */

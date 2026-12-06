@@ -69,9 +69,16 @@
  * disk and is served as `unavailable`: a disabled plugin keeps its agents. The
  * commands run one at a time, so two puts of one id cannot both find it free.
  *
- * Beside the commands, the channel lists the same five operations for
+ * `x-ahpd/agents/install` takes `{ id }` and runs, once, the line the agent's
+ * own `installer` ships for a program it cannot find, then checks the record
+ * again. It needs `config:change`, because it runs a vendor's script from the
+ * internet on the host, and it is offered only while the program is missing
+ * and the agent ships a line; a record's own `install` text is never run. It
+ * runs outside the command queue, one at a time for each record.
+ *
+ * Beside the commands, the channel lists the same operations for
  * `x-ahpd/invokeOperation`, and each row carries `operations`, the ids it
- * offers in its mode now.
+ * offers now.
  */
 
 import { INVALID_PARAMS, INTERNAL_ERROR, ownerRefusal, RpcError } from '../rpc.js';
@@ -100,7 +107,7 @@ import { notInstalled } from '../machines/agents.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller } from '../types/agent.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
 import type { ConnectorRef } from '../types/connectors.js';
@@ -121,6 +128,10 @@ const CHECK = `${DOMAIN}/check`;
 const ENABLE = `${DOMAIN}/enable`;
 const PAUSE = `${DOMAIN}/pause`;
 const DISABLE = `${DOMAIN}/disable`;
+const INSTALL = `${DOMAIN}/install`;
+
+/** The grant an install needs: it runs a vendor's script on the whole host. */
+const INSTALL_GRANT = 'config:change' as Grant;
 
 /** How long a probe may take before its agent is called `unreachable`. */
 const CHECK_LIMIT_MS = 10_000;
@@ -235,7 +246,7 @@ interface Opened {
 export interface AgentsChannel {
   /** What `servedRecords` takes. */
   channel: RecordsChannel;
-  /** `x-ahpd/agents/put`, `remove`, `check`, `enable` and `disable`, by name. */
+  /** `x-ahpd/agents/put`, `remove`, `check`, `enable`, `pause`, `disable` and `install`, by name. */
   methods: Record<string, PluginMethod>;
   /** The `x-ahpd-agents://` side of `x-ahpd/invokeOperation`. */
   operations: OperationChannel;
@@ -359,6 +370,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * its id is here.
    */
   const missing = new Map<string, string>();
+  /** The ids an install is running for, so a second request is refused rather than run beside it. */
+  const installing = new Set<string>();
   /** The timer that asks the missing records again, running while any is. */
   let recheck: ReturnType<typeof setInterval> | undefined;
   /**
@@ -433,6 +446,13 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     } catch {
       return undefined;
     }
+  };
+
+  /** The installer one open agent ships, while its program is missing; nothing when it throws. */
+  const installerOf = (id: string): AgentInstaller | undefined => {
+    if (!missing.has(id)) return undefined;
+    try { return open.get(id)?.agent.installer?.(); }
+    catch { return undefined; }
   };
 
   /** Forget one id's program, and its alert. */
@@ -541,6 +561,17 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     return ids;
   };
 
+  /**
+   * The ids of the operations one record offers now: what its mode offers, and
+   * `install` while it is on, its program is missing and its agent ships a
+   * line. Asked after `programOf`, which keeps `missing` current.
+   */
+  const offersOf = (record: StoredRecord): string[] => {
+    const ids = offersOn(modeOf(record));
+    if (modeOf(record) === 'enabled' && installerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'install');
+    return ids;
+  };
+
   /** The state a stored record is in now. */
   const stateOf = (record: StoredRecord): AgentState => {
     const mode = modeOf(record);
@@ -586,7 +617,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     return {
       ...record,
       state: stateOf(record),
-      operations: offersOn(modeOf(record)),
+      operations: offersOf(record),
       ...(icons.length === 0 ? {} : { icons }),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -1377,6 +1408,67 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     handle: (params, reader) => inTurn(() => checkOne(params, reader)),
   };
 
+  /** The last line a run wrote, cut short, for an alert that says one sentence. */
+  const lastLine = (output: string): string => {
+    const lines = output.split(/\r?\n/).map((one) => one.trim()).filter((one) => one !== '');
+    const last = lines[lines.length - 1] ?? '';
+    return last.length > 300 ? `${last.slice(0, 300)}...` : last;
+  };
+
+  /**
+   * Run one record's install once, then check it again.
+   *
+   * Not queued with the other commands: an install may take minutes, and a put
+   * or a check must not wait behind it. A second install of the same record
+   * while one runs is refused. A run that fails raises an `install` alert with
+   * the last line it wrote; one that works drops it. Either way the record is
+   * asked for its program again, so an install that put the program where the
+   * daemon finds it reads `ready`. The answer is the run and the row.
+   */
+  const installOne = async (params: Record<string, unknown>): Promise<unknown> => {
+    const id = idParam(INSTALL, params);
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const mode = modeOf(before);
+    if (mode !== 'enabled') throw new RpcError(INVALID_PARAMS, `${id} is ${mode === 'disabled' ? 'turned off' : 'paused'}, so nothing is installed for it.`);
+    programOf(before);
+    if (!missing.has(id)) throw new RpcError(INVALID_PARAMS, `${id} finds its program, so there is nothing to install.`);
+    const installer = installerOf(id);
+    if (installer === undefined) {
+      throw new RpcError(INVALID_PARAMS, `${id} has no install line this host ships, so its program is installed by hand: ${missing.get(id) ?? ''}`);
+    }
+    if (installing.has(id)) throw new RpcError(INVALID_PARAMS, `An install of ${id} is already running.`);
+    installing.add(id);
+    let ran: AgentInstall;
+    try {
+      ran = await installer.run();
+    } catch (error) {
+      ran = { ok: false, exitCode: null, output: reason(error) };
+    } finally {
+      installing.delete(id);
+    }
+    if (ran.ok) {
+      if (alerts.get(id)?.drop('install') === true) settle(id);
+    } else {
+      const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
+      const said = lastLine(ran.output);
+      alertsOf(id).add({ level: 'error', ref: 'install', text: `The install failed${code}${said === '' ? '.' : `: ${said}`}` });
+    }
+    const after = await options.collection.get(id) ?? before;
+    const shown = row(after);
+    await channel.refresh();
+    return { ok: ran.ok, exitCode: ran.exitCode, output: ran.output, line: installer.line, row: shown };
+  };
+
+  const install: PluginMethod = {
+    grant: INSTALL_GRANT,
+    describe: () => ({
+      title: "Install an agent's program",
+      description: "Runs the vendor's install line for one agent whose program this host cannot find, which downloads and runs a script from the internet on this host, then checks the agent again.",
+    }),
+    handle: (params) => installOne(params),
+  };
+
   /**
    * Put one record in one mode, once its turn comes.
    *
@@ -1436,21 +1528,34 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     [ENABLE]: toggle(ENABLE, 'enabled'),
     [PAUSE]: toggle(PAUSE, 'paused'),
     [DISABLE]: toggle(DISABLE, 'disabled'),
+    [INSTALL]: install,
   };
 
-  /** The operations the list offers now: the five the fixed commands serve. */
+  /** The operations the list offers now: the six the fixed commands serve. */
   const operationsOf = (): Operation[] => [
     { id: 'enable', kind: 'host', label: 'Enable', description: 'Turns the agent on again.', scopes: ['agent'], grant: 'agent:put', status: 'idle' },
     { id: 'pause', kind: 'host', label: 'Pause', description: 'Stops new sessions and new messages on this agent.', scopes: ['agent'], grant: 'agent:put', status: 'idle' },
     { id: 'disable', kind: 'host', label: 'Disable', description: 'Turns the agent off. Nobody can use it until it is on again.', scopes: ['agent'], grant: 'agent:put', status: 'idle' },
     { id: 'check', kind: 'host', label: 'Check', description: 'Checks that the agent can run on this host.', scopes: ['agent'], grant: 'agent:put', status: 'idle' },
+    {
+      id: 'install',
+      kind: 'host',
+      label: 'Install',
+      description: "Runs the vendor's install line for the agent's missing program on this host, then checks the agent again.",
+      confirmation: "Install this agent's program on this host? This downloads the vendor's install script from the internet and runs it as the daemon's user.",
+      scopes: ['agent'],
+      grant: INSTALL_GRANT,
+      status: 'idle',
+    },
     { id: 'remove', kind: 'host', label: 'Remove', description: "Ends the agent's sessions and deletes the agent.", confirmation: 'Remove this agent? Its sessions end, and the agent is deleted.', scopes: ['agent'], grant: 'agent:remove', status: 'idle' },
   ];
 
   /** Whether one record offers an operation now. */
   const offers = async (target: string, operationId: string): Promise<boolean> => {
     const record = await options.collection.get(target);
-    return record !== undefined && offersOn(modeOf(record)).includes(operationId);
+    if (record === undefined) return false;
+    programOf(record);
+    return offersOf(record).includes(operationId);
   };
 
   /**
@@ -1471,6 +1576,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (operation.id === 'pause') return await inTurn(() => toggleOne(PAUSE, 'paused', params, reader));
     if (operation.id === 'disable') return await inTurn(() => toggleOne(DISABLE, 'disabled', params, reader));
     if (operation.id === 'check') return await inTurn(() => checkOne(params, reader));
+    // Outside the queue: an install may take minutes.
+    if (operation.id === 'install') return await installOne(params);
     if (operation.id === 'remove') return await inTurn(() => removeOne(params, reader));
     throw new RpcError(INVALID_PARAMS, `${operation.id} is not an operation of ${URI}`);
   };

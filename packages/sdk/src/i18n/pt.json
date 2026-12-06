@@ -73,6 +73,11 @@
         "label": "Verificar",
         "description": "Verifica se o agente pode rodar neste host."
       },
+      "install": {
+        "label": "Instalar",
+        "description": "Executa neste host a linha de instalação do fornecedor para o programa que falta ao agente, e depois verifica o agente de novo.",
+        "confirmation": "Instalar o programa deste agente neste host? Isto baixa da internet o script de instalação do fornecedor e o executa como o usuário do daemon."
+      },
       "remove": {
         "label": "Remover",
         "description": "Encerra as sessões do agente e o exclui.",

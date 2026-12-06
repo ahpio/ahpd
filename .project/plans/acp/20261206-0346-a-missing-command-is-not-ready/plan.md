@@ -109,7 +109,7 @@ invokeOperation install -> config:change -> installer.run (allowlist env, timeou
 | --- | --- | --- |
 | [01 - a-missing-program-is-unavailable](task-01-a-missing-program-is-unavailable.md) | done | - |
 | [02 - a-session-on-it-fails-at-once](task-02-a-session-on-it-fails-at-once.md) | done | 01 |
-| [03 - an-acp-agent-offers-its-installer](task-03-an-acp-agent-offers-its-installer.md) | todo | 01 |
+| [03 - an-acp-agent-offers-its-installer](task-03-an-acp-agent-offers-its-installer.md) | done | 01 |
 | [04 - a-template-signs-in-with-its-key](task-04-a-template-signs-in-with-its-key.md) | todo | - |
 | [05 - the-docs-say-it](task-05-the-docs-say-it.md) | todo | 01, 02, 03, 04 |
 
@@ -127,8 +127,8 @@ invokeOperation install -> config:change -> installer.run (allowlist env, timeou
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, 2026-12-06.
-- **Next action:** [task-03-an-acp-agent-offers-its-installer.md](task-03-an-acp-agent-offers-its-installer.md).
+- **Done so far:** tasks 01, 02 and 03, 2026-12-06.
+- **Next action:** [task-04-a-template-signs-in-with-its-key.md](task-04-a-template-signs-in-with-its-key.md).
 - **Open questions:** none.
 - **Watch out for:** a record's `machine` block does not place it in a machine; only a session's `computer` setting does.
 
