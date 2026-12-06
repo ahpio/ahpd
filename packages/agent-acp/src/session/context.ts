@@ -1,5 +1,6 @@
 import type { CreateElicitationResponse, PromptCapabilities, SessionModeState, SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Bag, BoundTool, Chosen, Emit, MessageAttachment, MessageFrom, OpenedTerminal, ProxyEndpoint, Start, TurnOptions } from '@ahpd/sdk';
+import type { AntigravityCapabilities } from '../antigravity.js';
 import type { TypedAnswer } from '../mapping.js';
 import type { AcpConnection, AcpOptions, AcpTurn, ConfirmationOption, PermissionAnswer, WatchedSession, WatchedTurn } from '../types.js';
 import type { ClientCalls } from './clientcalls.js';
@@ -248,6 +249,14 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
   forks: boolean;
   /** What the server said it can take in a prompt, once its `initialize` answer has said it. */
   promptCapabilities: PromptCapabilities | undefined;
+  /** Vendor-specific `_meta.antigravity` capabilities learned on `initialize`. */
+  antigravity: AntigravityCapabilities;
+  /**
+   * Leading Antigravity `⚠ agent executor error:` text chunks held until
+   * `end_turn` (or flushed immediately if normal output/tool calls follow), so
+   * live clients and snapshots never disagree on synthetic error prose.
+   */
+  heldExecutorChunks: { update: SessionUpdate; at: number; text: string }[];
   /**
    * The updates a server replayed while this session was opening.
    *

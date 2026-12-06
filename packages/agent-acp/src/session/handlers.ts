@@ -26,6 +26,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { hostPathOf, str, withSkillArgumentHintMeta } from '@ahpd/sdk';
 import type { Bag, BackgroundTask, OpenTerminal, PendingConfirmation, PermissionKind, Session } from '@ahpd/sdk';
+import { antigravityExecutorErrorText, isAntigravityExecutorPrefix } from '../antigravity.js';
 import { callPartOf, confirmationOptions, contentOf, glossOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
 import type { AcpTurn, PermissionAnswer } from '../types.js';
 import { messageIdOf } from '../transcript.js';
@@ -58,6 +59,10 @@ export interface Handlers {
    */
   settleTerminals(): void;
   settlePermissions(): void;
+  /** Flush any held Antigravity inline error chunks as normal updates. */
+  flushHeldExecutorError(): void;
+  /** Consume held Antigravity inline error chunks as a structured error, or flush them if unmatched. */
+  takeHeldExecutorError(): { errorType: 'authRequired' | 'sendFailed'; message: string } | undefined;
   confirm: Session['confirm'];
 }
 
@@ -385,22 +390,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
    * into the turn that was running when it arrived, a turn of the agent's own
    * where none was, and nowhere once that turn has gone.
    */
-  const heard = (update: SessionUpdate, at: number, current: AcpTurn | undefined): void => {
-    /*
-     * While the session is opening, everything the server sends is the load's
-     * replay.
-     *
-     * Whatever asked for the server - a turn, a resume, a reopen after a death
-     * or a config the person set - those updates replay a conversation that was
-     * already had, and belong to no turn this bridge began. Mapping them into
-     * whichever turn happens to be running would put a whole conversation's
-     * answer inside one turn's row.
-     */
-    if (ctx.loading) {
-      replay.push(update);
-      return;
-    }
-    if (current === undefined || ctx.mapping !== current) return;
+  const deliver = (update: SessionUpdate, at: number, current: AcpTurn): void => {
     const messageId = messageIdOf(update);
     if (current.prompted === true && current.recordedMessageId === undefined && messageId !== undefined) {
       current.recordedMessageId = messageId;
@@ -421,6 +411,71 @@ export function createHandlers(ctx: SessionContext): Handlers {
       noteCall(bag(action));
       emit('chat', action);
     }
+  };
+
+  const flushHeldExecutorError = (): void => {
+    if (ctx.heldExecutorChunks.length === 0) return;
+    const held = ctx.heldExecutorChunks.splice(0);
+    const current = ctx.mapping;
+    if (current === undefined) return;
+    for (const one of held) deliver(one.update, one.at, current);
+  };
+
+  const takeHeldExecutorError = (): { errorType: 'authRequired' | 'sendFailed'; message: string } | undefined => {
+    if (ctx.heldExecutorChunks.length === 0) return undefined;
+    const current = ctx.mapping;
+    if (current === undefined || current.parts.length > 0 || current.calls.size > 0) {
+      flushHeldExecutorError();
+      return undefined;
+    }
+    const combined = ctx.heldExecutorChunks.map((one) => one.text).join('');
+    const parsed = antigravityExecutorErrorText(ctx.antigravity, combined);
+    if (parsed === undefined) {
+      flushHeldExecutorError();
+      return undefined;
+    }
+    ctx.heldExecutorChunks.length = 0;
+    return parsed;
+  };
+
+  const heard = (update: SessionUpdate, at: number, current: AcpTurn | undefined): void => {
+    /*
+     * While the session is opening, everything the server sends is the load's
+     * replay.
+     *
+     * Whatever asked for the server - a turn, a resume, a reopen after a death
+     * or a config the person set - those updates replay a conversation that was
+     * already had, and belong to no turn this bridge began. Mapping them into
+     * whichever turn happens to be running would put a whole conversation's
+     * answer inside one turn's row.
+     */
+    if (ctx.loading) {
+      replay.push(update);
+      return;
+    }
+    if (current === undefined || ctx.mapping !== current) return;
+    /*
+     * Antigravity (`agy acp`) reports executor and API errors as a single
+     * plain-text `agent_message_chunk` starting with `⚠ agent executor error:`
+     * followed by `stopReason: "end_turn"`. Hold matching leading chunks until
+     * the turn settles (flushing immediately if any non-matching update or tool
+     * call follows) so live clients and snapshots agree with zero duplicate
+     * assistant prose.
+     */
+    if (
+      ctx.antigravity.advertised
+      && current.prompted === true
+      && current.parts.length === 0
+      && current.calls.size === 0
+      && update.sessionUpdate === 'agent_message_chunk'
+      && update.content.type === 'text'
+      && (ctx.heldExecutorChunks.length > 0 || isAntigravityExecutorPrefix(update.content.text))
+    ) {
+      ctx.heldExecutorChunks.push({ update, at, text: update.content.text });
+      return;
+    }
+    flushHeldExecutorError();
+    deliver(update, at, current);
   };
 
   /**
@@ -1123,6 +1178,8 @@ export function createHandlers(ctx: SessionContext): Handlers {
     settlePermissions,
     settleElicitations,
     settleHolds,
+    flushHeldExecutorError,
+    takeHeldExecutorError,
     confirm,
   };
 }

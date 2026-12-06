@@ -26,6 +26,7 @@
 import { resolve, sep } from 'node:path';
 import { ensureWorkspacelessScratchDir, statusOf, uriOf } from '@ahpd/sdk';
 import type { Bag, Chosen, Session, Start } from '@ahpd/sdk';
+import { NO_ANTIGRAVITY } from './antigravity.js';
 import { bag, UNTITLED } from './session/common.js';
 import { createClientCalls } from './session/clientcalls.js';
 import { createConfig } from './session/config.js';
@@ -162,6 +163,8 @@ export function acpSession(
     resumes: false,
     forks: false,
     promptCapabilities: undefined,
+    antigravity: { ...NO_ANTIGRAVITY },
+    heldExecutorChunks: [],
     replay: [],
     loading: false,
     opening: undefined,
