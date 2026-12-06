@@ -2,6 +2,7 @@
 
 import type { ActionOrigin, MessageAttachment } from '@microsoft/agent-host-protocol';
 import type { Bag } from './common.js';
+import type { Owner } from './usage.js';
 import type { FileEdit } from './changes.js';
 import type { BoundTool } from './agent.js';
 import type { Account } from './probe.js';
@@ -425,6 +426,13 @@ export interface SteeringMessage {
 export interface TurnOptions {
   /** What the host wants said on this turn. Empty is a host with nothing to say. */
   instructions?: () => string[];
+  /**
+   * Who sent the turn, as the host recorded it: a person's `user:<id>`, never
+   * what a client wrote in the message. Absent where the host recorded nobody,
+   * as on a host with no users. A session with members reads it to say which
+   * member spoke.
+   */
+  sender?: Owner;
 }
 
 /**

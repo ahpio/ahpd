@@ -1,6 +1,7 @@
 import { accepts } from '../utils/configvalues.js';
 import { frozenCopy } from '../utils/frozen.js';
 import { HOSTS_OWN, HOSTS_TAKEN } from './common.js';
+import { MEMBERS_KEY, MEMBERS_PROPERTY } from '../sessions/members.js';
 import type { SessionConfigAnswerer, SessionConfigAsk } from '../types/completions.js';
 import type { Agent, SchemaPolicy } from '../types/agent.js';
 import type { Bag } from '../types/common.js';
@@ -492,7 +493,9 @@ export function createSessionConfig(ctx: HostContext): SessionConfig {
       ? schema.properties
       : {}) as Bag;
     const theirs = omitHostOwnedSessionConfig(answeredKeys(agent, properties));
-    return { ...schema, type: 'object', properties: { ...HOSTS_TAKEN, ...theirs, ...options.sessionConfig } };
+    // A session of an agent that declares members offers its member list.
+    const members = agent.members === true ? { [MEMBERS_KEY]: MEMBERS_PROPERTY } : {};
+    return { ...schema, type: 'object', properties: { ...HOSTS_TAKEN, ...theirs, ...members, ...options.sessionConfig } };
   };
 
   /**

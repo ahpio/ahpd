@@ -617,6 +617,16 @@ export const ownsSession = (owner: Owner | undefined, principal: Principal | und
   return false;
 };
 
+/**
+ * Whether a principal is a person a session's member list names.
+ *
+ * Only a person: a plugin's connection is never a member, and an entry that
+ * is not `user:<id>` lets nobody in. The list is asked only of a session whose
+ * agent declares members, which the caller checks.
+ */
+export const memberOf = (members: readonly string[], principal: Principal | undefined): boolean =>
+  principal !== undefined && principal.plugin === undefined && members.includes(`user:${principal.id}`);
+
 /** The owner's kind a refusal names: what it is, never who. */
 export const sessionOwnerKind = (owner: Owner | undefined): string => {
   if (owner === undefined) return 'nobody this host records';

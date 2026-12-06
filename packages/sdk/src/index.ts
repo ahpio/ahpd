@@ -24,7 +24,7 @@
  */
 
 export { createHost, HOST_CLOSE_WAIT_MS, ROOT, refusalReason } from './host.js';
-export { ownsSession } from './host/gate.js';
+export { memberOf, ownsSession } from './host/gate.js';
 export { subagentChatUri } from './host/channels.js';
 export { eachPreset, foldHostOptions, grantsRequiredBy, pluginHost, raise, routeOf, routePrefix, AGENT_CLASH, ROUTE_ROOT } from './plugins/plugins.js';
 export { frozenCopy, deepFreeze } from './utils/frozen.js';
@@ -53,6 +53,7 @@ export { ripgrepFiles } from './resources/workspacefiles.js';
 export { localPath, uriOf } from './resources/fileuri.js';
 export { clientPluginsIn } from './plugins/clientplugins.js';
 export { ACTS_FOR_META } from './sessions/actsfor.js';
+export { MEMBERS_KEY, membersIn } from './sessions/members.js';
 export { partsOf as pluginPartsOf } from './plugins/pluginparts.js';
 export { mcpServerCustomization, protectedResource } from './tools/mcpserver.js';
 export { GITHUB_MCP_SERVER_NAME } from './host/githubmcp.js';

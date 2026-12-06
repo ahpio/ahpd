@@ -14,6 +14,7 @@ import { computerNeeds, dispatchNeeds, heldToGrants, ownAgentExcused, pushedPerm
 import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, isRootChannel, ownerUriOf, ROOT, schemeOf, spaceOf, toolCallOfSubagentChat, WORKER_ACTIONS } from './channels.js';
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
+import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
 import { AUTO_ARCHIVE_KEY, AUTO_DELETE_KEY } from './sessionlifecycle.js';
 import { accountKey, RESTART_KEY } from './root.js';
 import { claimOf } from './terminals.js';
@@ -222,6 +223,34 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
           return;
         }
       }
+    }
+    /*
+     * A session's member list, which only a session whose agent declares
+     * members takes, and only its owner, the person it acts for, or a holder
+     * of `*:*` changes: a member sees and writes as the owner does, and adding
+     * a person is the owner's alone. A host with no users has nobody to check.
+     */
+    if (type === 'session/configChanged' && channelKind(channel) === 'session'
+      && typeof action.config === 'object' && action.config !== null && Object.hasOwn(action.config, MEMBERS_KEY)) {
+      const config = action.config as Bag;
+      const session = ownerUriOf(ctx.sessionFor(channel));
+      if (!ctx.takesMembers(session)) {
+        no(`${MEMBERS_KEY} is a setting only of a session whose agent takes members`);
+        return;
+      }
+      const who = connection.principal;
+      if (options.users !== undefined && connection.root !== true
+        && !ctx.ownerOrActsFor(session, who) && who?.can('*:*') !== true) {
+        accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'session:configure', method: type, session, rule: 'members', reason: 'not-owner' });
+        no(`Only the session's owner changes its ${MEMBERS_KEY}`);
+        return;
+      }
+      const checked = checkMembers(config[MEMBERS_KEY]);
+      if (typeof checked === 'string') {
+        no(checked);
+        return;
+      }
+      config[MEMBERS_KEY] = checked;
     }
     /*
      * A type the protocol does not let a client send, and a type it does not
