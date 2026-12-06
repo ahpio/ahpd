@@ -82,7 +82,7 @@
       "grants": ["bot"],
       "resourceProviders": ["bot"],
       "methods": ["x-ahpd/bots/put", "x-ahpd/bots/remove"],
-      "tools": ["post_message", "bot_create", "bot_update"],
+      "tools": ["post_message", "bot_create", "bot_update", "group_create"],
       "bindings": ["*"],
       "folders": ["the bots' workspaces, one folder per bot under root"],
       "closers": ["the watch on each bot's AGENTS.md", "the wait of each mention in a group chat"]

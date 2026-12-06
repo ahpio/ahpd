@@ -1811,6 +1811,12 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
               { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }), ...(participant === undefined ? {} : { participant }) },
               // Whether it loads the person's settings, where its agent said.
               placed?.userSettings === undefined ? undefined : { userSettings: placed.userSettings }, progress);
+            /*
+             * A group is made with its participants, and is no draft waiting
+             * for a first message: it is brought up now, so its people list it
+             * and it outlives the grace an unused session gets.
+             */
+            if (provider === GROUP_PROVIDER && ctx.groups !== undefined) ctx.materialized(uri);
           }
           catch (error) {
             // Nothing came of it, so nothing is in it: the presence written
