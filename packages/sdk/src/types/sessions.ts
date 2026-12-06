@@ -450,6 +450,17 @@ export interface SessionStore {
   /** Record it, or forget it with `undefined`. */
   setActsFor?(id: string, value: Owner | undefined): void;
   /**
+   * The group participant a plugin's session speaks for, `<plugin>:<id>`,
+   * named by its plugin under `ahpd.participant` when it made the session.
+   * A group whose entry for it has `reads` off is not opened to the session.
+   *
+   * Optional: a store that leaves it out keeps none, and every session reads
+   * a group as its owner may.
+   */
+  participant?(id: string): string | undefined;
+  /** Record it, or forget it with `undefined`. */
+  setParticipant?(id: string, value: string | undefined): void;
+  /**
    * Whether this session loads the settings of the person who runs the daemon,
    * where its request said `false`, and nothing where it left the default.
    *

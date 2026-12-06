@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -750,7 +750,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     exists: async (uri) => await host.sessionOwner(uri) !== undefined,
     create: async (uri, bot, owner) => {
       const { conn } = await connection();
-      await conn.request('createSession', { channel: uri, provider: CHAT_PROVIDER, config: { bot }, _meta: { [ACTS_FOR_META]: owner } });
+      // It acts for the bot's owner, and speaks for the bot in a group, so a group whose entry for it reads nothing stays shut.
+      await conn.request('createSession', { channel: uri, provider: CHAT_PROVIDER, config: { bot }, _meta: { [ACTS_FOR_META]: owner, [PARTICIPANT_META]: `${name}:${bot}` } });
     },
     front: async (uri) => {
       const { channels } = await connection();

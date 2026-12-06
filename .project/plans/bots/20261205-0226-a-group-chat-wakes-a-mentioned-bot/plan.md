@@ -146,7 +146,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 | [02 - A group chat is a session the host serves](task-02-a-group-chat-is-a-session.md) | done | 01 |
 | [08 - The daemon keeps groups in files](task-08-the-daemon-keeps-groups-in-files.md) | done | 02 |
 | [09 - A plugin reads and posts for its participants](task-09-a-plugin-posts-for-its-members.md) | done | 02 |
-| [10 - A session speaks for a participant](task-10-a-session-speaks-for-a-participant.md) | todo | 02 |
+| [10 - A session speaks for a participant](task-10-a-session-speaks-for-a-participant.md) | done | 02 |
 | [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | doing | 09 |
 | [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | todo | 09, 10, 07 |
 | [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | todo | 09 |
@@ -174,7 +174,8 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Built on 2026-12-06:** task 02. The host serves its group agent where it has a group store, and writes `members` from the participants.
 - **Built on 2026-12-06:** task 08. The daemon keeps groups in files under `<configDir>/groups/`.
 - **Built on 2026-12-06:** task 09. A plugin reads and posts for its own participants, and hears `group_message` and `participants_changed`.
-- **Next action:** [task-10-a-session-speaks-for-a-participant.md](task-10-a-session-speaks-for-a-participant.md).
+- **Built on 2026-12-06:** task 10. A plugin's session speaks for a participant, and a group whose entry for it reads nothing is shut to it.
+- **Next action:** [task-07-a-bots-group-settings.md](task-07-a-bots-group-settings.md) steps 4 and 5, then tasks 03, 04 and 05.
 - **Open questions:** none block a task. *Open question: a bot in no group* waits on Softov.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 
