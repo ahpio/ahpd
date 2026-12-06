@@ -71,6 +71,7 @@ The shipped rows are `codex`, `gemini`, `copilot`, `opencode`, `kilo`, `goose`, 
 | `env` | none | Environment variables merged over the base the host gives an agent, by variable name: an allowlist of the daemon's names plus its `childEnvPass`, not its whole environment. A key the daemon holds reaches the server only as `{ "fromEnv": "NAME" }` here. A value written `{ "$secret": "host:<name>" }` is read from the vault |
 | `cwd` | the session's working directory, else a scratch folder of the session's own | The directory the server runs in. **Host records only** |
 | `authenticate` | the row's | `{ "methodId": "<id>" }`, the sign-in to send after the handshake, for a server that refuses a session until one has happened |
+| `logins` | none | The ACP logins this agent runs on, by the id of an `acp-login` connector, in the order a turn tries them. See [Several logins](#several-logins) |
 | `honoursTrust` | the row's, else `false` | Whether this agent asks before it loads a project's own settings and hooks. Absent, a session in a folder the host did not vouch for is refused, because ACP carries no trust field |
 | `machine` | the row's | What a machine needs to run this agent, laid over the row's by key. **Host records only** |
 | `portFailures` | `spawn` | How a machine that could not start this agent or its terminal is said: `spawn` says `The agent could not start in computer://<id>.` and logs the machine's own message, which can name a socket path, a registry or an image; `message` passes that message on, as VS Code's host shows a failed send's |
@@ -143,6 +144,12 @@ A record made from a shipped row is shorter still, because the row already names
 A client puts the key's value, and the channel moves it to the vault under `host:agent/<id>/env.GEMINI_API_KEY` and keeps a `{ "$secret": "<name>" }` in its place, so no client is shown the value again. The record above names `host:gemini`, the form a record written by hand on disk uses.
 
 A client makes either with `x-ahpd/agents/put`, and the daemon keeps it at `agents/<id>.json` in its configuration folder.
+
+### Several logins
+
+An ACP login is a connector of the adapter `acp-login`, which this plugin registers: either a vendor credential kept in the host's vault (`variable` and `value`), or, for host connectors only, non-secret environment variables (`env`, such as `HOME`, `CODEX_HOME` or `GEMINI_CLI_HOME`) pointing at an isolated account profile, optionally paired with an ACP `authenticateMethodId` and a shipped `preset` id for checks and plan usage views. Non-host connectors may only set vendor key variables listed under the engine's key variables.
+
+An ACP agent record names its logins in `logins`, in the order a turn tries them. A turn runs on the first ready login owned by the record's owner or by the host; an explicit vendor key set on the record or pushed for the session takes precedence over `logins`. A rate limit (429 / quota exhausted), 5xx, overload or never-arrived connection failure (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`, `UND_ERR_CONNECT_TIMEOUT`) before any visible output or tool call moves to the next ready login, reopening the session, or opening a fresh conversation if the next login's profile store does not hold the prior session id. A failure that names a retry time rests that login until then; nothing else is kept between turns, so a login that failed with no retry time is tried again at the next turn. Ambiguous mid-flight drops (`ECONNRESET`, `ETIMEDOUT`) and credential refusals (401, 403 or ACP `auth_required`) never fail over. Each failure is logged with its secret redacted and noted on the connector through `x-ahpd/connectors/note`.
 
 ## In your own host
 

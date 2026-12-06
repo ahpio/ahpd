@@ -21,9 +21,10 @@
  * no other ACP server is affected.
  */
 
+import { execFile } from 'node:child_process';
 import type { AgentCapabilities } from '@agentclientprotocol/sdk';
 import { bag, isRecord, str } from '@ahpd/sdk';
-import type { Account } from '@ahpd/sdk';
+import type { Account, QuotaSnapshots } from '@ahpd/sdk';
 
 /** What the handshake advertised under `agentCapabilities._meta.antigravity`. */
 export interface AntigravityCapabilities {
@@ -129,3 +130,72 @@ export const antigravityExecutorErrorText = (
     message,
   };
 };
+
+/** How long `agy usage --json` may run before giving up, matching `agent-claude`'s `USAGE_READ_MS`. */
+export const ANTIGRAVITY_USAGE_READ_MS = 30_000;
+
+/** Map an Antigravity usage bucket id and window into a `QuotaSnapshots` key drawn by `views.ts`. */
+const usageKeyOf = (id: string, window: string): string => {
+  const prefix = window === '5h' ? 'session' : window === 'weekly' ? 'weekly' : window;
+  const suffix = `-${window}`;
+  const stem = id.endsWith(suffix) ? id.slice(0, -suffix.length) : id;
+  if (stem === '' || stem === window) return prefix;
+  if (stem === '3p') return `${prefix}:claude_and_gpt`;
+  return `${prefix}:${stem.replace(/-/g, '_')}`;
+};
+
+/** Parse the JSON output of `agy usage --json` into `QuotaSnapshots`, or nothing on invalid or error output. */
+export const antigravitySnapshotsOf = (raw: unknown): QuotaSnapshots | undefined => {
+  if (!isRecord(raw) || raw['status'] !== 'SUCCESS') return undefined;
+  const command = raw['command'];
+  if (!isRecord(command) || command['name'] !== 'usage') return undefined;
+  const data = command['data'];
+  if (!isRecord(data) || !Array.isArray(data['groups'])) return undefined;
+  const out: QuotaSnapshots = {};
+  for (const group of data['groups']) {
+    if (!isRecord(group) || !Array.isArray(group['buckets'])) continue;
+    for (const bucket of group['buckets']) {
+      if (!isRecord(bucket)) continue;
+      const id = str(bucket['id']);
+      const window = str(bucket['window']);
+      if (id === undefined || id === '' || window === undefined || window === '') continue;
+      const fraction = bucket['remaining_fraction'];
+      const remainingPercentage = typeof fraction === 'number' && Number.isFinite(fraction)
+        ? Math.max(0, Math.min(100, Math.round(fraction * 100)))
+        : undefined;
+      const resetRaw = str(bucket['reset_time']);
+      const resetAt = resetRaw === undefined ? Number.NaN : Date.parse(resetRaw);
+      // Untouched buckets report the Unix epoch (`1970-01-01T00:00:00Z`), which is not a real reset time.
+      const resetDate = Number.isFinite(resetAt) && resetAt > 0 ? new Date(resetAt).toISOString() : undefined;
+      if (remainingPercentage === undefined && resetDate === undefined) continue;
+      out[usageKeyOf(id, window)] = {
+        ...(remainingPercentage === undefined ? {} : { remainingPercentage }),
+        ...(resetDate === undefined ? {} : { resetDate }),
+      };
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+};
+
+/** Run `agy usage --json` in `env` and return its parsed `QuotaSnapshots`, or nothing on failure. */
+export const readAntigravityUsage = (
+  env: Readonly<Record<string, string>>,
+  command: string = 'agy',
+): Promise<QuotaSnapshots | undefined> => new Promise((resolve) => {
+  execFile(command, ['usage', '--json'], {
+    env: env as NodeJS.ProcessEnv,
+    timeout: ANTIGRAVITY_USAGE_READ_MS,
+    maxBuffer: 1024 * 1024,
+  }, (error, stdout) => {
+    if (error !== null) {
+      resolve(undefined);
+      return;
+    }
+    try {
+      resolve(antigravitySnapshotsOf(JSON.parse(stdout) as unknown));
+    }
+    catch {
+      resolve(undefined);
+    }
+  });
+});
