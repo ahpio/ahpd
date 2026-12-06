@@ -2117,7 +2117,7 @@ One row for each agent, keyed by its id. A row is the record - `id`, `engine`,
 | `ready` | The engine opened it and the host serves it |
 | `failed` | The engine could not open it, as when an `env` variable it reads is missing or a `$secret` it names was not in the vault |
 | `invalid` | Its config does not fit the engine's schema |
-| `unavailable` | No loaded plugin registers its engine, so it cannot be opened |
+| `unavailable` | No loaded plugin registers its engine, so it cannot be opened; or its agent names a program this host cannot find, said in a `program` alert |
 | `paused` | Its record says `mode: paused`, so the host starts nothing new on it while it stays open |
 | `disabled` | Its record says `mode: disabled`, so it is not opened, asked or served |
 
@@ -2146,8 +2146,12 @@ A row also carries `alerts` when the agent has a problem: a list of `Alert`, eac
 | `secret:<name>` | `error` | The vault holds no `<name>` |
 | `open` | `error` | The engine failed to open the record for another reason |
 | `probe` | `warning` | The last check was `unreachable`, or the probe threw |
+| `program` | `error` | The agent's program is not installed on this host: `agy is not installed: curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
+| `install` | `error` | The last `install` failed, with its exit code and the last line it wrote |
 
-An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, and an open that works clears `open` and every `env:` and `secret:` alert. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
+An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, an open that works clears `open` and every `env:` and `secret:` alert, a found program clears `program`, and an install that exits with 0 clears `install`. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
+
+The program is asked of the agent's `missingProgram` each time its row is sent: on each read, on `check`, after an `install`, and every 30 seconds while any record's program is missing, so a program installed later reads `ready` without a restart. The host looks for the command on the PATH the agent runs with, or at the absolute path it names, whatever the record's `machine` block says. A record that is `unavailable` for its program stays in the root agent list, so a session placed in a machine by its own `computer` setting may still run it there. A session on this host is refused at its start with the alert's sentence.
 
 A row also carries `views` when the agent shows one: its views by surface, `{ main: { root, components, dataModel? } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-agents/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 
@@ -2158,13 +2162,16 @@ own included, and is refused the subscription. A subscribe also takes
 `?owner=me`, which narrows the listing to the caller's own agents: a `host`
 agent belongs to everyone and to nobody, so it is left out.
 
-The channel lists five operations for `x-ahpd/invokeOperation`, and each row
+The channel lists six operations for `x-ahpd/invokeOperation`, and each row
 carries `operations`, the ids it offers now: `enable` on a paused or disabled
 record, `pause` on an enabled one, `disable` on a record that is not disabled,
-`check` on an enabled one, and `remove` on every one. Each runs the same code
-as its fixed command below.
+`check` on an enabled one, `install` on an enabled one whose program is missing
+and whose agent ships an install line, and `remove` on every one. Each runs the
+same code as its fixed command below.
 
-Six commands serve an agent:
+`install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist, no stdin and a limit of 10 minutes, after which its process tree is ended. It answers `{ ok, exitCode, output, line, row }`, where `output` is the last 8000 characters it wrote with every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
+
+Seven commands serve an agent:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
@@ -2174,6 +2181,7 @@ Six commands serve an agent:
 | `x-ahpd/agents/disable` | `agent:put`, and the owner's | Writes `mode: disabled` on `{ id }`, folds the new list and answers the row. The record is not opened, and its sessions are kept: they sleep at once, or finish a running turn and then sleep, as the daemon's `agentOffSessions` says, and a message queued on one waits, and runs when the agent is enabled again. A session whose turn still runs when the agent is enabled again stays awake |
 | `x-ahpd/agents/pause` | `agent:put`, and the owner's | Writes `mode: paused` on `{ id }`, folds the new list and answers the row. The record stays open with its alerts, and its sessions are kept |
 | `x-ahpd/agents/enable` | `agent:put`, and the owner's | Writes `mode: enabled` on `{ id }`, opens the record again, folds the new list and answers the row |
+| `x-ahpd/agents/install` | `config:change` | Runs the install line the agent of `{ id }` ships for its missing program, once, then checks the record again. Refused for a record that is not enabled, whose program is found, or whose agent ships no line |
 
 The owner narrows the grant, as it does for a connector. A `host` agent needs
 `agent:put` or `agent:remove` and `agent:host` beside either. A `team:<team>`

@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-a-missing-program-is-unavailable.md, task-02-a-session-on-it-fails-at-once.md, task-03-an-acp-agent-offers-its-installer.md, task-04-a-template-signs-in-with-its-key.md]
 layer: docs
 refs:
@@ -35,4 +35,7 @@ They say how a session on it fails, and what the install operation runs.
 - Each link in the changed docs resolves.
 
 ## Resume
+
+Done 2026-12-06.
+The release notes also name the new command `x-ahpd/agents/install` and the `Agent` members `installHint` and `installer`.
 
