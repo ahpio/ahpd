@@ -422,6 +422,19 @@ export interface SessionStore {
   /** Record it, or forget it with `undefined`. */
   setTrustedFolder?(id: string, value: string | undefined): void;
   /**
+   * The one folder every chat of this session may write in, where the agent
+   * that placed it said so, and nothing where it writes anywhere.
+   *
+   * Kept beside the trusted folder and for the same reason: the session is
+   * placed once, and a restart and each new chat have no request to read it
+   * from. A write whose real path is outside it is refused in every mode.
+   *
+   * Optional: a store that leaves it out holds no session to a folder.
+   */
+  writesOnlyIn?(id: string): string | undefined;
+  /** Record it, or forget it with `undefined`. */
+  setWritesOnlyIn?(id: string, value: string | undefined): void;
+  /**
    * The owner a plugin's session acts for, where the plugin's `createSession`
    * named one, or nothing.
    *

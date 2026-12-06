@@ -54,6 +54,28 @@ export const sandbox: Declaration = {
 };
 
 /**
+ * The query options of a session held to one folder, whose sandbox is on: that
+ * folder its one writable path beside the working folder, and no command let
+ * out of it, as `allowUnsandboxedCommands: false` keeps every Bash call in. A
+ * session held to no folder, and one whose owner turned the sandbox off, keeps
+ * its options as they are.
+ */
+export const heldSandbox = (options: Bag, folder: string | undefined): Bag => {
+  if (folder === undefined) return options;
+  const settings = bag(options['settings']);
+  const sandbox = bag(settings['sandbox']);
+  // A sandbox its owner turned off stays off: the folder limit on edits still holds.
+  if (sandbox['enabled'] !== true) return options;
+  return {
+    ...options,
+    settings: {
+      ...settings,
+      sandbox: { ...sandbox, allowUnsandboxedCommands: false, filesystem: { ...bag(sandbox['filesystem']), allowWrite: [folder] } },
+    },
+  };
+};
+
+/**
  * Whether a sandboxed Bash command runs without a question.
  *
  * The SDK's own setting, under its own name. A record that does not say sends
@@ -70,20 +92,26 @@ export const autoAllowBashIfSandboxed: Declaration = {
 };
 
 /**
- * The sandbox a session was stored on, over whatever its record says.
+ * The sandbox a session's own picker says, over what its record says.
  *
- * `sandboxEnabled` was a session's own control before the schema stopped
- * declaring it, and a store still holds what that control was left on. An
- * `on` - the word it wrote, or the `true` a client could have sent in its
- * place - is the one value that outlives the control: it turns the sandbox on
- * as the record's `sandbox: 'on'` does, so an upgrade never runs a session
- * less sandboxed than it was. `off`, `default` and `false` are the sandbox
- * being turned off or left alone, and leave the record in charge.
+ * A record that turns the CLI's sandbox on has it on, and the session offers
+ * no picker, because there is nothing to choose. Any other record leaves the
+ * session its `sandboxEnabled` picker: `on` and `off` set the sandbox, and
+ * `default` keeps the record's word - except for a session held to a folder,
+ * a manager's talk, whose sandbox starts on. A picker the session offers is
+ * the person's word, so it wins over the record's `off` (Softov, 2026-12-06).
+ * The `true` a client could send for `on` is taken as `on`, and `false` as
+ * `off`.
  */
-export const storedSandbox = (settings: Record<string, unknown> | undefined): Bag => {
-  const held = settings?.['sandboxEnabled'];
-  return held === 'on' || held === true ? { sandbox: 'on' } : {};
+export const sandboxOf = (preset: Bag, selection: unknown, held: boolean): Bag => {
+  if (preset['sandbox'] === 'on') return {};
+  if (selection === 'on' || selection === true) return { sandbox: 'on' };
+  if (selection === 'off' || selection === false) return { sandbox: 'off' };
+  return held ? { sandbox: 'on' } : {};
 };
+
+/** Whether a record's own sandbox is on, where the session offers no picker of its own. */
+export const ownSandboxOn = (preset: Bag): boolean => preset['sandbox'] === 'on';
 
 /**
  * Extended thinking, which the query is built with.

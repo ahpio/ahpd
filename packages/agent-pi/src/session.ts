@@ -25,9 +25,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bag, childEnvironment, createClientCalls, ensureWorkspacelessScratchDir, idFor, mergeLogicalTurnUsage, partsOf, reason, statusOf, titleFrom, uriOf } from '@ahpd/sdk';
+import { bag, childEnvironment, createClientCalls, ensureWorkspacelessScratchDir, idFor, mergeLogicalTurnUsage, partsOf, prepareSandboxShell, reason, statusOf, titleFrom, uriOf } from '@ahpd/sdk';
 import type {
-  Bag, BoundTool, Chosen, CommandTerminal, MessageAttachment, MessageFrom, PendingConfirmation, PermissionKind, Session, Start, StatusBits, ToolDisplay, ToolEffects, TurnOptions,
+  Bag, BoundTool, Chosen, CommandTerminal, MessageAttachment, MessageFrom, PendingConfirmation, PermissionKind, SandboxShell, Session, Start, StatusBits, ToolDisplay, ToolEffects, TurnOptions,
 } from '@ahpd/sdk';
 import type { AgentSessionEvent, ToolCallEvent, ToolCallEventResult } from '@earendil-works/pi-coding-agent';
 import type { AssistantMessage, ImageContent } from '@earendil-works/pi-ai';
@@ -579,6 +579,16 @@ export function piSession(
    * call still refuses it, and `dontAsk` refuses what it would have asked.
    */
   const decide = (toolName: string, input: Bag): ToolCallEventResult | 'ask' | undefined => {
+    /*
+     * The session's folder limit, before the mode or the operator's rule: a
+     * write or an edit of a path out of the folder is refused in every mode,
+     * with the host's sentence, and the turn goes on.
+     */
+    if (PI_PERMISSIONS[toolName] === 'write' && typeof input.path === 'string' && input.path !== '') {
+      const named = piPath(input.path);
+      const refused = start.refusesWrite?.(isAbsolute(named) ? named : resolve(where, named));
+      if (refused !== undefined) return { block: true, reason: refused };
+    }
     const mode = modeOf(values.permissionMode);
     if (start.alwaysAsks?.(toolName) !== true) return byMode(toolName, input, mode);
     if (mode === 'dontAsk') return { block: true, reason: `${toolName} would need approval and the mode is dontAsk` };
@@ -1094,6 +1104,8 @@ export function piSession(
       ...(start.childEnv === undefined ? {} : { childEnv: start.childEnv }),
       // The shell's own variables over that base: the helper's, then the record's.
       env: { ...start.env, ...options.env },
+      // The chat's sandbox, which pi's shell runs each command in while it is on.
+      sandbox: sandboxNow,
       ...(instructions.length > 0 ? { instructions } : {}),
       // The inline extension pi loads is this host's, and this is the handler
       // it calls before a tool runs.
@@ -1188,6 +1200,20 @@ export function piSession(
     }
     return backend;
   };
+
+  /*
+   * The chat's sandbox, prepared before each turn: the port answers a command's
+   * descriptor asynchronously, and pi's spawn hook cannot wait, so one is
+   * ready before the turn's first command. Whether the sandbox is on is read
+   * again at each command, so a chat its owner turned off runs as it is.
+   */
+  let prepared: SandboxShell | undefined;
+  const sandboxOn = (): boolean => process.platform !== 'win32' && start.computers?.sandboxed !== undefined
+    && start.computers.sandbox?.()?.enabled === 'on';
+  const prepareSandbox = async (): Promise<void> => {
+    prepared = sandboxOn() ? await prepareSandboxShell(start.computers, where) : undefined;
+  };
+  const sandboxNow = (): SandboxShell | 'off' | 'pending' => (!sandboxOn() ? 'off' : prepared ?? 'pending');
 
   /** Open pi, once, however many callers arrive at the same moment. */
   const opened = async (): Promise<PiBackend> => {
@@ -1380,6 +1406,7 @@ export function piSession(
 
     void (async () => {
       try {
+        await prepareSandbox();
         let backend = await opened();
         if (stopped()) return;
         // pi fixes its custom tools when it is built, so a change made since

@@ -103,6 +103,13 @@ export interface BotKept {
    * Absent is the plugin's option, then the agent's own default.
    */
   permissionMode?: string;
+  /**
+   * Whether it is a manager: every chat of its talk may write only in its own
+   * folder, and runs its commands in the chat sandbox. A make copies it from
+   * the template it names, where the body says nothing. Absent is a bot that
+   * is not limited.
+   */
+  folderOnly?: true;
   /** The folder it works in, which is its own and never moves. */
   workspace: string;
   /** The machine it runs in, where it names one. */
@@ -224,6 +231,8 @@ export interface BotDraft {
   preset?: string | undefined;
   /** The permission mode its Backs start in; a blank clears it. */
   permissionMode?: string | undefined;
+  /** Whether it is a manager, held to its own folder; a blank or `false` clears it. */
+  folderOnly?: true | undefined;
   computer?: string | undefined;
   connectors?: Record<string, string> | undefined;
   /** The opt-in tools its Backs may use; an empty list clears it. */
@@ -233,7 +242,7 @@ export interface BotDraft {
 /** The keys a body may carry: a bot's own fields, and nothing else. */
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
-  'provider', 'model', 'preset', 'permissionMode', 'workspace', 'computer', 'connectors', 'tools', 'owner',
+  'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -283,6 +292,17 @@ const line = (key: string, said: unknown): string | undefined => {
  */
 const edited = (body: Bag, key: string, held: string | undefined): string | undefined =>
   (body[key] === undefined ? held : line(key, body[key]));
+
+/**
+ * A switch that is on or absent: `true` sets it, and a blank or `false` clears
+ * it. Absent from the body keeps what the bot had.
+ */
+const onOrCleared = (key: string, said: unknown, held: true | undefined): true | undefined => {
+  if (said === undefined) return held;
+  if (said === true) return true;
+  if (said === false || said === null || (typeof said === 'string' && said.trim() === '')) return undefined;
+  throw new RpcError(INVALID_PARAMS, `${key} is true, or a blank or false to clear it`);
+};
 
 /** The words a body listed, with a key of its own. */
 const words = (said: unknown, fallback: string[]): string[] => {
@@ -424,6 +444,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     model: edited(body, 'model', existing?.model),
     preset: edited(body, 'preset', existing?.preset),
     permissionMode: edited(body, 'permissionMode', existing?.permissionMode),
+    folderOnly: onOrCleared('folderOnly', body['folderOnly'], existing?.folderOnly),
     computer: edited(body, 'computer', existing?.computer),
     // Absent rather than empty where the body named none: a bot with no
     // connectors and one whose map nobody has read are the same bot, and the
