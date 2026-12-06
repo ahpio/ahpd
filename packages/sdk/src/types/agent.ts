@@ -312,6 +312,15 @@ export interface SessionPlace {
    * session's own.
    */
   machine?: MachineKeeper;
+  /**
+   * The one folder, as a path or a `file://` URI, that every chat of the
+   * session may write in. Kept with the session, so a restart and each new
+   * chat keep it. A write whose real path is outside it is refused in every
+   * permission mode, a link or a `..` out of it included, and each chat starts
+   * with the sandbox on, with this folder as its one read-write path. A read
+   * goes anywhere. Absent is a session that writes where its mode lets it.
+   */
+  writesOnlyIn?: string;
 }
 
 /**
@@ -467,6 +476,24 @@ export interface Start {
    * nothing here.
    */
   alwaysAsks?(toolName: string, contributor?: unknown): boolean;
+  /**
+   * Why a write to this path is refused, or nothing where it may go: the
+   * folder limit of a session an agent placed with `writesOnlyIn`.
+   *
+   * A backend asks it for each write or edit tool's path before its own mode,
+   * any approval it remembers, or `alwaysAsks` settles the call, and refuses
+   * the call with the sentence in every mode, `bypassPermissions` included. A
+   * relative path is read from the session's folder, and links and `..` are
+   * resolved first. Absent for a session that is not held to a folder.
+   */
+  refusesWrite?(path: string): string | undefined;
+  /**
+   * The folder a session placed with `writesOnlyIn` writes in, beside
+   * `refusesWrite`, for a backend whose runtime sandboxes its commands itself
+   * and names that folder as its one writable path. Absent for a session that
+   * is not held to a folder.
+   */
+  writesOnlyIn?: string;
   /**
    * Whether managed policy forbids elevated auto-approval, the root config's
    * `autoApprovePolicyRestricted` a VS Code window forwards from its policy,
@@ -1162,6 +1189,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * otherwise. A `computer` answer is checked as a client's `computer` is.
    */
   placeSession?(settings: Readonly<Record<string, unknown>>, reader?: Principal): SessionPlace | undefined | Promise<SessionPlace | undefined>;
+  /**
+   * Where this agent's commands run in a sandbox, which the host reads to warn
+   * a chat held to a folder whose commands nothing holds:
+   *
+   * - `host`: each command starts through `Start.computers.sandboxed`;
+   * - `own`: the agent's runtime sandboxes its commands itself;
+   * - `hostTerminals`: only the terminals it asks the host for start through
+   *   `Start.computers.sandboxed`, and commands it runs itself are not reached.
+   *
+   * Absent is an agent that runs no commands, or says nothing of them.
+   */
+  commandSandbox?: 'host' | 'own' | 'hostTerminals';
 
   /**
    * The session and chat this agent already has for an automation's run, or

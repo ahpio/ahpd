@@ -50,6 +50,5 @@ automation run on bot-chat with a bot -> runsIn: the private session's Front and
 
 ## Known gaps
 
-- A wake session of a manager bot can edit outside the bot's folder ([plan](20261028-0545-a-manager-bot-edits-only-its-own-folder/plan.md)).
 - A bot has no tool that makes a bot or changes a bot's record ([plan](20261028-0545-a-bot-changes-bots-with-a-tool/plan.md)).
 - A bot has no group chats ([plan](20261205-0226-a-group-chat-wakes-a-mentioned-bot/plan.md)).

@@ -12,7 +12,7 @@
  * catalogue is `catalog.ts`.
  */
 
-import { onPath } from '@ahpd/sdk';
+import { onPath, SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '@ahpd/sdk';
 import type { Agent, Bag, Listed, MachineNeed, Offered, Session, SessionAt, SessionMachine, Start } from '@ahpd/sdk';
 import { isAbsolute } from 'node:path';
 import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, machineFor, stateFile } from './catalog.js';
@@ -127,6 +127,8 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
         readOnly: true,
         items: { type: 'string', title: 'Permission Mode' },
       },
+      // VS Code's platform switch: the terminals this agent asks the host for start in the chat's sandbox while it is on.
+      [SANDBOX_ENABLED_KEY]: SANDBOX_ENABLED_PROPERTY,
     },
   });
 
@@ -146,6 +148,8 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     provider,
     displayName,
     transcriptTurnIds: 'recorded',
+    // Only the terminals it asks the host for start through `Start.computers.sandboxed`; its own commands are its own.
+    commandSandbox: 'hostTerminals',
     ...(options.variant === true ? { variant: true } : {}),
     ...(options.description !== undefined ? { description: options.description } : {}),
     /*
