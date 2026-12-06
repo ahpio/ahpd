@@ -212,6 +212,29 @@ Everything a session does is one of its operations, and read and write are the g
 
 A chat lives in a session, so a session's group is the chat's: holding `session:write` holds every chat operation in the write group, and `session:read` holds `chat:turns` beside `session:list` and `session:state`. `member` holds both session groups, so it has every chat operation without a `chat:` grant of its own. `guest` holds `session:read`: it sees the sessions and the turns in them, and may do nothing to either.
 
+## Members
+
+A session is its owner's, and another person reaches it only with `session:others`. A session of an agent that declares `members` (`Agent.members`) takes a `members` setting too: a list of people, each as `user:<id>`. A person the list names lists the session, reads it, writes in it and answers what it asks, as its owner does, with their own grants: from a client, and through a host tool such as `get_session_context` or `send_message`. Deleting it stays the owner's.
+
+Only the owner, the person a plugin's session acts for, or a holder of `*:*` changes the list; a member who tries is refused, and so is a list on a session whose agent takes none. An entry that is not `user:<id>` lets nobody in. The list is kept with the session's config, so a restart keeps it, and the session's `setConfig` is asked about each new list first. The host hands each turn's recorded sender to its backend as `TurnOptions.sender`, so a session with members says which member wrote, never from a client's word.
+
+## Group chats
+
+A group chat is a session of the host's own `group` agent: no model, and a list of participants. The host serves it where it has a group store, `HostOptions.groups`; the daemon keeps one file for each group under `<configDir>/groups/`, and a plugin takes the store over with `registerGroups` - [PLUGINS.md](../plugins/PLUGINS.md#what-you-can-register). A person makes one with `createSession` on the `group` provider, with a `title` and its `participants`, and is its first participant.
+
+| A participant | What it is |
+| --- | --- |
+| `id` | `user:<id>` for a person, or `<plugin>:<id>` for what a plugin answers for: `bot:<slug>` for a bot, a messaging plugin's contact under its own name |
+| `speaks` | When something that answers for it speaks: `mention`, `reply`, `mention-or-reply`, `always` or `observe`. The host keeps it, and the plugin that answers for the participant reads it |
+| `reads` | Whether a session that speaks for it may read the group: `true` where absent. A session that speaks for a participant reads no group it is not in |
+| `name` | What a client shows for one that is no person |
+
+The participants are the group's, and its `members` are the host's to write: the people among the participants, changed in the same step, so a person added is let in and one removed is let in no more. A client sets a group's `participants`, in an action of its own, and never its `members`. Only the group's owner, the person it acts for, or a holder of `*:*` changes them. A bot or a contact gets no access by being a participant.
+
+Each message is a turn that ends as it begins, kept in the store with its participant under `_meta['ahpd.participant']`, the sender the host recorded, and with the turn it replies to under `_meta['ahpd.replyTo']` where the message names one. A plugin hears each as `group_message`. A group is brought up as it is made, so its people list it before anybody writes. The `group` agent is never the default agent of a session that names none.
+
+A plugin's session may speak for a participant of the plugin's own: the plugin names it under `ahpd.participant` when it makes the session, and a session made from that one keeps it. The session's tools read only the groups that participant is in with `reads` on, whatever its owner may open: every other group, one its owner is in among them, is shut to it. A participant added with `speaks: observe` reads a group and is called by no message.
+
 ## See also
 
 | | |

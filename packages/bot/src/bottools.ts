@@ -49,6 +49,12 @@ export interface BotToolSeams {
   hasUsers: boolean;
   /** The host log, where each call's decision is one line; absent in a test that reads none. */
   log?: Logger;
+  /**
+   * Make a group chat on the plugin's own connection, acting for `owner`,
+   * with these participants and this title, and answer its URI. Absent on a
+   * host that serves no group chats.
+   */
+  makeGroup?(owner: Owner, title: string | undefined, participants: { id: string }[]): Promise<string>;
 }
 
 /** A refusal, said to the model as text: a call it can recover from, not a failure of the tool. */
@@ -143,7 +149,7 @@ const actingOf = async (seams: BotToolSeams, at: ToolCall, said: Said): Promise<
  * tools it was started with, so a bot whose owner took one away since is
  * refused here rather than at its next Back.
  */
-const named = (bot: BotRecord, tool: 'bot_create' | 'bot_update'): void => {
+const named = (bot: BotRecord, tool: 'bot_create' | 'bot_update' | 'group_create'): void => {
   if (bot.tools?.includes(tool) !== true) throw new Refused(`${bot.id} does not name ${tool} in its tools, so it may not use it.`);
 };
 
@@ -257,3 +263,49 @@ export function botUpdate(seams: BotToolSeams): HostTool {
     }),
   };
 }
+
+/**
+ * `group_create`: a group chat of the host's, made for the calling bot's owner
+ * with the bot as a participant, and the people the call names.
+ *
+ * Made only where both the bot's owner and the person talking may create a
+ * session, as `bot_create` is held to both. The group acts for the owner, so
+ * the owner is its first participant and changes who is in it.
+ */
+export function groupCreate(seams: BotToolSeams): HostTool {
+  return {
+    definition: {
+      name: 'group_create',
+      title: 'Create Group Chat',
+      description: 'Make a group chat for your owner, with you in it and the people you name. It is made only where both your owner and the person talking to you may make a session. Post into it with post_message and its chat.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'What the group is called.' },
+          people: { type: 'array', items: { type: 'string' }, description: 'The people to add besides your owner, each as user:<id>.' },
+        },
+      },
+      annotations: { title: 'Create Group Chat', readOnlyHint: false, destructiveHint: false },
+    },
+    // Offered only where a Back's tools name it, as `bot_create` is.
+    optIn: true,
+    run: (input, at) => answer(seams, 'group_create', at, async (said) => {
+      const acting = await actingOf(seams, at, said);
+      named(acting.bot, 'group_create');
+      const { bot, owner, talker, talkerOwner } = acting;
+      if (!holds(owner, 'session:create')) throw new Refused(`${bot.owner}, who owns ${bot.id}, may not session:create, so ${bot.id} makes no group chat.`);
+      if (!holds(talker, 'session:create')) throw new Refused(`${talkerOwner ?? 'the person talking'} may not session:create, so this talk makes no group chat.`);
+      const asked = input['people'];
+      if (asked !== undefined && (!Array.isArray(asked) || asked.some((one) => typeof one !== 'string' || !/^user:[^\s:]+$/.test(one)))) {
+        throw new Refused('people is a list of people, each as user:<id>.');
+      }
+      if (seams.makeGroup === undefined) throw new Refused('This host serves no group chats.');
+      const title = typeof input['title'] === 'string' && input['title'].trim() !== '' ? input['title'].trim() : undefined;
+      const people = ((asked ?? []) as string[]).map((id) => ({ id }));
+      const group = await seams.makeGroup(bot.owner, title, [{ id: `bot:${bot.id}` }, ...people]);
+      said.resource = group;
+      return `Made the group chat ${group} for ${bot.owner}, with you in it. Post into it with post_message and chat set to ${group}.`;
+    }),
+  };
+}
+

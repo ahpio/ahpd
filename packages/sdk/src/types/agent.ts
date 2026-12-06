@@ -1079,6 +1079,20 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   multipleDirectories?: boolean;
 
   /**
+   * Whether a session of this backend takes a member list: the `members`
+   * config key (`MEMBERS_KEY`), which the host offers on this backend's
+   * sessions alone.
+   *
+   * A person the list names as `user:<id>` sees the session and writes in it
+   * as its owner does; deleting it stays the owner's. Only the owner, the
+   * person it acts for, or a holder of `*:*` changes the list. The session's
+   * `setConfig` is asked about each new list before it is kept, so the
+   * backend may refuse an entry of its own kind, and a session with no
+   * `setConfig` takes no change of it.
+   */
+  members?: true;
+
+  /**
    * OAuth protected resources this backend can be given a token for.
    *
    * RFC 9728 metadata, served on `AgentInfo.protectedResources`, and the only

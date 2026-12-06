@@ -2127,11 +2127,14 @@ export function createTooling(ctx: HostContext): Tooling {
    * child of a plugin's session that acts for a person acts for them too, and
    * never as the host.
    */
-  const actsForOf = (uri: string): { actsFor?: { owner: Owner; principal?: Principal } } => {
+  const actsForOf = (uri: string): { actsFor?: { owner: Owner; principal?: Principal }; participant?: string } => {
+    // The group participant it speaks for goes with it, so a child reads no group its parent may not.
+    const participant = kept.participant?.(idOf(uri));
+    const speaks = participant === undefined ? {} : { participant };
     const owner = kept.actsFor?.(idOf(uri));
-    if (owner === undefined) return {};
+    if (owner === undefined) return speaks;
     const principal = principalFor(owner);
-    return { actsFor: { owner, ...(principal === undefined ? {} : { principal }) } };
+    return { actsFor: { owner, ...(principal === undefined ? {} : { principal }) }, ...speaks };
   };
 
   /**
@@ -2809,6 +2812,13 @@ export function createTooling(ctx: HostContext): Tooling {
       return mayDo(chatUri, 'session:read') ? summaries : [];
     },
     mayOpen: (session) => {
+      /*
+       * A group shut to the participant this session speaks for, whatever the
+       * person behind the call may open: it reads only the groups it is in
+       * with `reads` on, and none through its owner.
+       */
+      const participant = kept.participant?.(idOf(uri));
+      if (participant !== undefined && ctx.groups?.shutTo(session, participant) === true) return false;
       const person = personOf(chatUri);
       if (person === undefined || person === 'nobody') return true;
       if (person.can('session:others')) return true;

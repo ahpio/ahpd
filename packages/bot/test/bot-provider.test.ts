@@ -430,6 +430,14 @@ it('edits a bot, keeping the slug it was made with', async () => {
   expect(await write(soft, 'bot://motion', { permissionMode: '' })).toEqual({ result: {} });
   expect(await record(soft, 'bot://motion')).not.toHaveProperty('permissionMode');
 
+  // The three group settings, kept by a write and cleared by a blank.
+  expect(await write(soft, 'bot://motion', { readsGroups: false, mentionDelay: 3, wakeMessages: 5 })).toEqual({ result: {} });
+  expect(await record(soft, 'bot://motion')).toMatchObject({ readsGroups: false, mentionDelay: 3, wakeMessages: 5 });
+  expect(await write(soft, 'bot://motion', { mentionDelay: 0 })).toMatchObject({ code: -32602 });
+  expect(await write(soft, 'bot://motion', { readsGroups: '', mentionDelay: '', wakeMessages: '' })).toEqual({ result: {} });
+  const cleared = await record(soft, 'bot://motion');
+  for (const key of ['readsGroups', 'mentionDelay', 'wakeMessages']) expect(cleared).not.toHaveProperty(key);
+
   // And an edit may not name another bot, or another owner: both are the slug
   // and the maker, which a write is not a way to change.
   expect(await write(soft, 'bot://motion', { name: 'Moved', id: 'other' })).toMatchObject({ code: -32602 });

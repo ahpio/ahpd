@@ -283,7 +283,7 @@ export interface Lifecycle {
     credentials?: Record<string, string>,
     additional?: string[],
     title?: string,
-    by?: { owner?: Owner; principal?: Principal; sender?: Connection; legacyChatUris?: boolean; actsFor?: { owner: Owner; principal?: Principal } },
+    by?: { owner?: Owner; principal?: Principal; sender?: Connection; legacyChatUris?: boolean; actsFor?: { owner: Owner; principal?: Principal }; participant?: string },
     asked?: { instructions?: string[]; tools?: string[]; userSettings?: boolean },
     progress?: (message: string) => void,
   ): Promise<void>;
@@ -2592,7 +2592,10 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
         );
       };
       const options = ctx.turnInstructions(session.uri, session.chatUri);
-      return options instanceof Promise ? options.then(hand) : hand(options);
+      // The sender the host recorded goes with the turn, so a backend never reads it off the client's message.
+      const sender = senders.get(turnId);
+      const withSender = (one: TurnOptions): TurnOptions => (sender === undefined ? one : { ...one, sender });
+      return options instanceof Promise ? options.then((one) => hand(withSender(one))) : hand(withSender(options));
     };
     let modelChanged: void | Promise<void>;
     try { modelChanged = applicable === undefined ? undefined : session.changeModel(applicable); }
@@ -3198,7 +3201,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     credentials?: Record<string, string>,
     additional?: string[],
     title?: string,
-    by?: { owner?: Owner; principal?: Principal; sender?: Connection; legacyChatUris?: boolean; actsFor?: { owner: Owner; principal?: Principal } },
+    by?: { owner?: Owner; principal?: Principal; sender?: Connection; legacyChatUris?: boolean; actsFor?: { owner: Owner; principal?: Principal }; participant?: string },
     asked?: { instructions?: string[]; tools?: string[]; userSettings?: boolean },
     progress?: (message: string) => void,
   ): Promise<void> => {
@@ -3252,6 +3255,8 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
      * before it spawns, so the first turn and a restart are checked as that
      * owner and never as the plugin.
      */
+    // The group participant a plugin's session speaks for, kept beside whom it acts for.
+    if (by?.participant !== undefined) kept.setParticipant?.(idOf(uri), by.participant);
     if (by?.actsFor !== undefined) {
       kept.setActsFor?.(idOf(uri), by.actsFor.owner);
       if (by.actsFor.principal !== undefined) principals.set(by.actsFor.owner, by.actsFor.principal);

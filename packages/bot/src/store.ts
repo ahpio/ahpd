@@ -104,6 +104,12 @@ const kept = (said: unknown): KeptBot | undefined => {
     if (tools.length === 0) delete rest['tools'];
     else rest['tools'] = tools;
   }
+  // A group setting edited by hand into something a write refuses is dropped, so the plugin's option applies.
+  if (kept['readsGroups'] !== undefined && typeof kept['readsGroups'] !== 'boolean') delete rest['readsGroups'];
+  for (const key of ['mentionDelay', 'wakeMessages']) {
+    const value = kept[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || (key === 'wakeMessages' && !Number.isInteger(value)))) delete rest[key];
+  }
   return rest as unknown as KeptBot;
 };
 
