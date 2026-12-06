@@ -4,12 +4,19 @@
  * One row for each stored record, keyed by the agent's id, holding the record
  * as it is kept, a `state` and its `alerts`. The state is `ready`, `failed` when
  * the engine could not open it, `invalid` when its config does not fit the
- * engine's schema, `unavailable` when no plugin registers its engine any more,
- * `paused` when its record says `mode: paused`, or `disabled` when its record
- * says `mode: disabled`. Each alert names one
- * problem a person has to fix: an `env:` or a `secret:` a record is missing, an
- * `open` that failed, or a `probe` that did not answer. The engines themselves
- * are listed on `x-ahpd-engines`, built in `agents/engines.ts`.
+ * engine's schema, `unavailable` when no plugin registers its engine any more
+ * or its agent names a program this host cannot find, `paused` when its record
+ * says `mode: paused`, or `disabled` when its record says `mode: disabled`.
+ * Each alert names one problem a person has to fix: an `env:` or a `secret:` a
+ * record is missing, an `open` that failed, a `probe` that did not answer, or a
+ * `program` that is not installed. The engines themselves are listed on
+ * `x-ahpd-engines`, built in `agents/engines.ts`.
+ *
+ * The program is asked of the open agent's `missingProgram` each time a row is
+ * sent, which is each read, each check and each refresh. While one record's
+ * program is missing, the channel asks again every `recheckMs`, and refreshes
+ * when one is found, so an install shows without a restart. A record whose
+ * program is found is not polled.
  *
  * A row carries `views`, by surface, when the plugin that opened the agent
  * showed one: each a view with its data model, as a plugin's own row carries
@@ -89,6 +96,7 @@ import { recordsChannel, type RecordsChannel } from '../resources/recordschannel
 import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
+import { notInstalled } from '../machines/agents.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
@@ -119,6 +127,9 @@ const CHECK_LIMIT_MS = 10_000;
 
 /** The most alerts one agent's row holds, as a plugin's row holds. */
 const MAX_ALERTS = 50;
+
+/** How often a record whose program is missing is asked again, by default. */
+export const RECHECK_MS = 30_000;
 
 /** How a agents channel reads its store, and what it asks the host to take. */
 export interface AgentsChannelOptions {
@@ -180,6 +191,11 @@ export interface AgentsChannelOptions {
   connectors?(): readonly ConnectorRef[];
   /** Where a record that could not be opened is said. */
   onProblem?(message: string): void;
+  /**
+   * How often, in milliseconds, a record whose program is missing is asked
+   * again while one is. `RECHECK_MS` when absent.
+   */
+  recheckMs?: number;
 }
 
 /** The live values one opened record is read through. */
@@ -338,6 +354,14 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   /** The ids whose open failed, which a record reads `failed` for. */
   const openFailures = new Set<string>();
   /**
+   * The ids whose open agent names a program this host cannot find, with the
+   * sentence their `program` alert says. A record reads `unavailable` while
+   * its id is here.
+   */
+  const missing = new Map<string, string>();
+  /** The timer that asks the missing records again, running while any is. */
+  let recheck: ReturnType<typeof setInterval> | undefined;
+  /**
    * The ids the host serves, as of the last fold.
    *
    * Absent until the first fold, so a channel that has not folded yet trusts
@@ -392,6 +416,68 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       text: message ?? (result === 'unreachable' ? 'the probe did not answer in time' : 'the probe failed'),
       ref: 'probe',
     });
+  };
+
+  /**
+   * The program one agent cannot find, with the sentence for it, or nothing.
+   *
+   * An agent that throws when asked, as one whose record no longer reads may,
+   * is said once by its own open and is not called missing here.
+   */
+  const askProgram = (agent: Agent | undefined): string | undefined => {
+    if (agent === undefined) return undefined;
+    try {
+      const program = agent.missingProgram?.();
+      if (program === undefined || program === '') return undefined;
+      return notInstalled(program, agent.installHint?.());
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Forget one id's program, and its alert. */
+  const forgetProgram = (id: string): void => {
+    missing.delete(id);
+    const list = alerts.get(id);
+    if (list?.drop('program') === true) settle(id);
+    pace();
+  };
+
+  /**
+   * Ask one record's open agent for its program, and raise or drop the
+   * `program` alert. The alert is raised again only when its sentence moves,
+   * so a read does not restamp it.
+   */
+  const programOf = (record: StoredRecord): void => {
+    const sentence = modeOf(record) === 'disabled' ? undefined : askProgram(open.get(record.id)?.agent);
+    if (sentence === undefined) {
+      if (missing.has(record.id) || alerts.get(record.id) !== undefined) forgetProgram(record.id);
+      return;
+    }
+    if (missing.get(record.id) !== sentence) {
+      missing.set(record.id, sentence);
+      alertsOf(record.id).add({ level: 'error', text: sentence, ref: 'program' });
+    }
+    pace();
+  };
+
+  /**
+   * Run the timer while a record is missing its program, and stop it when
+   * none is. Each tick asks only those records, and refreshes the channel when
+   * one is found or no longer open, which sends every row again.
+   */
+  const pace = (): void => {
+    if (missing.size === 0) {
+      if (recheck !== undefined) clearInterval(recheck);
+      recheck = undefined;
+      return;
+    }
+    if (recheck !== undefined) return;
+    recheck = setInterval(() => {
+      const found = [...missing.keys()].some((id) => askProgram(open.get(id)?.agent) === undefined);
+      if (found) void channel.refresh().catch(() => {});
+    }, options.recheckMs ?? RECHECK_MS);
+    recheck.unref?.();
   };
 
   /**
@@ -469,6 +555,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (!fits(configOf(record), engine.schema)) return 'invalid';
     if (openFailures.has(record.id)) return 'failed';
     if (served !== undefined && !served.has(record.id)) return 'invalid';
+    if (missing.has(record.id)) return 'unavailable';
     return 'ready';
   };
 
@@ -492,6 +579,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
 
   /** One stored record as a client is shown it: its record, its state, its operations and its alerts where it has some. */
   const row = (record: StoredRecord): Record<string, unknown> => {
+    programOf(record);
     const held = alerts.get(record.id)?.list() ?? [];
     const icons = iconsOf(record);
     const shows = views.of(record.id);
@@ -695,6 +783,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
         views.drop(record.id);
         alerts.delete(record.id);
         openFailures.delete(record.id);
+        forgetProgram(record.id);
         continue;
       }
       const owner = asOwner(record.owner);
@@ -1181,6 +1270,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     open.delete(id);
     alerts.delete(id);
     openFailures.delete(id);
+    forgetProgram(id);
     views.drop(id);
     try {
       await take(await sync());

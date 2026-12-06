@@ -347,6 +347,13 @@ export interface AcpOptions {
   logins?: string[];
   /** Shared open logins registry and owner callback supplied by the plugin engine. */
   agentLogins?: AgentLogins;
+  /**
+   * What a person is told installs `command` when this host cannot find it: an
+   * install line or a page. Only shown, in the sentence a missing program is
+   * said with; a record's own `install` is text its owner can edit, so nothing
+   * here is ever run.
+   */
+  installHint?: string;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */

@@ -74,6 +74,7 @@ const LIVE_KEYS = [
   'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs',
   'openingQuietMs', 'promptQuietMs', 'turnLimitMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs',
   'toolRequestBoundMs', 'toolRequestBounds', 'logins', 'presetAuthenticate', 'classifyLoginFailure',
+  'installHint',
 ] as const;
 
 /** What a spawned server is built from, as one string to compare an edit by. */

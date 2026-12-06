@@ -36,7 +36,7 @@ export { sdkVersion } from './version.js';
 export { HOST_CATALOGS, localesOf, translated } from './i18n.js';
 export type { Catalog, Catalogs } from './i18n.js';
 export { formIn } from './host/formlocale.js';
-export { installLine, knownAgents } from './machines/agents.js';
+export { installLine, knownAgents, notInstalled } from './machines/agents.js';
 export type { AgentVariable, KnownAgent } from './machines/agents.js';
 export { bearerChallenge, doorOf, listen, overStdio, plainAnswer, runtime, serveRequests, tokenAcceptedBy } from './listen.js';
 export {

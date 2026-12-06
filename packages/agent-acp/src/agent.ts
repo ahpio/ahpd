@@ -52,6 +52,21 @@ const needsOf = (provider: string, machine: AcpMachine): Record<string, MachineN
 });
 
 /**
+ * The command one set of options runs, where the PATH its server is started
+ * with does not have it.
+ *
+ * An absolute command is the file it names. A command with a folder in it that
+ * is not absolute is read against a session's own folder, so nothing is said of
+ * one. A machine block does not hide a missing command: a session runs in a
+ * machine only when its own `computer` setting asks for one.
+ */
+export const missingOf = (options: Pick<AcpOptions, 'command' | 'env'>): string | undefined => {
+  const { command } = options;
+  if (!isAbsolute(command) && /[\\/]/.test(command)) return undefined;
+  return onPath(command, options.env?.PATH ?? process.env.PATH ?? '') === undefined ? command : undefined;
+};
+
+/**
  * One AHP backend over one ACP server command.
  *
  * The provider is per registration rather than per package, so two of these
@@ -60,6 +75,17 @@ const needsOf = (provider: string, machine: AcpMachine): Record<string, MachineN
  */
 export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
   const provider = options.provider ?? 'acp';
+
+  /*
+   * The options the record says now, or the ones this agent was built with
+   * when it has no record or its record cannot be read: a record that no
+   * longer reads is its session's to refuse, in its own words.
+   */
+  const current = (): AcpOptions => {
+    if (options.presetOf === undefined) return options;
+    try { return options.presetOf(); }
+    catch { return options; }
+  };
   const displayName = options.displayName ?? 'ACP';
 
   /**
@@ -177,13 +203,13 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     /*
      * The command, where the PATH a session's server is started with does not
      * have it. A command with a folder in it that is not absolute is read
-     * against a session's own folder, so nothing is said of one here.
+     * against a session's own folder, so nothing is said of one here. Read
+     * from the record as it is now, so an edit is checked without a restart.
      */
-    missingProgram: () => {
-      const { command } = options;
-      if (!isAbsolute(command) && /[\\/]/.test(command)) return undefined;
-      return onPath(command, options.env?.PATH ?? process.env.PATH ?? '') === undefined ? command : undefined;
-    },
+    missingProgram: () => missingOf(current()),
+
+    // The line or page the record, else its shipped row, gives for its command.
+    installHint: () => current().installHint,
 
     /*
      * The server's own session list where it has one, and this process's record

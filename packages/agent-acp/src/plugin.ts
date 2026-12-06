@@ -19,7 +19,7 @@
 
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import type { Engine, AgentView, Plugin, PluginHost, PluginPeer, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
-import { bag, fromEnvRef, isRecord, reason, secretRef } from '@ahpd/sdk';
+import { bag, fromEnvRef, installLine, isRecord, knownAgents, reason, secretRef } from '@ahpd/sdk';
 import { loginAdapter } from './adapter.js';
 import { acpAgent } from './agent.js';
 import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
@@ -405,6 +405,30 @@ const machineUnder = (row: AcpMachine | undefined, own: AcpMachine | undefined):
   return { ...row, ...own, ...(Object.keys(env).length === 0 ? {} : { env }) };
 };
 
+/** A record's `install` lines, each a string, or nothing. */
+const linesOf = (said: unknown): Record<string, string> | undefined => {
+  if (!isRecord(said)) return undefined;
+  const lines = Object.fromEntries(Object.entries(said).filter((one): one is [string, string] => typeof one[1] === 'string' && one[1] !== ''));
+  return Object.keys(lines).length === 0 ? undefined : lines;
+};
+
+/**
+ * What a person is told installs a record's program: its own `install` line
+ * for this system, then its own `page`, then its shipped row's line or page.
+ *
+ * The row is named only when the record runs the row's own command, because
+ * its line installs that command and no other. Only ever shown: the record's
+ * lines are its owner's text.
+ */
+const hintOf = (config: Record<string, unknown>, rowId: string | undefined): string | undefined => {
+  const lines = linesOf(config['install']);
+  const own = lines === undefined ? undefined : installLine({ install: lines }, process.platform);
+  if (own !== undefined) return own;
+  if (typeof config['page'] === 'string' && config['page'] !== '') return config['page'];
+  const known = rowId === undefined ? undefined : knownAgents[rowId];
+  return known === undefined ? undefined : installLine(known, process.platform) ?? known.page;
+};
+
 /**
  * One record's options, out of the values its engine's schema held it to and the
  * plugin's own.
@@ -488,6 +512,7 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ? Object.fromEntries(Object.entries(config['toolRequestBounds'])
       .filter((one): one is [string, number] => typeof one[1] === 'number' && Number.isInteger(one[1]) && one[1] >= 0))
     : undefined;
+  const installHint = hintOf(config, row === undefined || command !== row.command ? undefined : (shipped[record.id] === undefined ? base : record.id));
   const machine = machineUnder(row?.machine, config['machine'] === undefined ? undefined : machineOf(config['machine'], record.id));
   // A machine also has the block's variables, so a row's variable written
   // there signs a session in that machine in. Only the name is looked for.
@@ -519,6 +544,7 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...bounds,
     ...(perMethod === undefined ? {} : { toolRequestBounds: perMethod }),
     ...(logins === undefined || logins.length === 0 ? {} : { logins }),
+    ...(installHint === undefined ? {} : { installHint }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.
