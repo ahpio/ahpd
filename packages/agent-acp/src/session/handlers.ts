@@ -510,7 +510,27 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const env = environmentOf(request);
     const id = machineIdOf(start);
     let run: OpenTerminal;
-    if (id === undefined) {
+    /*
+     * A chat whose sandbox is on starts the terminal inside it, on this host or
+     * in its machine: the port answers the runtime's descriptor, as it answers
+     * any command a backend runs for its agent.
+     */
+    const sandboxed = start.computers?.sandboxed;
+    if (sandboxed !== undefined && start.computers?.sandbox?.()?.enabled === 'on') {
+      const inside = await sandboxed(id, {
+        command: request.command,
+        ...(request.args !== undefined && request.args.length > 0 ? { args: request.args } : {}),
+        ...(env === undefined ? {} : { env }),
+        cwd: request.cwd === undefined || request.cwd === null ? cwd : hostPathOf(request.cwd),
+      });
+      run = {
+        cwd: inside.cwd ?? cwd,
+        command: inside.command,
+        args: inside.args,
+        ...(inside.env === undefined ? {} : { env: inside.env }),
+      };
+    }
+    else if (id === undefined) {
       run = {
         cwd: request.cwd ?? cwd,
         command: request.command,

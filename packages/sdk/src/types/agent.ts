@@ -468,6 +468,13 @@ export interface Start {
    */
   refusesWrite?(path: string): string | undefined;
   /**
+   * The folder a session placed with `writesOnlyIn` writes in, beside
+   * `refusesWrite`, for a backend whose runtime sandboxes its commands itself
+   * and names that folder as its one writable path. Absent for a session that
+   * is not held to a folder.
+   */
+  writesOnlyIn?: string;
+  /**
    * Whether managed policy forbids elevated auto-approval, the root config's
    * `autoApprovePolicyRestricted` a VS Code window forwards from its policy,
    * read as the session starts, as VS Code's agents read it when they launch a
@@ -1162,6 +1169,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * otherwise. A `computer` answer is checked as a client's `computer` is.
    */
   placeSession?(settings: Readonly<Record<string, unknown>>, reader?: Principal): SessionPlace | undefined | Promise<SessionPlace | undefined>;
+  /**
+   * Where this agent's commands run in a sandbox, which the host reads to warn
+   * a chat held to a folder whose commands nothing holds:
+   *
+   * - `host`: each command starts through `Start.computers.sandboxed`;
+   * - `own`: the agent's runtime sandboxes its commands itself;
+   * - `hostTerminals`: only the terminals it asks the host for start through
+   *   `Start.computers.sandboxed`, and commands it runs itself are not reached.
+   *
+   * Absent is an agent that runs no commands, or says nothing of them.
+   */
+  commandSandbox?: 'host' | 'own' | 'hostTerminals';
 
   /**
    * Whether a session in a machine runs in a host started inside it.
