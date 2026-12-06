@@ -1,7 +1,7 @@
 ---
 title: A bot's private session takes its wakes
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-12-04
 revalidated: 2026-12-05
@@ -80,14 +80,19 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | The private session is a `bot-chat` session that the bot plugin owns, one for each bot | Softov, 2026-12-04, chose "A bot-chat session, plugin-owned" | 01 |
 | A Back nobody watches starts in its agent's default and asks. Its approvals go to the bot's owner like any session that needs them: the private session shows as needing them in the owner's session list and through the push plugin, and the bot waits for the answer. A bot whose mode is `auto` runs alone. This replaces "Only where nobody watches" of 2026-12-04 for the private session | Softov, 2026-12-05, "then when a bot need something like a tool call. it can ask for permission?", and chose "Ask the bot's owner" | 08 |
 | Each bot names the tools its Backs may use in a list on its record, off by default: `bot_create`, `bot_update`, `group_create` and `post_message` | Softov, 2026-12-05, "onto the bot I think we should be able to to some of those things be configurable. like if it can read or cannot the others groups and so on.", and chose all four settings | 09 |
+| `post_message` is not off: every Back is offered it, whatever the bot's `tools` says, so a new bot can reply | Softov, 2026-12-05, "post_message not off." | 09 |
 | The record's field is `tools`, set when the bot is made or edited, as every field is | `(defaulted: one word for one thing, as ChatRequest names a chat's opt-in tools)` | 09 |
+| A person's write sets `tools`, and `bot_update` does not take it | `(defaulted: a bot that widened its own tools would give itself what its owner did not)` | 09 |
+| A running Back keeps the tools it started with, and `bot_create` and `bot_update` check the record at each call | `(defaulted: a plugin cannot change a running chat's opt-in tools, and a tool taken away must stop at once)` | 09 |
 | Each wake instruction is a template in `<configDir>/templates/bots/`, shipped as a default like `AGENTS.md` | Softov, 2026-10-18, "we need examples of those instructions on /home/softov/.config/ahpd/templates" | 02 |
 | The default text of each wake template is in the code, and the plugin writes the file at load or when needed, if it does not exist | Softov, 2026-10-18, "Those templates need to be installed with the ahpd if not existed." | 02 |
 | A session that a bot's Back started wakes that Back when it finishes: the Back of the talk, or of the private session, that started it. This replaces "A session that a bot started wakes the bot's private session when it finishes" | Softov, 2026-12-04, chose "That talk's Back" | 03, 04 |
 | An automation whose session template names the `bot-chat` agent and a bot sends its message to that bot's private session | Softov, 2026-12-04, chose "Template names bot-chat + a bot" | 05 |
 | Such an automation sends into the bot's private session and makes no session for each run | Softov, 2026-12-05, chose "Send into the bot's session" | 05 |
 | The host asks the template's agent for a session it already has, and runs there as a `chat` target runs | `(defaulted: beginInChat already sends a run into a chat that exists, and only the agent knows its bot's private session)` | 05 |
+| The run's own text is the template's `{{instructions}}`, and the agent's answer may word the message the run sends | `(defaulted: only the bot knows its template, and the host sends what the agent words as a chat target sends the run's text)` | 05 |
 | A Back in the private session acts within the bot owner's grants, resolved as `host.ownerGrants` of [A bot changes bots with a tool](../20261028-0545-a-bot-changes-bots-with-a-tool/plan.md) resolves them | Softov, 2026-12-05, chose "The bot owner's" | 01, 07 |
+| A plugin's `createSession` that names an owner asks that owner's `session:create` and use of the agent, and not the plugin's own grants | `(defaulted: a plugin's startSession asks the owner's session:create and none of the plugin's grants, and the bot plugin's entry stays with no grants)` | 01, 07 |
 | A bot whose owner the host cannot resolve, a team or project owner among them, gets no private session, and the wake is a problem line | `(defaulted: plan A refuses such an owner the same way, and acting as the host is what the answer rules out)` | 01, 07 |
 | The private session of each bot is kept in a row of the bot's, as a talk is kept in `fronts` | `(defaulted: a plugin cannot list the host's sessions, as talks.ts says)` | 01 |
 | The private session is made with its first wake, and made again where the host no longer holds it | `(defaulted: a session no message reaches is removed after 90 s, and the webhook makes its session again the same way)` | 01 |
@@ -108,15 +113,15 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | todo | 07 |
-| [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | todo | - |
-| [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | todo | - |
-| [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | todo | 02, 03 |
-| [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | todo | 01, 02 |
-| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | todo | 04, 05, 08, 09 |
-| [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | todo | - |
-| [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | todo | 01, 07 |
-| [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | todo | - |
+| [01 - Each bot has one private session](task-01-each-bot-has-one-private-session.md) | done | 07 |
+| [02 - The wake templates ship as defaults](task-02-wake-templates-ship-as-defaults.md) | done | - |
+| [03 - A plugin hears a child's finish](task-03-a-plugin-hears-a-child-finish.md) | done | - |
+| [04 - A finished session wakes its Back](task-04-a-finished-session-wakes-its-back.md) | done | 02, 03 |
+| [05 - An automation's run wakes the bot](task-05-an-automation-run-wakes-the-bot.md) | done | 01, 02 |
+| [06 - The docs name the private session](task-06-the-docs-name-the-private-session.md) | done | 04, 05, 08, 09 |
+| [07 - A plugin's session acts for an owner it names](task-07-a-plugin-session-acts-for-an-owner.md) | done | - |
+| [08 - The private session asks the bot's owner](task-08-the-private-session-asks-the-owner.md) | done | 01, 07 |
+| [09 - A bot names the tools it may use](task-09-a-bot-names-the-tools-it-may-use.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -130,9 +135,17 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Answered on 2026-12-05:** Softov chose "The bot owner's" for the private session's grants. Task 07 was added for the host, and task 01 depends on it.
 - **Answered on 2026-12-05:** Softov chose "Send into the bot's session" for an automation's run. Task 05 is unblocked, with the host work it needs.
 - **Answered on 2026-12-05:** Softov chose "Ask the bot's owner" for an approval nobody watches, and made the bot's tools a setting. Tasks 08 and 09 were added.
-- **Next action:** [task-07-a-plugin-session-acts-for-an-owner.md](task-07-a-plugin-session-acts-for-an-owner.md); plan A built `host.ownerGrants` on 2026-12-04. Tasks 02 and 03 depend on nothing and can run beside it.
-- **Open questions:**
-  1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
+- **Built on 2026-12-05:** task 07. A plugin's `createSession` names an owner under `ahpd.actsFor`, and the session's turns are checked as that owner.
+- **Built on 2026-12-05:** task 01, with step 1 of task 08. Each bot has one private session, made at its first wake.
+- **Built on 2026-12-05:** task 02. The two wake templates ship as defaults under `<configDir>/templates/bots/`.
+- **Built on 2026-12-05:** task 03. A plugin hears `child_finished` on the parent session.
+- **Built on 2026-12-05:** task 04. A session that a Back started wakes that Back when it goes quiet or ends.
+- **Built on 2026-12-05:** task 08. The bot's owner lists the private session, answers its approvals, and hears it on their push devices.
+- **Built on 2026-12-05:** task 05. An automation on `bot-chat` with a bot sends each run into that bot's private session.
+- **Built on 2026-12-05:** task 09. A bot names its opt-in tools in `tools`, and names none by default.
+- **Built on 2026-12-05:** task 06. The docs, the spec and the domain reference say all of it.
+- **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
+- **Open questions:** none. `post_message` stays on for every Back (Softov, 2026-12-05).
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
 ## Final verification checklist

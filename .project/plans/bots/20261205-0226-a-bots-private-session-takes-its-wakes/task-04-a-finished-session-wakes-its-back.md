@@ -1,6 +1,6 @@
 ---
 title: A finished session wakes its Back
-status: todo
+status: done
 depends:
   - task-02-wake-templates-ship-as-defaults.md
   - task-03-a-plugin-hears-a-child-finish.md
@@ -38,3 +38,11 @@ When a session that a bot's Back started finishes, the bot plugin sends the fill
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- A session that `create_session` makes, `independent` or not, keeps its parent with `setParent`.
+- It keeps its creator with `setCreatedBy`: the session, the chat whose turn called the tool, and the turn.
+- `child_finished` now names that chat, the child's title and whether it ended, because a plugin cannot read a child that is not its own. Task 03's test and the row in `docs/plugins/PLUGINS.md` say so.
+- `wake.childFinished` finds the Back from that chat, walking the `tool` origins up from a worker, else the current Back of the session's Front.
+- It sends the filled `wake-finished.md` as a queued message with an `agent` origin, one for each event. The Back posts into its Front as at any other time.
+- The shipped text says the status in its own sentence, `idle` or `ended`, so both words read well.
+

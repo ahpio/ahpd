@@ -1,6 +1,6 @@
 ---
 title: The wake templates ship as defaults
-status: todo
+status: done
 depends: []
 layer: "packages/bot"
 refs:
@@ -36,3 +36,9 @@ refs:
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- `template.ts` ships `DEFAULT_WAKE_AUTOMATION` and `DEFAULT_WAKE_FINISHED`, each with a `title` in its frontmatter as the example file has.
+- `wakeTemplate` reads the file or answers the shipped text, and `wakeFilled` fills its body without the frontmatter.
+- `prepareAgentsTemplate` writes both files with the `wx` flag beside `AGENTS.md`.
+- The automation text drops the example's line on `post_message` with `chat`, and keeps its last sentence.
+

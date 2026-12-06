@@ -138,6 +138,15 @@ const actingOf = async (seams: BotToolSeams, at: ToolCall, said: Said): Promise<
   return { bot, owner, talker, talkerOwner };
 };
 
+/**
+ * Refuse a call of a tool the bot's record does not name now. A Back keeps the
+ * tools it was started with, so a bot whose owner took one away since is
+ * refused here rather than at its next Back.
+ */
+const named = (bot: BotRecord, tool: 'bot_create' | 'bot_update'): void => {
+  if (bot.tools?.includes(tool) !== true) throw new Refused(`${bot.id} does not name ${tool} in its tools, so it may not use it.`);
+};
+
 /** The checks both people pass before a write, the same a person's own write is asked. */
 const checkBoth = (acting: Acting, input: Record<string, unknown>, target: BotRecord | undefined): void => {
   const { bot, owner, talker, talkerOwner } = acting;
@@ -197,6 +206,7 @@ export function botCreate(seams: BotToolSeams): HostTool {
     optIn: true,
     run: (input, at) => answer(seams, 'bot_create', at, async (said) => {
       const acting = await actingOf(seams, at, said);
+      named(acting.bot, 'bot_create');
       const slug = typeof input['slug'] === 'string' ? input['slug'].trim() : '';
       if (slug === '') throw new Refused('Which bot should be made? Give bot_create its slug.');
       said.resource = `bot://${slug}`;
@@ -231,6 +241,7 @@ export function botUpdate(seams: BotToolSeams): HostTool {
     optIn: true,
     run: (input, at) => answer(seams, 'bot_update', at, async (said) => {
       const acting = await actingOf(seams, at, said);
+      named(acting.bot, 'bot_update');
       const asked = typeof input['slug'] === 'string' && input['slug'].trim() !== '' ? input['slug'].trim() : acting.bot.id;
       said.resource = `bot://${asked}`;
       const target = seams.store.get(asked);
