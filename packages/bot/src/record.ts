@@ -138,6 +138,15 @@ export interface BotKept {
    * cannot widen its own list.
    */
   tools?: BotTool[];
+  /**
+   * Whether its Backs read groups whose mention did not wake it. Absent is
+   * yes; `false` keeps it to the group that woke it.
+   */
+  readsGroups?: boolean;
+  /** How many seconds a mention of it waits before it wakes. Absent is the plugin's `mentionDelay`. */
+  mentionDelay?: number;
+  /** How many of a group's last messages a mention's wake gives it. Absent is the plugin's `wakeMessages`. */
+  wakeMessages?: number;
   /** Whose it is. */
   owner: Owner;
   /** When it was made. */
@@ -228,12 +237,19 @@ export interface BotDraft {
   connectors?: Record<string, string> | undefined;
   /** The opt-in tools its Backs may use; an empty list clears it. */
   tools?: BotTool[] | undefined;
+  /** Whether it reads groups whose mention did not wake it; a blank clears it. */
+  readsGroups?: boolean | undefined;
+  /** The seconds a mention waits; a blank clears it. */
+  mentionDelay?: number | undefined;
+  /** The messages a mention's wake gives; a blank clears it. */
+  wakeMessages?: number | undefined;
 }
 
 /** The keys a body may carry: a bot's own fields, and nothing else. */
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
   'provider', 'model', 'preset', 'permissionMode', 'workspace', 'computer', 'connectors', 'tools', 'owner',
+  'readsGroups', 'mentionDelay', 'wakeMessages',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -366,6 +382,34 @@ const toolsNamed = (said: unknown): BotTool[] | undefined => {
   return named.length === 0 ? undefined : named;
 };
 
+/** Whether a body's value is a blank, which clears a field: an empty line or a null. */
+const blank = (said: unknown): boolean => said === null || (typeof said === 'string' && said.trim() === '');
+
+/** A yes or no of an edit: the body's, nothing for a blank, and the bot's own where the body leaves it out. */
+const yesNo = (body: Bag, key: string, held: boolean | undefined): boolean | undefined => {
+  const said = body[key];
+  if (said === undefined) return held;
+  if (blank(said)) return undefined;
+  if (typeof said !== 'boolean') throw new RpcError(INVALID_PARAMS, `${key} is true or false`);
+  return said;
+};
+
+/**
+ * A count of an edit, at least 1: the body's, nothing for a blank, and the
+ * bot's own where the body leaves it out. A number written as text is read as
+ * one, as a form sends it. `whole` refuses a fraction.
+ */
+const counted = (body: Bag, key: string, held: number | undefined, whole: boolean): number | undefined => {
+  const said = body[key];
+  if (said === undefined) return held;
+  if (blank(said)) return undefined;
+  const value = typeof said === 'string' ? Number(said.trim()) : said;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || (whole && !Number.isInteger(value))) {
+    throw new RpcError(INVALID_PARAMS, `${key} is ${whole ? 'a whole number' : 'a number'} of at least 1`);
+  }
+  return value;
+};
+
 /**
  * The draft one write's body makes, or the refusal it is owed.
  *
@@ -430,5 +474,8 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     // reader answers nothing for both.
     connectors: body['connectors'] === undefined ? existing?.connectors : aliased(body['connectors']),
     tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
+    readsGroups: yesNo(body, 'readsGroups', existing?.readsGroups),
+    mentionDelay: counted(body, 'mentionDelay', existing?.mentionDelay, false),
+    wakeMessages: counted(body, 'wakeMessages', existing?.wakeMessages, true),
   };
 }
