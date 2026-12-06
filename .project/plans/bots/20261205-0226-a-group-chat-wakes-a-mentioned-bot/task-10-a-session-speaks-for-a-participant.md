@@ -1,6 +1,6 @@
 ---
 title: A session speaks for a participant
-status: todo
+status: done
 depends:
   - task-02-a-group-chat-is-a-session.md
 layer: "packages/sdk, packages/bot"
@@ -48,3 +48,9 @@ A plugin's own connection names the participant a session speaks for, under `_me
 - `users-gate-tables.test.ts` names each method this task adds.
 
 ## Resume
+
+- **Built on 2026-12-06.** `createSession` takes `ahpd.participant` from a plugin's own connection, as `<plugin>:<id>` of that plugin, and refuses it from any other.
+- The session store keeps it in the session's row as `participant`, beside `actsFor`, so a restart keeps it.
+- A chat moved into a session of its own, and a session `create_session` makes, keep it.
+- `ToolCall.mayOpen` asks `shutTo` of `host/groups.ts` first, which reads the group's entry for that participant from the open group, else from the session's config.
+- The bot plugin names `bot:<slug>` on each private session.

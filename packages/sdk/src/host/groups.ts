@@ -28,6 +28,13 @@ export interface Groups {
   setParticipants(uri: string, participants: readonly Participant[], origin?: Origin): Promise<void>;
   /** What a plugin asks of the groups; the plugin host checks the kind first. */
   calls: GroupCalls;
+  /**
+   * Whether a group is shut to the participant a session speaks for: its
+   * entry there says `reads: false`. Read at once, from the open group or
+   * else from the session's own config, which the host writes beside the
+   * store.
+   */
+  shutTo(uri: string, participant: string): boolean;
 }
 
 
@@ -60,10 +67,16 @@ export function createGroups(ctx: HostContext, store: GroupStore, live: Map<stri
     if (open === undefined) throw new Error(`${uri} could not be opened`);
     return open;
   };
+  const shutTo = (uri: string, participant: string): boolean => {
+    if (!isGroup(uri)) return false;
+    const kept = live.get(uri)?.participants() ?? ctx.kept.config(idOf(uri))?.[PARTICIPANTS_KEY];
+    return Array.isArray(kept) && kept.some((one: Participant) => one?.id === participant && one.reads === false);
+  };
   return {
     store,
     live,
     isGroup,
+    shutTo,
     participants,
     setParticipants,
     calls: {

@@ -12,7 +12,7 @@ import { configOf } from '../sessions/remotesession.js';
 import { ACTS_FOR_META } from '../sessions/actsfor.js';
 import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
 import { GROUP_PROVIDER } from '../groups/agent.js';
-import { checkParticipants, PARTICIPANTS_KEY, peopleOf } from '../groups/participants.js';
+import { checkParticipants, PARTICIPANT_META, PARTICIPANTS_KEY, peopleOf } from '../groups/participants.js';
 import { agentRefusal, CLOSING, noProvider } from './common.js';
 import { defaultAgentFor } from './defaultagent.js';
 import { heldToGrants, refusalReason } from './gate.js';
@@ -182,6 +182,8 @@ export function createChatMover(ctx: HostContext): (
       // And whom it acts for, so a chat moved out of a plugin's session that
       // acts for a person does not come to act as the host.
       kept.setActsFor?.(idOf(into), kept.actsFor?.(idOf(found.uri)));
+      // And the participant it speaks for, so a group it may not read stays shut.
+      kept.setParticipant?.(idOf(into), kept.participant?.(idOf(found.uri)));
       kept.setConfig(idOf(into), { ...(held.backends.get(chatUri)?.config ?? held.config) });
     }
     /*
@@ -1511,6 +1513,25 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
          * person's grants this way and nothing reaches the host's.
          */
         const namedActing = bag(params._meta)[ACTS_FOR_META];
+        /*
+         * The group participant the session speaks for, named by the plugin
+         * that makes it on its own connection, and only one of that plugin's
+         * own kind: a client names none, as it names no owner to act for.
+         */
+        const namedParticipant = bag(params._meta)[PARTICIPANT_META];
+        let participant: string | undefined;
+        if (namedParticipant !== undefined) {
+          const plugin = connection.principal?.plugin;
+          if (plugin === undefined) {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'participant', reason: 'not-a-plugin' });
+            throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection names the participant a session speaks for (${PARTICIPANT_META}).`);
+          }
+          if (typeof namedParticipant !== 'string' || !namedParticipant.startsWith(`${plugin}:`) || namedParticipant.length <= plugin.length + 1) {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'participant', reason: 'not-its-kind' });
+            throw new RpcError(-32009, `This session cannot be made: ${plugin} speaks only for its own participants, ${plugin}:<id>.`);
+          }
+          participant = namedParticipant;
+        }
         let actsFor: { owner: Owner; principal?: Principal } | undefined;
         if (namedActing !== undefined) {
           if (connection.principal?.plugin === undefined) {
@@ -1787,7 +1808,7 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
               });
             }
             await createProviderSession(uri, provider, config, running, undefined, conn.tokensFor(provider), peers, retainedTitle,
-              { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }) },
+              { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }), ...(participant === undefined ? {} : { participant }) },
               // Whether it loads the person's settings, where its agent said.
               placed?.userSettings === undefined ? undefined : { userSettings: placed.userSettings }, progress);
           }
