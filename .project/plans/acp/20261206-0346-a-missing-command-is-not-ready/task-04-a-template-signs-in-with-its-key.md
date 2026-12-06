@@ -1,6 +1,6 @@
 ---
 title: A template signs in with its key
-status: todo
+status: done
 depends: []
 layer: agent-acp
 refs:
@@ -39,4 +39,8 @@ A record written before this change, whose `authenticate` is the shipped row's m
 - `node tools/test-run.mjs packages/agent-acp/test/agent-acp-presets.test.ts`.
 
 ## Resume
+
+Done 2026-12-06.
+The record's own `fromEnv` replaces the row's, and an empty list counts as none.
+Softov's `antigravity` record, `authenticate: { methodId: "gemini-api-key" }` with an empty `env`, now sends no sign-in until `GEMINI_API_KEY` is set.
 
