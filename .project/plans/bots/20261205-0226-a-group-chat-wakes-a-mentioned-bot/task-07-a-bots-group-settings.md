@@ -39,4 +39,4 @@ A bot record keeps `readsGroups`, yes by default, and `mentionDelay` and `wakeMe
 - A write refuses a count under 1, a fraction of `wakeMessages` and a `readsGroups` that is no boolean, with -32602. A blank or a null clears each field.
 - A hand edit that a write would refuse drops the field, so the plugin option applies.
 - `bot-record.test.ts` and `bot-provider.test.ts` hold the cases.
-- **Step 4 waits** on Softov: how `readsGroups: false` refuses a read of another group.
+- **Step 4 waits** on Softov, as the plan's *Open question: a bot that reads no group* says.

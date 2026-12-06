@@ -4,34 +4,39 @@ status: todo
 depends:
   - task-03-a-mention-wakes-the-bot.md
   - task-04-a-bot-posts-into-its-group.md
-  - task-07-a-bots-group-settings.md
+  - task-05-a-bot-makes-a-group.md
+  - task-08-the-daemon-keeps-groups-in-files.md
 layer: "docs, .project"
 refs:
   - "[code://docs/plugins/BOTS.md](../../../../docs/plugins/BOTS.md) - the bot plugin's page"
-  - "[code://docs/sdk/SESSIONS.md#L198-L213](../../../../docs/sdk/SESSIONS.md#L198-L213) - session grants, which gain members"
+  - "[code://docs/sdk/SESSIONS.md](../../../../docs/sdk/SESSIONS.md) - session grants, which gain members"
+  - "[code://docs/server/PLUGINS.md](../../../../docs/server/PLUGINS.md) - the daemon's ports a plugin takes over, which gain `registerGroups`"
   - "[code://.project/specs/bots.md](../../../specs/bots.md) - the bots spec"
   - "[code://.project/plans/bots/00-bots.md](../00-bots.md) - the domain reference"
 ---
 
 ## Objective
 
-The docs, the spec and the domain reference say what a group is and who sees it. They say how a mention wakes a bot, and how a bot posts.
+The docs and the specs say what a group is, who sees it, and where its messages are kept. They say how a bot joins a group, how a mention wakes it, and how it posts and makes one.
 
 ## Files
 
-- `UPDATE: docs/plugins/BOTS.md` - groups, mentions, the two options, the bot's three group fields and `post_message`'s `chat`.
-- `UPDATE: docs/sdk/SESSIONS.md:198-213` - a session's members and what they may do.
-- `UPDATE: .project/specs/bots.md` - scenarios "A group chat", "A mention wakes a bot" and "A bot posts into a group".
+- `UPDATE: docs/sdk/SESSIONS.md` - a session's members and what they may do, and the group agent.
+- `UPDATE: docs/server/PLUGINS.md` - `registerGroups` among the ports a plugin takes over, and the file default.
+- `UPDATE: docs/plugins/BOTS.md` - a bot in a group, mentions, the two options, the bot's three group fields, `post_message`'s `chat` and `group_create`.
+- `CREATE: .project/specs/groups.md` - scenarios "A group chat", "Who reads a group" and "A plugin's member posts".
+- `UPDATE: .project/specs/bots.md` - scenarios "A mention wakes a bot", "A bot posts into a group" and "A bot makes a group".
 - `UPDATE: .project/plans/bots/00-bots.md` - the glossary's group and member, and the known gaps.
-- `UPDATE: docs/updates/v0_17.md` - one line, or the next release's file where one exists.
+- `UPDATE: docs/updates/v0_17.md` - one line for each change a person sees, or the next release's file where one exists.
 
 ## Steps
 
-1. Write the group, its members and its bots in `docs/plugins/BOTS.md`.
-2. Write the member rule in `docs/sdk/SESSIONS.md`.
-3. Add the three scenarios to the spec.
-4. Add "group" and "member" to the domain glossary, and remove the line from *Known gaps*.
-5. Run the prose linter on the `.project` files.
+1. Write the member rule and the group agent in `docs/sdk/SESSIONS.md`.
+2. Write `registerGroups` and `<configDir>/groups/` in `docs/server/PLUGINS.md`.
+3. Write a bot in a group in `docs/plugins/BOTS.md`.
+4. Write `specs/groups.md` from the spec template, and add the bot scenarios to `specs/bots.md`.
+5. Add "group" and "member" to the domain glossary, and remove the line from *Known gaps*.
+6. Run the prose linter on the `.project` files.
 
 ## Validation
 
