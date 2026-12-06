@@ -452,7 +452,7 @@ export interface SessionStore {
   /**
    * The group participant a plugin's session speaks for, `<plugin>:<id>`,
    * named by its plugin under `ahpd.participant` when it made the session.
-   * A group whose entry for it has `reads` off is not opened to the session.
+   * The session opens only the groups it is in with `reads` on.
    *
    * Optional: a store that leaves it out keeps none, and every session reads
    * a group as its owner may.

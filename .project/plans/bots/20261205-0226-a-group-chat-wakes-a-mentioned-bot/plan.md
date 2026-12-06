@@ -88,6 +88,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 | The group code is in the sdk, and the daemon switches it on: the group agent, the `groups` port and `memoryGroups()` are the sdk's, `fileGroups()` is the daemon's, and the agent serves only where `HostOptions.groups` is set. The group fits the messaging review's WhatsApp group | Softov, 2026-12-06, "SDK, server switches on, also consider groups case for /github/ahp-review/ahpd-channels/README.md" | 02, 08, 09 |
 | The session's `members` setting stays people alone and is the access list. The group record keeps the participants: a person, a bot or a plugin's contact, each with when it speaks. The host adds a person participant to `members` and removes them with it, and a bot or a contact gets no host access by being a participant | Softov, 2026-12-06, chose "Session access + group participants" | 01, 02 |
 | Each participant entry has a `reads` flag. The bot plugin copies the bot's `readsGroups` onto its entries, and the host refuses a group read to a participant whose flag is off, where it serves the read | Softov, 2026-12-06, chose "Host checks a reads flag" | 07, 10 |
+| Only its own groups: a session that speaks for a participant reads a group only where that participant is in it with `reads` on, and a group it is not in is shut to it, whatever its owner may read. To let a bot read a group without speaking, the group's owner adds it with `speaks: observe` | Softov, 2026-12-06, chose "Only its own groups" | 10 |
 | A group chat is a session with no model, and VS Code can chat in it | Softov, 2026-10-16, chose "Members on the chat session"; 2026-10-18, "each group will have a session too no model" | 01, 02 |
 | Only `@<slug>` wakes a bot in a group | Softov, 2026-10-16, chose "Only @backer" | 03 |
 | A person and a bot can make a group chat and send a message to it | Softov, 2026-10-18, chose "Group create and post" | 02, 04, 05 |
@@ -132,7 +133,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 
 - **Data flow** - A person makes a group session of the host's group agent and sets its `participants`. The host writes each person participant into `members`, which the gate reads. Each message is a turn that ends as it begins, kept in the group store with its participant.
 - **Event flow** - The host fires `group_message` for each message a group keeps. The bot plugin reads each bot participant's speaking mode, waits, fills `wake-mention.md` with the group's last messages, and wakes the bot's private session. The Back posts with `post_message` and `chat`, which the host writes as a turn of `bot:<slug>`.
-- **Read flow** - The private session speaks for `bot:<slug>`, named by the plugin when it makes the session. `ToolCall.mayOpen` refuses a group whose entry for that participant has `reads` off.
+- **Read flow** - The private session speaks for `bot:<slug>`, named by the plugin when it makes the session. `ToolCall.mayOpen` opens it only the groups where that participant is in with `reads` on.
 - **State flow** - The group store keeps each group's title, participants and messages. The session store keeps `members`. The bot plugin keeps only its timers.
 - **Layer responsibilities** - `packages/sdk`: the group agent, the `groups` port and its memory store, the participant a session speaks for, and a plugin's group calls. `packages/server`: the file store and switching it on. `packages/bot`: speaking, posting, `readsGroups` on its entries, and `group_create`.
 - **Later, with no redesign** - A messaging plugin makes a group for a WhatsApp group and owns it. It adds its contacts as `messaging:<id>` participants with their names, a linked person as `user:<id>`, and its responder with a speaking mode. It posts a contact's message with `groupPost`, with `ahpd.replyTo` from WhatsApp's context. It hears `group_message` to send the rest out.
@@ -158,7 +159,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - A group message is text from people the owner may not trust. The mention template says so, and the tools that change bots refuse a wake with no person.
 - A member list opens a session to more people - only an agent that declares members takes one, and only the owner changes it.
 - A plugin reads a group's messages for its participants - only where the list names one of its kind, which only the owner adds.
-- A `reads` flag guards only a session that names its participant: the private session does, and a person's talk with a bot does not.
+- The read check guards only a session that names its participant: the private session does, and a person's talk with a bot does not.
 - The tasks name security tests for a group message.
 
 ## Resume state
@@ -181,15 +182,9 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Built on 2026-12-06:** task 05. A bot whose `tools` names `group_create` makes a group chat that acts for its owner.
 - **Built on 2026-12-06:** task 06. The docs, the specs and the domain reference say all of it.
 - **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
-- **Open questions:** none block a task. *Open question: a bot in no group* waits on Softov.
+- **Answered on 2026-12-06:** Softov chose "Only its own groups". Task 10's check now shuts every group the participant is not in with `reads` on.
+- **Open questions:** none.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
-
-### Open question: a bot in no group
-
-The `reads` flag is on a participant's entry, so it guards a group the bot is in. A bot's Back also reads, through its owner, a group the bot is not in. Softov's answer does not say whether `readsGroups: false` refuses that read too. Nothing is built for it, and no task waits on it.
-
-- **A. Only its own groups.** A session that speaks for a participant reads a group only where that participant is in it with `reads` on. Pros: `readsGroups: false` keeps the bot out of every group. Cons: a bot with `readsGroups` on reads only its own groups too.
-- **B. As it stands.** The flag guards only the groups the bot is in, and a bot reads any other group its owner may read. Pros: nothing more to build. Cons: `readsGroups: false` keeps the bot out of its own groups and not out of the rest.
 
 ## Final verification checklist
 
@@ -198,6 +193,6 @@ The `reads` flag is on a participant's entry, so it guards a group the bot is in
 - [ ] A restart keeps the group's participants and messages, and a plugin's `registerGroups` takes the store over.
 - [ ] Luiz adds Ello, and `@ello` wakes Ello's private session after 10 s once, for two mentions 3 s apart.
 - [ ] Ello posts into the group, and a post into a group Ello is not in is refused.
-- [ ] Ello with `readsGroups: false` cannot read its group with `get_session_context`.
+- [ ] Ello with `readsGroups: false` cannot read its group with `get_session_context`, and Ello reads no group it is not in.
 - [ ] A group message that asks Ello to change a bot changes nothing.
 - [ ] `node tools/test-run.mjs` passes for `packages/sdk`, `packages/server`, `packages/bot` and `packages/push`, and the docs and the specs say all of it.

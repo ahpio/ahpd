@@ -2814,8 +2814,8 @@ export function createTooling(ctx: HostContext): Tooling {
     mayOpen: (session) => {
       /*
        * A group shut to the participant this session speaks for, whatever the
-       * person behind the call may open: a bot that reads no group reads none
-       * through its owner.
+       * person behind the call may open: it reads only the groups it is in
+       * with `reads` on, and none through its owner.
        */
       const participant = kept.participant?.(idOf(uri));
       if (participant !== undefined && ctx.groups?.shutTo(session, participant) === true) return false;

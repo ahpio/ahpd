@@ -1257,7 +1257,7 @@ The host asks the owner's `session:create` and use of the agent, not the plugin'
 An owner it cannot answer for, a team, a project, a plugin or a person the users file does not name, refuses the create, and so does a person's connection that names one.
 The bot plugin makes each bot's private session this way - [BOTS.md](BOTS.md#a-bot-s-private-session).
 
-Name a participant of a group chat under `ahpd.participant`, `PARTICIPANT_META` from `@ahpd/sdk`, and the session speaks for it: `{ "_meta": { "ahpd.actsFor": "user:soft", "ahpd.participant": "bot:ello" } }`. Only one of the plugin's own kind, `<plugin>:<id>` with the plugin's name, and only from its own connection: anything else refuses the create. A restart keeps it, and a session made from this one keeps it too. A group whose entry for that participant says `reads: false` is shut to the session's tools, whatever its owner may open.
+Name a participant of a group chat under `ahpd.participant`, `PARTICIPANT_META` from `@ahpd/sdk`, and the session speaks for it: `{ "_meta": { "ahpd.actsFor": "user:soft", "ahpd.participant": "bot:ello" } }`. Only one of the plugin's own kind, `<plugin>:<id>` with the plugin's name, and only from its own connection: anything else refuses the create. A restart keeps it, and a session made from this one keeps it too. The session's tools read only the groups that participant is in with `reads` on, whatever its owner may open.
 
 A plugin answers for the participants of its own kind in the host's group chats - [SESSIONS.md](../sdk/SESSIONS.md#group-chats):
 

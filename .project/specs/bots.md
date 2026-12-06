@@ -262,6 +262,8 @@ AND `mentionDelay` is a number of at least 1, and `wakeMessages` a whole number 
 AND a blank clears each, so the plugin's option applies again.
 WHEN a bot joins a group chat, or an edit changes its `readsGroups`
 THEN the plugin copies it onto the bot's entry in each group it is in as `reads`, where the entry says otherwise.
+The private session reads only the bot's own groups with `reads` on, and no group its owner is in that the bot is not.
+A bot the owner adds with `speaks: observe` reads its group, and no message calls it.
 
 ### A mention wakes a bot
 

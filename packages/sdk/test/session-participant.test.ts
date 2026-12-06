@@ -89,10 +89,11 @@ const soft = async (host: ReturnType<typeof hosting>['host']) => {
   return client;
 };
 
-/** soft's group, with `bots:ello` reading as `reads` says, kept by its first message. */
-const group = async (host: ReturnType<typeof hosting>['host'], reads: boolean) => {
+/** soft's group, with `bots:ello` reading as `reads` says, or not in it at all, kept by its first message. */
+const group = async (host: ReturnType<typeof hosting>['host'], reads: boolean | 'absent') => {
   const client = await soft(host);
-  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'group', config: { participants: [{ id: 'bots:ello', reads }] } } });
+  const participants = reads === 'absent' ? [] : [{ id: 'bots:ello', reads }];
+  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'group', config: { participants } } });
   const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
   const chat = opened.snapshot.state.defaultChat;
   await client.handle({ method: 'subscribe', params: { channel: chat } });
@@ -146,6 +147,27 @@ it('shuts a group to a session whose participant reads nothing there, whatever i
 
   expect(await tool('get_session_context', { session: 'group:/g1', detail: 'full' })).not.toContain('secret plan');
   expect(await tool('list_sessions', {})).not.toContain('group:/g1');
+});
+
+it('shuts a group its owner is in and its participant is not, whatever its owner may read', async () => {
+  const { host, plugin } = hosting();
+  // Soft's own group, which names no bot: Soft reads it, and a Back speaking for Ello does not.
+  await group(host, 'absent');
+  const conn = await connected(plugin);
+  await backOf(conn, 'ahp-session:/back');
+
+  expect(await tool('get_session_context', { session: 'group:/g1', detail: 'full' })).not.toContain('secret plan');
+  expect(await tool('list_sessions', {})).not.toContain('group:/g1');
+  // The same group, read by a session of Soft's that speaks for nobody.
+  await conn.request('createSession', { channel: 'ahp-session:/plain', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  const opened = await conn.request('subscribe', { channel: 'ahp-session:/plain' }) as { snapshot: { state: { defaultChat: string } } };
+  await conn.request('subscribe', { channel: opened.snapshot.state.defaultChat });
+  conn.notify('dispatchAction', {
+    channel: opened.snapshot.state.defaultChat, clientSeq: 1,
+    action: { type: 'chat/turnStarted', turnId: 'plain-t1', startedAt: new Date().toISOString(), message: { text: 'look plain', origin: { kind: 'agent' } } },
+  });
+  await until(() => sdk.said.includes('look plain'));
+  expect(await tool('get_session_context', { session: 'group:/g1', detail: 'full' })).toContain('secret plan');
 });
 
 it('opens the group to the same session where its participant reads', async () => {
