@@ -115,7 +115,7 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 - **Answered on 2026-12-05:** Softov made the group settings per bot. Task 07 was added.
 - **Built on 2026-12-05:** task 01. A session of an agent that declares `members` takes a member list, and only its owner changes it.
 - **Next action:** [task-07-a-bots-group-settings.md](task-07-a-bots-group-settings.md), then [task-02-a-group-chat-is-a-session.md](task-02-a-group-chat-is-a-session.md).
-- **Open questions:** none.
+- **Open questions:** `get_session_context` and `send_message` find a session by a grant alone. So a non-member's own agent reads and writes a group. Task 07 step 4 also needs a seam to refuse a Back's read of another group. Both wait on Softov before task 07 step 4 and task 02.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 
 ## Final verification checklist
