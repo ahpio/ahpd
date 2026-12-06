@@ -143,7 +143,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - A session keeps its members](task-01-a-session-keeps-its-members.md) | done | - |
-| [02 - A group chat is a session the host serves](task-02-a-group-chat-is-a-session.md) | todo | 01 |
+| [02 - A group chat is a session the host serves](task-02-a-group-chat-is-a-session.md) | done | 01 |
 | [08 - The daemon keeps groups in files](task-08-the-daemon-keeps-groups-in-files.md) | todo | 02 |
 | [09 - A plugin reads and posts for its participants](task-09-a-plugin-posts-for-its-members.md) | todo | 02 |
 | [10 - A session speaks for a participant](task-10-a-session-speaks-for-a-participant.md) | todo | 02 |
@@ -171,7 +171,8 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Answered on 2026-12-06:** Softov made the group chat the host's, in the sdk, and the daemon switches it on.
 - **Answered on 2026-12-06:** a store keeps each group, and its default is a file.
 - **Answered on 2026-12-06:** Softov chose "Session access + group participants" and "Host checks a reads flag". Tasks 02 to 06 were written again, and tasks 08, 09 and 10 were added.
-- **Next action:** [task-02-a-group-chat-is-a-session.md](task-02-a-group-chat-is-a-session.md).
+- **Built on 2026-12-06:** task 02. The host serves its group agent where it has a group store, and writes `members` from the participants.
+- **Next action:** [task-08-the-daemon-keeps-groups-in-files.md](task-08-the-daemon-keeps-groups-in-files.md), then tasks 09 and 10.
 - **Open questions:** none block a task. *Open question: a bot in no group* waits on Softov.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 

@@ -252,6 +252,7 @@ const PORT_MEMBERS: Record<PortKey, Record<string, Kind>> = {
   policies: { list: 'function', get: 'function', put: 'function', remove: 'function' },
   vault: { get: 'function', set: 'function', delete: 'function', list: 'function' },
   records: { collection: 'function' },
+  groups: { list: 'function', read: 'function', create: 'function', setParticipants: 'function', append: 'function', turns: 'function' },
   // The value is the parser itself rather than an object with members, so the
   // kind is said in `PORT_ITSELF` below and there is nothing to list here.
   commandParser: {},
@@ -284,6 +285,7 @@ export const PORT_METHOD: Record<PortKey, string> = {
   policies: 'registerPolicies',
   vault: 'registerVault',
   records: 'registerRecords',
+  groups: 'registerGroups',
   commandParser: 'registerCommandParser',
 };
 

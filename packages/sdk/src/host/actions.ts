@@ -15,6 +15,7 @@ import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, is
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
 import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
+import { checkParticipants, PARTICIPANTS_KEY } from '../groups/participants.js';
 import { AUTO_ARCHIVE_KEY, AUTO_DELETE_KEY } from './sessionlifecycle.js';
 import { accountKey, RESTART_KEY } from './root.js';
 import { claimOf } from './terminals.js';
@@ -229,28 +230,54 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
      * members takes, and only its owner, the person it acts for, or a holder
      * of `*:*` changes: a member sees and writes as the owner does, and adding
      * a person is the owner's alone. A host with no users has nobody to check.
+     *
+     * A group's participants are changed the same way, and the host writes its
+     * `members` from the people among them, so a client sets a group's
+     * `participants` and never its `members`.
      */
-    if (type === 'session/configChanged' && channelKind(channel) === 'session'
-      && typeof action.config === 'object' && action.config !== null && Object.hasOwn(action.config, MEMBERS_KEY)) {
-      const config = action.config as Bag;
+    const listed = type === 'session/configChanged' && channelKind(channel) === 'session'
+      && typeof action.config === 'object' && action.config !== null ? action.config as Bag : undefined;
+    if (listed !== undefined && (Object.hasOwn(listed, MEMBERS_KEY) || Object.hasOwn(listed, PARTICIPANTS_KEY))) {
       const session = ownerUriOf(ctx.sessionFor(channel));
-      if (!ctx.takesMembers(session)) {
+      const group = ctx.groups?.isGroup(session) === true;
+      const key = Object.hasOwn(listed, PARTICIPANTS_KEY) ? PARTICIPANTS_KEY : MEMBERS_KEY;
+      if (group && Object.hasOwn(listed, MEMBERS_KEY)) {
+        no(`A group's ${MEMBERS_KEY} follow its ${PARTICIPANTS_KEY}; change those`);
+        return;
+      }
+      if (key === PARTICIPANTS_KEY && !group) {
+        no(`${PARTICIPANTS_KEY} is a setting only of a group`);
+        return;
+      }
+      if (key === MEMBERS_KEY && !ctx.takesMembers(session)) {
         no(`${MEMBERS_KEY} is a setting only of a session whose agent takes members`);
         return;
       }
       const who = connection.principal;
       if (options.users !== undefined && connection.root !== true
         && !ctx.ownerOrActsFor(session, who) && who?.can('*:*') !== true) {
-        accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'session:configure', method: type, session, rule: 'members', reason: 'not-owner' });
-        no(`Only the session's owner changes its ${MEMBERS_KEY}`);
+        accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'session:configure', method: type, session, rule: key, reason: 'not-owner' });
+        no(`Only the session's owner changes its ${key}`);
         return;
       }
-      const checked = checkMembers(config[MEMBERS_KEY]);
+      if (key === PARTICIPANTS_KEY) {
+        const participants = checkParticipants(listed[PARTICIPANTS_KEY]);
+        if (typeof participants === 'string') {
+          no(participants);
+          return;
+        }
+        if (Object.keys(listed).length > 1) {
+          no(`${PARTICIPANTS_KEY} changes on its own, in an action of its own`);
+          return;
+        }
+        return ctx.groups?.setParticipants(session, participants, origin).catch((error: unknown) => { no(reason(error)); });
+      }
+      const checked = checkMembers(listed[MEMBERS_KEY]);
       if (typeof checked === 'string') {
         no(checked);
         return;
       }
-      config[MEMBERS_KEY] = checked;
+      listed[MEMBERS_KEY] = checked;
     }
     /*
      * A type the protocol does not let a client send, and a type it does not

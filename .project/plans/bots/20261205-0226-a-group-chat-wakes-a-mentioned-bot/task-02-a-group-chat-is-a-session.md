@@ -1,6 +1,6 @@
 ---
 title: A group chat is a session the host serves
-status: todo
+status: done
 depends:
   - task-01-a-session-keeps-its-members.md
 layer: "packages/sdk"
@@ -63,3 +63,10 @@ The host serves a group agent where it has a `groups` store: a session with no m
 - `users-read-census.test.ts` and `users-gate-tables.test.ts` name each new read of `options.users` and each new method.
 
 ## Resume
+
+- **Built on 2026-12-06.** `groupAgent` in `packages/sdk/src/groups/agent.ts` serves `group` where `HostOptions.groups` is set, and an agent of that id beside it is refused.
+- `GroupStore` keeps a group's head, participants and turns, and `memoryGroups()` keeps them in memory. `registerGroups` takes the port, which a refold may not move.
+- `createGroups` in `packages/sdk/src/host/groups.ts` is the one writer of a group's participants and its `members`, and says both in one `session/configChanged`.
+- The action gate checks `participants` as it checks `members`, refuses a client's `members` on a group, and takes `participants` in an action of its own.
+- `createSession` puts its maker first among the participants, and writes `members` from the people.
+- A tool call with no turn behind it is a call nobody is behind, which `mayOpen` lets through. The security case sends a turn of the person first.

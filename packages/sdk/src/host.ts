@@ -81,6 +81,9 @@ import { createChangesets } from './host/changesets.js';
 import { createFacts } from './host/facts.js';
 import { createArtifactIntegrations } from './host/artifactintegrations.js';
 import { createClientArtifactRegistry } from './host/clientartifactintegrations.js';
+import { createGroups } from './host/groups.js';
+import { groupAgent, GROUP_PROVIDER } from './groups/agent.js';
+import type { GroupLive } from './groups/agent.js';
 import { createOwners } from './host/owners.js';
 import { createMachines } from './host/machines.js';
 import { createSessionConfig } from './host/sessionconfig.js';
@@ -210,7 +213,7 @@ function heldPrincipal(who: Principal): Principal {
 const PORTS = [
   'resources', 'terminals', 'changes', 'directories', 'worktrees',
   'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'policies', 'vault', 'records',
-  'commandParser',
+  'commandParser', 'groups',
 ] as const satisfies readonly (keyof HostOptions)[];
 
 export function createHost(options: HostOptions): Host {
@@ -259,6 +262,21 @@ export function createHost(options: HostOptions): Host {
   const problem = agentsProblem(options.agents);
   if (problem !== undefined) throw new Error(problem);
   for (const agent of options.agents) agents.set(agent.provider, agent);
+  /*
+   * The host's own group agent, served where the host was given a group
+   * store: a session with no model whose participants are people, bots and
+   * a plugin's contacts. Its id is the host's, so an agent that takes it is
+   * refused rather than shadowed.
+   */
+  const openGroups = new Map<string, GroupLive>();
+  const groupsServed = options.groups === undefined ? undefined : groupAgent(options.groups, {
+    live: openGroups,
+    problem: (line) => { ctx.log.warn(line); },
+  });
+  if (groupsServed !== undefined) {
+    if (agents.has(GROUP_PROVIDER)) throw new Error(`${GROUP_PROVIDER} is the host's group agent, and an agent of the same id cannot be served beside it.`);
+    agents.set(GROUP_PROVIDER, groupsServed);
+  }
   /**
    * Every directory any backend catalogues, plus the host's own.
    *
@@ -1905,6 +1923,7 @@ export function createHost(options: HostOptions): Host {
   Object.assign(ctx, createWakes(ctx));
   ctx.agentMerge = createAgentMerge(ctx);
   Object.assign(ctx, createQueueDrain(ctx));
+  if (options.groups !== undefined) ctx.groups = createGroups(ctx, options.groups, openGroups);
   /*
    * Every subscription passes here - the command, and the two handshakes that
    * subscribe on their way in - so this is where a client that comes back is
@@ -2363,6 +2382,8 @@ export function createHost(options: HostOptions): Host {
        */
       const next = new Map<string, Agent>();
       for (const agent of folded.agents) next.set(agent.provider, agent);
+      // The host's own group agent stays, as the store it serves stays.
+      if (groupsServed !== undefined) next.set(GROUP_PROVIDER, groupsServed);
       for (const [provider, agent] of agents) {
         if (!next.has(provider) && runningOn(provider)) next.set(provider, agent);
       }
