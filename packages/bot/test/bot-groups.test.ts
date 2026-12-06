@@ -87,7 +87,7 @@ async function hosted(pluginOptions: Record<string, unknown> = {}) {
   const client = host.accept(peer());
   await client.handle({ method: 'initialize', params: { clientId: 'soft', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
   await client.handle({ method: 'authenticate', params: { channel: ROOT, resource: RECORD.resource, token: 'soft' } });
-  return { client, groups, plugin };
+  return { client, groups, plugin, options };
 }
 
 /** A group of soft's with `participants`. */
@@ -159,4 +159,33 @@ it('wakes a mentioned bot\'s private session with the group\'s messages, through
   expect(woke).toMatch(/^<context>\ngroup: group:\/g1\nfrom: user:soft\n/);
   expect(woke).toContain('user:soft at ');
   expect(woke).toContain(': @ello can you look?\n</messages>');
+});
+
+it('posts into a group the bot is a participant of with post_message, and nowhere else', async () => {
+  const { client, plugin, groups, options } = await hosted({ mentionDelay: 1 });
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', provider: 'base' }, createOnly: true } });
+  await group(client, 'group:/g1', [{ id: 'bot:ello' }]);
+  await group(client, 'group:/g2', []);
+  // A talk of soft's with Ello, which is no group.
+  await client.handle({ method: 'createSession', params: { channel: 'ahp-session:/talk', provider: 'bot-chat', config: { bot: 'ello' } } });
+  const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
+  const chat = opened.snapshot.state.defaultChat;
+  await client.handle({ method: 'subscribe', params: { channel: chat } });
+  client.handle({ method: 'dispatchAction', params: { channel: chat, action: { type: 'chat/turnStarted', turnId: 'm1', startedAt: new Date().toISOString(), message: { text: '@ello hello', origin: { kind: 'user' } } } } });
+  // Ello's private session, once the mention woke it.
+  const rows = privateRows((slug) => plugin.records(privatesOf(slug)));
+  await until(async () => await rows.get('ello') !== undefined);
+  const session = (await rows.get('ello'))!;
+  const tool = (options.tools ?? []).find((one) => one.definition.name === 'post_message')!;
+  const post = async (input: Record<string, unknown>): Promise<string> => String(await tool.run(input, { session, chat: `${session}#back` } as never));
+  await until(async () => (await post({ text: 'probe', chat: 'group:/none' })).includes('no group chat you are a participant of'));
+
+  expect(await post({ text: 'Hi Soft, here is my answer.', chat: 'group:/g1' })).toBe('Posted to the group chat group:/g1.');
+  expect(await post({ text: 'sneaking in', chat: 'group:/g2' })).toBe('group:/g2 is no group chat you are a participant of, so nothing was posted.');
+  expect(await post({ text: 'into a talk', chat: 'ahp-session:/talk' })).toBe('ahp-session:/talk is no group chat you are a participant of, so nothing was posted.');
+
+  const posted = (await groups.turns('g1')).at(-1);
+  expect((posted?.['message'] as { _meta: Record<string, unknown> })._meta['ahpd.participant']).toBe('bot:ello');
+  expect(posted?.['responseParts']).toEqual([expect.objectContaining({ content: 'Hi Soft, here is my answer.' })]);
+  expect(await groups.turns('g2')).toEqual([]);
 });

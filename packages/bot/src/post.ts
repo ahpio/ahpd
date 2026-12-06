@@ -41,16 +41,23 @@ import type { Wake } from './wake.js';
  */
 export const POST_INSTRUCTION = 'A person talks to you in the main chat. Only post_message reaches them: each call adds its text to the main chat, while they wait on your reply or later, and a subagent you start can call it too. When you need an answer from them, ask with your question tool: it puts the question in the main chat and brings their answer back here. A harness with no question tool asks in the text it posts. send_message starts a turn in another chat and does not reach the person in the main chat. A subagent of yours messages you with send_message to the `this chat` link of your context.';
 
-export function postMessage(wake: Wake): HostTool {
+/**
+ * A post into one of the host's group chats, as the bot `slug`: nothing once
+ * posted, or the sentence the model is told where it may not post there.
+ */
+export type GroupPost = (group: string, slug: string, text: string) => Promise<string | undefined>;
+
+export function postMessage(wake: Wake, groupPost?: GroupPost): HostTool {
   return {
     definition: {
       name: 'post_message',
       title: 'Post Message',
-      description: 'Post to the main chat the person talks to you in. The text is added to the turn they are waiting on, or to a turn of your own where none waits, so you and your subagents can post at any time.',
+      description: 'Post to the main chat the person talks to you in. The text is added to the turn they are waiting on, or to a turn of your own where none waits, so you and your subagents can post at any time. With chat, post into that group chat instead, one you are a participant of.',
       inputSchema: {
         type: 'object',
         properties: {
           text: { type: 'string', description: 'What to say in the main chat, in Markdown.' },
+          chat: { type: 'string', description: 'A group chat to post into instead of the main chat: the group a mention woke you for, by its URI, such as group:/<id>. Only a group you are a participant of.' },
         },
         required: ['text'],
       },
@@ -82,6 +89,19 @@ export function postMessage(wake: Wake): HostTool {
       const asked = input['text'];
       const text = typeof asked === 'string' ? asked.trim() : '';
       if (text === '') return 'What should the reply say? Give post_message the text to post.';
+      /*
+       * A group chat named by the call, posted into as the bot the calling
+       * session is: a bot posts only into a group it is a participant of, and
+       * the host refuses any other.
+       */
+      const named = input['chat'];
+      if (named !== undefined) {
+        const group = typeof named === 'string' ? named.trim() : '';
+        if (group === '') return 'Which group chat? Give chat as a group\'s URI, or leave it out to post to the main chat.';
+        const slug = await wake.botOf(at.session);
+        if (slug === undefined || groupPost === undefined) return 'This chat is no bot\'s, so it posts into no group chat.';
+        return await groupPost(group, slug, text) ?? `Posted to the group chat ${group}.`;
+      }
       /*
        * The calling chat is a Back, or a worker chat under it, and its Front
        * is the one its origin names: a chat cannot name another chat's Front.

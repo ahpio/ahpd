@@ -977,7 +977,25 @@ export const apply: Plugin['apply'] = (host, options) => {
    * session, and the event names the session that ended a turn - neither can
    * name somebody else's.
    */
-  host.registerTool(postMessage(wake));
+  /*
+   * A Back's post into a group chat, as its bot: only into a group whose
+   * participants name the bot, and whose owner may read it. A refusal is a
+   * sentence for the model, as every answer of the tool is.
+   */
+  host.registerTool(postMessage(wake, async (group, slug, text) => {
+    const refused = `${group} is no group chat you are a participant of, so nothing was posted.`;
+    const participants = await host.groupParticipants(group);
+    if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
+    const bot = store.get(slug);
+    if (bot === undefined || !await groupOwnerReads(group, bot)) return refused;
+    try {
+      await host.groupPost(group, `${name}:${slug}`, text);
+    }
+    catch (error) {
+      return `Nothing was posted to ${group}: ${reason(error)}`;
+    }
+    return undefined;
+  }));
   /*
    * How a Back makes and edits bots: checked against the bot's owner and the
    * owner of the talk, both read from the host, and written through the
