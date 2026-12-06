@@ -1,7 +1,7 @@
 ---
 title: A group chat wakes a mentioned bot
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-12-04
 revalidated: 2026-12-05
@@ -74,6 +74,8 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 | `group_create` is offered only to a bot whose `tools` names it | `(defaulted: the private session plan's tools list, off by default)` | 05 |
 | A group a bot makes is owned by the bot's owner, and the bot is its first member | `(defaulted: a bot owns nothing, and its owner answers for what it makes, as a bot made by bot_create is)` | 05 |
 | A bot posts into a group with a `chat` argument on `post_message`, limited to groups where the bot is a member | Softov, 2026-12-04, chose "post_message chat arg" | 04 |
+| The `members` setting lists people as `user:<id>` and the group's bots as `bot:<slug>`; the host lets in only the people, and the session's agent judges and keeps the rest | `(defaulted: Softov's one setting for the members a group has, and a bot is no principal the host could check)` | 01, 02 |
+| The host hands each turn's recorded sender to its backend as `TurnOptions.sender` | `(defaulted: a client writes a message's _meta, so only the host's record says which member wrote)` | 01, 02 |
 | The bot plugin serves a group as an agent of its own, `bot-group`, with no model | `(defaulted: the bot plugin serves bot-chat the same way)` | 02 |
 | Only a session of an agent that declares members takes a member list | `(defaulted: no other session is opened to more people than its owner)` | 01 |
 | The host keeps the people of a group, and the bot plugin keeps its bots | `(defaulted: a member the host checks is a principal, and a bot is none)` | 01, 02 |
@@ -92,7 +94,7 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A session keeps its members](task-01-a-session-keeps-its-members.md) | todo | - |
+| [01 - A session keeps its members](task-01-a-session-keeps-its-members.md) | done | - |
 | [02 - A group chat is a session of the bot plugin](task-02-a-group-chat-is-a-session.md) | todo | 01 |
 | [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | todo | 02, 07 |
 | [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | todo | 02 |
@@ -111,9 +113,10 @@ owner creates a bot-group session -> adds people and bots -> a member writes "@e
 - **Done so far:** split from [the session plan](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) on 2026-12-04, with Softov's answers of that day. The tasks were written then.
 - **Answered on 2026-12-05:** Softov chose "A group_create tool", "A 'members' setting on the group" and "Yes, let it read". Task 05 is unblocked.
 - **Answered on 2026-12-05:** Softov made the group settings per bot. Task 07 was added.
-- **Next action:** [task-01-a-session-keeps-its-members.md](task-01-a-session-keeps-its-members.md), once the private session plan is built.
+- **Built on 2026-12-05:** task 01. A session of an agent that declares `members` takes a member list, and only its owner changes it.
+- **Next action:** [task-07-a-bots-group-settings.md](task-07-a-bots-group-settings.md), then [task-02-a-group-chat-is-a-session.md](task-02-a-group-chat-is-a-session.md).
 - **Open questions:** none.
-- **Watch out for:** a group message is text from people the owner may not trust; the mention template says so.
+- **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 
 ## Final verification checklist
 

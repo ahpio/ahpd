@@ -4,7 +4,8 @@ import { decide } from '../access/decide.js';
 import { idOf } from '../sessions/catalog.js';
 import { zoneOf } from '../usage/periods.js';
 import { ownerOfPrincipal } from '../utils/values.js';
-import { ownsSession } from './gate.js';
+import { memberOf, ownsSession } from './gate.js';
+import { membersIn } from '../sessions/members.js';
 import type { Scope, ScopeAnswer } from '../usage/scopes.js';
 import type { Asked } from '../access/decide.js';
 import type { PolicyKind } from '../types/policies.js';
@@ -43,6 +44,8 @@ export interface Owners {
   actingFor(owner: Owner | undefined): Promise<Acting | undefined>;
   actingOwner(uri: string): Owner | undefined;
   ownsOrActsFor(uri: string, principal: Principal | undefined): boolean;
+  takesMembers(uri: string): boolean;
+  ownerOrActsFor(uri: string, principal: Principal | undefined): boolean;
   actsForChecked(owner: unknown): Promise<{ owner: Owner; principal?: Principal } | string>;
   warmActing(uri: string): Promise<void>;
   forWhom(owner: Owner | undefined, principal?: Principal): { owner: Owner; principal?: Principal } | undefined;
@@ -135,14 +138,37 @@ export function createOwners(ctx: HostContext): Owners {
   };
 
   /**
-   * Whether a principal owns a session, or is the owner it acts for, which
-   * sees it, writes to it and answers what it asks as its owner does.
+   * Whether a principal owns a session, or is the owner it acts for: who
+   * changes its member list, as `ownsOrActsFor` without the members.
    */
-  const ownsOrActsFor = (uri: string, principal: Principal | undefined): boolean => {
+  const ownerOrActsFor = (uri: string, principal: Principal | undefined): boolean => {
     const id = idOf(uri);
     if (ownsSession(kept.owner(id), principal)) return true;
     const acting = kept.actsFor?.(id);
     return acting !== undefined && acting === (principal === undefined || principal.plugin !== undefined ? undefined : `user:${principal.id}`);
+  };
+
+  /**
+   * Whether a session's agent declares members (`Agent.members`), read from
+   * the live session, then from the session being made, then from its row,
+   * so a session asleep takes its list as one running does.
+   */
+  const takesMembers = (uri: string): boolean => {
+    const agent = ctx.sessions.get(uri)?.agent ?? ctx.owners.get(uri);
+    if (agent !== undefined) return agent.members === true;
+    const provider = kept.provider(idOf(uri));
+    return provider !== undefined && ctx.agents.get(provider)?.members === true;
+  };
+
+  /**
+   * Whether a principal owns a session, is the owner it acts for, or is a
+   * person its member list names: each sees it, writes to it and answers what
+   * it asks as its owner does. A member list counts only on a session whose
+   * agent declares members.
+   */
+  const ownsOrActsFor = (uri: string, principal: Principal | undefined): boolean => {
+    if (ownerOrActsFor(uri, principal)) return true;
+    return takesMembers(uri) && memberOf(membersIn(kept.config(idOf(uri))), principal);
   };
 
   /**
@@ -418,7 +444,7 @@ export function createOwners(ctx: HostContext): Owners {
   };
 
   return {
-    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, actsForChecked, warmActing, forWhom, senders, senderOf, sentBy,
+    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, ownerOrActsFor, takesMembers, actsForChecked, warmActing, forWhom, senders, senderOf, sentBy,
     forgetSender, forgetSendersIn, charge, checked, scoping, resolveCreatedSessionConfig,
     keysOf, keepKeys, forgetKeys,
   };

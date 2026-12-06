@@ -30,6 +30,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host.ts', '? options.users?.watch?.(() => {', 'identity', 'watches the directory file for sign-in changes'],
   ['host/actions.ts', 'if (heldToGrants(connection, options.users !== undefined)) {', 'grant', 'the action gate, through heldToGrants'],
   ['host/actions.ts', "if (options.users !== undefined && !onRoot && channelKind(channel) === 'session'", 'grant', 'the session-owner rule for an action, a directory rule'],
+  ['host/actions.ts', 'if (options.users !== undefined && connection.root !== true', 'grant', "who changes a session's member list, an owner rule; with no directory there is no second person"],
   ['host/actions.ts', 'const pusher = options.users !== undefined && connection.root !== true && action.replace !== true ? connection.principal?.id : undefined;', 'identity', 'whose approval keys a pushed config carries'],
   ['host/admission.ts', 'if (!heldToGrants(connection, ctx.options.users !== undefined)) return;', 'grant', 'the command gate, through heldToGrants'],
   ['host/admission.ts', 'if (ctx.options.users === undefined) return;', 'grant', "the session-owner rule is a directory rule; with no directory there is no second person"],

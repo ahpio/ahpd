@@ -10,6 +10,7 @@ import { localPath } from '../resources/fileuri.js';
 import { bag, ownerFilter } from '../utils/values.js';
 import { configOf } from '../sessions/remotesession.js';
 import { ACTS_FOR_META } from '../sessions/actsfor.js';
+import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
 import { agentRefusal, CLOSING, noProvider } from './common.js';
 import { defaultAgentFor } from './defaultagent.js';
 import { heldToGrants, refusalReason } from './gate.js';
@@ -1559,6 +1560,17 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
         const agent = agents.get(provider);
         if (imported !== undefined && agent?.importConversation === undefined)
           throw new RpcError(INVALID_PARAMS, `The agent ${provider} cannot import a conversation.`);
+        /*
+         * A member list only on a session of an agent that declares members,
+         * and in its own shape. Whoever makes the session owns it, so the
+         * first list is theirs to give.
+         */
+        const asked = bag(params.config);
+        if (Object.hasOwn(asked, MEMBERS_KEY)) {
+          if (agent?.members !== true) throw new RpcError(INVALID_PARAMS, `${MEMBERS_KEY} is a setting only of a session whose agent takes members`);
+          const checked = checkMembers(asked[MEMBERS_KEY]);
+          if (typeof checked === 'string') throw new RpcError(INVALID_PARAMS, checked);
+        }
         /*
          * The creator's entry names the creator. The protocol says its
          * `clientId` MUST match the one this connection gave at `initialize`,

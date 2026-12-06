@@ -2592,7 +2592,10 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
         );
       };
       const options = ctx.turnInstructions(session.uri, session.chatUri);
-      return options instanceof Promise ? options.then(hand) : hand(options);
+      // The sender the host recorded goes with the turn, so a backend never reads it off the client's message.
+      const sender = senders.get(turnId);
+      const withSender = (one: TurnOptions): TurnOptions => (sender === undefined ? one : { ...one, sender });
+      return options instanceof Promise ? options.then((one) => hand(withSender(one))) : hand(withSender(options));
     };
     let modelChanged: void | Promise<void>;
     try { modelChanged = applicable === undefined ? undefined : session.changeModel(applicable); }
