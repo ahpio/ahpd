@@ -1437,6 +1437,8 @@ export function botChatAgent(
         workingDirectory: bot.workspace,
         trusted: true,
         userSettings: false,
+        // A manager: every chat of the talk writes only in the bot's folder.
+        ...(bot.folderOnly === true ? { writesOnlyIn: bot.workspace } : {}),
         ...(bot.computer === undefined ? {} : { computer: bot.computer }),
         // A source is the bot's own machine, which every talk with it runs in
         // and its owner pays for; a named machine is shared, and kept for none.

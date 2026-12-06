@@ -1,7 +1,7 @@
 ---
 title: A manager bot edits only its own folder
 domain: bots
-status: planned
+status: active
 priority: medium
 created: 2026-10-16
 revalidated: 2026-12-05
@@ -86,6 +86,16 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 | On a host with no sandbox runtime a manager's talk runs: the host still holds its file edits to the folder, its commands are not sandboxed, and the talk shows a warning that says so. This replaces the defaulted row "A manager's talk on a host with no sandbox runtime is refused with a sentence" | Softov, 2026-12-05, chose "Run it, warn, edits still limited" | 05 |
 | The sandbox starts on for every chat of a manager's talk, and the talk's owner may turn it off on a chat like any other setting. This replaces task 05's step that kept it on whatever a client set | Softov, 2026-12-05, chose "Yes, the owner can turn it off" | 05 |
 | An edit of the record may clear `folderOnly`, as any field clears; the bot's owner writes it | `(defaulted: the spec's "An edit clears a field")` | 01 |
+| Every agent's commands really run in a sandbox where only the manager's folder is writable. Claude turns its CLI's own sandbox on with the folder as its one writable path. pi sends its commands through ahpd's sandbox from its `spawnHook`. cofold sends its `shell` tool's commands through it. ACP runs the host's terminals through `Start.computers.sandboxed`, and an ACP agent's own commands get the no-sandbox warning | Softov, 2026-12-05, chose "Wire all four" | 05 |
+| pi, cofold and ACP declare `sandboxEnabled`, and route every chat's commands through the sandbox while it is on, a manager's or not | `(defaulted: docs/plugins/COMPUTERS.md, *The sandbox*, says a backend whose commands start through `Start.computers.sandboxed` declares the switch and asks for each command)` | 05 |
+| The host's own shell tool starts its shell inside the chat's sandbox while it is on | `(defaulted: it runs the commands of every agent, so a manager's commands would leave the sandbox through it)` | 05 |
+| Without a sandbox runtime a manager's chat answers its sandbox as off, so no part of the host acts as if one held | `(defaulted: Softov's "Run it, warn, edits still limited")` | 05 |
+| On every agent, a session offers the `sandboxEnabled` picker only where the agent's own config does not turn the sandbox on. A Claude preset with `sandbox: "on"` offers none, since it is already on. Elsewhere a manager's chat starts on, and the owner may turn it off. The picker of `f521a1547`, moved to the agent by claude/10 at `e0e3d8ca5`, comes back where the agent's sandbox is off | Softov, 2026-12-06: "if the Agent itself is sandbox. The session does not offer that, then.. because its already on. if off, we can offer it then on session." | 05 |
+| A Claude preset with `sandbox: "default"` or none counts as not on, so its session offers the picker | `(defaulted: only "on" turns the agent's sandbox on, and "default" leaves it to the CLI's settings files)` | 05 |
+| A session's picker wins over the agent's `off`, so a stored `on` turns the sandbox on | `(defaulted: a picker the session offers is the person's word, from Softov's answer of 2026-12-06)` | 05 |
+| A stored `sandboxEnabled` of `true` reads as `on` and `false` as `off`, before the host checks it against the picker, on every agent, so an upgrade never runs a session less sandboxed than it was | The review of 2026-12-06: "Keep it: a stored `sandboxEnabled` of `true` must read as `on`, and `false` as `off`" | 05 |
+| pi, cofold and ACP have no agent-level sandbox field, so they read as off and always offer the picker | `(defaulted: none of their schemas or presets names a sandbox, checked at `6953e2f3f`)` | 05 |
+| A host tool's declared path is not limited, since no host tool writes a file there, and `create_session` must reach the project to delegate | `(defaulted: the plan's *Goal*, a manager delegates through independent sessions that work in the project)` | 03 |
 
 ## Proposed architecture
 
@@ -99,12 +109,12 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - A manager template marks the bot](task-01-a-manager-template-marks-the-bot.md) | todo | - |
-| [02 - The host holds a session to its folder](task-02-the-host-holds-a-session-to-a-folder.md) | todo | 01 |
-| [03 - Claude and ACP hold the folder in every mode](task-03-claude-and-acp-hold-the-folder.md) | todo | 02 |
-| [04 - pi and cofold hold the folder in every mode](task-04-pi-and-cofold-hold-the-folder.md) | todo | 02 |
-| [05 - A manager's commands run in the sandbox](task-05-a-managers-commands-run-sandboxed.md) | todo | 02 |
-| [06 - The docs name a manager bot](task-06-the-docs-name-a-manager-bot.md) | todo | 03, 04, 05 |
+| [01 - A manager template marks the bot](task-01-a-manager-template-marks-the-bot.md) | done | - |
+| [02 - The host holds a session to its folder](task-02-the-host-holds-a-session-to-a-folder.md) | done | 01 |
+| [03 - Claude and ACP hold the folder in every mode](task-03-claude-and-acp-hold-the-folder.md) | done | 02 |
+| [04 - pi and cofold hold the folder in every mode](task-04-pi-and-cofold-hold-the-folder.md) | done | 02 |
+| [05 - A manager's commands run in the sandbox](task-05-a-managers-commands-run-sandboxed.md) | done | 02 |
+| [06 - The docs name a manager bot](task-06-the-docs-name-a-manager-bot.md) | done | 03, 04, 05 |
 
 ## Risks and tradeoffs
 
@@ -117,16 +127,21 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 
 - **Done so far:** moved from plugin/52 p7 on 2026-10-28, when Softov made the `bots` domain. The draft was written 2026-10-16. host/100 p2 and host/101 are built. The refs were checked again at `ebcee5390` on 2026-12-04. Softov answered every question on 2026-12-04, and the tasks were written then.
 - **Answered on 2026-12-05:** Softov replaced the three defaulted rows on a host with no sandbox, the mode and a sandbox turned off. Task 05 follows them.
-- **Next action:** [task-01-a-manager-template-marks-the-bot.md](task-01-a-manager-template-marks-the-bot.md).
+- **Built on 2026-12-05:** task 01, the `folderOnly` key on a template and on the record. Task 02, the kept `writesOnlyIn`, `Start.refusesWrite` and the host's refusal. Task 03, Claude's `PreToolUse` hook and ACP's file port. Task 04, pi's `decide` and cofold's `beforeTool`.
+- **Answered on 2026-12-05, later:** Softov chose to wire all four backends into a sandbox. Task 05 is rewritten for it.
+- **Answered on 2026-12-06:** Softov chose how a session offers the sandbox picker on every agent.
+- **Built on 2026-12-06:** task 05, a manager's commands in the sandbox on Claude, pi, cofold, ACP and the host's shell tool.
+- **Built on 2026-12-06, later:** task 06, the docs, the spec and the release notes.
+- **Next action:** write `implemented.md` and close the plan, once Softov has read the build.
 - **Open questions:** none.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
 
 ## Final verification checklist
 
-- [ ] A bot made from a template with `folderOnly: true` has `folderOnly` on its record.
-- [ ] Its Back's edit of a file outside its folder is refused in `default`, `auto` and `bypassPermissions`, on Claude, pi, cofold and an ACP agent.
-- [ ] Its Back's `touch ../x` fails in the sandbox, and `touch ./x` works.
-- [ ] A `currentSession` chat of its talk is held too, and an `independent` session it starts is not.
-- [ ] `node tools/test-run.mjs` passes for `packages/bot`, `packages/sdk` and the four agent packages, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
-- [ ] On a host with no sandbox runtime, a manager's talk runs with a warning, and its edits outside the folder are still refused.
-- [ ] The talk's owner turns the sandbox off on one chat, and that chat's commands run without it.
+- [x] A bot made from a template with `folderOnly: true` has `folderOnly` on its record.
+- [x] Its Back's edit of a file outside its folder is refused in `default`, `auto` and `bypassPermissions`, on Claude, pi, cofold and an ACP agent.
+- [x] Its Back's `touch ../x` fails in the sandbox, and `touch ./x` works. On pi, cofold and ACP in the real runtime; on Claude the CLI's settings are checked, and the CLI was not run.
+- [x] A `currentSession` chat of its talk is held too, and an `independent` session it starts is not.
+- [x] `node tools/test-run.mjs` passes for `packages/bot`, `packages/sdk` and the four agent packages, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
+- [x] On a host with no sandbox runtime, a manager's talk runs with a warning, and its edits outside the folder are still refused.
+- [x] The talk's owner turns the sandbox off on one chat, and that chat's commands run without it.

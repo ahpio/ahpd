@@ -1,6 +1,6 @@
 ---
 title: A manager template marks the bot
-status: todo
+status: done
 depends: []
 layer: "packages/bot"
 refs:
@@ -42,3 +42,11 @@ A template whose frontmatter says `folderOnly: true` makes bots that keep `folde
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- `BotTemplates.frontmatter(name)` is optional, so a test or a host that gives only `text` still builds. The plugin answers it from the `templates` record's own fields, which the record store already reads with its YAML.
+- `checkRecord` reads `folderOnly`: `true` sets it, a blank, `false` or `null` clears it, and any other value is refused with -32602.
+- A make copies the template's `folderOnly` only where the body names a template and says no `folderOnly` of its own.
+- `bot-provider.test.ts` has one case for a make from a manager template, a plain one and none.
+  It also checks a removed template, an edit that clears the field, and a body that wins.

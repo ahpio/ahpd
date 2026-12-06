@@ -1,6 +1,6 @@
 ---
 title: The host holds a session to its folder
-status: todo
+status: done
 depends:
   - task-01-a-manager-template-marks-the-bot.md
 layer: "packages/sdk, packages/bot"
@@ -43,3 +43,13 @@ A session placed with a folder limit refuses, in every chat, a write whose real 
 - `node tools/test-run.mjs packages/sdk` and `packages/bot` pass.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- `packages/sdk/src/host/folderlimit.ts` holds the one check, `outsideFolder`, with `refusesWriteIn` and the refusal's sentence. It reads a `file://` URI or a path, a relative one from the folder, through `realPathOf`.
+- The session store keeps `writesOnlyIn` beside `trustedFolder`, in memory and in the file store, so a restart reads it back.
+- `createSession` keeps the place's `writesOnlyIn` with no grant, since a limit only takes away.
+- `spawn.ts` hands `Start.refusesWrite` to each chat's start, and refuses a write request outside with `host_policy` and `rule: 'folder'`, whatever `managedRules` says.
+- The private session of the other bots plan is a `bot-chat` session made with `createSession`, so `placeSession` reaches it with no change here.
+- `bot-chat.test.ts` checks the kept limit of a `folderOnly` bot's talk, and none for another bot.
+- A `session/fork` copy does not keep the limit, as it does not keep `trustedFolder`.
