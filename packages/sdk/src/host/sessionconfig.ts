@@ -266,13 +266,16 @@ export function createSessionConfig(ctx: HostContext): SessionConfig {
   };
 
   /**
-   * A config schema's properties, in the order the reference host composes
-   * them: the isolation key first, then the agent's own and every plugin's in
-   * the order they arrived, then this host's other keys (the branch, its
-   * prefix, the files and folders a worktree takes) in the order `hosts`
-   * gives them, which is the order `isolating` declares them in. `computer`
-   * leads with the isolation key: it is the machine the session runs on, and
-   * every other answer is about a session on it.
+   * A config schema's properties, in the order a client draws them: the
+   * isolation key and the branch side by side first, then the agent's own and
+   * every plugin's in the order they arrived, then this host's other worktree
+   * keys (the branch prefix, the files and folders a worktree takes) in the
+   * order `hosts` gives them, which is the order `isolating` declares them in.
+   * `computer` leads with the isolation key: it is the machine the session runs
+   * on, and every other answer is about a session on it.
+   *
+   * The reference host puts the branch after the agent's own keys; this host
+   * keeps it beside isolation, which is the choice it belongs with.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L11018-L11034
    *
    * `hosts` is the caller's because only it knows which keys this host
@@ -280,7 +283,7 @@ export function createSessionConfig(ctx: HostContext): SessionConfig {
    * a host without one.
    */
   const formOrdered = (properties: Bag, hosts: string[]): Bag => {
-    const head = ['computer', 'isolation'].filter((key) => Object.hasOwn(properties, key));
+    const head = ['computer', 'isolation', 'branch'].filter((key) => Object.hasOwn(properties, key));
     const tail = hosts.filter((key) => !head.includes(key) && Object.hasOwn(properties, key));
     const placed = new Set([...head, ...tail]);
     return Object.fromEntries([

@@ -385,6 +385,7 @@ export function createTurn(ctx: SessionContext): Turn {
     ctx.active = undefined;
     if (ctx.mapping?.cost !== undefined) ctx.cumulative = ctx.mapping.cost.amount;
     ctx.mapping = undefined;
+    ctx.heldExecutorChunks.length = 0;
     ctx.cancelRequested = false;
     if (ending === 'complete') emit('chat', { type: 'chat/turnComplete', turnId, duration });
     else if (ending === 'cancelled') emit('chat', { type: 'chat/turnCancelled', turnId, duration });
@@ -422,6 +423,14 @@ export function createTurn(ctx: SessionContext): Turn {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeMapSessionEvents.ts#L568-L576
    */
   const stopReasonFor = (turnId: string, reason: StopReason): void => {
+    if (reason === 'end_turn') {
+      const executorFailure = ctx.takeHeldExecutorError();
+      if (executorFailure !== undefined) {
+        endTurn(turnId, 'error', executorFailure);
+        return;
+      }
+    }
+    ctx.flushHeldExecutorError();
     if (reason === 'cancelled') {
       endTurn(turnId, 'cancelled');
       return;
@@ -495,6 +504,8 @@ export function createTurn(ctx: SessionContext): Turn {
    * nothing, so it leaves the flag down and the next turn opens with them.
    */
   let told = false;
+  /** Whether the fallback-to-first-prompt log line has already been written for this session. */
+  let loggedInstructions = false;
 
   /**
    * Instructions as the block that carries them: wrapped in a tag, and ended
@@ -546,7 +557,11 @@ export function createTurn(ctx: SessionContext): Turn {
       },
     });
     const blocks: ContentBlock[] = [];
-    if (!told && start.instructions !== undefined && start.instructions.length > 0) {
+    if (!told && !ctx.antigravity.systemPromptAppend && start.instructions !== undefined && start.instructions.length > 0) {
+      if (!loggedInstructions) {
+        loggedInstructions = true;
+        ctx.options.log?.(`${ctx.provider}: ${String(start.instructions.length)} instruction(s) for the model open the first prompt, because an ACP server keeps its own system prompt`);
+      }
       blocks.push({ type: 'text', text: wrapped(start.instructions) });
     }
     if (instructions.length > 0) blocks.push({ type: 'text', text: wrapped(instructions) });
@@ -615,102 +630,177 @@ export function createTurn(ctx: SessionContext): Turn {
         failed({ errorType: 'sendFailed', message: refused });
         return;
       }
-      const held = await watched(ctx.open(), stoppable(beforePrompt));
-      connection = held.connection;
-      handed?.resolve();
-      const turn = ctx.active;
-      if (ctx.disposed || turn === undefined || String(turn.id) !== turnId) return;
-      if (ctx.cancelRequested) {
-        endTurn(turnId, 'cancelled');
+      // If the record names logins, verify at least one is ready and switch
+      // away from any login that closed, rotated, or began resting.
+      const notReady = ctx.unready();
+      if (notReady !== undefined) {
+        failed({ errorType: 'sendFailed', message: notReady });
         return;
       }
-      /*
-       * The turn's mapping, opened only now that the server has answered.
-       *
-       * Set after the open rather than before it, because everything the
-       * server sends while it is opening is the load's replay and belongs to no
-       * turn this bridge began. The cost baseline is read here too, so a turn
-       * counts from what the session had spent once the replay was counted in
-       * and not from what it had spent before.
-       */
-      ctx.mapping = mappingFor(turnId, turn.responseParts as Bag[]);
-      /*
-       * A model the server would not take ends the turn as a failed model
-       * selection, the stage VS Code's host names for it, and leaves the
-       * server running for the next turn.
-       * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L2232-L2235
-       */
-      try { await watched(ctx.changeModel(held, chosen), stoppable(beforePrompt)); }
-      catch (why: unknown) {
-        if (why instanceof StopGraceEnded) throw why;
-        endTurn(turnId, 'error', { errorType: 'modelSelectionFailed', message: messageOf(why) });
-        return;
+      if (ctx.usesLogins()) {
+        const desired = ctx.loginFor();
+        if (desired === undefined) {
+          failed({ errorType: 'sendFailed', message: ctx.unready() ?? 'No login this agent names is ready' });
+          return;
+        }
+        if (ctx.live !== undefined && (ctx.login?.id !== desired.id || ctx.login?.fingerprint !== desired.fingerprint)) {
+          const was = ctx.live;
+          ctx.live = undefined;
+          ctx.opening = undefined;
+          ctx.switchingLogin = true;
+          void was.close().catch(() => {});
+        }
+        ctx.login = desired;
       }
-      const blocks = await blocksFor(text, attachments, instructions);
-      if (ctx.active !== turn) return;
-      if (ctx.cancelRequested) {
-        endTurn(turnId, 'cancelled');
-        return;
+      else if (ctx.login !== undefined) {
+        const was = ctx.live;
+        ctx.live = undefined;
+        ctx.opening = undefined;
+        ctx.login = undefined;
+        void was?.close().catch(() => {});
       }
-      ctx.mapping.prompted = true;
-      const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, performance.now())));
-      // The parts the host was still keeping are the turn's, said before it ends.
-      await ctx.keeping;
-      told = true;
-      saidUsage(response.usage);
-      stopReasonFor(turnId, response.stopReason);
-    }
-    catch (why: unknown) {
-      // The opening is cleared so the next turn spawns a server again rather
-      // than awaiting a promise that will never resolve, and the connection is
-      // closed so the failed attempt does not leave a subprocess behind. An
-      // opening a stop gave up on has its server on `live` alone.
-      const left = connection ?? ctx.live;
-      ctx.opening = undefined;
-      ctx.live = undefined;
-      void left?.close();
-      // A stop the server never answered ends the turn as the stop asked.
-      if (why instanceof StopGraceEnded) {
-        ctx.options.log?.(`${ctx.provider}: turn ${turnId} ended as cancelled: the server did not answer the stop within ${ctx.options.stopGraceMs ?? STOP_GRACE_MS} ms`, 'warn');
-        endTurn(turnId, 'cancelled');
-        return;
+
+      for (;;) {
+        connection = undefined;
+        const previousSessionId = ctx.acpSessionId;
+        try {
+          const held = await watched(ctx.open(), stoppable(beforePrompt));
+          connection = held.connection;
+          handed?.resolve();
+          if (previousSessionId !== undefined && held.sessionId !== previousSessionId) {
+            // Switched to a fresh conversation on another login's isolated store.
+            told = false;
+          }
+          const turn = ctx.active;
+          if (ctx.disposed || turn === undefined || String(turn.id) !== turnId) return;
+          if (ctx.cancelRequested) {
+            endTurn(turnId, 'cancelled');
+            return;
+          }
+          /*
+           * The turn's mapping, opened only now that the server has answered.
+           *
+           * Set after the open rather than before it, because everything the
+           * server sends while it is opening is the load's replay and belongs to no
+           * turn this bridge began. The cost baseline is read here too, so a turn
+           * counts from what the session had spent once the replay was counted in
+           * and not from what it had spent before.
+           */
+          ctx.mapping = mappingFor(turnId, turn.responseParts as Bag[]);
+          /*
+           * A model the server would not take ends the turn as a failed model
+           * selection, the stage VS Code's host names for it, and leaves the
+           * server running for the next turn.
+           * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L2232-L2235
+           */
+          try { await watched(ctx.changeModel(held, chosen), stoppable(beforePrompt)); }
+          catch (why: unknown) {
+            if (why instanceof StopGraceEnded) throw why;
+            endTurn(turnId, 'error', { errorType: 'modelSelectionFailed', message: messageOf(why) });
+            return;
+          }
+          const blocks = await blocksFor(text, attachments, instructions);
+          if (ctx.active !== turn) return;
+          if (ctx.cancelRequested) {
+            endTurn(turnId, 'cancelled');
+            return;
+          }
+          ctx.mapping.prompted = true;
+          const response = await watched(held.connection.prompt(held.sessionId, blocks), stoppable(promptLook(held.connection, performance.now())));
+          // The parts the host was still keeping are the turn's, said before it ends.
+          await ctx.keeping;
+          if (response.stopReason === 'end_turn') {
+            const executorFailure = ctx.takeHeldExecutorError();
+            if (executorFailure !== undefined) {
+              if (ctx.login !== undefined) throw new Error(executorFailure.message);
+              endTurn(turnId, 'error', executorFailure);
+              return;
+            }
+          }
+          const used = ctx.login;
+          told = true;
+          saidUsage(response.usage);
+          stopReasonFor(turnId, response.stopReason);
+          if (turn.state === 'complete') ctx.answeredLogin(used);
+          return;
+        }
+        catch (why: unknown) {
+          const turn = ctx.active;
+          const hasVisibleOutput = (Array.isArray(turn?.responseParts) && (turn.responseParts as Bag[]).length > 0)
+            || (ctx.mapping?.calls.size ?? 0) > 0;
+          // The opening is cleared so the next turn spawns a server again rather
+          // than awaiting a promise that will never resolve, and the connection is
+          // closed so the failed attempt does not leave a subprocess behind. An
+          // opening a stop gave up on has its server on `live` alone.
+          const left = connection ?? ctx.live;
+          ctx.opening = undefined;
+          ctx.live = undefined;
+          void left?.close();
+          // A stop the server never answered ends the turn as the stop asked.
+          if (why instanceof StopGraceEnded) {
+            ctx.options.log?.(`${ctx.provider}: turn ${turnId} ended as cancelled: the server did not answer the stop within ${ctx.options.stopGraceMs ?? STOP_GRACE_MS} ms`, 'warn');
+            endTurn(turnId, 'cancelled');
+            return;
+          }
+          // If this turn ran on an `acp-login`, evaluate failover or refusal.
+          const decision = ctx.handleLoginFailure(turnId, why, hasVisibleOutput);
+          if (decision?.action === 'failover') {
+            ctx.mapping = undefined;
+            ctx.login = decision.next;
+            ctx.switchingLogin = true;
+            if (ctx.disposed || ctx.cancelRequested) {
+              endTurn(turnId, 'cancelled');
+              return;
+            }
+            continue;
+          }
+          if (decision?.action === 'refused') {
+            failed({ errorType: 'authRequired', message: decision.message });
+            return;
+          }
+          if (decision?.action === 'exhausted') {
+            failed({ errorType: 'sendFailed', message: decision.message });
+            return;
+          }
+          /*
+           * A server that wants to be signed in says so with its own error, and
+           * the turn ends as that rather than as a failure nobody can act on: the
+           * sentence names the `authMethods` the server's `initialize` answer
+           * offered, because a client is not sent back to the server for them and
+           * `authenticate` takes an id out of that list.
+           */
+          const authentication = ctx.authenticationFailure(why);
+          if (authentication !== undefined) {
+            failed(authentication);
+            return;
+          }
+          /*
+           * The failure's own words, typed as the failed send VS Code's host names,
+           * and whatever the server said on stderr rides on it, because an exit
+           * code is rarely why and the trace under it is, and a person on a client
+           * cannot read the daemon's log. Read from the connection this turn
+           * prompted: a server that died is already off `live`, which is exactly
+           * the case a person most wants the trace for. A record whose
+           * `stderrTail` is `log` leaves the trace to the log alone, as VS Code's
+           * agents log a runtime's stderr.
+           * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L2564-L2574
+           */
+          const said = messageOf(why);
+          /*
+           * A server that never answered the open was let go of before this turn
+           * heard why, so its trace is read from the server that open spawned.
+           */
+          const opened = connection === undefined ? ctx.failedOpen : undefined;
+          ctx.failedOpen = undefined;
+          const traced = connection ?? opened?.connection;
+          const tail = traced === undefined || ctx.options.stderrTail === 'log' ? '' : await traced.stderrTail();
+          // A server on this host that never opened the session is named by what it
+          // ran, and not where the record keeps the trace from clients.
+          const ran = opened?.path === undefined || ctx.options.stderrTail === 'log' ? '' : `\n${opened.command} was started with PATH ${opened.path}`;
+          failed({ errorType: 'sendFailed', message: `${said}${ran}${tail === '' ? '' : `\n${tail}`}` });
+          return;
+        }
       }
-      /*
-       * A server that wants to be signed in says so with its own error, and
-       * the turn ends as that rather than as a failure nobody can act on: the
-       * sentence names the `authMethods` the server's `initialize` answer
-       * offered, because a client is not sent back to the server for them and
-       * `authenticate` takes an id out of that list.
-       */
-      const authentication = ctx.authenticationFailure(why);
-      if (authentication !== undefined) {
-        failed(authentication);
-        return;
-      }
-      /*
-       * The failure's own words, typed as the failed send VS Code's host names,
-       * and whatever the server said on stderr rides on it, because an exit
-       * code is rarely why and the trace under it is, and a person on a client
-       * cannot read the daemon's log. Read from the connection this turn
-       * prompted: a server that died is already off `live`, which is exactly
-       * the case a person most wants the trace for. A record whose
-       * `stderrTail` is `log` leaves the trace to the log alone, as VS Code's
-       * agents log a runtime's stderr.
-       * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L2564-L2574
-       */
-      const said = messageOf(why);
-      /*
-       * A server that never answered the open was let go of before this turn
-       * heard why, so its trace is read from the server that open spawned.
-       */
-      const opened = connection === undefined ? ctx.failedOpen : undefined;
-      ctx.failedOpen = undefined;
-      const traced = connection ?? opened?.connection;
-      const tail = traced === undefined || ctx.options.stderrTail === 'log' ? '' : await traced.stderrTail();
-      // A server on this host that never opened the session is named by what it
-      // ran, and not where the record keeps the trace from clients.
-      const ran = opened?.path === undefined || ctx.options.stderrTail === 'log' ? '' : `\n${opened.command} was started with PATH ${opened.path}`;
-      failed({ errorType: 'sendFailed', message: `${said}${ran}${tail === '' ? '' : `\n${tail}`}` });
     }
     finally {
       // A turn that ended any other way leaves its server holding the session.

@@ -316,4 +316,20 @@ export const knownAgents: Record<string, KnownAgent> = {
       { name: 'OMP_AUTH_BROKER_TOKEN', description: 'The token for that broker', secret: true },
     ],
   },
+  antigravity: {
+    id: 'antigravity',
+    name: 'Antigravity',
+    site: 'https://antigravity.google',
+    company: 'https://google.com',
+    command: 'agy',
+    install: {
+      linux: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      darwin: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      win32: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    },
+    page: 'https://antigravity.google/docs/getting-started?tab=cli',
+    variables: [
+      { name: 'GEMINI_API_KEY', description: 'The Gemini API key', secret: true },
+    ],
+  },
 };

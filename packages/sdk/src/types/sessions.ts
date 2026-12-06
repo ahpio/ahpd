@@ -435,6 +435,21 @@ export interface SessionStore {
   /** Record it, or forget it with `undefined`. */
   setWritesOnlyIn?(id: string, value: string | undefined): void;
   /**
+   * The owner a plugin's session acts for, where the plugin's `createSession`
+   * named one, or nothing.
+   *
+   * Kept beside the trusted folder and for the same reason: the request is one
+   * moment and the session outlives it, so a session started again after a
+   * restart acts for the same owner. The session's own owner stays the
+   * plugin's.
+   *
+   * Optional: a store that leaves it out keeps no such owner, and every plugin's
+   * session acts as the host, as it did before.
+   */
+  actsFor?(id: string): Owner | undefined;
+  /** Record it, or forget it with `undefined`. */
+  setActsFor?(id: string, value: Owner | undefined): void;
+  /**
    * Whether this session loads the settings of the person who runs the daemon,
    * where its request said `false`, and nothing where it left the default.
    *
