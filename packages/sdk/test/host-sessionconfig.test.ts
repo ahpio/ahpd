@@ -792,10 +792,9 @@ describe('a session\'s config across a restart', () => {
     // session's word wins (Softov, 2026-12-06).
     expect((await resumedQuery({ sandboxEnabled: 'on' }, { sandbox: 'off' }))?.settings)
       .toEqual({ sandbox: { enabled: true } });
-    // The picker offers `default`, `on` and `off`, so the host keeps no `true`
-    // a client once sent in their place, and the preset decides.
+    // `true` is `on` in the shape a client could once send, read as `on`.
     expect((await resumedQuery({ sandboxEnabled: true }, { sandbox: 'off' }))?.settings)
-      .toEqual({ sandbox: { enabled: false } });
+      .toEqual({ sandbox: { enabled: true } });
   });
 
   it('keeps a preset\'s own sandbox on whatever the store holds, and lets a stored off turn it off elsewhere', async () => {
@@ -805,9 +804,20 @@ describe('a session\'s config across a restart', () => {
         .toEqual({ sandbox: { enabled: true } });
     }
     expect((await resumedQuery({ sandboxEnabled: 'off' }))?.settings).toEqual({ sandbox: { enabled: false } });
-    // `default` leaves the preset in charge, and so does a `false` the picker does not offer; this preset says nothing.
+    // `default` leaves the preset in charge, and this one says nothing.
     expect((await resumedQuery({ sandboxEnabled: 'default' }))?.settings).toBeUndefined();
-    expect((await resumedQuery({ sandboxEnabled: false }))?.settings).toBeUndefined();
+  });
+
+  /*
+   * A session stored while a client could send the switch as a boolean keeps
+   * what it meant after a restart: `true` is `on` and `false` is `off`, read
+   * before the value is checked against the picker's three words, so an
+   * upgrade never runs a session less sandboxed than it was.
+   */
+  it('reads a stored true as on and a stored false as off, and a preset that turns the sandbox on still wins', async () => {
+    expect((await resumedQuery({ sandboxEnabled: true }))?.settings).toEqual({ sandbox: { enabled: true } });
+    expect((await resumedQuery({ sandboxEnabled: false }))?.settings).toEqual({ sandbox: { enabled: false } });
+    expect((await resumedQuery({ sandboxEnabled: false }, { sandbox: 'on' }))?.settings).toEqual({ sandbox: { enabled: true } });
   });
 });
 
