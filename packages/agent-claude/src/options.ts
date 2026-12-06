@@ -433,7 +433,7 @@ export const outputStyle: Declaration = {
 /** What the one field of a reference says, so a form can say it. */
 const REFERENCE_SAYS = {
   fromEnv: "The name of a variable in the daemon's own environment, whose value is used.",
-  $secret: 'A secret kept in the vault, as <scope>:<name>, such as host:NAME.',
+  $secret: 'The name of a secret in the vault, such as host:NAME.',
 } as const;
 
 /** One name and value a `$secret` or a `fromEnv` reference is written as. */
@@ -562,7 +562,7 @@ const MODEL_SOURCE: Bag = {
       secret: true,
       secretAtUse: true,
       oneOf: [{ type: 'string' }, REFERENCE('fromEnv'), REFERENCE('$secret')],
-      description: 'The bearer token sent with the request: the token\'s text, which the host keeps in its vault, { "$secret": "<scope>:<name>" } for a secret already in the vault, or, on a host record, { fromEnv: NAME } for the daemon\'s NAME.',
+      description: 'The bearer token sent with the request, as the token\'s text, which the host keeps in its vault. A host record may instead name a host secret already in the vault, { "$secret": "host:NAME" }, or the daemon\'s variable, { fromEnv: NAME }.',
     },
   },
   required: ['fetch'],
