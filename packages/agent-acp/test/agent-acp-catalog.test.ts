@@ -1362,7 +1362,7 @@ it('answers nothing for a session the server does not hold, and raises a server 
   const { agent } = backend(['--load-missing'], 'acp-load-missing');
   expect(await agent.transcript?.('a-session-it-does-not-hold')).toBeUndefined();
   const missing = acpAgent({ command: join(scratch(), 'no-such-command'), provider: 'acp-load-unstarted' });
-  await expect(missing.transcript?.('a-session')).rejects.toThrow('was not found');
+  await expect(missing.transcript?.('a-session')).rejects.toThrow('is not installed');
 });
 
 it('loads a session at the folder the server listed it under', async () => {

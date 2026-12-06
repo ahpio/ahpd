@@ -369,8 +369,9 @@ const MARKS: Record<string, string> = {
  * The row's key variables are fields set empty, so a person sees which ones
  * their vendor wants. An empty secret is dropped when the record is written,
  * and one filled in is kept in the vault rather than in the record. A sign-in
- * is named where the row has one, so a record whose key is filled in signs in
- * without the person naming the method as well.
+ * is named where the row has one, with the variables it reads its key from,
+ * so a record whose key is filled in signs in without the person naming the
+ * method, and one whose key is empty sends no sign-in.
  *
  * `base`, `command`, `args`, `cwd`, `machine` and `install` are host-only: a
  * person's or a team's record cannot set them, and a client creating one from a
@@ -389,7 +390,7 @@ export const templates = (): AgentTemplate[] => Object.entries(presets).map(([id
       command: row.command,
       ...(row.args === undefined ? {} : { args: [...row.args] }),
       ...(Object.keys(env).length === 0 ? {} : { env }),
-      ...(row.authenticate === undefined ? {} : { authenticate: { methodId: row.authenticate.methodId } }),
+      ...(row.authenticate === undefined ? {} : { authenticate: { methodId: row.authenticate.methodId, fromEnv: [...row.authenticate.fromEnv] } }),
       ...(row.honoursTrust === undefined ? {} : { honoursTrust: row.honoursTrust }),
       ...(row.machine === undefined ? {} : { machine: structuredClone(row.machine) }),
       ...(known?.install === undefined ? {} : { install: structuredClone(known.install) }),
