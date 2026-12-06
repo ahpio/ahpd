@@ -1224,8 +1224,21 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * an agent that answers a program is passed over. Absent, or nothing, is a
    * backend with no program to miss, or one it finds. It answers for this host
    * alone and says nothing about a sign-in.
+   *
+   * Also asked by the agents channel each time it sends an agent record's row,
+   * which reads `unavailable` with a `program` alert while this names one.
    */
   missingProgram?(): string | undefined;
+
+  /**
+   * What a person is told installs the program `missingProgram` names: an
+   * install line, or the vendor's page.
+   *
+   * Only shown, never run, so it may come from a record its owner can edit.
+   * Absent, or nothing, is a sentence that says to install the program or put
+   * its folder on the daemon's PATH.
+   */
+  installHint?(): string | undefined;
 
   /**
    * Call `onChange` when what `probe` answers may have changed, such as a file

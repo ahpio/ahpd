@@ -72,8 +72,14 @@ export interface KnownAgent {
   variables: AgentVariable[];
 }
 
-/** How a known agent is installed on `platform`, or nothing when the row has no line for it. */
-export const installLine = (agent: KnownAgent, platform: NodeJS.Platform): string | undefined => {
+/**
+ * How a known agent is installed on `platform`, or nothing when the row has no line for it.
+ *
+ * Takes any value with an `install`, so an agent record's own copy of a row's
+ * lines is read the same way. Which of the two a caller may run is the caller's
+ * to decide: a record's lines are text its owner can edit.
+ */
+export const installLine = (agent: Pick<KnownAgent, 'install'>, platform: NodeJS.Platform): string | undefined => {
   const install = agent.install;
   if (install === undefined) return undefined;
   if (platform === 'linux' || platform === 'darwin' || platform === 'win32') {
@@ -81,6 +87,18 @@ export const installLine = (agent: KnownAgent, platform: NodeJS.Platform): strin
   }
   return install.all;
 };
+
+/**
+ * The sentence for a program this host cannot find, with what installs it.
+ *
+ * One sentence for the row of an agent record, its alert, and a session that
+ * cannot start, so a person reads the same words wherever they meet it. The
+ * hint is an install line or a page; with none, the sentence says what to do.
+ */
+export const notInstalled = (program: string, hint: string | undefined): string =>
+  hint === undefined || hint === ''
+    ? `${program} is not installed; install it, or put its directory on the PATH the daemon runs with`
+    : `${program} is not installed: ${hint}`;
 
 /**
  * Every agent a setup knows, by the preset id a client names.

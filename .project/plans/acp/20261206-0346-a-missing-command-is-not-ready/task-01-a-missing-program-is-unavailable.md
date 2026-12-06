@@ -1,6 +1,6 @@
 ---
 title: A missing program is unavailable
-status: todo
+status: done
 depends: []
 layer: "sdk, agent-acp"
 refs:
@@ -21,8 +21,9 @@ So a later install makes it `ready` without a restart.
 - `UPDATE: packages/sdk/src/machines/agents.ts` - add `notInstalled(program, hint)`, the one sentence, and let `installLine` take any value with an `install`.
 - `UPDATE: packages/sdk/src/index.ts` - export `notInstalled`.
 - `UPDATE: packages/sdk/src/agents/channel.ts` - check the open agent's program in `row`, raise or drop the `program` alert, answer `unavailable`, and re-check missing records on a timer.
-- `UPDATE: packages/agent-acp/src/types.ts` - add `install` and `page` to `AcpOptions`.
-- `UPDATE: packages/agent-acp/src/plugin.ts` - hand a record's `install` and `page`, else its shipped row's, to the agent.
+- `UPDATE: packages/agent-acp/src/types.ts` - add `installHint` to `AcpOptions`.
+- `UPDATE: packages/agent-acp/src/plugin.ts` - hand a record's `install` line or `page`, else its shipped row's, to the agent as `installHint`.
+- `UPDATE: packages/agent-acp/src/session/opening.ts` - add `installHint` to the keys a fresh read puts on a session's options.
 - `UPDATE: packages/agent-acp/src/agent.ts` - answer `missingProgram` and `installHint` from the options as the record says them now.
 - `CREATE: packages/sdk/test/agents-missing-program.test.ts` - the row of a record whose program is missing, then installed.
 - `UPDATE: packages/agent-acp/test/agent-acp-missing-program.test.ts` - the hint, and a machine block that does not hide a missing program.
@@ -55,4 +56,8 @@ So a later install makes it `ready` without a restart.
 - `node tools/test-run.mjs <file>` for each file.
 
 ## Resume
+
+Done 2026-12-06.
+The hint is one string on `AcpOptions`, `installHint`, which `optionsOfRecord` builds, rather than the record's `install` and `page` objects.
+`missingOf` in `agent.ts` is the check, exported for task 02.
 
