@@ -1,12 +1,12 @@
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installLine, knownAgents } from '@ahpd/sdk';
 import type { AgentView, Bag, Engine } from '@ahpd/sdk';
 import { loadPlugins } from '../../server/src/plugins.js';
 import { runInstall } from '../src/install.js';
-import { WAIT_MS } from '../../../tools/wait.ts';
+import { SHELL_CASE_MS, WAIT_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -17,6 +17,9 @@ import { clearFolder } from '../../../tools/holders.ts';
  * each is a vendor's script from the internet. The runner is driven with
  * lines of this file's own, one per system's shell.
  */
+
+// Each runner case starts the system's shell, PowerShell on Windows.
+vi.setConfig({ testTimeout: SHELL_CASE_MS });
 
 const REPO = join(import.meta.dirname, '../../..');
 const windows = process.platform === 'win32';
