@@ -25,6 +25,11 @@ import type { BotRecord } from './record.js';
 export interface BotTemplates {
   /** The text of the template with this name, or nothing when there is none. */
   text(name: string): Promise<string | undefined>;
+  /**
+   * The frontmatter of the template with this name, without its text, or
+   * nothing when there is none. A make reads `folderOnly` here.
+   */
+  frontmatter?(name: string): Promise<Record<string, unknown> | undefined>;
 }
 
 /**

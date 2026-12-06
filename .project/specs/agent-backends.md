@@ -16,6 +16,8 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert and offers `install`"
+  - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
   - "[code://packages/agent-claude/src/options.ts#L216-L232](../../packages/agent-claude/src/options.ts#L216-L232) - `presetSchema`, a preset held to the same declarations"
@@ -320,6 +322,31 @@ AND a turn whose model selection names one of those levels runs at it
 AND any other turn runs at the session's value of the control.
 The reason: no action changes a schema that a client was served.
 VS Code's Codex agent takes the effort of a turn from its model selection, and then from the setting of its session.
+
+### An ACP agent's program is missing
+
+WHEN the host cannot find an ACP record's command on the PATH the agent runs with, or at the absolute path it names
+THEN the record's row reads `unavailable`, with an `error` alert whose `ref` is `program`
+AND the alert says `<program> is not installed: <line>`, with the record's own install line, then its page, then its shipped row's
+AND the record stays in the root agent list
+AND a session on this host is refused at its start with the same sentence.
+WHEN a session's own `computer` setting places it in a machine
+THEN the host's PATH is not asked, whatever the record's `machine` block says.
+WHEN a row is sent, a check runs, an install ends, or 30 seconds pass while a program is missing
+THEN the host asks again, and a program found reads `ready` without a restart.
+The reason: a record that cannot start must say what it lacks, as plan [a missing command is not ready](../plans/acp/20261206-0346-a-missing-command-is-not-ready/plan.md) asks.
+
+### An ACP agent installs its program on request
+
+WHEN a record runs its shipped row's own command and that command is missing
+THEN the row offers `install`, which needs `config:change`
+AND the operation runs the row's line from `knownAgents` for this system once, never the record's `install` text
+AND the run has the daemon's child environment allowlist, no stdin and a limit of 10 minutes
+AND the answer carries the exit code and the last 8000 characters of output, with each credential value replaced
+AND the record is checked again.
+WHEN a record runs a command of its own
+THEN it offers no install.
+The reason: the line is a vendor's script from the internet, and a record's text is its owner's to edit.
 
 ### Start carries the host's files, shells and tools
 

@@ -1222,6 +1222,40 @@ it('edits a bot whose template was removed, and refuses an edit that names a mis
     .toMatchObject({ code: -32602, message: 'The template short does not exist.' });
 });
 
+it('makes a manager from a folderOnly template, and an edit clears it', async () => {
+  const { host, records } = made({ soft: ['bot:*', 'session:*'] });
+  const soft = await as(host, 'soft');
+  const templates = await records.collection('templates', { body: 'text' });
+  await templates.put({ id: 'manager', title: 'Manager', folderOnly: true, text: '{{name}} plans and delegates.' });
+  await templates.put({ id: 'plain', title: 'Plain', text: '{{name}}' });
+
+  got(await write(soft, 'bot://boss', { name: 'Boss', template: 'manager' }, { createOnly: true }));
+  got(await write(soft, 'bot://helper', { name: 'Helper', template: 'plain' }, { createOnly: true }));
+  got(await write(soft, 'bot://none', { name: 'None' }, { createOnly: true }));
+  expect((await record(soft, 'bot://boss'))['folderOnly']).toBe(true);
+  expect(await record(soft, 'bot://helper')).not.toHaveProperty('folderOnly');
+  expect(await record(soft, 'bot://none')).not.toHaveProperty('folderOnly');
+
+  // The template is copied once: removing it later leaves the bot a manager.
+  await templates.remove('manager');
+  got(await write(soft, 'bot://boss', { name: 'Boss', description: 'Still a manager.' }));
+  expect((await record(soft, 'bot://boss'))['folderOnly']).toBe(true);
+
+  // An edit clears it as any field clears, with false or a blank.
+  got(await write(soft, 'bot://boss', { name: 'Boss', folderOnly: false }));
+  expect(await record(soft, 'bot://boss')).not.toHaveProperty('folderOnly');
+  got(await write(soft, 'bot://boss', { name: 'Boss', folderOnly: true }));
+  got(await write(soft, 'bot://boss', { name: 'Boss', folderOnly: '' }));
+  expect(await record(soft, 'bot://boss')).not.toHaveProperty('folderOnly');
+
+  // A body's own word wins over the template's, and a word that is not a switch is refused.
+  await templates.put({ id: 'manager', title: 'Manager', folderOnly: true, text: '{{name}}' });
+  got(await write(soft, 'bot://free', { name: 'Free', template: 'manager', folderOnly: false }, { createOnly: true }));
+  expect(await record(soft, 'bot://free')).not.toHaveProperty('folderOnly');
+  expect(await write(soft, 'bot://odd', { name: 'Odd', folderOnly: 'yes' }, { createOnly: true }))
+    .toMatchObject({ code: -32602 });
+});
+
 it('refuses a make that names a template that does not exist', async () => {
   const { host } = made({ soft: ['bot:*', 'session:*'] });
   const soft = await as(host, 'soft');

@@ -1177,6 +1177,38 @@ const promptScript = async (id, params) => {
     notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'wrote it' } });
   }
 
+  // A write out of the session's folder, through the client's file port, and
+  // what the client answered: a session held to its folder is refused.
+  if (text.includes('writeout')) {
+    let said = 'done';
+    try {
+      await ask('fs/write_text_file', { sessionId: session, path: `${cwd}/../outside.txt`, content: 'out of the folder' });
+    } catch (error) {
+      said = `refused ${String(error?.message ?? error)}`;
+    }
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\nwriteout=${said}\n` } });
+  }
+
+  // A permission for an edit of a file out of the session's folder, named in
+  // the call's locations as an agent names the file it edits.
+  if (text.includes('permedit')) {
+    const target = text.includes('permeditin') ? `${cwd}/inside.txt` : `${cwd}/../outside.txt`;
+    const toolCall = {
+      toolCallId: 'call-edit',
+      title: 'Edit a file',
+      name: 'edit_file',
+      kind: 'edit',
+      status: 'pending',
+      locations: [{ path: target }],
+      rawInput: { path: target },
+    };
+    notify({ sessionUpdate: 'tool_call', ...toolCall });
+    const answer = await ask('session/request_permission', { sessionId: session, toolCall, options: PERMISSION });
+    const chosen = answer?.outcome?.outcome === 'selected' ? String(answer.outcome.optionId) : 'cancelled';
+    notify({ sessionUpdate: 'tool_call_update', toolCallId: 'call-edit', status: chosen.startsWith('yes-') ? 'completed' : 'failed' });
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\npermedit=${chosen}\n` } });
+  }
+
   if (text.includes('sleepy')) {
     /*
      * A shell that runs longer than the tool's silence bound, so a host that
@@ -1225,6 +1257,21 @@ const promptScript = async (id, params) => {
         type: 'text',
         text: `term=${String(output?.output ?? '').trim()}|exit=${String(exited?.exitCode)}`,
       },
+    });
+    await ask('terminal/release', { sessionId: session, terminalId });
+  }
+
+  // A terminal that writes a file in its folder and one beside it, and what it said.
+  if (text.includes('boxedrun')) {
+    const created = await ask('terminal/create', {
+      sessionId: session, command: 'sh', args: ['-c', 'touch ./inside.txt; touch ../outside.txt; echo finished'], cwd,
+    });
+    const terminalId = String(created?.terminalId ?? '');
+    const exited = await ask('terminal/wait_for_exit', { sessionId: session, terminalId });
+    const output = await ask('terminal/output', { sessionId: session, terminalId });
+    notify({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `\nboxed=${JSON.stringify(String(output?.output ?? ''))}|exit=${String(exited?.exitCode)}\n` },
     });
     await ask('terminal/release', { sessionId: session, terminalId });
   }

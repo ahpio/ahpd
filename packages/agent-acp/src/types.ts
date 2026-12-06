@@ -347,6 +347,20 @@ export interface AcpOptions {
   logins?: string[];
   /** Shared open logins registry and owner callback supplied by the plugin engine. */
   agentLogins?: AgentLogins;
+  /**
+   * What a person is told installs `command` when this host cannot find it: an
+   * install line or a page. Only shown, in the sentence a missing program is
+   * said with; a record's own `install` is text its owner can edit, so nothing
+   * here is ever run.
+   */
+  installHint?: string;
+  /**
+   * The vendor's own line that installs `command` on this system, from the
+   * shipped row in `knownAgents`, set only when the record runs that row's own
+   * command. The one line this agent's `installer` runs; a record's own
+   * `install` is never put here.
+   */
+  installLine?: string;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */
@@ -452,6 +466,12 @@ export interface AcpConnectionOptions {
   /** What the child's environment starts from, under `env`; the default list of names when absent. */
   base?: Readonly<Record<string, string>>;
   cwd?: string;
+  /**
+   * What installs `command`, said in the sentence for a command this host
+   * cannot find. Given only to a spawn on this host: in a machine the command
+   * is the machine's runtime, which this line does not install.
+   */
+  installHint?: string;
   handlers: AcpHandlers;
   /** Where each line the server writes on stderr goes. */
   log?: (line: string, level?: LogLevel) => void;

@@ -20,6 +20,7 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `model` | The model it asks for |
 | `preset` | The session preset it starts from. Where one is set it wins over `provider` and `model` |
 | `permissionMode` | The permission mode its Backs start in, in its agent's own words, such as `acceptEdits` or `auto` on Claude. Absent is the plugin's option, then the agent's own - [The Back's permission mode](#the-backs-permission-mode) |
+| `folderOnly` | `true` for a manager: every chat of its talk writes only in its folder, and runs its commands in a sandbox there. A make copies it from the template it names; `false` or a blank clears it - [A manager bot](#a-manager-bot) |
 | `workspace` | The folder it works in, under `root`. Its own, and never moved |
 | `computer` | The machine it runs in for its whole life, where it names one: `disposable:<profile>` for a machine of its own, or `computer://<id>` for one it shares - [A bot in a machine](#a-bot-in-a-machine) |
 | `machineFolder` | Where its folder is in that machine: `mounted` or `inside`. The host answers it, and a body that carries it back changes nothing |
@@ -277,6 +278,8 @@ You are {{name}}. {{instructions}}
 
 A bot names it as `template: short`. A make or an edit that names a template that does not exist is refused `-32602`, with a sentence that names it. An edit that does not name `template` passes even when the bot's template was deleted, and the bot keeps the name.
 
+A template whose frontmatter says `folderOnly: true` makes managers - [A manager bot](#a-manager-bot).
+
 ### The wake templates
 
 What a Back is told at a wake with no person behind it is a template too, a file a person edits beside the default `AGENTS.md`. The plugin writes each at load where it is absent, and reads it at each wake, so an edit is what the next wake says. A file that cannot be read gives the text ahpd ships. Its frontmatter holds a `title` for the person, and only the body is sent.
@@ -287,6 +290,43 @@ What a Back is told at a wake with no person behind it is a template too, a file
 | `<configDir>/templates/bots/wake-finished.md` | `{{session}}`, the session that finished; `{{title}}`, its title; `{{status}}`, `idle` or `ended`; `{{time}}` |
 
 A word that is not in its row is left as it was written. The shipped texts tell the Back that nobody waits for a reply in the private session, and to post into its Front only when there is news.
+
+## A manager bot
+
+A **manager** plans and delegates, and does no direct work outside its own folder. A bot is one when its record says `folderOnly: true`. A template marks the bots made from it:
+
+```markdown
+---
+title: Manager
+folderOnly: true
+---
+
+You are {{name}}. You plan the work and hand it to other sessions. {{instructions}}
+```
+
+A make that names that template, and says no `folderOnly` of its own, copies `folderOnly: true` onto the record. The copy is made once: a template edited or removed later leaves the bot as it was made. A body's own `folderOnly` wins over the template's, and an edit clears it with `false` or a blank, as any field clears. The bot's owner writes it.
+
+Every chat of a manager's talk is held to the bot's folder: the Front, the Back, any chat made in the talk with `create_session` and `currentSession`, and the bot's private session. The talk keeps the folder with its session, so a restart keeps it too. What holds in each chat:
+
+- **Edits.** A file write or edit whose real path is outside the folder is refused, in every permission mode, `bypassPermissions` included. A path that leaves the folder through `..` or a link is outside it. The agent is told why, `This session writes only in <folder>, and <path> is outside it.`, and the turn goes on. A read goes anywhere, so a manager reads the code it plans for.
+- **Commands.** Each command runs in a sandbox whose one writable path is the folder, so `touch ./plan.md` works and `touch ../x` fails.
+
+| Agent | Edits held | Commands sandboxed |
+| --- | --- | --- |
+| Claude | `Write`, `Edit`, `MultiEdit` and `NotebookEdit`, by a `PreToolUse` hook the CLI runs before its mode | Bash, in the CLI's own sandbox, with the folder writable and no command let out of it |
+| pi | `write` and `edit` | Its shell tool's commands, in the host's sandbox |
+| cofold | Every tool that names the file it writes, `memory` included | `shell_exec`, in the host's sandbox |
+| ACP | `fs/write_text_file`, and a permission an agent asks for an edit | The terminals it asks the host for with `terminal/create`, in the host's sandbox |
+
+The host's own shell tool, where the operator turns it on, starts its shell in the chat's sandbox too. The host refuses a write request outside the folder before anybody is asked, and its log line says `rule=folder`.
+
+An ACP agent that writes a file or runs a command itself, without asking the host, is not reached: nothing outside its own process sees it. A manager's chat on an ACP agent says so in its sandbox state, a warning a client shows on the chat.
+
+The sandbox starts on in every chat of a manager's talk, and the talk's owner may turn it off on a chat with its `sandboxEnabled` setting, as any other setting. A chat turned off runs its commands as they are, and its edits stay held. A Claude agent whose own `sandbox` is `on` offers no such setting, since its sandbox is already on.
+
+The host's sandbox is the computer plugin's runtime - [The sandbox](COMPUTERS.md#the-sandbox). On a host with no sandbox runtime, a manager's talk still runs: its commands run unsandboxed, its edits stay held to the folder, and each chat's sandbox state carries the warning `This host has no sandbox runtime, so this chat's commands run unsandboxed. Its file edits stay in <folder>.`
+
+A manager hands work to another folder with `create_session` and `independent`: that session is not part of the talk, and it keeps its own rules. A host tool's path, such as the `workspaceFolder` of `create_session`, is not held to the folder, since it names where work goes and writes no file.
 
 ## Who may do what
 

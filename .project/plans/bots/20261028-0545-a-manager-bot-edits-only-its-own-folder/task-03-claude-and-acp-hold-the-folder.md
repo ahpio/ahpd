@@ -1,6 +1,6 @@
 ---
 title: Claude and ACP hold the folder in every mode
-status: todo
+status: done
 depends:
   - task-02-the-host-holds-a-session-to-a-folder.md
 layer: "packages/agent-claude, packages/agent-acp, packages/sdk"
@@ -40,3 +40,13 @@ Claude refuses a write outside the limit in every mode, `bypassPermissions` incl
 - `node tools/test-run.mjs` passes for `packages/agent-claude`, `packages/agent-acp` and `packages/sdk`.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- Claude had no `PreToolUse` hook left: commit `6ad6c36d3` removed the rule hook of host/101 after it was built. `folderFirst` in `asking.ts` is a new one, named in the query only for a session with `refusesWrite`.
+- The hook denies `Write`, `Edit`, `MultiEdit` and `NotebookEdit` by the path field `kinds.ts` names for each. It reads no mode, and the CLI runs it before its mode.
+- ACP refuses a `fs/write_text_file` out of the folder with a `RequestError` that carries the sentence, since a plain Error reaches the agent as "Internal error".
+- ACP's question for a write names its first location out of the folder. The host's refusal of task 02 then answers it, and nobody is asked.
+- An ACP agent that writes a file with its own tool and asks nothing is not reached by this. The sandbox of task 05 is what holds its commands.
+- Step 4 is not built. No host tool writes a file at a path it declares, and `create_session`'s `workspaceFolder` must reach the project, as the plan's *Answers* say.
+- The fixture `test/fixtures/acp-server.mjs` gained `writeout` and `permedit`.

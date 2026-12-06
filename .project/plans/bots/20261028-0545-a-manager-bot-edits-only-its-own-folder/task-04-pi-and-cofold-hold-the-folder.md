@@ -1,6 +1,6 @@
 ---
 title: pi and cofold hold the folder in every mode
-status: todo
+status: done
 depends:
   - task-02-the-host-holds-a-session-to-a-folder.md
 layer: "packages/agent-pi, packages/agent-cofold"
@@ -33,3 +33,11 @@ pi and cofold refuse a write outside the limit in every mode, before the mode or
 - `node tools/test-run.mjs` passes for `packages/agent-pi` and `packages/agent-cofold`.
 
 ## Resume
+
+Done on 2026-12-05.
+
+- pi's `decide` refuses `write` and `edit` by their `path` first.
+  The path is read as pi reads it: `~` and `@` taken off, and a relative path from the session's folder.
+- cofold's `beforeTool` asks `tool.writes` of each call, so every cofold tool that names the file it writes is held, `memory` included.
+- A deny from `beforeTool` comes before cofold reads a remembered approval, which `agent-cofold-folder-limit.test.ts` checks.
+- The cofold test gives each case its own session id, because cofold keeps a session's store by its id.
