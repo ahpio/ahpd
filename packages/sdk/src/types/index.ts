@@ -25,8 +25,9 @@ export type {
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
   LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
-  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent,
+  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, GroupMessageEvent, ParticipantsChangedEvent,
 } from './events.js';
+export type { GroupCalls } from './groups.js';
 export type { Page } from './paging.js';
 export type {
   Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,

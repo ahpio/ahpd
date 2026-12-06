@@ -15,14 +15,15 @@ import {
   privatesOf, sessionsOf,
 } from './names.js';
 import { groupReads } from './groups.js';
+import { botMentions } from './mention.js';
 import { privateSessions } from './private.js';
 import { postMessage } from './post.js';
 import { botCreate, botUpdate } from './bottools.js';
-import { botProvider } from './provider.js';
+import { botProvider, mayRead } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf, WAKE_AUTOMATION, wakeFilled } from './template.js';
+import { agentsTextOf, WAKE_AUTOMATION, WAKE_MENTION, wakeFilled } from './template.js';
 import { timeWithOffset } from './context.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
 import type { InstructionsIn, Yaml } from './agents.js';
@@ -85,6 +86,8 @@ export const defaults = {
   askIn: 'main',
   secondSession: 'refuse',
   agentChange: 'new',
+  mentionDelay: 10,
+  wakeMessages: 20,
   // `permissionMode` has no default: a Back in a person's talk keeps its agent's own mode.
 } as const;
 
@@ -504,6 +507,21 @@ export const apply: Plugin['apply'] = (host, options) => {
   if (askedMode !== undefined && typeof askedMode !== 'string') {
     host.problem(`${name}: permissionMode is ${JSON.stringify(askedMode)}, which is not a mode's name; a Back starts in its bot's mode or its agent's own`);
   }
+  /*
+   * How long a mention in a group waits, in seconds, and how many of the
+   * group's last messages its wake gives: the plugin's, where a bot names
+   * neither. The schema says each is a number of at least 1; a value that is
+   * not is reported, and the default is used.
+   */
+  const counted = (key: 'mentionDelay' | 'wakeMessages', whole: boolean): number => {
+    const said = options[key];
+    if (said === undefined) return defaults[key];
+    if (typeof said === 'number' && Number.isFinite(said) && said >= 1 && (!whole || Number.isInteger(said))) return said;
+    host.problem(`${name}: ${key} is ${JSON.stringify(said)}, which is not ${whole ? 'a whole number' : 'a number'} of at least 1; using ${defaults[key]}`);
+    return defaults[key];
+  };
+  const mentionDelay = counted('mentionDelay', false);
+  const wakeMessages = counted('wakeMessages', true);
   const kept = host.records('templates', { body: 'text' });
   const templates = {
     // A bot file is edited by hand too, so a name is checked again here.
@@ -783,6 +801,45 @@ export const apply: Plugin['apply'] = (host, options) => {
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(() => privates.load(store.all().map((bot) => bot.id)), () => {});
+  /*
+   * Whether a group's owner may read a bot: the person a plugin's group acts
+   * for, read with `ownerGrants`. A bot the owner is not told of is woken by
+   * nothing in the group, and posts nothing into it.
+   */
+  const groupOwnerReads = async (group: string, bot: BotRecord): Promise<boolean> => {
+    const owner = await host.sessionOwner(group);
+    // A host with no users has nobody but itself.
+    if (owner === undefined) return host.hasUsers !== true;
+    const acting = owner.startsWith('plugin:') ? await host.sessionActsFor?.(group) : owner;
+    if (acting === undefined) return false;
+    if (acting.startsWith('root:')) return true;
+    const grants = await host.ownerGrants?.(acting);
+    if (grants === undefined) return false;
+    if (grants === 'host') return true;
+    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+  };
+  /*
+   * A message in a group that calls a bot wakes its private session, after
+   * the wait, with `wake-mention.md`. See `mention.ts`.
+   */
+  const mentions = botMentions({
+    name,
+    bot: (slug) => store.get(slug),
+    participants: (group) => host.groupParticipants(group),
+    messages: (group, last) => host.groupMessages(group, last),
+    ownerMayRead: groupOwnerReads,
+    text: (words) => wakeFilled(host.configDir, WAKE_MENTION, words),
+    wake: (bot, text) => privates.wake(bot, text),
+    delay: mentionDelay,
+    wakeMessages,
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  host.on('group_message', (event) => {
+    store.ready().then(() => mentions.heard(event)).catch((error: unknown) => {
+      host.problem(`${name}: a message in ${event.session} was not read for a mention: ${reason(error)}`);
+    });
+  });
+  host.registerClose(() => { mentions.close(); });
   /** The chat whose tool call made `chat`, read off its `tool` origin in the session's chat list. */
   const parentOf = async (session: string, chat: string): Promise<string | undefined> => {
     const { channels } = await connection();
