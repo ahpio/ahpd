@@ -1761,7 +1761,8 @@ export function createQuery(ctx: SessionContext): Query {
    */
   const rebindForSyncedState = async (): Promise<string | undefined> => {
     const live = ctx.options.presetOf;
-    const now = live === undefined ? ctx.values : ctx.valuesOf(live());
+    // Read again for a preset too: the session's own sandbox picker moves its values.
+    const now = ctx.valuesOf(live === undefined ? ctx.options.preset ?? {} : live());
     const unready = ctx.unready(now);
     if (unready !== undefined) return unready;
     const login = ctx.loginFor(now);

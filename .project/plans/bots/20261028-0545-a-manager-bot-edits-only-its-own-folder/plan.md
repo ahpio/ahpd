@@ -90,6 +90,10 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 | pi, cofold and ACP declare `sandboxEnabled`, and route every chat's commands through the sandbox while it is on, a manager's or not | `(defaulted: docs/plugins/COMPUTERS.md, *The sandbox*, says a backend whose commands start through `Start.computers.sandboxed` declares the switch and asks for each command)` | 05 |
 | The host's own shell tool starts its shell inside the chat's sandbox while it is on | `(defaulted: it runs the commands of every agent, so a manager's commands would leave the sandbox through it)` | 05 |
 | Without a sandbox runtime a manager's chat answers its sandbox as off, so no part of the host acts as if one held | `(defaulted: Softov's "Run it, warn, edits still limited")` | 05 |
+| On every agent, a session offers the `sandboxEnabled` picker only where the agent's own config does not turn the sandbox on. A Claude preset with `sandbox: "on"` offers none, since it is already on. Elsewhere a manager's chat starts on, and the owner may turn it off. The picker of `f521a1547`, moved to the agent by claude/10 at `e0e3d8ca5`, comes back where the agent's sandbox is off | Softov, 2026-12-06: "if the Agent itself is sandbox. The session does not offer that, then.. because its already on. if off, we can offer it then on session." | 05 |
+| A Claude preset with `sandbox: "default"` or none counts as not on, so its session offers the picker | `(defaulted: only "on" turns the agent's sandbox on, and "default" leaves it to the CLI's settings files)` | 05 |
+| A session's picker wins over the agent's `off`, so a stored `on` turns the sandbox on | `(defaulted: a picker the session offers is the person's word, from Softov's answer of 2026-12-06)` | 05 |
+| pi, cofold and ACP have no agent-level sandbox field, so they read as off and always offer the picker | `(defaulted: none of their schemas or presets names a sandbox, checked at `6953e2f3f`)` | 05 |
 | A host tool's declared path is not limited, since no host tool writes a file there, and `create_session` must reach the project to delegate | `(defaulted: the plan's *Goal*, a manager delegates through independent sessions that work in the project)` | 03 |
 
 ## Proposed architecture
@@ -108,7 +112,7 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 | [02 - The host holds a session to its folder](task-02-the-host-holds-a-session-to-a-folder.md) | done | 01 |
 | [03 - Claude and ACP hold the folder in every mode](task-03-claude-and-acp-hold-the-folder.md) | done | 02 |
 | [04 - pi and cofold hold the folder in every mode](task-04-pi-and-cofold-hold-the-folder.md) | done | 02 |
-| [05 - A manager's commands run in the sandbox](task-05-a-managers-commands-run-sandboxed.md) | doing | 02 |
+| [05 - A manager's commands run in the sandbox](task-05-a-managers-commands-run-sandboxed.md) | done | 02 |
 | [06 - The docs name a manager bot](task-06-the-docs-name-a-manager-bot.md) | todo | 03, 04, 05 |
 
 ## Risks and tradeoffs
@@ -124,11 +128,10 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 - **Answered on 2026-12-05:** Softov replaced the three defaulted rows on a host with no sandbox, the mode and a sandbox turned off. Task 05 follows them.
 - **Built on 2026-12-05:** task 01, the `folderOnly` key on a template and on the record. Task 02, the kept `writesOnlyIn`, `Start.refusesWrite` and the host's refusal. Task 03, Claude's `PreToolUse` hook and ACP's file port. Task 04, pi's `decide` and cofold's `beforeTool`.
 - **Answered on 2026-12-05, later:** Softov chose to wire all four backends into a sandbox. Task 05 is rewritten for it.
-- **Doing:** task 05 is built for pi, cofold, ACP, the host's shell tool, and Claude's sandbox on.
-- **Next action:** the open question, then the rest of [task-05-a-managers-commands-run-sandboxed.md](task-05-a-managers-commands-run-sandboxed.md), then task 06.
-- **Open questions:** how the talk's owner turns Claude's sandbox off on a chat.
-  Claude declares no `sandboxEnabled`: its sandbox is the agent's `sandbox` field, as `docs/sdk/AHP.md` decided.
-  A manager's Claude chat now runs its sandbox on, whatever that field says, with no switch a person can reach.
+- **Answered on 2026-12-06:** Softov chose how a session offers the sandbox picker on every agent.
+- **Built on 2026-12-06:** task 05, a manager's commands in the sandbox on Claude, pi, cofold, ACP and the host's shell tool.
+- **Next action:** [task-06-the-docs-name-a-manager-bot.md](task-06-the-docs-name-a-manager-bot.md).
+- **Open questions:** none.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
 
 ## Final verification checklist

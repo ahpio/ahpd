@@ -281,15 +281,20 @@ it('adds no settings of its own when nothing was switched off', async () => {
   expect((await queried({ sandbox: 'default' }, undefined, { deniedMcpServers: [] })).settings).toBeUndefined();
 });
 
-it('a record with sandbox off wins over a stored on', async () => {
+it('a session\'s own picker wins over a record whose sandbox is off', async () => {
   /*
-   * `sandboxEnabled` is the control a session had before the schema stopped
-   * declaring it, and a store still holds an `on` from it. That value was
-   * spread over the record's, so `off` was the one word a record could not
-   * say: a record built to run unsandboxed ran sandboxed on any session
-   * somebody had once turned the sandbox on for.
+   * A record whose sandbox is not on leaves the session its `sandboxEnabled`
+   * picker, so what the session says is what a person chose there, and it
+   * wins over the record's `off` (Softov, 2026-12-06). A record with the
+   * sandbox on offers no picker, so nothing a session holds turns it off.
    */
   expect((await queried({ sandbox: 'off' }, { sandboxEnabled: 'on' })).settings)
+    .toEqual({ sandbox: { enabled: true } });
+  expect((await queried({ sandbox: 'off' }, { sandboxEnabled: 'default' })).settings)
+    .toEqual({ sandbox: { enabled: false } });
+  expect((await queried({ sandbox: 'on' }, { sandboxEnabled: 'off' })).settings)
+    .toEqual({ sandbox: { enabled: true } });
+  expect((await queried({ sandbox: 'default' }, { sandboxEnabled: 'off' })).settings)
     .toEqual({ sandbox: { enabled: false } });
 });
 

@@ -1,6 +1,6 @@
 ---
 title: A manager's commands run in the sandbox
-status: doing
+status: done
 depends:
   - task-02-the-host-holds-a-session-to-a-folder.md
 layer: "packages/sdk, packages/computer, packages/agent-claude, packages/agent-pi, packages/agent-cofold, packages/agent-acp"
@@ -30,6 +30,9 @@ Every chat of a limited session runs its commands in a sandbox where only its fo
 - `UPDATE: packages/sdk/src/host/shells.ts` - the host's shell tool starts its shell inside the chat's sandbox while it is on.
 - `UPDATE: packages/computer/src/sandbox.ts` - leave the command's folder out of the writable paths where `addCurrentWorkingDirectory` is false.
 - `UPDATE: packages/agent-claude/src/options.ts` - the CLI's own sandbox on for a limited chat, the folder its one writable path, and no command let out.
+- `UPDATE: packages/agent-claude/src/claude.ts` - the `sandboxEnabled` picker where the preset's own sandbox is not on.
+- `UPDATE: packages/agent-claude/src/session.ts` - the picker's value over the preset's sandbox, read again at each send.
+- `UPDATE: docs/sdk/AHP.md` - where the Claude backend offers the sandbox picker.
 - `UPDATE: packages/agent-pi/src/backend.ts` - the `spawnHook` sends each command through the prepared sandbox.
 - `UPDATE: packages/agent-cofold/src/turnagent.ts` - the `shell` tool's commands run through the prepared sandbox.
 - `UPDATE: packages/agent-acp/src/session/handlers.ts` - `terminal/create` starts through `Start.computers.sandboxed`.
@@ -53,6 +56,7 @@ Every chat of a limited session runs its commands in a sandbox where only its fo
 10. Start ACP's `terminal/create` through `Start.computers.sandboxed` while the chat's sandbox is on.
 11. Start the host's shell tool inside the chat's sandbox while it is on.
 12. Declare `sandboxEnabled` on pi, cofold and ACP, so the owner may turn it off.
+13. Declare `sandboxEnabled` on Claude where the preset's own sandbox is not on, and let its value set the CLI's sandbox.
 
 ## Validation
 
@@ -65,7 +69,7 @@ Every chat of a limited session runs its commands in a sandbox where only its fo
 
 ## Resume
 
-Started on 2026-12-05, and built save one step.
+Started on 2026-12-05.
 
 - A limited chat's sandbox is on unless its selection says `off`, its folder the one writable path, with `addCurrentWorkingDirectory` false.
 - `Agent.commandSandbox` says where an agent's commands are sandboxed: `host` for pi and cofold, `own` for Claude, `hostTerminals` for ACP.
@@ -76,6 +80,10 @@ Started on 2026-12-05, and built save one step.
 - A command whose chat sandbox is on and not ready fails, rather than running outside.
 - The host's shell tool starts its shell inside the chat's sandbox, and a sandboxed chat takes no shell started outside one.
 - Claude's own sandbox is on for every limited chat, with the folder writable and `allowUnsandboxedCommands` false.
-- Not built: how the talk's owner turns Claude's sandbox off. Claude declares no `sandboxEnabled`, by the decision in `docs/sdk/AHP.md`. The plan's *Resume state* holds the question.
+- Done on 2026-12-06, after Softov's answer on the picker.
+- Claude offers `sandboxEnabled` where its preset's sandbox is not on. The session's `on` or `off` sets the CLI's sandbox, and `default` keeps the preset's, save in a manager's chat, which starts on.
+- A preset with `sandbox: "on"` offers no picker. A manager's chat on it is held to the folder too.
+- A picker change reaches the next CLI: the values are read again at each send, a preset's session included.
+- A stored `on` now wins over a preset's `off`. `agent-claude-declarations.test.ts` says so in place of the old case.
 - The runtime cases need ripgrep, bubblewrap and socat. They skip with the reason where the runtime cannot run, and ran here with a copy of ripgrep on `PATH`.
 - The runtime makes its sockets in its folder, and a socket path holds 108 bytes, so the tests use a short folder under `/tmp`.

@@ -145,7 +145,19 @@ it.each(['default', 'bypassPermissions'])('turns the CLI\'s own sandbox on for a
   expect(built.settings?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [folder] } });
 });
 
+it('lets the talk\'s owner turn a held chat\'s sandbox off, and the folder limit on edits stays', async () => {
+  const built = await builtWith({ ...held('bypassPermissions'), settings: { permissionMode: 'bypassPermissions', sandboxEnabled: 'off' } });
+  expect(built.settings?.sandbox).toEqual({ enabled: false });
+  expect(await denied(built.hooks, 'Edit', { file_path: join(outside, 'a.ts'), old_string: 'a', new_string: 'b' })).toContain('writes only in');
+});
+
+it('holds a record\'s own sandbox to the folder too, where the session offers no picker', async () => {
+  const built = await builtWith({ ...held('default'), preset: { sandbox: 'on' } });
+  expect(built.settings?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [folder] } });
+});
+
 it('leaves the sandbox to the record for a session held to no folder', async () => {
   const built = await builtWith({ settings: { permissionMode: 'default' } });
   expect(built.settings?.sandbox).toBeUndefined();
 });
+
