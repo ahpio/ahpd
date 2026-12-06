@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createHost } from '../src/host.js';
+import { memorySessions } from '../src/sessions/sessions.js';
 import { ROOT } from '../src/host/channels.js';
 import { heldToFolder } from '../src/host/sandbox.js';
 import { SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '../src/types/sandbox.js';
@@ -174,4 +175,43 @@ it('keeps the root\'s read and deny lists, and names the folder the one writable
   expect(held['fileSystem.mac']).toEqual({ allowWrite: ['/bots/boss'] });
   expect(held['fileSystem.userConfiguredPaths']).toEqual({ readwritePaths: ['/bots/boss'], readonlyPaths: ['/ro'], deniedPaths: ['/no'] });
   expect(held.addCurrentWorkingDirectory).toBe(false);
+});
+
+/*
+ * A session stored while a client could send the switch as a boolean keeps
+ * what it meant on every agent that offers the picker, as pi, cofold and ACP
+ * do: the host reads `true` as `on` and `false` as `off` before it checks the
+ * stored value against the picker, so an upgrade never runs a session less
+ * sandboxed than it was.
+ */
+it.each([[true, 'on'], [false, 'off']] as const)('reads a stored sandboxEnabled of %s as %s on an agent that offers the picker', async (stored, read) => {
+  const starts: Start[] = [];
+  const store = memorySessions();
+  store.setConfig('kept', { [SANDBOX_ENABLED_KEY]: stored });
+  store.setProvider('kept', 'boxed');
+  // The agent lists the stored session, as a backend's catalogue lists one a host held before a restart.
+  const stamp = new Date(0).toISOString();
+  const agent: Agent = {
+    ...sandboxing(starts),
+    list: async () => [{ id: 'kept', title: 'Kept', createdAt: stamp, modifiedAt: stamp, workingDirectories: [`file://${folder}`] }],
+    transcript: async () => [],
+  };
+  const lines: string[] = [];
+  const host = createHost({ path: dir, agents: [agent], sessions: store, computers: runtime(), onEvent: (line) => { lines.push(line); } });
+  const client = host.accept(listening());
+  await client.handle({ method: 'initialize', params: { clientId: 'window', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  const listed = await client.handle({ method: 'listSessions', params: { channel: ROOT } }) as { items: { resource: string }[] };
+  const session = listed.items[0]?.resource ?? '';
+  const chat = ((await client.handle({ method: 'subscribe', params: { channel: session } })) as { snapshot: { state: { defaultChat: string } } }).snapshot.state.defaultChat;
+  await client.handle({
+    method: 'dispatchAction',
+    params: { channel: chat, action: { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { text: 'carry on', origin: { kind: 'user' } } } },
+  });
+  await until(() => starts.length > 0, 'the start after the restart');
+
+  expect(starts[0]?.settings[SANDBOX_ENABLED_KEY]).toBe(read);
+  expect(starts[0]?.computers?.sandbox?.()?.enabled).toBe(read);
+  // Read as what it meant, so nothing says it was dropped.
+  expect(lines.some((line) => line.includes('stored sandboxEnabled'))).toBe(false);
+  await host.close();
 });
