@@ -10,14 +10,14 @@ import { UUID } from './session/common.js';
 import { catalogue, findSession, forgetSession, transcriptOf } from './catalog.js';
 import { BEFORE_TOKEN, loginsOf } from './logins.js';
 import type { AgentLogins } from './logins.js';
-import { ownEnvOf } from './options.js';
+import { ownEnvOf, ownSandboxOn } from './options.js';
 import { offeredModels, ownModels, type ModelEntry, type ModelSource, type OfferedModel } from './models.js';
 import { limitOf, onLimitLearned } from './session/parts.js';
 import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { fromEnvRef, idOf, machineAsked, refuseComputer } from '@ahpd/sdk';
+import { fromEnvRef, idOf, machineAsked, refuseComputer, SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '@ahpd/sdk';
 import { spawnInside } from './spawn.js';
 import type { Clis } from './session/clis.js';
 import type { Asked, SpawnedProcess } from './spawn.js';
@@ -384,6 +384,12 @@ export function claude(options: ClaudeOptions): Agent<Session> {
          */
         chatMutable: true,
       },
+      /*
+       * VS Code's platform sandbox picker, offered where the agent's own
+       * sandbox is not on: a record with `sandbox: "on"` has nothing to choose,
+       * so it offers none (Softov, 2026-12-06). A manager's chat starts on.
+       */
+      ...(ownSandboxOn(options.presetOf?.() ?? options.preset ?? {}) ? {} : { [SANDBOX_ENABLED_KEY]: SANDBOX_ENABLED_PROPERTY }),
       // How hard it thinks, for the session and for each chat that sets its own.
       ...(perModelEffort ? {} : {
         effortLevel: {
