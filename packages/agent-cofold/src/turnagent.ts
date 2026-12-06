@@ -3,9 +3,10 @@ import {
 } from '@cofold/agents';
 import type { Agent as CofoldAgent, ModelAdapter, PermissionMode, Tool } from '@cofold/agents';
 import { resolveWithin } from '@cofold/tools';
+import type { ShellSpec } from '@cofold/tools';
 import { workspaceSlug } from '@cofold/store-file';
-import { childEnvironment, createClientCalls, str } from '@ahpd/sdk';
-import type { Bag, BoundTool, ClientCallAnswer, Offered, Session } from '@ahpd/sdk';
+import { childEnvironment, createClientCalls, prepareSandboxShell, SANDBOX_COMMAND_ENV, SANDBOX_CWD_ENV, SANDBOX_NOT_READY, str } from '@ahpd/sdk';
+import type { Bag, BoundTool, ClientCallAnswer, Offered, SandboxShell, Session } from '@ahpd/sdk';
 import { join } from 'node:path';
 import { DEFAULT_TOOLS, capabilitiesOf } from './capabilities.js';
 import { defaultStoreRoot, modelOf, modelReferenceOf } from './agent.js';
@@ -196,12 +197,40 @@ export interface TurnAgent {
   releaseCalls: (why: string) => void;
   /** The requests a client can still answer: the person's, and the clients'. */
   needed: () => Bag[];
+  /** Prepare the chat's sandbox for the next turn's shell, or nothing where it is off and there is nothing to wait for. */
+  prepareSandbox: () => Promise<void> | undefined;
 }
 
 export const createTurnAgent = (
   ctx: SessionContext,
 ): TurnAgent & { methods: Pick<Session, 'toolCallOwner' | 'completeToolCall'> } => {
   const { options, start, harness, where, store } = ctx;
+
+  /*
+   * The chat's sandbox, prepared before each turn: cofold's shell is a fixed
+   * program, and the port answers a descriptor asynchronously, so one is ready
+   * before the turn's agent is built. The shell then only starts the runtime,
+   * and the command reaches the shell inside through the environment.
+   */
+  let prepared: SandboxShell | undefined;
+  const sandboxOn = (): boolean => process.platform !== 'win32' && start.computers?.sandboxed !== undefined
+    && start.computers.sandbox?.()?.enabled === 'on';
+  const prepareSandbox = (): Promise<void> | undefined => {
+    if (!sandboxOn()) {
+      prepared = undefined;
+      return undefined;
+    }
+    return prepareSandboxShell(start.computers, where).then((ready) => { prepared = ready; });
+  };
+  /** The shell cofold runs `shell_exec` through, and what it adds to the environment. */
+  const shellOf = (): { shell?: ShellSpec; env: Record<string, string> } => {
+    if (!sandboxOn()) return { ...(options.shell === undefined ? {} : { shell: options.shell }), env: {} };
+    // On and not ready: the command fails rather than running outside.
+    if (prepared === undefined) return { shell: { command: 'sh', args: ['-c', SANDBOX_NOT_READY] }, env: {} };
+    // cofold appends the command as the shell's `$0`, which the line hands on unread.
+    const handOn = `${SANDBOX_COMMAND_ENV}="$0" ${SANDBOX_CWD_ENV}="$PWD"; export ${SANDBOX_COMMAND_ENV} ${SANDBOX_CWD_ENV}; ${prepared.line}`;
+    return { shell: { command: 'sh', args: ['-c', handOn] }, env: prepared.env };
+  };
 
   /** A writing call is about to run: report the file as it is now. */
   const announceEdit = (callId: string, path: string): void => {
@@ -363,6 +392,7 @@ export const createTurnAgent = (
       ? cap
       : Math.min(options.autoCompactTokens, cap);
     const memoryDir = memoryDirOf(options, where);
+    const shell = shellOf();
     return createAgent({
       id: AGENT_ID,
       instructions: instructionsOf(values, turn),
@@ -398,8 +428,8 @@ export const createTurnAgent = (
           // The host's base, or the same allowlist read here where a host gave
           // none, as pi's shell falls back: never the daemon's whole environment,
           // and never no PATH at all.
-          env: { ...(start.childEnv ?? childEnvironment(process.env).env), ...start.env },
-          ...(options.shell === undefined ? {} : { shell: options.shell }),
+          env: { ...(start.childEnv ?? childEnvironment(process.env).env), ...start.env, ...shell.env },
+          ...(shell.shell === undefined ? {} : { shell: shell.shell }),
         }, taken),
         /*
          * The host's MCP servers' tools, named `mcp__<server>__<tool>` and
@@ -459,6 +489,7 @@ export const createTurnAgent = (
 
   return {
     agentOf,
+    prepareSandbox,
     settleEdit,
     releaseCalls,
     needed,

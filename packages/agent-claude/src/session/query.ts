@@ -18,7 +18,7 @@ import { accountOf, limitsOf, noteAccount, noteLimit, refreshLimits } from './li
 import { learnLimits, limitOf } from './parts.js';
 import { BEFORE_TOKEN } from '../logins.js';
 import { claudeManagedSettingsOf } from '../managed.js';
-import { HOST_SHELL_TOOL, hostHoldsTasks, hostRunsShell, ownEnvOf, OWN_TASK_TOOLS, queryOptionsOf } from '../options.js';
+import { heldSandbox, HOST_SHELL_TOOL, hostHoldsTasks, hostRunsShell, ownEnvOf, OWN_TASK_TOOLS, queryOptionsOf } from '../options.js';
 import { resolveClaudeAgentName } from './customizations.js';
 import { folderFirst } from './asking.js';
 
@@ -151,7 +151,8 @@ export function createQuery(ctx: SessionContext): Query {
    * Asked rather than held, because a record's values are read again at each
    * turn and the CLI is restarted onto whatever they say now.
    */
-  const fromPreset = (): Bag => queryOptionsOf(ctx.values);
+  // The record's values, with the CLI's own sandbox held to the session's folder where it has one.
+  const fromPreset = (): Bag => heldSandbox(queryOptionsOf(ctx.values), ctx.options.writesOnlyIn);
   /**
    * The environment the CLI starts from: the host's base with the record's own
    * `env` over it, `null` removing a name. Never `process.env`, which the SDK

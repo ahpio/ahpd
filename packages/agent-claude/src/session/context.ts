@@ -194,6 +194,8 @@ export interface ClaudeSessionOptions extends SessionOptions {
    * every mode. Absent for a session that is not held to a folder.
    */
   refusesWrite?: Start['refusesWrite'];
+  /** The folder those writes are held to, carried from `Start`, which the CLI's own sandbox names as its one writable path. */
+  writesOnlyIn?: string;
   /**
    * The host's seam for a chat of one tool call's own.
    *

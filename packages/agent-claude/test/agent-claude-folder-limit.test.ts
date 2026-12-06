@@ -66,7 +66,7 @@ interface HookInput { hook_event_name: string; tool_name: string; tool_input: Re
 type Hooks = { PreToolUse?: { matcher?: string; hooks: ((input: HookInput) => Promise<unknown>)[] }[] };
 
 /** The query options a session's first send started its CLI with. */
-const builtWith = async (start: Record<string, unknown>): Promise<{ permissionMode?: string; hooks?: Hooks }> => {
+const builtWith = async (start: Record<string, unknown>): Promise<{ permissionMode?: string; hooks?: Hooks; settings?: { sandbox?: Record<string, unknown> } }> => {
   cli.options = [];
   createSession({
     uri: 'ahp-session:/manager',
@@ -98,6 +98,7 @@ const denied = async (hooks: Hooks | undefined, tool: string, input: Record<stri
 const held = (permissionMode: string) => ({
   settings: { permissionMode },
   refusesWrite: (path: string) => refusesWriteIn(folder, path),
+  writesOnlyIn: folder,
 });
 
 it.each(['default', 'auto', 'bypassPermissions'])('denies an edit outside the folder in %s, and runs one inside', async (mode) => {
@@ -131,4 +132,20 @@ it('names no folder hook for a session that is not held to a folder', async () =
   const built = await builtWith({ settings: { permissionMode: 'bypassPermissions' } });
   expect(built.hooks?.PreToolUse).toBeUndefined();
   expect(await denied(built.hooks, 'Edit', { file_path: join(outside, 'a.ts'), old_string: 'a', new_string: 'b' })).toBeUndefined();
+});
+
+/*
+ * The CLI's own sandbox, which runs a manager's Bash commands: on, with the
+ * folder its one writable path beside the working folder, which is the same
+ * folder, and no command let out of it. The CLI enforces it; what is checked
+ * here is what the CLI is told.
+ */
+it.each(['default', 'bypassPermissions'])('turns the CLI\'s own sandbox on for a held session in %s, with the folder its one writable path', async (mode) => {
+  const built = await builtWith(held(mode));
+  expect(built.settings?.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [folder] } });
+});
+
+it('leaves the sandbox to the record for a session held to no folder', async () => {
+  const built = await builtWith({ settings: { permissionMode: 'default' } });
+  expect(built.settings?.sandbox).toBeUndefined();
 });

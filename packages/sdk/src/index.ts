@@ -81,6 +81,8 @@ export type {
 export { createClientCalls, DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from './tools/clientcalls.js';
 export type { ClientCall, ClientCallAnswer, ClientCalls, ClientCallsOptions } from './tools/clientcalls.js';
 export { toMcpContent } from './tools/mcpcontent.js';
+export { prepareSandboxShell, sandboxedCommandEnv, SANDBOX_COMMAND_ENV, SANDBOX_CWD_ENV, SANDBOX_NOT_READY } from './machines/sandboxshell.js';
+export type { SandboxShell } from './machines/sandboxshell.js';
 export { machineAsked, refuseComputer, computersFor, computerId, computerSource, machineRefusal, openComputer, ownMachine, placeOf, readOwnFile, writeOwnFile } from './machines/computers.js';
 export {
   getSandboxProfileAssignment, normalizeSandboxFileSystemPath, readChatSandboxState, readSessionSandboxPolicy, readSessionSandboxState,

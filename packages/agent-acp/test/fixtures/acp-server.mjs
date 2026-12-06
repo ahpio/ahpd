@@ -1204,6 +1204,21 @@ const promptScript = async (id, params) => {
     await ask('terminal/release', { sessionId: session, terminalId });
   }
 
+  // A terminal that writes a file in its folder and one beside it, and what it said.
+  if (text.includes('boxedrun')) {
+    const created = await ask('terminal/create', {
+      sessionId: session, command: 'sh', args: ['-c', 'touch ./inside.txt; touch ../outside.txt; echo finished'], cwd,
+    });
+    const terminalId = String(created?.terminalId ?? '');
+    const exited = await ask('terminal/wait_for_exit', { sessionId: session, terminalId });
+    const output = await ask('terminal/output', { sessionId: session, terminalId });
+    notify({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `\nboxed=${JSON.stringify(String(output?.output ?? ''))}|exit=${String(exited?.exitCode)}\n` },
+    });
+    await ask('terminal/release', { sessionId: session, terminalId });
+  }
+
   if (text.includes('ask')) {
     const toolCall = {
       toolCallId: 'call-perm',

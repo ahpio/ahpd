@@ -517,6 +517,8 @@ export function claude(options: ClaudeOptions): Agent<Session> {
     // The name VS Code's Claude agent is shown under, for an agent no record named.
     // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L738
     displayName: options.displayName ?? 'Claude',
+    // The CLI sandboxes its own Bash commands, in the sandbox its settings name.
+    commandSandbox: 'own',
     ...(options.variant === true ? { variant: true } : {}),
     // Both, because the SDK resumes at a named prompt: `resumeSessionAt` with
     // `forkSession` continues from a turn under a new id, and a side chat is
@@ -887,6 +889,8 @@ export function claude(options: ClaudeOptions): Agent<Session> {
       ...(start.alwaysAsks === undefined ? {} : { alwaysAsks: start.alwaysAsks }),
       // The session's folder limit, which the query's `PreToolUse` hook asks in every mode.
       ...(start.refusesWrite === undefined ? {} : { refusesWrite: start.refusesWrite }),
+      // And its folder, the one writable path of the CLI's own sandbox.
+      ...(start.writesOnlyIn === undefined ? {} : { writesOnlyIn: start.writesOnlyIn }),
       // Each one checked the way the first is: a directory this host does not
       // serve is not one an agent may be pointed at, however it arrived.
       ...(start.additional && start.additional.length > 0

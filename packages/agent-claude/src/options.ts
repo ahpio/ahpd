@@ -54,6 +54,25 @@ export const sandbox: Declaration = {
 };
 
 /**
+ * The query options of a session held to one folder: the CLI's own sandbox on,
+ * that folder its one writable path beside the working folder, and no command
+ * let out of it, as `allowUnsandboxedCommands: false` keeps every Bash call in.
+ * A session held to no folder keeps its options as they are.
+ */
+export const heldSandbox = (options: Bag, folder: string | undefined): Bag => {
+  if (folder === undefined) return options;
+  const settings = bag(options['settings']);
+  const sandbox = bag(settings['sandbox']);
+  return {
+    ...options,
+    settings: {
+      ...settings,
+      sandbox: { ...sandbox, enabled: true, allowUnsandboxedCommands: false, filesystem: { ...bag(sandbox['filesystem']), allowWrite: [folder] } },
+    },
+  };
+};
+
+/**
  * Whether a sandboxed Bash command runs without a question.
  *
  * The SDK's own setting, under its own name. A record that does not say sends

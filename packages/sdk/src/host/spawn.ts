@@ -1735,7 +1735,7 @@ export function createSpawn(ctx: HostContext): Spawn {
       uri,
       chatUri,
       trusted: trustedBy,
-      ...(writesOnlyIn === undefined ? {} : { refusesWrite: (path: string) => refusesWriteIn(writesOnlyIn, path) }),
+      ...(writesOnlyIn === undefined ? {} : { writesOnlyIn, refusesWrite: (path: string) => refusesWriteIn(writesOnlyIn, path) }),
       // The operator's `eligibleForAutoApproval`, read for the backend at each call by the same reading as a question's.
       ...(options.managedRules === 'handed' ? {} : {
         alwaysAsks: (toolName: string, contributor?: unknown) => alwaysAsks(options.eligibleForAutoApproval, toolName,
