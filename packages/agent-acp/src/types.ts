@@ -459,6 +459,12 @@ export interface AcpConnectionOptions {
   /** What the child's environment starts from, under `env`; the default list of names when absent. */
   base?: Readonly<Record<string, string>>;
   cwd?: string;
+  /**
+   * What installs `command`, said in the sentence for a command this host
+   * cannot find. Given only to a spawn on this host: in a machine the command
+   * is the machine's runtime, which this line does not install.
+   */
+  installHint?: string;
   handlers: AcpHandlers;
   /** Where each line the server writes on stderr goes. */
   log?: (line: string, level?: LogLevel) => void;

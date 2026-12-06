@@ -12,7 +12,7 @@
  * catalogue is `catalog.ts`.
  */
 
-import { onPath } from '@ahpd/sdk';
+import { machineAsked, notInstalled, onPath } from '@ahpd/sdk';
 import type { Agent, Bag, Listed, MachineNeed, Offered, Session, SessionAt, SessionMachine, Start } from '@ahpd/sdk';
 import { isAbsolute } from 'node:path';
 import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, machineFor, stateFile } from './catalog.js';
@@ -270,6 +270,17 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     ...(options.machine === undefined ? {} : { machine: () => needsOf(provider, options.machine as AcpMachine) }),
 
     create: (start) => {
+      /*
+       * A session on this host whose program is missing fails here, with the
+       * sentence its record's row says, rather than at a spawn a first turn
+       * makes. A session whose own `computer` setting places it in a machine
+       * runs the program there, so this host's PATH says nothing of it.
+       */
+      if (machineAsked(start) === undefined) {
+        const now = current();
+        const program = missingOf(now);
+        if (program !== undefined) return Promise.reject(new Error(notInstalled(program, now.installHint)));
+      }
       /*
        * The host's servers this agent starts on its own, left out of what the
        * session is handed and of the servers it draws, so it runs one of each.

@@ -753,6 +753,8 @@ export function createOpening(ctx: SessionContext): Opening {
           : (hostEnv === undefined ? {} : { env: hostEnv })),
         base: moved === undefined ? (start.childEnv ?? options.childEnv?.() ?? childEnvironment(process.env).env) : machineBase(start.childEnv ?? options.childEnv?.()),
         ...(moved?.cwd !== undefined ? { cwd: moved.cwd } : moved === undefined ? { cwd } : {}),
+        // What installs the command, said only of a spawn on this host.
+        ...(moved === undefined && options.installHint !== undefined ? { installHint: options.installHint } : {}),
         handlers: {
           /*
            * An update from a server this session has let go of, after a stop
