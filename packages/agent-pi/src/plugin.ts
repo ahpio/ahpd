@@ -89,7 +89,7 @@ const RECORD_FIELDS = ['projectTrust', 'sessionDir', 'hostTools', 'builtinTools'
 /** What the one field of a reference says, so a form can say it. */
 const REFERENCE_SAYS = {
   fromEnv: "The name of a variable in the daemon's own environment, whose value is used.",
-  $secret: 'A secret kept in the vault, as <scope>:<name>, such as host:NAME.',
+  $secret: 'The name of a secret in the vault, such as host:NAME.',
 } as const;
 
 /** A value read from somewhere else: `{ "$secret": "<name>" }` or `{ "fromEnv": "<VAR>" }`, as a Claude record's `env` takes one. */
