@@ -1668,6 +1668,9 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
           // The folder an agent trusted, kept before the backend starts, as a
           // plugin's trusted start keeps it, so a restart trusts it again.
           if (placed?.trusted === true) kept.setTrustedFolder?.(idOf(uri), where);
+          // The folder every chat's writes are held to, kept for the same reason.
+          // A limit only takes away, so it asks no grant of the plugin.
+          if (placed?.writesOnlyIn !== undefined) kept.setWritesOnlyIn?.(idOf(uri), localPath(placed.writesOnlyIn));
           await resolveCreatedSessionConfig(uri, where, config, connection.principal, false, peers.length + 1);
           /*
            * Checked before the machine is made, so a refused session makes

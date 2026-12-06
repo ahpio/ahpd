@@ -16,7 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { ensureWorkspacelessScratchDir, idFor } from '@ahpd/sdk';
+import { ensureWorkspacelessScratchDir, idFor, SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '@ahpd/sdk';
 import type { Agent, Bag, Listed, Offered, Session } from '@ahpd/sdk';
 import { runtimeModels } from './backend.js';
 import type { RuntimeModels } from './backend.js';
@@ -92,6 +92,8 @@ export function piAgent(
        * that writes, reaches the network or destroys.
        */
       permissionMode: permissionModeProperty(),
+      // VS Code's platform switch, since pi's shell runs each command in the chat's sandbox while it is on.
+      [SANDBOX_ENABLED_KEY]: SANDBOX_ENABLED_PROPERTY,
     },
   });
 
@@ -116,6 +118,9 @@ export function piAgent(
      * there.
      */
     multipleDirectories: false,
+
+    // pi's own shell starts each command through `Start.computers.sandboxed`.
+    commandSandbox: 'host',
 
     /*
      * A chat can be forked from one of its turns.

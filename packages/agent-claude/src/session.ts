@@ -1,8 +1,8 @@
 import { rmSync } from 'node:fs';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { withheldModesOf, withoutModes } from './managed.js';
-import { optionDefaults, storedSandbox } from './options.js';
-import { titleFrom, uriOf } from '@ahpd/sdk';
+import { optionDefaults, sandboxOf } from './options.js';
+import { SANDBOX_ENABLED_KEY, titleFrom, uriOf } from '@ahpd/sdk';
 import type { Bag, BoundTool, Session } from '@ahpd/sdk';
 import { bag, list, str } from './session/common.js';
 import { createAsking } from './session/asking.js';
@@ -55,23 +55,30 @@ export function createSession(options: ClaudeSessionOptions): Session {
    * under a running daemon and is read once.
    */
   const live = (): Bag => options.presetOf?.() ?? options.preset ?? {};
-  const valuesOf = (preset: Bag): Bag => ({
-    ...optionDefaults(),
-    ...preset,
-    ...(preset['sandbox'] === 'off' ? {} : storedSandbox(options.settings)),
-  });
 
   // The permission modes the operator's lock takes away; a session holding one runs Ask Before Edits.
   const withheld = withheldModesOf(options.managedSettings);
+  /** The config in force, which `setConfig` moves: the session's own `sandboxEnabled` among it. */
+  const inForce: Record<string, unknown> = {
+    permissionMode: 'default',
+    ...options.settings,
+    ...(withheld.has(String(options.settings?.permissionMode)) ? { permissionMode: 'default' } : {}),
+  };
+  /*
+   * The record's values, with the sandbox the session's own picker says over
+   * them where the record does not turn it on, read from the config in force so
+   * a change the person makes reaches the next CLI.
+   */
+  const valuesOf = (preset: Bag): Bag => ({
+    ...optionDefaults(),
+    ...preset,
+    ...sandboxOf(preset, inForce[SANDBOX_ENABLED_KEY], options.writesOnlyIn !== undefined),
+  });
 
   const ctx = {
     options,
     emit,
-    config: {
-      permissionMode: 'default',
-      ...options.settings,
-      ...(withheld.has(String(options.settings?.permissionMode)) ? { permissionMode: 'default' } : {}),
-    } as Record<string, unknown>,
+    config: inForce,
     allowed: listsOf(options.settings?.permissions) ?? { allow: [], deny: [] },
     chosen: undefined as string | undefined,
     appliedEffort: undefined as string | undefined,

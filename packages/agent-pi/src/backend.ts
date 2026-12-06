@@ -14,7 +14,8 @@
  */
 
 import { join } from 'node:path';
-import { childEnvironment } from '@ahpd/sdk';
+import { childEnvironment, SANDBOX_NOT_READY, sandboxedCommandEnv } from '@ahpd/sdk';
+import type { SandboxShell } from '@ahpd/sdk';
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -169,6 +170,32 @@ export interface PiBackend {
 }
 
 /** How to build one. */
+/**
+ * The hook pi's own shell tool runs each command through.
+ *
+ * Each command's environment is the base, pi's own `PATH` entry, which pi puts
+ * its binaries first on, and then the session's variables. A chat whose
+ * sandbox is on runs each command inside it: the line pi's shell runs only
+ * starts the runtime, and the command reaches the shell inside through the
+ * environment. A sandbox that is not ready fails the command rather than
+ * letting it run outside.
+ */
+export const shellSpawnHook = (
+  base: Readonly<Record<string, string>>,
+  own: Record<string, string> | undefined,
+  sandbox: BackendOptions['sandbox'],
+) => (context: BashSpawnContext): BashSpawnContext => {
+  const env = {
+    ...base,
+    ...(context.env['PATH'] === undefined ? {} : { PATH: context.env['PATH'] }),
+    ...own,
+  };
+  const held = sandbox?.() ?? 'off';
+  if (held === 'off') return { ...context, env };
+  if (held === 'pending') return { ...context, command: SANDBOX_NOT_READY, env };
+  return { ...context, command: held.line, env: { ...env, ...sandboxedCommandEnv(held, context.command, context.cwd) } };
+};
+
 export interface BackendOptions {
   /** The directory the agent works in. */
   cwd: string;
@@ -219,6 +246,13 @@ export interface BackendOptions {
    * operator's pass entries. Left out, the allowlist alone is built here.
    */
   childEnv?: Readonly<Record<string, string>>;
+  /**
+   * The chat's sandbox as it stands at a command: `off` where its commands run
+   * as they are, the prepared sandbox where it is on, and `pending` where it
+   * is on and not ready, which fails the command rather than running it
+   * outside. Asked by pi's own shell tool for each command.
+   */
+  sandbox?: () => SandboxShell | 'off' | 'pending';
   /**
    * What the host wants the model told, appended to pi's own system prompt.
    *
@@ -364,14 +398,7 @@ export async function openPi(options: BackendOptions): Promise<PiBackend> {
   const shellWithEnv = ((): ToolDefinition | undefined => {
     if (options.builtinTools === false) return undefined;
     const base = options.childEnv ?? childEnvironment(process.env).env;
-    const spawnHook = (context: BashSpawnContext): BashSpawnContext => ({
-      ...context,
-      env: {
-        ...base,
-        ...(context.env['PATH'] === undefined ? {} : { PATH: context.env['PATH'] }),
-        ...options.env,
-      },
-    });
+    const spawnHook = shellSpawnHook(base, options.env, options.sandbox);
     const definition = process.platform === 'win32'
       ? sdk.createPowerShellToolDefinition(options.cwd, { spawnHook })
       : sdk.createBashToolDefinition(options.cwd, { spawnHook });

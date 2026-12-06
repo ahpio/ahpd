@@ -206,7 +206,7 @@ it('offers no models before a session, because ACP has no pre-session catalogue'
 it('carries an approvals control on the session, with no enum before a server is asked', () => {
   const agent = acpAgent({ command: 'node', model: 'gpt-5' });
   const properties = agent.schema().properties as Record<string, Record<string, unknown>>;
-  expect(Object.keys(properties)).toEqual(['permissionMode', 'availableApprovalModes']);
+  expect(Object.keys(properties)).toEqual(['permissionMode', 'availableApprovalModes', 'sandboxEnabled']);
   // Each chat keeps its own mode, as VS Code's Claude marks its mode.
   expect(properties.permissionMode).toMatchObject({ type: 'string', sessionMutable: true, chatMutable: true });
   expect(properties.permissionMode?.enum).toBeUndefined();

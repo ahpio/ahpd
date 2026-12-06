@@ -298,6 +298,7 @@ const manifest = (hostName: string) => ({
     preset: { type: 'string', description: 'The session preset it starts from.' },
     // No `enum`: each agent names its own modes, and the Back's agent is the one that checks it.
     permissionMode: { type: 'string', description: "The permission mode its Backs start in, in its agent's own words, such as acceptEdits or auto. Absent is the plugin's option, then the agent's default." },
+    folderOnly: { type: 'boolean', description: 'A manager: every chat of its talk writes only in its own folder and runs its commands in the sandbox. A make copies it from the template it names; false clears it.' },
     workspace: { type: 'string', description: 'The folder it works in, under the plugin root. Its own, and never moved.' },
     computer: { type: 'string', description: 'The machine it runs in for its whole life: disposable:<profile> for one of its own, or computer://<id> for one it shares. Needs computer:write.' },
     // Named here because a write takes it, and a schema a client follows says
@@ -802,6 +803,16 @@ export function botProvider(options: BotOptions): BotProvider {
         throw new RpcError(-32602, `The template ${named} does not exist.`);
       }
       /*
+       * A make from a template that says `folderOnly: true` makes a manager,
+       * where the body says nothing of its own. Copied once, so a template
+       * edited or removed later leaves the bot as it was made.
+       */
+      let folderOnly = draft.folderOnly;
+      if (existing === undefined && named !== undefined && (said as Bag)['folderOnly'] === undefined) {
+        const front = await options.templates.frontmatter?.(named);
+        if (front?.['folderOnly'] === true) folderOnly = true;
+      }
+      /*
        * The machine a write names, checked before anything is kept: a make, and
        * an edit that names another one. A bot runs in its machine for its whole
        * life, so the person who names one is told here rather than whoever
@@ -845,6 +856,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.model === undefined ? {} : { model: draft.model }),
         ...(draft.preset === undefined ? {} : { preset: draft.preset }),
         ...(draft.permissionMode === undefined ? {} : { permissionMode: draft.permissionMode }),
+        ...(folderOnly === undefined ? {} : { folderOnly }),
         workspace: workspaceFor(slug, draft.workspace, existing, !here),
         ...(draft.computer === undefined ? {} : { computer: draft.computer }),
         ...(machineFolder === undefined ? {} : { machineFolder }),

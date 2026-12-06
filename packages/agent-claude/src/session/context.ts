@@ -189,6 +189,14 @@ export interface ClaudeSessionOptions extends SessionOptions {
    */
   alwaysAsks?: Start['alwaysAsks'];
   /**
+   * The folder limit of the session, carried from `Start`: why a write to a
+   * path is refused, or nothing. The query's `PreToolUse` hook asks it in
+   * every mode. Absent for a session that is not held to a folder.
+   */
+  refusesWrite?: Start['refusesWrite'];
+  /** The folder those writes are held to, carried from `Start`, which the CLI's own sandbox names as its one writable path. */
+  writesOnlyIn?: string;
+  /**
    * The host's seam for a chat of one tool call's own.
    *
    * A subagent is a conversation inside one call, and the host owns what a
@@ -459,17 +467,17 @@ export interface SessionContext extends Omit<Config, 'methods'>, Omit<ClientTool
    * What each is when nothing named one, then what this backend's variant
    * holds, under the names the declarations give them. These are written by
    * whoever configured this backend, and not by a session's config keys: the
-   * one thing this session's own store has a say in is a `sandboxEnabled` it
-   * was left on, which no field of the schema carries any more.
+   * one thing the session has a say in is its `sandboxEnabled` picker, which
+   * it offers where the preset's own sandbox is not on.
    */
   values: Bag;
   /**
    * Those values, built from a preset, which is the one way they are built.
    *
-   * The defaults under everything, the preset over them, and the one thing the
-   * session's own store has a say in - a `sandboxEnabled` it was left on - under
-   * a preset that does not turn the sandbox off. A record's values are read
-   * through this again when it is edited.
+   * The defaults under everything, the preset over them, and the sandbox the
+   * session's own picker says over a preset whose sandbox is not on. Read
+   * through this again at each send, so an edit of the record and a change of
+   * the picker reach the next CLI.
    */
   valuesOf: (preset: Bag) => Bag;
   /**
