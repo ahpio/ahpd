@@ -40,6 +40,8 @@ export interface Groups {
 
 export function createGroups(ctx: HostContext, store: GroupStore, live: Map<string, GroupLive>): Groups {
   const isGroup = (uri: string): boolean => {
+    // An open group is one, also while the host is still recording the session it is.
+    if (live.has(uri)) return true;
     const provider = ctx.sessions.get(uri)?.agent.provider ?? ctx.owners.get(uri)?.provider ?? ctx.kept.provider(idOf(uri));
     return provider === GROUP_PROVIDER;
   };

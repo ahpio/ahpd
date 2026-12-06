@@ -1389,7 +1389,7 @@ export interface PluginHost extends PluginContext {
    * of its speaking and its reading. Nothing else of the entry moves.
    */
   groupSetParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
-  /** The groups, by session URI, whose participants name this one of the plugin's own kind. */
+  /** The groups, by session URI, whose participants name this one of the plugin's own kind; none on a host with no groups. */
   groupsWith(participant: string): Promise<string[]>;
   /**
    * The owner a plugin's session acts for, as its plugin named it under
