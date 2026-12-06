@@ -87,3 +87,4 @@ Started on 2026-12-05.
 - A stored `on` now wins over a preset's `off`. `agent-claude-declarations.test.ts` says so in place of the old case.
 - The runtime cases need ripgrep, bubblewrap and socat. They skip with the reason where the runtime cannot run, and ran here with a copy of ripgrep on `PATH`.
 - The runtime makes its sockets in its folder, and a socket path holds 108 bytes, so the tests use a short folder under `/tmp`.
+- Found with task 06: the host now keeps only the picker's values, so a stored `true` or `false` is dropped. `host-sessionconfig.test.ts` says so, and was moved to the new rule in the task 06 commit.
