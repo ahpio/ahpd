@@ -5,7 +5,8 @@ import { prepareFolder } from './folder.js';
 import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, userOf } from './names.js';
 import type { Bag, ChatRequest, Owner } from '@ahpd/sdk';
 import type { ChatMessage, TurnHandle } from './chat.js';
-import type { BackSessions, FrontSessions, CurrentBacks } from './names.js';
+import type { BackSessions, FrontSessions, CurrentBack, CurrentBacks } from './names.js';
+import { folderHere } from './record.js';
 import type { BotRecord } from './record.js';
 import type { BotStore } from './store.js';
 
@@ -87,6 +88,12 @@ export interface WakeSeams {
    */
   agents(bot: BotRecord): Promise<string>;
   /**
+   * Bring the `AGENTS.md` in a bot's machine and its record into step before a
+   * Back starts there: the provider's `sync`. Absent where no bot has its
+   * folder in a machine, as in a test of the wake alone.
+   */
+  sync?(bot: BotRecord): Promise<void>;
+  /**
    * The Back chat of one Front: the chat of the session whose `tool` origin
    * names the Front chat, or nothing where the session has none yet. Read off
    * the session's own state, because a plugin cannot list a session's chats.
@@ -108,6 +115,11 @@ export interface WakeSeams {
   look(chat: string): Promise<Looked>;
   /** Send one action on a chat, and give the host's reason where it refused it, or `undefined` where it took it. */
   send(chat: string, action: Bag): Promise<string | undefined>;
+  /**
+   * Whether a person watches a session, and answers what its Backs ask. Absent
+   * is watched, as every talk is; a bot's private session is not.
+   */
+  watched?(session: string): boolean;
   /**
    * Whether a bot's owner may start a session on the agent its record names.
    *
@@ -279,6 +291,11 @@ export interface Wake {
    */
   ours(session: string): Promise<boolean>;
   /**
+   * The bot `session` is a talk with, or that started it as an older Back
+   * session, by slug; nothing for a session that is no bot's.
+   */
+  botOf(session: string): Promise<string | undefined>;
+  /**
    * Add an answer to the Front turn the chat reaches, opening one where none
    * waits. False for a chat that is under no Front.
    */
@@ -338,9 +355,13 @@ export interface Wake {
  * a person asked a question, and the Back's last words are the answer unless
  * the host was told otherwise. `contextIn` is the plugin's option of that name,
  * and defaults to `text`. `agentChange` is the option of that name, and
- * defaults to `new`.
+ * defaults to `new`. `permissionMode` is the option of that name, and has no
+ * default.
  */
-export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', contextIn: ContextIn = 'text', agentChange: AgentChange = 'new'): Wake {
+export function botWake(
+  seams: WakeSeams, absent: MainTurnAbsence = 'post', contextIn: ContextIn = 'text', agentChange: AgentChange = 'new',
+  permissionMode?: string,
+): Wake {
   /** The Front turn each Back chat is answering, by that chat's URI. */
   const answering = new Map<string, Answering>();
   /** The Back chats being started right now, by the Front chat each is started for. */
@@ -455,18 +476,50 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
    * the old one runs a turn or a Front turn waits on it, whose steers and
    * answers are its own, so the change waits for a later message.
    */
-  const currentBack = async (bot: BotRecord, message: ChatMessage): Promise<string | undefined> => {
+  const currentBack = async (bot: BotRecord, message: ChatMessage, watched: boolean): Promise<string | undefined> => {
     const row = await seams.current.get(bot.id, message.chat);
     const found = await seams.backChat(message.session, message.chat, row?.chat);
     if (found === undefined) return undefined;
     const now = namedBy(bot);
-    if (row === undefined) {
-      await seams.current.put(bot.id, message.chat, { chat: found, ...now });
-      return found;
+    // A Back from before the rows were kept was started with no mode.
+    const held = row ?? { chat: found, ...now, mode: '' };
+    if (row === undefined) await seams.current.put(bot.id, message.chat, held);
+    const kept = row === undefined || agentChange === 'keep' || (row.agent === now.agent && row.model === now.model)
+      || answering.has(found) || (await seams.look(found)).turn !== undefined;
+    if (!kept) return undefined;
+    await modeChanged(bot, message, { ...held, chat: found }, watched);
+    return found;
+  };
+
+  /**
+   * The permission mode a Back of `bot` is given: the bot's, else the plugin
+   * option's, else `auto` for a Back no person watches. A Back in a person's
+   * talk with none named keeps its agent's default, which asks that person.
+   */
+  const modeNamed = (bot: BotRecord, watched: boolean): string | undefined =>
+    bot.permissionMode ?? permissionMode ?? (watched ? undefined : 'auto');
+
+  /**
+   * A running Back's mode, set where the mode the bot names now is not the
+   * one the plugin gave this Back last: a mode edit reaches the Back at its
+   * next message as a config change, as a person's own change does, and the
+   * host checks it against the Back's agent as it checks a person's. While the
+   * bot names the same mode, the Back is left alone, so a person's change to
+   * it stays. A mode the bot no longer names leaves the Back's as it is.
+   */
+  const modeChanged = async (bot: BotRecord, message: ChatMessage, row: CurrentBack, watched: boolean): Promise<void> => {
+    const named = modeNamed(bot, watched) ?? '';
+    if (named === row.mode) return;
+    await seams.current.put(bot.id, message.chat, { ...row, mode: named });
+    if (named === '') return;
+    let refused: string | undefined;
+    try {
+      refused = await seams.send(row.chat, { type: 'chat/configChanged', config: { permissionMode: named } });
     }
-    if (agentChange === 'keep' || (row.agent === now.agent && row.model === now.model)) return found;
-    if (answering.has(found) || (await seams.look(found)).turn !== undefined) return found;
-    return undefined;
+    catch (error) {
+      refused = reason(error);
+    }
+    if (refused !== undefined) seams.problem(`${row.chat} kept its permission mode: ${refused}`);
   };
 
   /**
@@ -475,10 +528,10 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
    * The chat of the Front's session whose `tool` origin names the Front chat
    * is the one a person comes back to. Where there is none, the Back is started
    * there on the bot's preset, else its provider and model, offered
-   * `post_message`, and made by the Front turn's `subagent` call `callId`. Two
+   * `post_message` and the two tools that change bots, and made by the Front turn's `subagent` call `callId`. Two
    * messages that arrive together for one Front start one Back.
    */
-  const backOf = async (bot: BotRecord, message: ChatMessage, callId: string, owner: Owner): Promise<string> => {
+  const backOf = async (bot: BotRecord, message: ChatMessage, callId: string, owner: Owner, watched = true): Promise<string> => {
     /*
      * The agent first: a record that now names an agent its owner may not use
      * is refused even where a Back of an earlier record is still there, so a
@@ -495,24 +548,43 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
     const running = starting.get(message.chat);
     if (running !== undefined) return running;
     const begun = (async (): Promise<string> => {
-      const held = await currentBack(bot, message);
+      const held = await currentBack(bot, message, watched);
       if (held !== undefined) return held;
       /*
        * The folder before the chat, because the chat starts in it and reads
        * what is there: a bot whose `AGENTS.md` has not been written yet is one
        * that starts without its rules. `prepareFolder` leaves a file that is
-       * there alone, and writes one where there is none. Not for a bot that
-       * works in a computer: its folder is the machine's.
+       * there alone, and writes one where there is none. Not for a bot whose
+       * folder is inside its machine: that folder is the machine's.
        */
-      if (bot.computer === undefined) prepareFolder(bot.workspace, await seams.agents(bot));
-      const back = await seams.startChat(message.session, {
+      if (folderHere(bot)) prepareFolder(bot.workspace, await seams.agents(bot));
+      // A folder inside the bot's machine gets an edit that waited, or gives
+      // the record the parts it says now.
+      else await seams.sync?.(bot);
+      const mode = modeNamed(bot, watched);
+      const wanted: ChatRequest = {
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
         title: backTitle(bot.id, owner),
-        tools: ['post_message', 'send_message'],
+        tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
         origin: { kind: 'tool', chat: message.chat, toolCallId: callId },
-      });
-      await seams.current.put(bot.id, message.chat, { chat: back, ...namedBy(bot) });
+      };
+      let back: string;
+      try {
+        back = await seams.startChat(message.session, { ...wanted, ...(mode === undefined ? {} : { config: { permissionMode: mode } }) });
+      }
+      catch (error) {
+        /*
+         * The host checks the mode against the schema of the Back's agent and
+         * refuses one it does not offer: the Back then starts on the agent's
+         * own mode, as one that names none does. An agent whose modes are
+         * known only once a session runs is handed the mode as it is.
+         */
+        if (mode === undefined) throw error;
+        seams.problem(`${bot.id}'s Back did not start in ${mode}, so it starts on its agent's own mode: ${reason(error)}`);
+        back = await seams.startChat(message.session, wanted);
+      }
+      await seams.current.put(bot.id, message.chat, { chat: back, ...namedBy(bot), mode: mode ?? '' });
       return back;
     })();
     starting.set(message.chat, begun);
@@ -672,6 +744,11 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
 
     ours,
 
+    botOf: async (session) => {
+      await filled;
+      return started.get(session);
+    },
+
     post: async (session, chat, text) => {
       const found = await reach(session, chat);
       if (found === undefined) return false;
@@ -822,7 +899,7 @@ export function botWake(seams: WakeSeams, absent: MainTurnAbsence = 'post', cont
         let back: string;
         let looked: Looked;
         try {
-          back = await backOf(bot, message, callId, owner);
+          back = await backOf(bot, message, callId, owner, seams.watched?.(message.session) ?? true);
           looked = await seams.look(back);
         }
         catch (error) {

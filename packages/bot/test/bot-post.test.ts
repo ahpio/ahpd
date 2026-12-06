@@ -524,7 +524,8 @@ it('gives mainTurnPostMessageAbsent a default of post, and declares it', () => {
 it('declares the options something reads, and those alone', async () => {
   // A chat runs no model, so nothing opens a chat with a template: the count of
   // chats a first turn listed is an option nothing reads, gone with the builder.
-  expect(Object.keys(optionsSchema.properties)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange']);
+  expect(Object.keys(optionsSchema.properties)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange', 'permissionMode']);
+  // permissionMode has no default: a Back in a person's talk keeps its agent's own mode.
   expect(Object.keys(defaults)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange']);
   const exported = await import('../src/index.js');
   expect(exported).not.toHaveProperty('firstTurn');
@@ -549,6 +550,24 @@ it('reports a value outside the table, and loads anyway', () => {
   // A value the table does not name is reported rather than thrown: the plugin
   // still loads, and the main turn is answered as post, which is the default.
   expect(problems).toEqual([expect.stringContaining('mainTurnPostMessageAbsent is "shout"')]);
+});
+
+it('reports a permissionMode that is not a mode\'s name, and loads anyway', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ahpd-bot-post-mode-'));
+  const context: LoaderContext = {
+    path: root, paths: [root], version: sdkVersion(), hostName: 'test', configDir: join(root, 'config'), log: loggerOf(() => {}), say: () => {},
+  };
+  const problems: string[] = [];
+  const { host } = pluginHost('bot', context, {
+    contracts: CONTRACTS,
+    sessions: () => memorySessions(),
+    records: () => memoryRecords(),
+    alert: (alert) => problems.push(alert.text),
+  });
+
+  apply(host, { root: join(root, 'bots'), permissionMode: 7 });
+
+  expect(problems).toEqual([expect.stringContaining('permissionMode is 7, which is not a mode\'s name')]);
 });
 
 it('copies a subagent\'s question asked while no turn waits into a turn the bot opens, and ends it once answered', async () => {

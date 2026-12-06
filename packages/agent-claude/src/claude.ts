@@ -376,6 +376,13 @@ export function claude(options: ClaudeOptions): Agent<Session> {
         ].slice(0, offered()),
         default: 'default',
         sessionMutable: true,
+        /*
+         * Each chat may hold its own mode, as VS Code's Claude agent marks it:
+         * every chat runs a CLI of its own, and a chat that sets none runs on
+         * the session's.
+         * https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L2306-L2308
+         */
+        chatMutable: true,
       },
       // How hard it thinks, for the session and for each chat that sets its own.
       ...(perModelEffort ? {} : {
@@ -575,6 +582,25 @@ export function claude(options: ClaudeOptions): Agent<Session> {
           description: 'The Claude Code configuration file beside that directory.',
         },
       };
+      /*
+       * The key and the base URL, marked for the model gateway: a machine whose
+       * profile reaches its models through this host's gateway is given the
+       * session's own token and the gateway's URL in them, and nothing else.
+       * Anywhere else they are plain variables with no default, left out unless
+       * a profile or the plugin's `needs` names a value.
+       */
+      const gateway: Record<string, MachineNeed> = {
+        anthropicApiKey: {
+          name: 'ANTHROPIC_API_KEY',
+          gateway: 'key',
+          description: 'The key Claude Code calls Anthropic with; the session\'s own token on a machine that uses the model gateway.',
+        },
+        anthropicBaseUrl: {
+          name: 'ANTHROPIC_BASE_URL',
+          gateway: 'url',
+          description: 'Where Claude Code calls its models; this host\'s model gateway on a machine that uses it.',
+        },
+      };
       const hostBinary = {
         file: claudeExecutablePath(),
         target: executable.startsWith('/') ? executable : '/usr/local/bin/claude',
@@ -582,9 +608,10 @@ export function claude(options: ClaudeOptions): Agent<Session> {
         required: true,
         description: 'The Claude Code CLI, as this host has it installed.',
       };
-      if (options.computerCli === 'host') return { ...config, claudeExecutable: hostBinary };
+      if (options.computerCli === 'host') return { ...config, ...gateway, claudeExecutable: hostBinary };
       return {
         ...config,
+        ...gateway,
         claudePart: {
           part: 'claude',
           required: true,

@@ -324,8 +324,11 @@ it('offers in the make form every field a write takes', async () => {
   const properties = ((entry?.['manifest'] as Bag)?.['properties'] ?? {}) as Bag;
   expect(Object.keys(properties)).toEqual(expect.arrayContaining([
     'name', 'labels', 'description', 'body', 'color', 'instructions', 'template', 'provider', 'model', 'preset',
-    'workspace', 'computer', 'connectors', 'owner',
+    'permissionMode', 'workspace', 'computer', 'connectors', 'owner',
   ]));
+  // Each agent names its own modes, so the form offers a word and no list.
+  expect(properties['permissionMode']).toMatchObject({ type: 'string' });
+  expect(properties['permissionMode']).not.toHaveProperty('enum');
   // AHP's word for the agent a session runs on, and no other.
   expect(Object.keys(properties)).not.toContain('harness');
   // The connectors a write takes, by alias, which the form's
@@ -419,6 +422,13 @@ it('edits a bot, keeping the slug it was made with', async () => {
   expect(await write(soft, 'bot://motion', { name: 'Stale' }, { ifMatch: 'not-this-one' }))
     .toMatchObject({ code: -32011 });
   expect((await record(soft, 'bot://motion'))['name']).toBe('Moved');
+
+  // The permission mode its Backs start in: a read answers what an edit set,
+  // and a blank clears it.
+  expect(await write(soft, 'bot://motion', { permissionMode: 'acceptEdits' })).toEqual({ result: {} });
+  expect(await record(soft, 'bot://motion')).toMatchObject({ permissionMode: 'acceptEdits' });
+  expect(await write(soft, 'bot://motion', { permissionMode: '' })).toEqual({ result: {} });
+  expect(await record(soft, 'bot://motion')).not.toHaveProperty('permissionMode');
 
   // And an edit may not name another bot, or another owner: both are the slug
   // and the maker, which a write is not a way to change.

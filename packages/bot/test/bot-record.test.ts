@@ -152,8 +152,22 @@ it('takes a map of connector aliases, and refuses one the host would not read', 
   expect(() => checkRecord('motion', { name: 'Motion', connectors: { work: 7 } })).toThrow(/7/);
 });
 
+it('keeps the permission mode its Backs start in, in any word its agent names one with', () => {
+  // A make names it, an edit changes it, and an edit that leaves it out keeps it.
+  expect(checkRecord('motion', { name: 'Motion', permissionMode: ' acceptEdits ' }).permissionMode).toBe('acceptEdits');
+  const held = { ...WAS, permissionMode: 'acceptEdits' };
+  expect(checkRecord('motion', { permissionMode: 'auto' }, held).permissionMode).toBe('auto');
+  expect(checkRecord('motion', { color: 'blue' }, held).permissionMode).toBe('acceptEdits');
+  // A blank clears it, so its Backs go back to the option and the agent's default.
+  expect(checkRecord('motion', { permissionMode: '' }, held).permissionMode).toBeUndefined();
+  // No list of modes here: an ACP agent names its server's own.
+  expect(checkRecord('motion', { name: 'Motion', permissionMode: 'read-only' }).permissionMode).toBe('read-only');
+  // A value that is not text is refused with the protocol's code for a body it will not take.
+  expect(() => checkRecord('motion', { name: 'Motion', permissionMode: 7 })).toThrow(expect.objectContaining({ code: -32602, message: 'permissionMode is a line of text' }));
+});
+
 it('clears a line an edit blanks, keeps one it leaves out, and makes a bot without one a make blanks', () => {
-  const keys = ['description', 'instructions', 'template', 'provider', 'model', 'preset', 'computer'] as const;
+  const keys = ['description', 'instructions', 'template', 'provider', 'model', 'preset', 'permissionMode', 'computer'] as const;
   const all = Object.fromEntries(keys.map((key) => [key, `${key}-one`]));
   const held = {
     id: 'motion', name: 'Motion', labels: [], body: 'robot', color: 'red', workspace: '/w', owner: 'user:soft',

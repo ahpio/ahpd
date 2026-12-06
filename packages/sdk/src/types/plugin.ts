@@ -25,6 +25,7 @@ import type { Adapter, ConnectorOwner, ServedAdapter } from './connectors.js';
 import type { EventHandler, EventName, HostHandlers } from './events.js';
 import type { Host, HostOptions, HostTool, NodeRegistry } from './host.js';
 import type { MachineNeed } from './machine.js';
+import type { MachineFileRead, MachinePlace, MachinePlaceAsked } from './computers.js';
 import type { CollectionOptions, RecordCollection } from './records.js';
 import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
@@ -104,6 +105,14 @@ export interface SessionRequest {
    * the session is started under.
    */
   owner: Owner;
+  /**
+   * Finish a session this plugin started and a crash cut, under its own URI.
+   *
+   * Takes `owner` and nothing else, and no `named`. The owner has to be the one
+   * the reservation was written for. The host never makes a new URI and never
+   * sends a first prompt that may have gone already.
+   */
+  resume?: string;
   /** The backend it runs on, or the host's own default. */
   provider?: string;
   /** Where it works, or wherever a session with nothing said usually works. */
@@ -256,7 +265,7 @@ export interface PluginStarts {
    * plugin that answers for that URI - a bot's connector reader - names it at
    * the first tool list the backend is spawned with.
    */
-  start?: (wanted: StartSession, named?: (uri: string) => void) => Promise<string>;
+  start?: (wanted: StartSession, named?: (uri: string) => void | Promise<void>) => Promise<string>;
   /**
    * Where a chat inside a running session is asked for, set by the host once
    * it exists.
@@ -998,6 +1007,24 @@ export interface ViewHandle {
 export type InstallAnswer = { version: string } | { error: string };
 
 /**
+ * What a person who owns a plugin's record may do, as `ownerGrants` answers it.
+ *
+ * The four things a check of a write reads, and nothing more: no token, no
+ * key scope, no folders. A plugin asks `can` the questions it would ask of
+ * the caller, and the host answers from the file, as it answers the person.
+ */
+export interface OwnerGrants {
+  /** The id on their record. */
+  readonly id: string;
+  /** The roles they hold, as the host holds them now. */
+  readonly roles: readonly string[];
+  /** The teams and projects they belong to, as written. */
+  readonly memberships: readonly string[];
+  /** Whether they may do that. */
+  can(grant: Grant): boolean;
+}
+
+/**
  * What a plugin registers a subject's grants as.
  *
  * A registration names operations and never groups. The group an operation is
@@ -1150,6 +1177,45 @@ export interface PluginHost extends PluginContext {
    */
   machineNeeds(provider: string): Record<string, MachineNeed> | undefined;
   /**
+   * Whether a record may name this value as its machine, and where the
+   * record's folder is there.
+   *
+   * The question a plugin asks before it keeps a record that runs in a machine
+   * for its whole life, such as a bot: the host asks the port that makes the
+   * machines, and a host with no such port, or a port that cannot say, answers
+   * a refusal. The answer is about the one value asked, and nothing here lists
+   * the machines this host has.
+   *
+   * Optional, so a host built before it is still a host: a plugin that finds it
+   * absent refuses the value as it would refuse a refusal.
+   */
+  placeMachine?(value: string, asked: MachinePlaceAsked): Promise<MachinePlace>;
+  /**
+   * Remove the machine kept for a record that has gone, such as `bot:<slug>`.
+   *
+   * A kept machine waits out no delay after its last session, so the plugin
+   * whose record named it says when it goes. A host with no port, or a port
+   * that keeps no machine for a record, does nothing.
+   */
+  releaseMachine?(keeper: string): Promise<void>;
+  /**
+   * Read one file in a record's machine, such as a bot's `AGENTS.md` where
+   * its folder is inside the machine.
+   *
+   * `value` is the record's `computer` and `keeper` the record, `bot:<slug>`:
+   * the host reads only in the record's own machine - the one kept for it,
+   * or a shared `computer://` machine kept for no other record - and refuses
+   * any other with a sentence. A machine the host cannot reach now is
+   * answered offline rather than thrown.
+   */
+  readMachineFile?(value: string, keeper: string, path: string): Promise<MachineFileRead>;
+  /**
+   * Write one file in a record's machine, under the rule `readMachineFile`
+   * reads by. `true` when it was written, and `false` for a machine the host
+   * cannot reach now, which the plugin keeps the write for.
+   */
+  writeMachineFile?(value: string, keeper: string, path: string, text: string): Promise<boolean>;
+  /**
    * Whose each stored agent is, read when called rather than at load.
    *
    * The agents channel's map: an id a record holds answers its owner, and an id
@@ -1161,6 +1227,27 @@ export interface PluginHost extends PluginContext {
    * Empty on a host with no agents channel, where every agent is the daemon's.
    */
   agentOwners(): ReadonlyMap<string, AgentOwner | undefined>;
+  /**
+   * What the owner of one of this plugin's records may do, read when called.
+   *
+   * The question a plugin asks before it acts for a record's owner who is not
+   * the caller, such as a bot whose talk is somebody else's: the host answers
+   * the owner as it answers whom a session acts for. A person is their id,
+   * roles, memberships and grants - the person this process met, else the one
+   * the users file names. A `root:` or `plugin:` owner is `'host'`, which may
+   * do anything here, and so is every owner on a host with no users directory.
+   *
+   * Nothing for an owner the host cannot answer for: a person the users file
+   * does not name, and a `team:` or `project:` owner, whose grants are not one
+   * person's. A plugin refuses on nothing, as every caller of the host does.
+   *
+   * The answer carries no token and nothing else of the principal: a plugin is
+   * told what an owner may do, never how to sign in as them.
+   *
+   * Optional, so a host built before it is still a host: a plugin that finds it
+   * absent refuses as it would refuse nothing.
+   */
+  ownerGrants?(owner: Owner): Promise<OwnerGrants | 'host' | undefined>;
   /**
    * The hosts that joined this one, and the socket a session in one runs on.
    *
@@ -1315,13 +1402,16 @@ export interface PluginHost extends PluginContext {
    * not exist while `apply` runs, so asking before one is built over this
    * plugin throws rather than being kept for later.
    *
-   * `named` is called once, with the URI the session will have, before the tree
-   * is isolated or the backend spawns. A plugin that answers for that URI can
-   * therefore answer from the start - a bot's connectors are in the first tool
-   * list rather than only the one built after the start answers. A `named`
-   * that throws is logged against the host and the start goes on.
+   * The start is written down first: the session's row says `reserved`, with
+   * the request, and is on disk before `named` is called. `named` is called
+   * once, with the URI the session will have, before the tree is isolated or the
+   * backend spawns, and the host waits for it when it answers a promise. A
+   * plugin that answers for that URI can therefore answer from the start - a
+   * bot's connectors are in the first tool list rather than only the one built
+   * after the start answers. A `named` that throws or rejects stops the start
+   * before any backend runs, and the plugin gets that error.
    */
-  startSession(wanted: SessionRequest, named?: (uri: string) => void): Promise<string>;
+  startSession(wanted: SessionRequest, named?: (uri: string) => void | Promise<void>): Promise<string>;
   /**
    * Start a chat inside a running session, on the backend it names.
    *

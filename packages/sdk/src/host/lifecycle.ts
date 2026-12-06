@@ -451,6 +451,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       ctx.withoutSourceContext.delete(chatUri);
       ctx.chatInteractivity.delete(chatUri);
       ctx.chatTools.delete(chatUri);
+      ctx.pluginChats.delete(chatUri);
       ctx.links.forgetChat(chatUri);
       // The chat is gone with the session, so its canvases are too. Said
       // nothing, because nothing can reach the channel any more.
@@ -641,6 +642,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     // and its backend id is the backend's business again.
     forgetChats(idOf(uri));
     kept.forget(idOf(uri));
+    // The bindings and settled runs of artifact integrations go with the session, as VS Code's host deletes them with its data.
+    // https://github.com/microsoft/vscode/blob/9f04a0193e28/src/vs/platform/artifactIntegrations/common/artifactIntegrationService.ts#L272-L300
+    void ctx.artifactLedger.forgetSession(uri).catch(() => undefined);
     offered.delete(uri);
     owners.delete(uri);
     lives.delete(uri);
@@ -839,6 +843,11 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
    */
   const removeSession = async (uri: string, acting?: Principal | Owner): Promise<void> => {
     mayDispose(acting, uri);
+    // Its timer as an unused draft is called off: it goes now, by this road.
+    ctx.cancelSessionGc(uri);
+    // A removed session's machines call the model gateway no more, whatever
+    // the rest of the removal does.
+    ctx.sessionTokens.dropSession(uri);
     const held = sessions.get(uri);
     const owner = owners.get(uri);
     // A session whose file cannot be read has no owner and no agent to ask.
@@ -1025,6 +1034,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     const held = sessions.get(uri);
     if (held === undefined) return;
     flushDeltas();
+    ctx.cancelSessionGc(uri);
     worktrees.delete(uri);
     kept.setWorktree?.(idOf(uri), undefined);
     kept.setAdditionalWorktrees?.(idOf(uri), []);
@@ -3329,7 +3339,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
        * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L10149-L10150
        */
       const legacy = by?.legacyChatUris ?? by?.sender?.legacyChatUris === true;
-      const defaultChat = mintDefaultChatUri(legacy ? 'shaped' : 'opaque', uri, undefined);
+      // A reserved start already named its default chat, which a resume keeps.
+      const reservedChat = kept.creation(idOf(uri)) === undefined ? undefined : kept.chats(idOf(uri)).find((one) => one.default === true)?.uri;
+      const defaultChat = reservedChat ?? mintDefaultChatUri(legacy ? 'shaped' : 'opaque', uri, undefined);
       // The last wait of a create, in the client's words for it, said before
       // the backend is asked to start.
       progress?.('Starting the agent');
@@ -3348,7 +3360,9 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
       // The session never existed, so what was written for it before its
       // backend started goes whole: its origin, and the flags and title kept.
       origins.delete(uri);
-      kept.forget(idOf(uri));
+      // A reserved creation is the one record of a start a plugin may finish,
+      // so it stays, with what was written beside it.
+      if (kept.creation(idOf(uri)) === undefined) kept.forget(idOf(uri));
       removeNotifiedSummary(uri);
       // The backend's own words. It is the thing that knows which
       // directories it serves, and a refusal a client can read beats an
@@ -3363,6 +3377,12 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
      */
     if (dirOf(uri) !== undefined && githubFacts.has(dirOf(uri) as string)) captureBaseline(uri);
     log(`created ${uri}${where ? ` in ${where}` : ''}`);
+    /*
+     * And removed in a while where nobody watches it and nothing is sent to it,
+     * which a client that made it and went, `ahpc session new` among them,
+     * leaves behind. A client that subscribes, or a first message, calls it off.
+     */
+    ctx.sessionCreated(uri);
     /*
      * Provisional until its first message: its state is here for the client
      * that made it to subscribe to, and it is announced and then said ready

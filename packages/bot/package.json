@@ -82,7 +82,7 @@
       "grants": ["bot"],
       "resourceProviders": ["bot"],
       "methods": ["x-ahpd/bots/put", "x-ahpd/bots/remove"],
-      "tools": ["post_message"],
+      "tools": ["post_message", "bot_create", "bot_update"],
       "bindings": ["*"],
       "folders": ["the bots' workspaces, one folder per bot under root"],
       "closers": ["the watch on each bot's AGENTS.md"]
@@ -119,6 +119,10 @@
           "type": "string",
           "enum": ["new", "keep"],
           "description": "What the next message gets after the bot's agent or model changes. 'new' (default) starts a work chat on it; 'keep' goes on in the one the chat had."
+        },
+        "permissionMode": {
+          "type": "string",
+          "description": "The permission mode a bot's work chat starts in where the bot names none, in its agent's own words, such as acceptEdits or auto. No default: a work chat in a person's talk keeps its agent's own mode, which asks that person. A mode the agent does not offer is not passed."
         }
       }
     }

@@ -6,7 +6,7 @@ import { readJson, writeJsonAtomic } from '../utils/jsonfile.js';
 import { asCreatedBy, asMultiRoot, asOrigin } from './remotesession.js';
 import type { Scope } from '../usage/scopes.js';
 import type { ChangesSummary } from '../types/changes.js';
-import type { AutomationOrigin, CreatedBy, MultiRoot, NestedRecord, PullRequestBaseline, RemoteOrigin, SessionStore, StoredChat, StoredWorktree } from '../types/sessions.js';
+import type { AutomationOrigin, CreatedBy, MultiRoot, NestedRecord, PullRequestBaseline, RemoteOrigin, SessionCreation, SessionStore, StoredChat, StoredWorktree } from '../types/sessions.js';
 import type { Owner } from '../types/usage.js';
 import { ownerOf } from '../utils/values.js';
 
@@ -105,6 +105,9 @@ export function memorySessions(): SessionStore & Held {
   };
 
   return {
+    creation: (id) => rows.get(id)?.creation,
+    setCreation: (id, value) => { patch(id, { creation: value === undefined ? undefined : structuredClone(value) }); },
+    commit: async () => {},
     flags: (id) => rows.get(id)?.flags ?? 0,
     setFlags: (id, value) => { patch(id, { flags: value === 0 ? undefined : value }); },
     config: (id) => rows.get(id)?.config,
@@ -319,6 +322,7 @@ export function memorySessions(): SessionStore & Held {
       // Written in the field order the file has always used, so a row read back
       // and written again is the same bytes.
       return {
+        ...(held.creation === undefined ? {} : { creation: held.creation }),
         ...(held.flags === undefined ? {} : { flags: held.flags }),
         ...(held.config === undefined ? {} : { config: held.config }),
         ...(held.scope === undefined ? {} : { scope: held.scope }),
@@ -454,6 +458,29 @@ const worktreeOf = (value: unknown): StoredWorktree | undefined => {
 };
 
 /**
+ * A creation as a file holds it, or nothing where it is not one.
+ *
+ * A row whose creation this cannot read is damaged as a whole, because a
+ * creation guessed at could make a second session or send a first prompt twice.
+ */
+const creationOf = (value: unknown): SessionCreation | undefined => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const held = value as Partial<SessionCreation>;
+  if (Object.keys(value).some((key) => !['phase', 'initialPrompt', 'instructions', 'customizations', 'model', 'prompt'].includes(key))) return undefined;
+  if (!['reserved', 'admitted', 'complete'].includes(held.phase as string)
+    || !['none', 'pending', 'admitted', 'settled'].includes(held.initialPrompt as string)
+    || (held.prompt !== undefined && typeof held.prompt !== 'string')
+    || (held.instructions !== undefined && (!Array.isArray(held.instructions) || held.instructions.some((one) => typeof one !== 'string')))) return undefined;
+  if (held.customizations !== undefined && (!Array.isArray(held.customizations) || held.customizations.some((one) =>
+    typeof one !== 'object' || one === null || typeof one.id !== 'string' || typeof one.uri !== 'string'))) return undefined;
+  if (held.model !== undefined) {
+    const model = held.model;
+    if (typeof model !== 'object' || model === null || Array.isArray(model) || typeof model.id !== 'string') return undefined;
+  }
+  return value as SessionCreation;
+};
+
+/**
  * A session's own counts as the file wrote them, or nothing where it wrote
  * none.
  *
@@ -533,6 +560,7 @@ const chatsOf = (value: unknown): StoredChat[] | undefined => {
       ...(Array.isArray(held.tools) && held.tools.every((name) => typeof name === 'string') && held.tools.length > 0
         ? { tools: [...held.tools] as string[] }
         : {}),
+      ...(text(held.plugin) ? { plugin: held.plugin } : {}),
       ...(held.default === true ? { default: true } : {}),
       ...(held.closed === true ? { closed: true } : {}),
       ...(wakeOf(held.wake) ?? {}),
@@ -552,6 +580,7 @@ const chatsOf = (value: unknown): StoredChat[] | undefined => {
  * hands over to clear it, and nothing else in the store ever writes a row.
  */
 interface Row {
+  creation?: SessionCreation | undefined;
   flags?: number | undefined;
   config?: Record<string, unknown> | undefined;
   /** `null` is charged to nothing on purpose, which is not the same as never decided. */
@@ -624,7 +653,7 @@ interface Unlisted {
  * nothing this host ran, and a row with one writes no file.
  */
 const empty = (row: Row): boolean =>
-  row.flags === undefined && row.config === undefined && row.scope === undefined
+  row.creation === undefined && row.flags === undefined && row.config === undefined && row.scope === undefined
   && row.owner === undefined && row.senders === undefined && row.provider === undefined
   && row.tools === undefined && row.trustedFolder === undefined && row.userSettings === undefined && row.external === undefined
   && row.artifacts === undefined && row.pullRequests === undefined && row.customTitle === undefined && row.chatTitles === undefined
@@ -646,6 +675,8 @@ const empty = (row: Row): boolean =>
 interface Saved {
   version: 1;
   id: string;
+  /** How far a plugin-started session's creation got. */
+  creation?: SessionCreation;
   flags?: number;
   config?: Record<string, unknown>;
   scope?: Scope | null;
@@ -830,6 +861,7 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     return {
       version: 1,
       id,
+      ...(held.creation === undefined ? {} : { creation: held.creation }),
       ...(held.flags === undefined ? {} : { flags: held.flags }),
       ...(held.config === undefined ? {} : { config: held.config }),
       ...(held.scope === undefined ? {} : { scope: held.scope }),
@@ -869,33 +901,45 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     };
   };
 
-  const save = (): void => {
-    if (closed) return;
+  /** Write or remove one session's file. It throws where the write fails. */
+  const writeOne = (id: string): void => {
+    const file = join(dir, fileNameOf(id));
+    if (damaged.has(id)) throw new Error(`Did not write ${file}: it cannot be read, so it is left as it is.`);
+    const row = rowOf(id);
+    // Nothing left to say about this one, which is a session disposed or a
+    // flag read and cleared: its file goes with it.
+    if (row === undefined) {
+      rmSync(file, { force: true });
+      return;
+    }
+    // The folder is made at 0700: every file under it holds a person's
+    // session, which is nobody else's business on a host with more than one
+    // person on it.
+    writeJsonAtomic(file, row, { dirMode: 0o700 });
+  };
+
+  /**
+   * Write every waiting row. A row that fails does not stop the others, and is
+   * left waiting where `keep` names it, so a commit can retry it.
+   */
+  const save = (keep?: string): Error | undefined => {
+    if (closed) return undefined;
     const waiting = [...dirty];
     dirty.clear();
+    let refused: Error | undefined;
     for (const id of waiting) {
-      const file = join(dir, fileNameOf(id));
-      if (damaged.has(id)) {
-        told(`Did not write ${file}: it cannot be read, so it is left as it is.`);
-        continue;
-      }
-      const row = rowOf(id);
-      try {
-        // Nothing left to say about this one, which is a session disposed or a
-        // flag read and cleared: its file goes with it.
-        if (row === undefined) {
-          rmSync(file, { force: true });
-          continue;
-        }
-        // The folder is made at 0700: every file under it holds a person's
-        // session, which is nobody else's business on a host with more than one
-        // person on it.
-        writeJsonAtomic(file, row, { dirMode: 0o700 });
-      }
+      try { writeOne(id); }
       catch (error) {
-        told(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`);
+        const failure = error instanceof Error ? error : new Error(String(error));
+        const file = join(dir, fileNameOf(id));
+        if (id === keep) {
+          refused = damaged.has(id) ? failure : new Error(`Could not write ${file}: ${failure.message}`);
+          if (!damaged.has(id)) dirty.add(id);
+        }
+        else told(damaged.has(id) ? failure.message : `Could not write ${file}: ${failure.message}`);
       }
     }
+    return refused;
   };
 
   const later = (): void => {
@@ -997,6 +1041,7 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
         const value = read.value as Partial<Saved> | null;
         if (typeof value !== 'object' || value === null || Array.isArray(value) || value.version !== 1) reason = 'it is not a session store this version can read';
         else if (value.id !== nameId) reason = 'the id in it is not the one in its name';
+        else if (value.creation !== undefined && creationOf(value.creation) === undefined) reason = 'its creation record is not one this version can read';
         else row = value as Saved;
       }
       // One file this version cannot read is one session it cannot describe,
@@ -1008,6 +1053,7 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
         continue;
       }
       heard.add(row.id);
+      if (row.creation !== undefined) inner.setCreation(row.id, row.creation);
       if (typeof row.flags === 'number') inner.setFlags(row.id, row.flags);
       if (typeof row.config === 'object' && row.config !== null && !Array.isArray(row.config)) inner.setConfig(row.id, row.config);
       // A scope is a team and optionally a project. A row written by a version
@@ -1180,6 +1226,22 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
   load();
 
   return {
+    creation: (id) => inner.creation(id),
+    setCreation: (id, value) => { touched(id, () => { inner.setCreation(id, value); }); },
+    commit: async (id) => {
+      if (closed) throw new Error(`The session store is closed, so ${id} was not written.`);
+      if (writing !== undefined) {
+        clearTimeout(writing);
+        writing = undefined;
+      }
+      // Written whether or not a timer already took it, so a retry after a
+      // refusal writes the row again.
+      if (heard.has(id) || damaged.has(id)) dirty.add(id);
+      // Rows that failed other than this one are told, as a timed write tells
+      // them, and are still written for the part that worked.
+      const refused = save(id);
+      if (refused !== undefined) throw refused;
+    },
     flags: (id) => inner.flags(id),
     config: (id) => inner.config(id),
     setFlags: (id, value) => { touched(id, () => { inner.setFlags(id, value); }); },

@@ -1,6 +1,26 @@
 import type { Scope } from '../usage/scopes.js';
 import type { ChangesSummary } from './changes.js';
 import type { Owner } from './usage.js';
+import type { ModelSelection } from '@microsoft/agent-host-protocol';
+import type { CapturedPlugin } from './clientplugins.js';
+
+/**
+ * How far one plugin-started session's creation got, and the request it was
+ * made from, so a crash that cut it can be finished under the same URI.
+ *
+ * `phase` moves `reserved`, `admitted`, `complete`, each only after the row
+ * that says so is on disk. `initialPrompt` is the first prompt's state:
+ * `none` where the request had none, `pending` before the host sends it,
+ * `admitted` once it may have gone, `settled` when its turn ended.
+ */
+export interface SessionCreation {
+  readonly phase: 'reserved' | 'admitted' | 'complete';
+  readonly initialPrompt: 'none' | 'pending' | 'admitted' | 'settled';
+  readonly instructions?: readonly string[];
+  readonly customizations?: readonly CapturedPlugin[];
+  readonly model?: ModelSelection;
+  readonly prompt?: string;
+}
 
 /**
  * The pull requests a session's branch had when it started, and the ones it
@@ -222,6 +242,12 @@ export interface StoredChat {
   interactivity?: 'full' | 'read-only' | 'hidden';
   /** The opt-in host tools its maker asked for this chat alone, beside the session's. */
   tools?: string[];
+  /**
+   * The plugin that started it with `startChat`, such as a bot's Back. A chat
+   * a plugin started takes a config change and shows in its session's summary
+   * after a restart as before one. Absent for every other chat.
+   */
+  plugin?: string;
   /** Whether this is the chat a client gets when it names none. */
   default?: boolean;
   /**
@@ -282,6 +308,18 @@ export interface StoredChat {
  * scheme is only whose it is.
  */
 export interface SessionStore {
+  /** The creation a plugin's start recorded, or nothing where the session was not made that way. */
+  creation(id: string): SessionCreation | undefined;
+  /** Record it, or forget it with `undefined`. Call `commit(id)` before acting on it outside. */
+  setCreation(id: string, value: SessionCreation | undefined): void;
+  /**
+   * Answers once this session's row is on disk.
+   *
+   * A write that fails rejects and keeps the change for a retry. The other
+   * rows still waiting are written either way. A store that keeps nothing on
+   * disk answers at once.
+   */
+  commit(id: string): Promise<void>;
   /** The client flags in force, or `0` where none were ever set. */
   flags(id: string): number;
   /** Replace them. The whole bitset, because that is what the protocol sends. */

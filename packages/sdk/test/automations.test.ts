@@ -2307,7 +2307,8 @@ describe('a run whose first turn the host ends', () => {
     const run = await client.handle({
       method: 'runAutomation', params: { channel: AUTOMATIONS, automation: ONE, requestId: 'req-1' },
     }) as { resource: string };
-    await until(async () => (await runState(client, run.resource)).lifecycle.status !== 'running');
+    // Ended: a run is `pending` before it is `running`, and neither is an end.
+    await until(async () => !['pending', 'running'].includes((await runState(client, run.resource)).lifecycle.status));
     return runState(client, run.resource);
   };
 

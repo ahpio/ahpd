@@ -29,6 +29,7 @@ export { subagentChatUri } from './host/channels.js';
 export { eachPreset, foldHostOptions, grantsRequiredBy, pluginHost, raise, routeOf, routePrefix, AGENT_CLASH, ROUTE_ROOT } from './plugins/plugins.js';
 export { frozenCopy, deepFreeze } from './utils/frozen.js';
 export { readJson, readJsonObject, writeJsonAtomic } from './utils/jsonfile.js';
+export { ArtifactStorageCommitError } from './host/artifactledger.js';
 export type { JsonRead, JsonObjectRead, JsonWriteOptions } from './utils/jsonfile.js';
 export type { EachPresetOptions, FoldedOptions, HostRecording, ServedRoute } from './plugins/plugins.js';
 export { sdkVersion } from './version.js';
@@ -53,6 +54,7 @@ export { localPath, uriOf } from './resources/fileuri.js';
 export { clientPluginsIn } from './plugins/clientplugins.js';
 export { partsOf as pluginPartsOf } from './plugins/pluginparts.js';
 export { mcpServerCustomization, protectedResource } from './tools/mcpserver.js';
+export { GITHUB_MCP_SERVER_NAME } from './host/githubmcp.js';
 export { MCP_SERVER_LOGS_META_KEY, mcpServerLogsTemplate, parseMcpServerLogsChannel, withMcpServerLogs } from './host/mcplogs.js';
 export type { McpServerLogChannel } from './host/mcplogs.js';
 export { shellTerminals } from './machines/terminals.js';
@@ -79,7 +81,7 @@ export type {
 export { createClientCalls, DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from './tools/clientcalls.js';
 export type { ClientCall, ClientCallAnswer, ClientCalls, ClientCallsOptions } from './tools/clientcalls.js';
 export { toMcpContent } from './tools/mcpcontent.js';
-export { machineAsked, refuseComputer, computersFor, computerId, computerSource, machineRefusal, openComputer } from './machines/computers.js';
+export { machineAsked, refuseComputer, computersFor, computerId, computerSource, machineRefusal, openComputer, ownMachine, placeOf, readOwnFile, writeOwnFile } from './machines/computers.js';
 export {
   getSandboxProfileAssignment, normalizeSandboxFileSystemPath, readChatSandboxState, readSessionSandboxPolicy, readSessionSandboxState,
   resolveSandboxEnabled, rootSandboxConfig, sandboxResolution, sessionSandboxConfig, sessionSandboxOverrides, withChatSandboxState,
@@ -92,7 +94,9 @@ export { createWorktreeRemovalQueue, memoryWorktreeRemovals } from './host/workt
 export type { RemovalOutcome, RemovalTimings, WorktreeCleanupStatus, WorktreeRemoval, WorktreeRemovalStore } from './host/worktreeremovals.js';
 export type { AcquireKeepAwake, KeepAwakeHold, KeepAwakeMode } from './host/keepawake.js';
 export { nestedAgent } from './sessions/nested.js';
-export type { NestedAsked, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
+export { sessionTokens } from './session-tokens.js';
+export type { SessionTokenHolder, SessionTokens } from './session-tokens.js';
+export type { NestedAsked, NestedGatewayOptions, NestedHost, NestedOptions, NestedStarted } from './sessions/nested.js';
 export { resolveNeeds, expandHome, partTarget, PART_ROOT, machinePathOf, hostPathOf } from './machines/machine.js';
 export type { NeedSources } from './machines/machine.js';
 export { openLink, sessionTools, wakeupTool } from './tools/session.js';
@@ -108,7 +112,7 @@ export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.j
 export type { AutomationsOptions } from './automations/automations.js';
 export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, SignIn } from './types/connectors.js';
 export { MODEL_DIALECTS } from './types/connectors.js';
-export { AGENT_RECORD_VARIABLE } from './types/computers.js';
+export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';
 export { disableConditionsOf } from './automations/automations.js';
 export { oneTimeProblem, oneTimeRunAt, oneTimeRunOf, oneTimeTriggerOf } from './automations/onetime.js';
 export { ONE_TIME_TRIGGER, TARGET_KINDS } from './types/automations-next.js';
@@ -192,7 +196,7 @@ export type { Membership, Scope, ScopeAnswer } from './usage/scopes.js';
 export { githubIssuer, isIssuerUrl, issuerFrom, issuerKind, oidcIssuer } from './access/issuers.js';
 export type { Fetcher, GitHubIssuerOptions, IssuerKind, OidcIssuerOptions } from './access/issuers.js';
 export type { Issuer, IssuerAnswer } from './types/users.js';
-export type { AutomationOrigin, CreatedBy, NestedRecord, RemoteOrigin, SessionStore, StoredChat, StoredWorktree } from './types/sessions.js';
+export type { AutomationOrigin, CreatedBy, NestedRecord, RemoteOrigin, SessionCreation, SessionStore, StoredChat, StoredWorktree } from './types/sessions.js';
 export { uriFor, idFor, idOf, Status, statusOf, activityOf, titleFrom, holdsTheQueue, endedParts, mergeLogicalTurnUsage } from './sessions/catalog.js';
 export { ensureWorkspacelessScratchDir } from './sessions/scratch.js';
 export type { Activity, StatusBits } from './sessions/catalog.js';
