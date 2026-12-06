@@ -26,6 +26,10 @@ export interface GroupHooks {
   live: Map<string, GroupLive>;
   /** Say what went wrong with the store, for the operator to read. */
   problem(line: string): void;
+  /** Hear each message a group keeps, a person's or a post. */
+  heard?(message: { session: string; chat: string; turn: string; text: string; participant?: string; replyTo?: string }): void;
+  /** Hear a group made with its first participants. */
+  made?(session: string, participants: Participant[]): void;
 }
 
 /** One group turn's state, as the protocol's reducer keeps one that ended. */
@@ -84,6 +88,7 @@ export function groupAgent(store: GroupStore, hooks: GroupHooks): Agent<Promise<
         start.emit('chat', { type: 'chat/turnStarted', turnId, startedAt, message });
         start.emit('chat', { type: 'chat/responsePart', turnId, part });
         start.emit('chat', { type: 'chat/turnComplete', turnId, duration: 0 });
+        hooks.heard?.({ session: start.uri, chat: start.chatUri, turn: turnId, text, participant, ...(replyTo === undefined ? {} : { replyTo }) });
         return turnId;
       },
     });
@@ -132,6 +137,12 @@ export function groupAgent(store: GroupStore, hooks: GroupHooks): Agent<Promise<
         };
         keep({ id: turnId, startedAt: new Date().toISOString(), duration: 0, message, responseParts: [], state: 'complete', usage: undefined });
         start.emit('chat', { type: 'chat/turnComplete', turnId, duration: 0 });
+        const replyTo = said[REPLY_TO_META];
+        hooks.heard?.({
+          session: start.uri, chat: start.chatUri, turn: turnId, text,
+          ...(sender === undefined ? {} : { participant: sender }),
+          ...(typeof replyTo === 'string' ? { replyTo } : {}),
+        });
       },
       changeModel: () => {},
       changeAgent: () => {},
@@ -191,7 +202,9 @@ export function groupAgent(store: GroupStore, hooks: GroupHooks): Agent<Promise<
         ...(start.workingDirectory === undefined ? {} : { workingDirectory: start.workingDirectory }),
       };
       await store.create(head, asked);
-      return group(start, head, asked, []);
+      const made = group(start, head, asked, []);
+      hooks.made?.(start.uri, asked);
+      return made;
     },
   };
 }

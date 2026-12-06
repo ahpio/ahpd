@@ -10,7 +10,7 @@ refs:
   - "[code://packages/bot/src/plugin.ts#L78-L88](../../../../packages/bot/src/plugin.ts#L78-L88) - the option defaults, where `mentionDelay` and `wakeMessages` go"
   - "[code://packages/bot/src/template.ts#L117-L156](../../../../packages/bot/src/template.ts#L117-L156) - the wake templates, which `wake-mention.md` joins"
   - "[code://packages/bot/src/private.ts](../../../../packages/bot/src/private.ts) - `privateSessions.wake`, where the filled text goes"
-  - "[code://packages/sdk/src/types/events.ts#L219-L229](../../../../packages/sdk/src/types/events.ts#L219-L229) - `MessageEvent`, which the plugin hears for a group's message"
+  - "[code://packages/sdk/src/types/events.ts](../../../../packages/sdk/src/types/events.ts) - `GroupMessageEvent`, which the plugin hears for a group's message, with its participant and its reply link"
   - file:///home/softov/.config/ahpd/templates/bots/wake-mention.md - the example text and its words
 ---
 
@@ -28,7 +28,7 @@ A bot participant speaks as its entry's `speaks` says, `mention` where it says n
 ## Steps
 
 1. Take `DEFAULT_WAKE_MENTION` from the example file, with its words.
-2. Hear `message`, and ask `groupParticipants` for its session; a session that is no group wakes nothing.
+2. Hear `group_message`, and ask `groupParticipants` for its session; a group with no bot wakes nothing.
 3. Take each `bot:<slug>` participant whose bot the group's owner may read, and none that sent the message.
 4. Call it on `@<slug>` for `mention`, on an `ahpd.replyTo` that names its turn for `reply`, on either for `mention-or-reply`.
 5. Call it on every message for `always`, and never for `observe`.

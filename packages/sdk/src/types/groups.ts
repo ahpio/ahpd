@@ -38,6 +38,24 @@ export interface Participant {
   name?: string;
 }
 
+/**
+ * The calls a plugin's group methods end in, which the host fills in, with no
+ * check of whose kind a participant is: `PluginHost` asks that before it
+ * calls one.
+ */
+export interface GroupCalls {
+  /** A group's participants, or nothing for a session that is no group. */
+  participants(uri: string): Promise<Participant[] | undefined>;
+  /** A group's last messages, oldest first. */
+  messages(uri: string, last?: number): Promise<Bag[]>;
+  /** Post as a participant, and say the turn's id. */
+  post(uri: string, participant: string, text: string, replyTo?: string): Promise<string>;
+  /** Change what a participant's entry says of its speaking and its reading. */
+  setParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
+  /** The groups whose participants name this one, by session URI. */
+  groupsWith(participant: string): Promise<string[]>;
+}
+
 /** A group's head: what it is called, and when and where it was made. */
 export interface GroupHead {
   /** The group's session id, the id inside its URI. */

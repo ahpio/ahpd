@@ -1974,6 +1974,7 @@ export function createAutomations(ctx: HostContext): Automations {
       one.start = (wanted, named) => startForPlugin(wanted, one, named);
       one.startChat = (session, wanted) => startForPluginChat(session, wanted, one.by);
       one.opens = (uri) => opensSession(uri);
+      if (ctx.groups !== undefined) one.groups = ctx.groups.calls;
     }
   };
   wirePluginStarts();
