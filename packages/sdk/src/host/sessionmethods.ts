@@ -9,6 +9,7 @@ import { namesOf } from '../usage/scopes.js';
 import { localPath } from '../resources/fileuri.js';
 import { bag, ownerFilter } from '../utils/values.js';
 import { configOf } from '../sessions/remotesession.js';
+import { ACTS_FOR_META } from '../sessions/actsfor.js';
 import { agentRefusal, CLOSING, noProvider } from './common.js';
 import { defaultAgentFor } from './defaultagent.js';
 import { heldToGrants, refusalReason } from './gate.js';
@@ -18,7 +19,7 @@ import {
   newChatScratchFolder, readCreateChatWorkspaceMeta, removeScratchFolder, requireNonScratchChatFolder,
   requireWorkspaceAuthority,
 } from './chatworkspace.js';
-import { mayUseAgent, ownershipOf } from '../agents/usable.js';
+import { mayUseAgent, mayUseAgentFor, ownershipOf } from '../agents/usable.js';
 import { multipleChatProvidersOn } from '../vscoderootconfig.js';
 import { freshTurnIds, readCreateSessionImportMeta, takeImport } from './sessionimport.js';
 import { chatIdFor, named, ROOT, schemeOf, spaceOf } from './channels.js';
@@ -41,6 +42,8 @@ import type { Session } from '../types/session.js';
 import type { Claimed, Held, LiveSubagent } from './state.js';
 import type { ConnectionContext, HostContext } from './context.js';
 import type { Connection } from '../types/host.js';
+import type { Owner } from '../types/usage.js';
+import type { Principal } from '../types/users.js';
 import { formIn, hostCatalogs } from './formlocale.js';
 import { mayTrust } from './trust.js';
 
@@ -173,6 +176,9 @@ export function createChatMover(ctx: HostContext): (
        * one of its chats is the same person's work under the same settings.
        */
       kept.setOwner(idOf(into), kept.owner(idOf(found.uri)));
+      // And whom it acts for, so a chat moved out of a plugin's session that
+      // acts for a person does not come to act as the host.
+      kept.setActsFor?.(idOf(into), kept.actsFor?.(idOf(found.uri)));
       kept.setConfig(idOf(into), { ...(held.backends.get(chatUri)?.config ?? held.config) });
     }
     /*
@@ -1495,14 +1501,49 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
         const unavailable = agentRefusal(options.disabledAgents?.(), options.pausedAgents?.(), provider);
         if (unavailable !== undefined) throw new RpcError(-32002, unavailable);
         /*
+         * The owner a plugin's session acts for, named in `_meta` by the plugin
+         * that makes it on its own connection: its turns are then checked as
+         * that owner, and never as the host. Only a plugin names one, and only
+         * an owner this host can answer for, so nothing else can reach a
+         * person's grants this way and nothing reaches the host's.
+         */
+        const namedActing = bag(params._meta)[ACTS_FOR_META];
+        let actsFor: { owner: Owner; principal?: Principal } | undefined;
+        if (namedActing !== undefined) {
+          if (connection.principal?.plugin === undefined) {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: 'not-a-plugin' });
+            throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection names an owner a session acts for (${ACTS_FOR_META}).`);
+          }
+          const checked = await ctx.actsForChecked(namedActing);
+          if (typeof checked === 'string') {
+            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: checked });
+            throw new RpcError(-32009, `This session cannot be made: ${checked}.`);
+          }
+          // A host with no users directory acts for nobody but itself.
+          if (options.users !== undefined) actsFor = checked;
+          /*
+           * The owner's own `session:create`, as a plugin's `startSession`
+           * asks it: a plugin makes no session for a person that the person
+           * could not have made. The agent is asked of the owner below.
+           */
+          const person = actsFor?.principal;
+          if (person !== undefined && !person.can('session:create')) {
+            accessLine(log, 'deny', actorOf(person.id, { principal: person }), { action: 'session:create', method: 'createSession', provider, rule: 'grant', grant: 'session:create', reason: refusalReason(person.id, 'session:create') });
+            throw new RpcError(-32009, refusalReason(person.id, 'session:create'), {});
+          }
+        }
+        /*
          * An agent this caller may not use answers as one this host does not
          * serve, before anything is claimed or made: an id it is refused is an
-         * id it is not told exists.
+         * id it is not told exists. A session that acts for an owner asks that
+         * owner, as a plugin's `startSession` does.
          */
-        if (!mayUseAgent(connection.principal, ownershipOf(options.agentOwners?.(), provider), {
-          root: connection.root === true,
-          hasDirectory: options.users !== undefined,
-        }))
+        if (actsFor !== undefined
+          ? !mayUseAgentFor({ owner: actsFor.owner, ...(actsFor.principal === undefined ? {} : { principal: actsFor.principal }) }, ownershipOf(options.agentOwners?.(), provider), { hasDirectory: true })
+          : !mayUseAgent(connection.principal, ownershipOf(options.agentOwners?.(), provider), {
+            root: connection.root === true,
+            hasDirectory: options.users !== undefined,
+          }))
           throw new RpcError(-32002, noProvider(provider));
         /*
          * The conversation the client staged, or sent inline, for the session
@@ -1636,7 +1677,9 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
            * none, against the computer the client asked for and the scope the
            * session is charged to.
            */
-          const refused = await admitted(connection.principal, charged.get(uri)?.scope, config, provider, uri, ownerFor(connection));
+          const refused = actsFor === undefined
+            ? await admitted(connection.principal, charged.get(uri)?.scope, config, provider, uri, ownerFor(connection))
+            : await admitted(actsFor.principal, charged.get(uri)?.scope, config, provider, uri, actsFor.owner);
           if (refused !== undefined) {
             accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', resource: uri, rule: 'admission', reason: refused });
             throw new RpcError(-32009, refused);
@@ -1715,7 +1758,7 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
               });
             }
             await createProviderSession(uri, provider, config, running, undefined, conn.tokensFor(provider), peers, retainedTitle,
-              { ...forWhom(ownerFor(connection), connection.principal), sender: connection },
+              { ...forWhom(ownerFor(connection), connection.principal), sender: connection, ...(actsFor === undefined ? {} : { actsFor }) },
               // Whether it loads the person's settings, where its agent said.
               placed?.userSettings === undefined ? undefined : { userSettings: placed.userSettings }, progress);
           }

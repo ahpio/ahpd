@@ -1,7 +1,7 @@
 ---
 title: Bots - what exists today
 domain: bots
-revalidated: 2026-10-28
+revalidated: 2026-12-05
 ---
 
 A bot is a record with a folder, a template and a session that the host starts for it.
@@ -20,7 +20,8 @@ Softov made this domain on 2026-10-28, and the open bot drafts moved here.
 | Front | The chat where a person and a bot talk. The `bot-chat` agent serves it, with no model. |
 | Back | A chat of the talk's session where a harness does a bot's work and replies to the Front with `post_message`. Its `tool` origin names the Front. |
 | wake | The start of a Back turn, when a message arrives in the Front. |
-| private session | The one session of a bot where no person chats, for each wake with no person behind it. |
+| private session | The one session of a bot where no person chats, for each wake with no person behind it. The plugin owns it, and it acts for the bot's owner. |
+| wake template | A file under `<configDir>/templates/bots/` that words a wake with no person behind it: `wake-automation.md` or `wake-finished.md`. |
 
 ## Packages
 
@@ -31,12 +32,16 @@ Softov made this domain on 2026-10-28, and the open bot drafts moved here.
 - [`code://packages/bot/src/record.ts#L115`](../../../packages/bot/src/record.ts#L115) - `BotRecord`, the shape of a bot that the provider reads and writes.
 - [`code://packages/bot/src/wake.ts#L388`](../../../packages/bot/src/wake.ts#L388) - `backOf`, the Back chat of a Front.
 - [`code://packages/bot/src/talks.ts`](../../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person.
+- [`code://packages/bot/src/private.ts`](../../../packages/bot/src/private.ts) - `privateSessions`, the one private session for each bot.
 - [`code://packages/bot/src/chat.ts#L248`](../../../packages/bot/src/chat.ts#L248) - `CHAT_PROVIDER`, the `bot-chat` provider of a Front.
 
 ## Runtime path
 
 ```
 createSession(bot-chat) -> placeSession -> create: bot:chat, one talk, fronts row -> message to the Front -> wake -> backOf: the session's chat by origin, else startChat -> Back turn -> post_message -> Front turn
+first wake of a bot -> createSession(bot-chat, ahpd.actsFor: bot owner) on the plugin's connection -> private row -> queued message in its Front -> Back turn, checked as the bot's owner
+child_finished on a talk or a private session -> the Back that started the child -> wake-finished.md -> queued message in that Back
+automation run on bot-chat with a bot -> runsIn: the private session's Front and wake-automation.md -> beginInChat -> Back turn
 ```
 
 ## Tests
@@ -46,5 +51,4 @@ createSession(bot-chat) -> placeSession -> create: bot:chat, one talk, fronts ro
 ## Known gaps
 
 - A bot has no tool that makes a bot or changes a bot's record ([plan](20261028-0545-a-bot-changes-bots-with-a-tool/plan.md)).
-- A bot has no private session, and no wake with no person behind it ([plan](20261205-0226-a-bots-private-session-takes-its-wakes/plan.md)).
 - A bot has no group chats ([plan](20261205-0226-a-group-chat-wakes-a-mentioned-bot/plan.md)).

@@ -85,8 +85,11 @@ async function made(hasUsers = true) {
   const provider = botProvider({
     root: join(root, 'bots'), botsDir: join(root, 'config', 'bots'), store, hostName: 'test', templates: { text: async () => undefined }, yaml, agents,
   });
-  // The bots, made by this host's own key, which may name any owner.
-  const make = (slug: string, owner: Owner) => provider.write(`bot://${slug}`, { data: JSON.stringify({ name: slug, owner }), encoding: 'utf-8' });
+  // The bots, made by this host's own key, which may name any owner, each
+  // naming the two tools, which a bot gets only where its record names them.
+  const make = (slug: string, owner: Owner) => provider.write(`bot://${slug}`, {
+    data: JSON.stringify({ name: slug, owner, tools: ['bot_create', 'bot_update'] }), encoding: 'utf-8',
+  });
   await make('ello', 'user:luiz');
   await make('other', 'user:ana');
   await make('chief', 'user:boss');
@@ -153,6 +156,18 @@ it('edits the calling bot where the call names no slug', async () => {
   expect(said).toBe('Changed bot://ello.');
   const read = JSON.parse((await provider.read('bot://ello')).data) as Record<string, unknown>;
   expect(read).toMatchObject({ description: 'Answers in one line.', color: 'blue', owner: 'user:luiz' });
+});
+
+it('refuses a tool the bot no longer names, though a running Back was offered it', async () => {
+  const { provider, store, create, update } = await made();
+  // A person takes bot_create away; the Back started before still lists it.
+  await provider.write('bot://ello', { data: JSON.stringify({ name: 'ello', tools: ['bot_update'] }), encoding: 'utf-8' });
+
+  expect(await create.run({ slug: 'pip', name: 'Pip' }, called('luiz-ello'))).toBe('ello does not name bot_create in its tools, so it may not use it.');
+  expect(store.get('pip')).toBeUndefined();
+  // And a bot cannot name its tools through bot_update: the field is no input of it.
+  await update.run({ tools: ['bot_create'] } as Record<string, unknown>, called('luiz-ello'));
+  expect(store.get('ello')?.tools).toEqual(['bot_update']);
 });
 
 it('refuses a bot whose owner is a team, whose grants are no one person\'s', async () => {

@@ -1906,6 +1906,16 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
      * the store's answer is the whole of what is known: a host handed to a
      * test rather than folded into one behaves as it always did.
      */
+    sessionActsFor: async (uri) => {
+      const sessions = await options.sessions?.();
+      const acting = sessions?.actsFor?.(idOf(uri));
+      if (acting === undefined) return undefined;
+      // Only where the session's own owner is answered: a session this host can open.
+      const creation = sessions?.creation(idOf(uri));
+      if (creation !== undefined && creation.phase !== 'complete') return sessions?.uri?.(idOf(uri)) === uri ? acting : undefined;
+      if (starts.opens === undefined) return acting;
+      return await starts.opens(uri) ? acting : undefined;
+    },
     sessionOwner: async (uri) => {
       const sessions = await options.sessions?.();
       const id = idOf(uri);

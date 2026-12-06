@@ -18,6 +18,9 @@ refs:
   - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started, and the mode it starts in"
   - "[code://packages/sdk/src/host/chatactions.ts](../../packages/sdk/src/host/chatactions.ts) - `chat/configChanged`, which a chat a plugin started takes"
   - "[code://packages/bot/src/talks.ts](../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person"
+  - "[code://packages/bot/src/private.ts](../../packages/bot/src/private.ts) - `privateSessions`, the one private session for each bot"
+  - "[code://packages/sdk/src/sessions/actsfor.ts](../../packages/sdk/src/sessions/actsfor.ts) - `ACTS_FOR_META`, the owner a plugin's session acts for"
+  - "[code://packages/bot/src/template.ts](../../packages/bot/src/template.ts) - the default `AGENTS.md` and the two wake templates"
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
@@ -78,7 +81,7 @@ WHEN a message arrives in the Front, which is the default chat of a talk
 THEN the plugin sends it to the Back: the chat of the same session whose `tool` origin names the Front
 AND starts the Back with `startChat` when there is none, on the preset, or on the provider and the model.
 The origin of a new Back names the `subagent` call that the Front turn shows.
-The Back gets the tools `post_message` and `send_message`. `post_message` posts only into the Front that the origin of the Back names.
+The Back gets the tools `post_message` and `send_message`, and the opt-in tools that the bot's `tools` names. `post_message` posts only into the Front that the origin of the Back names.
 
 ### The agent of a bot changes
 
@@ -93,8 +96,9 @@ A Back with no row is taken as one that the record names now.
 
 WHEN the plugin starts a Back
 THEN it passes the bot's `permissionMode`, else the plugin option `permissionMode`, in the config of `startChat`
-AND it passes `auto` for a Back that no person watches, where neither names a mode.
-A Back in a person's talk with no mode named starts on its agent's own default, which asks that person.
+AND a Back with no mode named starts on its agent's own default, which asks.
+A Back in a person's talk asks that person, and a Back in the private session asks the bot's owner.
+A bot whose mode is `auto` runs alone.
 The host checks the mode against the schema of the Back's agent, and refuses a mode that the agent does not offer.
 On that refusal, the Back starts with no mode, and the plugin reports a problem.
 At the next message, a running Back takes the bot's mode as a `chat/configChanged` where the mode changed since the plugin last set it.
@@ -229,13 +233,59 @@ AND a write whose `ifMatch` differs from the record's `updatedAt` is refused wit
 ### A bot changes a bot
 
 WHEN a Back calls `bot_create` or `bot_update`
+AND the bot's `tools` names that tool now, or the call is refused
 THEN the plugin checks the bot's owner and the owner of the talk, both read with the host's `ownerGrants`
 AND each needs `bot:put`, an edit also one of the ways into the edited bot, and a `computer` also `computer:write` of the talker
 AND the plugin writes through the provider's `write` as the bot's owner, so a made bot is the owner's
 AND the plugin refuses a bot of a team or a project, and a talk that a plugin or nobody owns
 AND each call writes one `access` line that names the bot, its owner, the talker and the changed bot.
 A bot can do no more than its owner, and a talk can do no more than the person whose talk it is.
+In the private session the talker is the bot's owner.
 A Back still edits its own `AGENTS.md` with its harness's tools, and a person still uses a Back directly.
+
+### A bot names its tools
+
+WHEN a write names `tools`
+THEN each name is one of `bot_create`, `bot_update`, `group_create` and `post_message`, or the write is refused with -32602
+AND an empty list clears the field.
+A bot that names none gets none of `bot_create`, `bot_update` and `group_create`, and every Back gets `post_message`.
+`bot_update` takes no `tools`, so a bot cannot widen its own list.
+A running Back keeps the tools it started with, and a new Back gets the list as it is then.
+
+### A bot's private session
+
+WHEN a wake with no person behind it reaches a bot
+THEN the plugin sends it into the bot's private session, a `bot-chat` session on its own connection
+AND makes the session at the first wake, and again where the host no longer holds it
+AND keeps it in the bot's `private/` row, apart from the `fronts` rows.
+The session names the bot's owner under `ahpd.actsFor`, so each of its turns is checked as that owner and never as the host.
+The host asks that owner's `session:create` and use of `bot-chat`, so the plugin's entry needs no grants.
+A bot whose owner the host cannot answer for gets no private session, and the wake is a problem line.
+A team or a project owner is such an owner.
+The owner lists the private session, sees that it needs input, hears it on their push devices and answers its approvals. Another person sees it only with `session:others`.
+
+### A finished session wakes its Back
+
+WHEN a session that a Back started with `create_session` goes quiet or ends
+THEN the host fires `child_finished` with the parent, the child, the chat that started it, the child's title and whether it ended
+AND the plugin sends the filled `wake-finished.md` to that Back as a queued message, in a talk or in the private session.
+The Back is the chat that started the child, walked up from a worker, else the Back of the session's Front.
+Each event is one wake, and a parent that is no bot's session wakes nothing.
+
+### An automation wakes a bot
+
+WHEN an automation's session template names the `bot-chat` agent and a bot
+AND its target is a new session
+THEN the host asks the agent's `runsIn`, and the plugin answers the bot's private session and the filled `wake-automation.md`
+AND the run goes into the private session's Front as a `chat` target's run goes, and makes no session.
+The automation's owner has to own the session or be the owner it acts for, and may use the agent, or the run is refused.
+
+### The wake templates
+
+WHEN the plugin loads
+THEN it writes `wake-automation.md` and `wake-finished.md` under `<configDir>/templates/bots/` where each is absent
+AND it reads each at every wake, so an edit is what the next wake says.
+A file that cannot be read gives the text ahpd ships, and only the body after the frontmatter is sent.
 
 ### A bot is removed
 

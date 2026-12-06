@@ -600,7 +600,7 @@ export function createSpawn(ctx: HostContext): Spawn {
    */
   const writesHostRules = (session: string): boolean => {
     if (options.users === undefined) return true;
-    const owner = kept.owner(idOf(session));
+    const owner = ctx.actingOwner(session);
     if (owner?.startsWith('root:') === true) return true;
     return ctx.principalFor(owner)?.can('config:permissions') === true;
   };
@@ -625,29 +625,32 @@ export function createSpawn(ctx: HostContext): Spawn {
 
   /** The rules the owner of a session keeps for their own sessions, or nothing. */
   const personRulesOf = (session: string): Bag | undefined => {
-    const person = personOf(kept.owner(idOf(session)));
+    const person = personOf(ctx.actingOwner(session));
     return person === undefined ? undefined : personRules?.read(person);
   };
 
   /** The ask rules of a session's owner, from their roles, teams, projects and record. */
   const ownerAskRules = (session: string): readonly string[] | undefined => {
-    const owner = kept.owner(idOf(session));
+    const owner = ctx.actingOwner(session);
     return owner === undefined ? undefined : ctx.principalFor(owner)?.askRules;
   };
 
   /** The approval settings the session's owner keeps, which come before the host's; none for a session no person owns. */
   const personSettingsOf = (session: string): Bag => {
-    const person = personOf(kept.owner(idOf(session)));
+    const person = personOf(ctx.actingOwner(session));
     return person === undefined ? {} : personRules?.settings(person) ?? {};
   };
 
   const approvesFor = (session: string, turn: Bag | undefined, turnId: string): boolean => {
     if (options.users === undefined) return true;
     const owner = kept.owner(idOf(session));
+    // A plugin's session that acts for a person is that person's as well.
+    const acting = ctx.actingOwner(session);
+    const owns = (sender: Owner): boolean => sender === owner || sender === acting;
     const sender = senderOf(turnId) ?? kept.sender(idOf(session), turnId);
     const origin = ((turn?.message as Bag | undefined)?.origin as Bag | undefined)?.kind;
-    if (origin === 'user') return sender !== undefined && sender === owner;
-    if (sender !== undefined && sender !== owner) return false;
+    if (origin === 'user') return sender !== undefined && owns(sender);
+    if (sender !== undefined && !owns(sender)) return false;
     return options.unattendedAutoApprove !== false;
   };
 
@@ -817,7 +820,7 @@ export function createSpawn(ctx: HostContext): Spawn {
       && refusesWriteIn(limit, approval.request.path) !== undefined;
     if (managedSays === 'deny' || forbidden || outside || isDeniedByPermissions(approval, subCommands)) {
       // The host answers this call itself, and no person is asked: one refusal, as the session's owner, who the call acts for.
-      const owner = kept.owner(idOf(session));
+      const owner = ctx.actingOwner(session);
       const person = ctx.principalFor(owner);
       accessLine(ctx.log, 'deny', person === undefined ? actorOf(owner ?? 'nobody') : actorOf(person.id, { principal: person }), {
         action: 'tool', resource: approval.request.path, tool: toolName, kind: approval.request.kind, session, chat,
@@ -1337,7 +1340,7 @@ export function createSpawn(ctx: HostContext): Spawn {
        * token. The host's own session, a plugin's and one nobody owns keep the
        * holder they always had.
        */
-      const minted = kept.owner(idOf(uri));
+      const minted = ctx.actingOwner(uri);
       const acting = await ctx.actingFor(minted);
       if (acting === undefined && options.users !== undefined) {
         accessLine(log, 'deny', actorOfConnection(undefined), {
@@ -1347,7 +1350,7 @@ export function createSpawn(ctx: HostContext): Spawn {
       }
       const resolved = acting !== undefined && 'principal' in acting ? acting.principal : undefined;
       const token = ctx.sessionTokens.mint(chatUri, () => {
-        const owner = kept.owner(idOf(uri));
+        const owner = ctx.actingOwner(uri);
         const principal = (owner === undefined ? undefined : ctx.principalFor(owner)) ?? (owner === minted ? resolved : undefined);
         const scope = charged.get(uri)?.scope;
         return {
@@ -1398,6 +1401,9 @@ export function createSpawn(ctx: HostContext): Spawn {
      * the port's to know and every road to a running backend goes through this
      * one place.
      */
+    // The person a plugin's session acts for, read now, so its first turn
+    // after a restart is checked as them before they connect again.
+    await ctx.warmActing(uri);
     const plugin = options.agentPlugins?.[agent.provider];
     const handedAgent = plugin === undefined ? options.handedAgent?.bind(options) : undefined;
     const machine = computerId(config.computer);
@@ -1462,7 +1468,7 @@ export function createSpawn(ctx: HostContext): Spawn {
      * narrowed: a client chose those. A header's secret is read for this
      * session's work, its owner and the team it is charged to.
      */
-    const whose = kept.owner(idOf(uri));
+    const whose = ctx.actingOwner(uri);
     const team = charged.get(uri)?.scope?.team;
     /*
      * GitHub's MCP server, one of the host's own while root config's
@@ -1526,7 +1532,7 @@ export function createSpawn(ctx: HostContext): Spawn {
           ...connectors.map((id) => options.usageTags?.connector(id)),
         ),
       }),
-      owner: () => kept.owner(idOf(uri)),
+      owner: () => ctx.actingOwner(uri),
       scope: () => charged.get(uri)?.scope,
     });
     /*
@@ -1712,8 +1718,8 @@ export function createSpawn(ctx: HostContext): Spawn {
      * host holds the session: its models are then learned once it is held.
      */
     let reported = false;
-    // Whose work the session is, as the store keeps it.
-    const ownerOfSession = kept.owner(idOf(uri));
+    // Whose work the session is, as the store keeps it, or whom it acts for.
+    const ownerOfSession = ctx.actingOwner(uri);
     /*
      * The operator's policy as it stands at the start: managed settings, and
      * the auto-approval restriction a window forwarded, the owner's own where
@@ -1745,7 +1751,9 @@ export function createSpawn(ctx: HostContext): Spawn {
       ...startPolicy,
       ...(userSettings === undefined ? {} : { userSettings }),
       ...(sender?.principal === undefined ? {} : { reader: sender.principal }),
-      ...(ownerOfSession === undefined ? {} : { owner: ownerOfSession }),
+      // The session's own owner, never whom it acts for: an agent tells a
+      // plugin's own session from a person's by it.
+      ...(kept.owner(idOf(uri)) === undefined ? {} : { owner: kept.owner(idOf(uri))! }),
       /*
        * The tools bound to this session: this host's own, and whatever the
        * clients already in it provide.
@@ -1790,7 +1798,7 @@ export function createSpawn(ctx: HostContext): Spawn {
       // store keeps the session a folder to hold them in.
       ...(terminalOutputs === undefined ? {} : { terminalOutputs }),
       ...(options.computers !== undefined ? {
-        computers: computersFor(options.computers, agent.provider, uri, kept.owner(idOf(uri)), (chat) => ctx.sandbox.config(uri, chat ?? chatUri)),
+        computers: computersFor(options.computers, agent.provider, uri, ctx.actingOwner(uri), (chat) => ctx.sandbox.config(uri, chat ?? chatUri)),
       } : {}),
       /*
        * The MCP servers, when there are any.

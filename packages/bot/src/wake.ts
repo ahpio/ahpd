@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { idOf, openLink, reason } from '@ahpd/sdk';
 import { contextBlock, timeWithOffset } from './context.js';
 import { prepareFolder } from './folder.js';
-import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, userOf } from './names.js';
+import { WAKE_FINISHED } from './template.js';
+import { backTitle, CHAT_PROVIDER, namedBy, NOT_ITS_OWN_FRONT, privateBackTitle, userOf } from './names.js';
 import type { Bag, ChatRequest, Owner } from '@ahpd/sdk';
 import type { ChatMessage, TurnHandle } from './chat.js';
 import type { BackSessions, FrontSessions, CurrentBack, CurrentBacks } from './names.js';
@@ -121,6 +122,11 @@ export interface WakeSeams {
    */
   watched?(session: string): boolean;
   /**
+   * The private session of one bot, as its row names it, read once at load so
+   * a private session a restart left is answered with its bot's connectors.
+   */
+  privates?(bot: string): Promise<string | undefined>;
+  /**
    * Whether a bot's owner may start a session on the agent its record names.
    *
    * Asked at each wake, and against the bot's owner rather than the person
@@ -141,8 +147,29 @@ export interface WakeSeams {
    * Front.
    */
   front?(session: string, chat: string): Promise<TurnHandle | undefined>;
+  /**
+   * The default chat of a session: the Front of a talk or of a private
+   * session, or nothing where the host does not answer one.
+   */
+  frontOf?(session: string): Promise<string | undefined>;
+  /** One wake template, read and filled with `words`. */
+  wakeText?(name: string, words: Readonly<Record<string, string>>): string;
   /** Say what went wrong, for the operator to read. */
   problem(line: string): void;
+}
+
+/** A session that a Back started has gone quiet or ended, as the host's `child_finished` says. */
+export interface ChildFinished {
+  /** The session the Back is a chat of. */
+  session: string;
+  /** The session the Back started. */
+  child: string;
+  /** The chat whose turn started the child, where the host recorded it. */
+  chat?: string;
+  /** The child's title, where it has one. */
+  title?: string;
+  /** True once the child has ended. */
+  ended: boolean;
 }
 
 /** The Front's open turn that one Back chat is answering. */
@@ -341,6 +368,14 @@ export interface Wake {
    * revoke of every connector looks like from here.
    */
   bindings(session: string): Record<string, string> | undefined;
+  /**
+   * A session a bot's Back started went quiet or ended: send the filled
+   * `wake-finished.md` to that Back as a queued message, one for each event.
+   * The Back is the chat that started the child, walked up to the Back where a
+   * worker under it did; else the Back of the session's Front. Nothing for a
+   * session that is no talk and no private session of a bot.
+   */
+  childFinished(event: ChildFinished): Promise<void>;
 }
 
 /**
@@ -454,7 +489,8 @@ export function botWake(
     if (!store) return;
     await store.ready();
     for (const bot of store.all()) {
-      const sessions = [...await seams.fronts.sessions(bot.id), ...await seams.backs.sessions(bot.id)];
+      const own = await seams.privates?.(bot.id);
+      const sessions = [...await seams.fronts.sessions(bot.id), ...await seams.backs.sessions(bot.id), ...(own === undefined ? [] : [own])];
       for (const session of sessions) {
         // A session one bot's rows name is that bot's: another bot naming the
         // same one is a row somebody wrote by hand, and the first bot wins.
@@ -476,7 +512,7 @@ export function botWake(
    * the old one runs a turn or a Front turn waits on it, whose steers and
    * answers are its own, so the change waits for a later message.
    */
-  const currentBack = async (bot: BotRecord, message: ChatMessage, watched: boolean): Promise<string | undefined> => {
+  const currentBack = async (bot: BotRecord, message: ChatMessage): Promise<string | undefined> => {
     const row = await seams.current.get(bot.id, message.chat);
     const found = await seams.backChat(message.session, message.chat, row?.chat);
     if (found === undefined) return undefined;
@@ -487,17 +523,16 @@ export function botWake(
     const kept = row === undefined || agentChange === 'keep' || (row.agent === now.agent && row.model === now.model)
       || answering.has(found) || (await seams.look(found)).turn !== undefined;
     if (!kept) return undefined;
-    await modeChanged(bot, message, { ...held, chat: found }, watched);
+    await modeChanged(bot, message, { ...held, chat: found });
     return found;
   };
 
   /**
    * The permission mode a Back of `bot` is given: the bot's, else the plugin
-   * option's, else `auto` for a Back no person watches. A Back in a person's
-   * talk with none named keeps its agent's default, which asks that person.
+   * option's. A Back with none named keeps its agent's default, which asks: a
+   * person in their talk, and the bot's owner in its private session.
    */
-  const modeNamed = (bot: BotRecord, watched: boolean): string | undefined =>
-    bot.permissionMode ?? permissionMode ?? (watched ? undefined : 'auto');
+  const modeNamed = (bot: BotRecord): string | undefined => bot.permissionMode ?? permissionMode;
 
   /**
    * A running Back's mode, set where the mode the bot names now is not the
@@ -507,8 +542,8 @@ export function botWake(
    * bot names the same mode, the Back is left alone, so a person's change to
    * it stays. A mode the bot no longer names leaves the Back's as it is.
    */
-  const modeChanged = async (bot: BotRecord, message: ChatMessage, row: CurrentBack, watched: boolean): Promise<void> => {
-    const named = modeNamed(bot, watched) ?? '';
+  const modeChanged = async (bot: BotRecord, message: ChatMessage, row: CurrentBack): Promise<void> => {
+    const named = modeNamed(bot) ?? '';
     if (named === row.mode) return;
     await seams.current.put(bot.id, message.chat, { ...row, mode: named });
     if (named === '') return;
@@ -548,7 +583,7 @@ export function botWake(
     const running = starting.get(message.chat);
     if (running !== undefined) return running;
     const begun = (async (): Promise<string> => {
-      const held = await currentBack(bot, message, watched);
+      const held = await currentBack(bot, message);
       if (held !== undefined) return held;
       /*
        * The folder before the chat, because the chat starts in it and reads
@@ -561,12 +596,13 @@ export function botWake(
       // A folder inside the bot's machine gets an edit that waited, or gives
       // the record the parts it says now.
       else await seams.sync?.(bot);
-      const mode = modeNamed(bot, watched);
+      const mode = modeNamed(bot);
       const wanted: ChatRequest = {
         ...(provider === undefined ? {} : { provider }),
         ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
-        title: backTitle(bot.id, owner),
-        tools: ['post_message', 'send_message', 'bot_create', 'bot_update'],
+        title: watched ? backTitle(bot.id, owner) : privateBackTitle(bot.id),
+        // `post_message` and `send_message` as before, and the opt-in tools the bot names.
+        tools: ['post_message', 'send_message', ...(bot.tools ?? []).filter((one) => one !== 'post_message')],
         origin: { kind: 'tool', chat: message.chat, toolCallId: callId },
       };
       let back: string;
@@ -737,8 +773,59 @@ export function botWake(
     held.handle.complete();
   };
 
+  /**
+   * The Back a finished child wakes: the chat that started it, or the Back
+   * above it where a worker of that Back started it, found by the `tool`
+   * origins up to a Front; else the current Back of the session's Front.
+   */
+  const backOfChild = async (bot: string, session: string, chat: string | undefined): Promise<string | undefined> => {
+    let at = chat;
+    // A few steps, so a loop in the origins ends.
+    for (let step = 0; at !== undefined && step < 8; step += 1) {
+      const parent = await seams.parentOf?.(session, at);
+      if (parent === undefined || parent === at) break;
+      if (await seams.front?.(session, parent) !== undefined) return at;
+      at = parent;
+    }
+    const front = await seams.frontOf?.(session);
+    if (front === undefined) return undefined;
+    const row = await seams.current.get(bot, front);
+    return await seams.backChat(session, front, row?.chat) ?? await seams.backChat(session, front);
+  };
+
   return {
     main: (backChat) => answering.get(backChat),
+
+    childFinished: async (event) => {
+      // Only a talk or a private session of a bot: any other parent is not ours to read.
+      if (!await ours(event.session)) return;
+      const slug = started.get(event.session);
+      if (slug === undefined) return;
+      const back = await backOfChild(slug, event.session, event.chat);
+      if (back === undefined) {
+        seams.problem(`${event.child} finished, and ${event.session} has no Back to wake`);
+        return;
+      }
+      const text = seams.wakeText?.(WAKE_FINISHED, {
+        session: event.child,
+        title: event.title ?? event.child,
+        status: event.ended ? 'ended' : 'idle',
+        time: timeWithOffset(new Date()),
+      }) ?? `${event.child} finished.`;
+      let refused: string | undefined;
+      try {
+        refused = await seams.send(back, {
+          type: 'chat/pendingMessageSet',
+          kind: 'queued',
+          id: randomUUID(),
+          message: { text, origin: { kind: 'agent' } },
+        });
+      }
+      catch (error) {
+        refused = reason(error);
+      }
+      if (refused !== undefined) seams.problem(`${back} was not told that ${event.child} finished: ${refused}`);
+    },
 
     reach,
 
@@ -898,8 +985,9 @@ export function botWake(
         const callId = `call-${randomUUID()}`;
         let back: string;
         let looked: Looked;
+        const watched = seams.watched?.(message.session) ?? true;
         try {
-          back = await backOf(bot, message, callId, owner, seams.watched?.(message.session) ?? true);
+          back = await backOf(bot, message, callId, owner, watched);
           looked = await seams.look(back);
         }
         catch (error) {
@@ -928,7 +1016,8 @@ export function botWake(
           ['main chat', message.chat],
           // The Back's own address, which a subagent sends to with send_message.
           ['this chat', openLink(message.session, CHAT_PROVIDER, idOf(back))],
-          ['from', userOf(owner)],
+          // A private session's message is a wake, with no person behind it.
+          ['from', watched ? userOf(owner) : 'a wake, no person'],
           ['time', timeWithOffset(new Date())],
         ])}\n\n${message.text}`;
         /*

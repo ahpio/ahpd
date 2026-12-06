@@ -52,6 +52,22 @@ export type BotBody = string;
 export type BotColor = (typeof BOT_COLORS)[number] | `#${string}`;
 
 /**
+ * The opt-in tools a bot's Backs may be offered, as its record names them.
+ *
+ * Off by default: a bot that names none gets none of `bot_create`,
+ * `bot_update` and `group_create`. `post_message` is offered to every Back as
+ * before, whatever the list says, until the plan's open question on it is
+ * answered.
+ */
+export const BOT_TOOLS = ['bot_create', 'bot_update', 'group_create', 'post_message'] as const;
+
+/** One of the opt-in tools a bot may name. */
+export type BotTool = (typeof BOT_TOOLS)[number];
+
+/** Whether a value is one of the opt-in tools a bot may name. */
+export const isBotTool = (said: unknown): said is BotTool => (BOT_TOOLS as readonly unknown[]).includes(said);
+
+/**
  * What the `bots` collection keeps of one bot: everything the host writes down.
  *
  * The persona is not here. `name`, `description` and `instructions` are the
@@ -123,6 +139,12 @@ export interface BotKept {
    * chat may use one is asked at each call.
    */
   connectors?: Record<string, string>;
+  /**
+   * The opt-in tools its Backs may use, of `BOT_TOOLS`. Absent is none, and a
+   * person's write is what sets it: `bot_update` does not take it, so a bot
+   * cannot widen its own list.
+   */
+  tools?: BotTool[];
   /** Whose it is. */
   owner: Owner;
   /** When it was made. */
@@ -213,12 +235,14 @@ export interface BotDraft {
   folderOnly?: true | undefined;
   computer?: string | undefined;
   connectors?: Record<string, string> | undefined;
+  /** The opt-in tools its Backs may use; an empty list clears it. */
+  tools?: BotTool[] | undefined;
 }
 
 /** The keys a body may carry: a bot's own fields, and nothing else. */
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
-  'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'owner',
+  'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -349,6 +373,20 @@ const aliased = (said: unknown): Record<string, string> => {
 };
 
 /**
+ * The opt-in tools a body named, each once, in the order of `BOT_TOOLS`, or
+ * the refusal a name outside them is owed. An empty list is none.
+ */
+const toolsNamed = (said: unknown): BotTool[] | undefined => {
+  if (!Array.isArray(said) || said.some((one) => typeof one !== 'string')) {
+    throw new RpcError(INVALID_PARAMS, `tools is a list of the tools a bot may use: ${BOT_TOOLS.join(', ')}`);
+  }
+  const wrong = (said as string[]).find((one) => !isBotTool(one));
+  if (wrong !== undefined) throw new RpcError(INVALID_PARAMS, `${wrong} is not a tool a bot may name; name ${BOT_TOOLS.join(', ')}`);
+  const named = BOT_TOOLS.filter((one) => (said as string[]).includes(one));
+  return named.length === 0 ? undefined : named;
+};
+
+/**
  * The draft one write's body makes, or the refusal it is owed.
  *
  * `existing` is the bot a write edits, where there is one, and it is what makes
@@ -412,5 +450,6 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     // connectors and one whose map nobody has read are the same bot, and the
     // reader answers nothing for both.
     connectors: body['connectors'] === undefined ? existing?.connectors : aliased(body['connectors']),
+    tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
   };
 }

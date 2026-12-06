@@ -275,6 +275,26 @@ export interface SessionAt {
   workingDirectory?: string;
 }
 
+/** An automation's run, as an agent's `runsIn` is told it. */
+export interface RunAsked {
+  /** The automation, by its URI. */
+  automation: string;
+  /** The message the run sends, already filled with what woke it. */
+  text: string;
+  /** The plain title of the event that woke it, where an event did. */
+  event?: string;
+}
+
+/** The chat an agent's `runsIn` answers for a run, in a session it already has. */
+export interface RunsIn {
+  /** The session the chat is in. */
+  session: string;
+  /** The chat the run's message goes to. */
+  chat: string;
+  /** The message to send in place of the run's own, where the agent words it. */
+  text?: string;
+}
+
 /** Where an agent's `placeSession` puts a session a client creates on it. Each field left out is the client's. */
 export interface SessionPlace {
   /** The session's folder, as a path or a `file://` URI, in place of the one the client sent. */
@@ -1181,6 +1201,20 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * Absent is an agent that runs no commands, or says nothing of them.
    */
   commandSandbox?: 'host' | 'own' | 'hostTerminals';
+
+  /**
+   * The session and chat this agent already has for an automation's run, or
+   * nothing for a run that makes a session as any run does.
+   *
+   * Asked only for a run whose target is a new session and whose session
+   * template names this agent, with the template's config and what the run
+   * is. Where it answers, the run goes into that chat as a `chat` target's run
+   * goes, and makes no session; `text` is the message the run sends there in
+   * place of its own. The host still asks what it asks of a `chat` target: the
+   * automation's owner owns that session, or is the owner it acts for, and may
+   * use this agent. A bot's private session is the one user.
+   */
+  runsIn?(settings: Readonly<Record<string, unknown>>, run: RunAsked): Promise<RunsIn | undefined>;
 
   /**
    * Whether a session in a machine runs in a host started inside it.

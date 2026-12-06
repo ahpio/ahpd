@@ -1248,6 +1248,14 @@ On a host with no user directory nothing is gated, as for any other connection.
 A session of an agent your plugin registered is your plugin's own, so its `session:` and `chat:` grants are not asked there: the bot plugin reads and writes its talks with no grant. A session of any other agent needs the grant, and so does a machine, a file or a terminal.
 What the host says reaches the plugin through `onMessage`, and what the plugin asks for settles a promise, so the connection is used exactly as a client's socket is.
 
+A session the plugin makes with `createSession` is its own, `plugin:<name>`, and acts as the host.
+Name an owner under `ahpd.actsFor` in the request's `_meta`, `ACTS_FOR_META` from `@ahpd/sdk`, and the session acts for that owner instead: `{ "_meta": { "ahpd.actsFor": "user:soft" } }`.
+Each turn the plugin or nobody sends there is checked with that owner's grants, folders, policies and approval rules, a session made from it acts for them too, and a restart keeps it.
+The owner lists the session, reads it, sends in it and answers what it asks, as in a session of their own, and `host.sessionActsFor(uri)` answers them to a plugin, such as push, that tells a session's owner.
+The host asks the owner's `session:create` and use of the agent, not the plugin's own grants, as `startSession` does.
+An owner it cannot answer for, a team, a project, a plugin or a person the users file does not name, refuses the create, and so does a person's connection that names one.
+The bot plugin makes each bot's private session this way - [BOTS.md](BOTS.md#a-bot-s-private-session).
+
 ### Starting a session as an owner
 
 A plugin that needs a session of its own - a bot, a machine that has to be talked to - has nobody at the keyboard to be, so `host.startSession(wanted)` starts one for an owner it names and answers its URI. It is the same road a client's `createSession` takes rather than a second one: the tree is isolated, the owner's grants and policies are asked about, the machine the config names is made, and the session lands in the catalogue as that owner's, which is where the person finds it afterwards.
@@ -1525,6 +1533,7 @@ does not stop the next handler or the action it observed.
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |
+| `child_finished` | `session`, the session whose turn started a child with `create_session`, `child`, `ended` (`false` while the child is only quiet), and `chat`, the parent's chat that started it, and `title` where the host has them. Raised each time the host says `childFinished` on the parent: each time the child goes quiet, and once more when it ends. A parent asleep in the catalogue is woken first |
 | `listening` | `runtime`, `host`, `port`, `guarded`, and `connectionToken` where one is required, the daemon's endpoint record for the plugins in its own process, as VS Code's local endpoint record carries it |
 | `stopping` | nothing |
 | `log` | `line`, the same string `onEvent` receives |
@@ -2694,7 +2703,7 @@ and the log says `host tools: computer://box cannot reach the daemon at
 127.0.0.1:8080, so they were left out`.
 
 The shipped rows are `codex`, `gemini`, `copilot`, `opencode`, `kilo`, `goose`,
-`pi`, `dsh`, `devin`, `cursor`, `amp`, `qwen`, `cline` and `omp`, so
+`pi`, `dsh`, `devin`, `cursor`, `amp`, `qwen`, `cline`, `omp` and `antigravity`, so
 `gemini --acp`, `codex-acp` and `@deepseek-ai/dsh-acp` are three records and not
 three packages. Only a record that is written is served, so an ACP agent's
 binary that is not installed costs nothing until somebody makes one. A row that

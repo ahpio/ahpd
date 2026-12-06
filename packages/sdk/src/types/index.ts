@@ -21,7 +21,7 @@ export type { HostOptions, StandingCheck, Connection, ConnectedClient, ClientCha
 export type { AnnouncedPlugin, CapturedPlugin, ClientPlugins, HeldCopies, SyncedPlugin, TemplatePlugin } from './clientplugins.js';
 export type { Alert, GrantEntry, InstallAnswer, OwnerGrants, ChannelHandle, ChatRequest, ChannelSubscriber, ChatPreamble, OpenedChat, Loaded, LoaderContext, Plugin, PluginChannel, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginMethod, PluginPeer, PluginSpec, PluginStarts, ProviderConfiguration, Contribution, PortContribution, PortKey, PortOf, PublishOptions, Route, ServedChannel, ServedMethod, SessionRequest, TriggerTypeDefinition } from './plugin.js';
 export type {
-  AuthenticatedEvent, AutomationFireEvent, ClientConnectEvent, ClientDisconnectEvent, EventHandler, EventListener,
+  AuthenticatedEvent, AutomationFireEvent, ChildFinishedEvent, ClientConnectEvent, ClientDisconnectEvent, EventHandler, EventListener,
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
   LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
@@ -32,7 +32,7 @@ export type {
   Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,
 } from './listen.js';
 export type { Account, Offered } from './probe.js';
-export type { Agent, ImportedConversation, Listed, Start, BoundTool, ToolCallFacts, ToolDisplay, Endpoint, ToolEffects, RestoredSubagent, SessionAt, SessionMachine, SessionPlace, McpServer, StdioMcpServer, HttpMcpServer, ConfiguredMcpServer, ConfiguredStdioMcpServer, ConfiguredHttpMcpServer, ToolResultResource, PendingConfirmation, SchemaPolicy } from './agent.js';
+export type { Agent, ImportedConversation, Listed, Start, BoundTool, ToolCallFacts, ToolDisplay, Endpoint, ToolEffects, RestoredSubagent, SessionAt, SessionMachine, SessionPlace, RunAsked, RunsIn, McpServer, StdioMcpServer, HttpMcpServer, ConfiguredMcpServer, ConfiguredStdioMcpServer, ConfiguredHttpMcpServer, ToolResultResource, PendingConfirmation, SchemaPolicy } from './agent.js';
 export type { ManagedSettingsPermissions, PermissionKind } from './permissions.js';
 export type {
   SandboxConfigValue, SandboxEnabledValue, SandboxFileSystemSetting, SandboxMaskedCredentials, SandboxProfile, SandboxUserConfiguredPaths,

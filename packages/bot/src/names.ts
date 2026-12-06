@@ -46,6 +46,12 @@ export const frontsOf = (slug: string): string => `${BOTS_DIR}/${slug}/fronts`;
 /** The collection one bot's current Backs are kept in, one row for each Front. */
 export const currentBacksOf = (slug: string): string => `${BOTS_DIR}/${slug}/backs`;
 
+/** The collection one bot's private session row is kept in. */
+export const privatesOf = (slug: string): string => `${BOTS_DIR}/${slug}/private`;
+
+/** The title of a Back of a bot's private session, where no person talks: `@main/<bot>/private`. */
+export const privateBackTitle = (bot: string): string => `@${HOST_TITLE}/${bot}/private`;
+
 /** The folder one bot's chat logs are kept in. */
 export const logsOf = (configDir: string, slug: string): string => join(configDir, BOTS_DIR, slug, 'logs');
 
@@ -229,8 +235,7 @@ export interface CurrentBack {
   model: string;
   /**
    * The permission mode the plugin last gave this Back: the bot's, else the
-   * plugin option's, else `auto` for a Back no person watches; empty where it
-   * gave none. A message sets the Back's mode only where the mode the bot names
+   * plugin option's; empty where it gave none. A message sets the Back's mode only where the mode the bot names
    * now differs from this, so a person's own change to the Back stays.
    */
   mode: string;
@@ -268,3 +273,31 @@ export const currentBacks = (rows: (bot: string) => RecordCollection): CurrentBa
     await rows(bot).put({ id: rowId([bot, front]), bot, front, ...back });
   },
 });
+
+/**
+ * The private session of each bot, one row for each: the `bot-chat` session
+ * where no person talks, which each wake with no person behind it goes to.
+ *
+ * Apart from the `fronts` rows, which are one for each person: on a host with
+ * no users every talk is kept for `root`, and the private session is no talk.
+ */
+export interface PrivateRows {
+  /** The private session of one bot, or nothing where no row is kept. */
+  get(bot: string): Promise<string | undefined>;
+  /** Write down the private session of one bot, over the row there was. */
+  put(bot: string, session: string): Promise<void>;
+}
+
+/** The private session rows over one collection a bot. */
+export const privateRows = (rows: (bot: string) => RecordCollection): PrivateRows => ({
+  get: async (bot) => {
+    const row = await rows(bot).get(rowId([bot, 'private']));
+    const held = row?.['session'];
+    return typeof held === 'string' && held !== '' ? held : undefined;
+  },
+
+  put: async (bot, session) => {
+    await rows(bot).put({ id: rowId([bot, 'private']), bot, session });
+  },
+});
+

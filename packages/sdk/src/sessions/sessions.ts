@@ -137,6 +137,8 @@ export function memorySessions(): SessionStore & Held {
     setTrustedFolder: (id, value) => { patch(id, { trustedFolder: value === '' ? undefined : value }); },
     writesOnlyIn: (id) => rows.get(id)?.writesOnlyIn,
     setWritesOnlyIn: (id, value) => { patch(id, { writesOnlyIn: value === '' ? undefined : value }); },
+    actsFor: (id) => rows.get(id)?.actsFor,
+    setActsFor: (id, value) => { patch(id, { actsFor: value }); },
     // Only the `false` a request asked for is held: absent is the default, and
     // a `true` written down would be a session nothing can tell from one that
     // never said.
@@ -335,6 +337,7 @@ export function memorySessions(): SessionStore & Held {
         ...(held.tools === undefined ? {} : { tools: held.tools }),
         ...(held.trustedFolder === undefined ? {} : { trustedFolder: held.trustedFolder }),
         ...(held.writesOnlyIn === undefined ? {} : { writesOnlyIn: held.writesOnlyIn }),
+        ...(held.actsFor === undefined ? {} : { actsFor: held.actsFor }),
         ...(held.userSettings === undefined ? {} : { userSettings: held.userSettings }),
         ...(held.external === undefined ? {} : { external: held.external }),
         ...(held.artifacts === undefined ? {} : { artifacts: held.artifacts }),
@@ -599,6 +602,8 @@ interface Row {
   trustedFolder?: string | undefined;
   /** The one folder every chat of the session may write in. */
   writesOnlyIn?: string | undefined;
+  /** The owner a plugin's session acts for, where its plugin named one. */
+  actsFor?: Owner | undefined;
   /** `false` where the session asked not to load its person's settings. */
   userSettings?: boolean | undefined;
   /** `true` where a backend's session was opened here and not adopted. */
@@ -660,7 +665,7 @@ interface Unlisted {
 const empty = (row: Row): boolean =>
   row.creation === undefined && row.flags === undefined && row.config === undefined && row.scope === undefined
   && row.owner === undefined && row.senders === undefined && row.provider === undefined
-  && row.tools === undefined && row.trustedFolder === undefined && row.writesOnlyIn === undefined && row.userSettings === undefined && row.external === undefined
+  && row.tools === undefined && row.trustedFolder === undefined && row.writesOnlyIn === undefined && row.actsFor === undefined && row.userSettings === undefined && row.external === undefined
   && row.artifacts === undefined && row.pullRequests === undefined && row.customTitle === undefined && row.chatTitles === undefined
   && row.chatFlags === undefined && row.chatChanges === undefined && row.chatDrafts === undefined && row.annotations === undefined
   && row.parent === undefined && row.nested === undefined && row.chats === undefined
@@ -696,6 +701,8 @@ interface Saved {
   trustedFolder?: string;
   /** The one folder every chat of the session may write in. */
   writesOnlyIn?: string;
+  /** The owner a plugin's session acts for, where its plugin named one. */
+  actsFor?: string;
   /** `false` where the session asked not to load its person's settings. */
   userSettings?: boolean;
   /** `true` where a backend's session was opened here and not adopted. */
@@ -879,6 +886,7 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       ...(held.tools === undefined ? {} : { tools: held.tools }),
       ...(held.trustedFolder === undefined ? {} : { trustedFolder: held.trustedFolder }),
       ...(held.writesOnlyIn === undefined ? {} : { writesOnlyIn: held.writesOnlyIn }),
+      ...(held.actsFor === undefined ? {} : { actsFor: held.actsFor }),
       ...(held.userSettings === undefined ? {} : { userSettings: held.userSettings }),
       ...(held.external === undefined ? {} : { external: held.external }),
       ...(held.artifacts === undefined ? {} : { artifacts: held.artifacts }),
@@ -1105,6 +1113,8 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
       if (typeof row.trustedFolder === 'string' && row.trustedFolder !== '') inner.setTrustedFolder?.(row.id, row.trustedFolder);
       // The same for the folder its writes are held to.
       if (typeof row.writesOnlyIn === 'string' && row.writesOnlyIn !== '') inner.setWritesOnlyIn?.(row.id, row.writesOnlyIn);
+      // An owner a plugin's session acts for, read back as it was written.
+      if (typeof row.actsFor === 'string' && row.actsFor !== '') inner.setActsFor?.(row.id, row.actsFor as Owner);
       // Only the `false` a session can mean here: an absent flag is the
       // default, and anything that is not a boolean is ignored rather than
       // guessed at, as every other field is.
@@ -1272,6 +1282,8 @@ export function fileSessions(options: FileSessionOptions): SessionStore {
     setTrustedFolder: (id, value) => { touched(id, () => { inner.setTrustedFolder?.(id, value); }); },
     writesOnlyIn: (id) => inner.writesOnlyIn?.(id),
     setWritesOnlyIn: (id, value) => { touched(id, () => { inner.setWritesOnlyIn?.(id, value); }); },
+    actsFor: (id) => inner.actsFor?.(id),
+    setActsFor: (id, value) => { touched(id, () => { inner.setActsFor?.(id, value); }); },
     userSettings: (id) => inner.userSettings?.(id),
     setUserSettings: (id, value) => { touched(id, () => { inner.setUserSettings?.(id, value); }); },
     external: (id) => inner.external?.(id),

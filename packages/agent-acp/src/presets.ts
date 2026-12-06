@@ -22,7 +22,9 @@
  * Only an agent that ships an ACP server is here. Crush has none.
  */
 
-import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentTemplate, type Seed } from '@ahpd/sdk';
+import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
+import { readAntigravityUsage } from './antigravity.js';
+import type { AcpLoginFailure } from './logins.js';
 import type { AcpMachine } from './types.js';
 
 /** One shipped agent: the fields `AcpOptions` takes, less the id and the sign-in. */
@@ -82,6 +84,16 @@ export interface AcpPreset {
    * person fills its variable in their own record's `machine.env`.
    */
   machine?: AcpMachine;
+  /**
+   * Optional out-of-band quota usage reader for `acp-login` connectors naming
+   * this preset, called with the login's merged spawn environment.
+   */
+  usage?: (env: Readonly<Record<string, string>>) => Promise<QuotaSnapshots | undefined>;
+  /**
+   * Optional vendor-specific failure classifier for login failover, consulted
+   * before the generic ACP/HTTP failure matcher.
+   */
+  classifyFailure?: (why: unknown) => AcpLoginFailure | undefined;
 }
 
 /**
@@ -289,6 +301,22 @@ export const presets: Record<string, AcpPreset> = {
     ...rowOf('omp'),
     args: ['acp'],
   },
+  antigravity: {
+    ...rowOf('antigravity'),
+    // `--process-per-session` runs each session in an isolated worker process
+    // and advertises `mcpCapabilities.http: true`, which the host's tools and
+    // HTTP MCP servers require.
+    args: ['acp', '--process-per-session'],
+    // The modes `agy acp` advertises on `session/new`.
+    modes: [
+      { id: 'default', name: 'Default' },
+      { id: 'accept-edits', name: 'Accept edits' },
+      { id: 'auto', name: 'Auto' },
+      { id: 'plan', name: 'Plan' },
+    ],
+    authenticate: { methodId: 'gemini-api-key', fromEnv: ['GEMINI_API_KEY'] },
+    usage: (env) => readAntigravityUsage(env),
+  },
 };
 
 /**
@@ -313,8 +341,9 @@ export const KEY_VARIABLES: string[] = [...new Set(Object.keys(presets).flatMap(
 /**
  * The host mark each row shows, by the key a preset names.
  *
- * The mark is the vendor's, taken from Simple Icons, and the host resolves it
- * when the plugin loads. A row with no mark here shows the engine's own icon
+ * The mark is the vendor's, taken from Simple Icons, or from LobeHub Icons
+ * (MIT) where Simple Icons has none, as for Antigravity, and the host resolves
+ * it when the plugin loads. A row with no mark here shows the engine's own icon
  * instead, because no clear source and licence was found for one.
  */
 const MARKS: Record<string, string> = {
@@ -325,6 +354,7 @@ const MARKS: Record<string, string> = {
   cursor: 'cursor',
   qwen: 'qwen',
   cline: 'cline',
+  antigravity: 'antigravity',
 };
 
 /**

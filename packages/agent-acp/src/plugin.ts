@@ -17,9 +17,12 @@
  * nobody has heard of at once.
  */
 
-import type { Engine, AgentView, Plugin, PluginHost, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
-import { bag, fromEnvRef, isRecord, secretRef } from '@ahpd/sdk';
+import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
+import type { Engine, AgentView, Plugin, PluginHost, PluginPeer, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import { bag, fromEnvRef, isRecord, reason, secretRef } from '@ahpd/sdk';
+import { loginAdapter } from './adapter.js';
 import { acpAgent } from './agent.js';
+import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
 import { KEY_VARIABLES, presets as shipped, templates } from './presets.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 import type { LogLevel } from '@ahpd/sdk';
@@ -121,6 +124,11 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     properties: { methodId: { type: 'string' } },
     required: ['methodId'],
     description: 'The sign-in to send after the handshake, as the methodId of a method the server lists in authMethods. A value naming one it does not offer fails the turn that opened.',
+  },
+  logins: {
+    type: 'array',
+    items: { type: 'string', minLength: 1, 'x-ahpd-connector': { adapter: LOGIN_ADAPTER } },
+    description: 'The acp-login connectors this agent runs on, by connector id, in the order a turn tries them. Absent, the agent runs on its own environment and sign-in.',
   },
   honoursTrust: { type: 'boolean', description: "Whether this agent asks before it loads a project's own settings and hooks. Absent, a session of it in a folder the host did not vouch for is refused rather than started, because ACP carries no trust field." },
   // Read by `machineOf` as well as described here, so a wrongly written block
@@ -472,6 +480,9 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];
       }));
+  const logins = Array.isArray(config['logins'])
+    ? config['logins'].filter((one): one is string => typeof one === 'string' && one !== '')
+    : undefined;
   // The record's per-method bounds, each a whole number at or above zero.
   const perMethod = isRecord(config['toolRequestBounds'])
     ? Object.fromEntries(Object.entries(config['toolRequestBounds'])
@@ -507,6 +518,9 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(unreportedClientCalls === undefined ? {} : { unreportedClientCalls }),
     ...bounds,
     ...(perMethod === undefined ? {} : { toolRequestBounds: perMethod }),
+    ...(logins === undefined || logins.length === 0 ? {} : { logins }),
+    ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
+    ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.
     ...(row?.modes === undefined ? {} : { modes: row.modes.map((one) => ({ ...one })) }),
     ...(machine === undefined ? {} : { machine }),
@@ -530,7 +544,38 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
  * reads the record again, so a session spawned after an edit is built from
  * what the record says then.
  */
-const engineOf = (host: PluginHost, values: Record<string, unknown>): Engine => {
+/** The client name this plugin's own connection to its host gives. */
+const CLIENT = 'agent-acp';
+
+/**
+ * Log each failure of a login, and report each call outcome through
+ * `x-ahpd/connectors/note`, matching `packages/agent-claude/src/plugin.ts`.
+ */
+const throughHost = (host: PluginHost): Pick<OpenLogins, 'onFailure' | 'onCall'> => {
+  let opened: Promise<PluginPeer> | undefined;
+  const connection = (): Promise<PluginPeer> => {
+    opened ??= (async () => {
+      const conn = host.connect();
+      await conn.request('initialize', { clientId: CLIENT, protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS] });
+      return conn;
+    })();
+    const failed = (): void => { opened = undefined; };
+    opened.catch(failed);
+    return opened;
+  };
+  return {
+    onFailure: (id, why) => {
+      host.log.error(`${name}: login ${id} failed: ${why}`);
+    },
+    onCall: (id, outcome) => {
+      void connection()
+        .then((conn) => conn.request('x-ahpd/connectors/note', { id, ...outcome }))
+        .catch((error: unknown) => { host.log.warn(`${name}: the host did not note a call of login ${id}: ${reason(error)}`); });
+    },
+  };
+};
+
+const engineOf = (host: PluginHost, values: Record<string, unknown>, logins: OpenLogins): Engine => {
   const shared = defaultsOf(host, values);
   return {
     name: 'acp',
@@ -545,19 +590,33 @@ const engineOf = (host: PluginHost, values: Record<string, unknown>): Engine => 
     },
     hostOnly: ['base', 'command', 'args', 'cwd', 'machine', 'install'],
     keyVariables: KEY_VARIABLES,
-    open: (record) => acpAgent({
-      ...optionsOfRecord(shared, record),
-      presetOf: () => optionsOfRecord(shared, record),
-    }),
+    capabilities: [{
+      type: 'view',
+      name: 'main',
+      title: 'Plan usage',
+      description: 'The plan of each login this agent names, and what is left of each window.',
+    }],
+    open: (record, view) => {
+      logins.agentOpened(record, view);
+      return acpAgent({
+        ...optionsOfRecord(shared, record),
+        presetOf: () => optionsOfRecord(shared, record),
+        agentLogins: { open: logins, owner: () => record.owner },
+      });
+    },
   };
 };
 
 /**
- * Register the `acp` engine.
+ * Register the `acp` engine and the `acp-login` adapter.
  *
- * The agents are records of it: one load serves every ACP server, and each
- * record says which one it runs.
+ * The agents are records of `acp`: one load serves every ACP server, and each
+ * record says which one it runs. The logins are connectors of `acp-login`,
+ * kept open for the load by one shared `OpenLogins`.
  */
 export const apply: Plugin['apply'] = (host, options) => {
-  host.registerEngine(engineOf(host, options));
+  const logins = new OpenLogins();
+  Object.assign(logins, throughHost(host));
+  host.registerAdapter(loginAdapter(logins, host.childEnv === undefined ? {} : { childEnv: host.childEnv }));
+  host.registerEngine(engineOf(host, options, logins));
 };
