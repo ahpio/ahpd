@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, GROUP_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -18,7 +19,7 @@ import { groupReads } from './groups.js';
 import { botMentions } from './mention.js';
 import { privateSessions } from './private.js';
 import { postMessage } from './post.js';
-import { botCreate, botUpdate } from './bottools.js';
+import { botCreate, botUpdate, groupCreate } from './bottools.js';
 import { botProvider, mayRead } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
@@ -1010,8 +1011,22 @@ export const apply: Plugin['apply'] = (host, options) => {
     ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
     hasUsers: host.hasUsers === true,
     log: host.log,
+    /*
+     * A group chat made on the plugin's own connection, acting for the bot's
+     * owner: the host asks that owner's session:create, writes them in as its
+     * first participant, and lets them change who is in it.
+     */
+    makeGroup: async (owner: Owner, title: string | undefined, participants: { id: string }[]) => {
+      const uri = `ahp-session:/${randomUUID()}`;
+      const { conn } = await connection();
+      await conn.request('createSession', {
+        channel: uri, provider: GROUP_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
+      });
+      return uri;
+    },
   };
   host.registerTool(botCreate(botTools));
+  host.registerTool(groupCreate(botTools));
   host.registerTool(botUpdate(botTools));
   /*
    * A turn of a back session a main turn waits on: the message it took up,

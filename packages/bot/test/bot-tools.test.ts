@@ -7,7 +7,7 @@ import { loggerOf } from '@ahpd/sdk';
 import { parseAccessLine } from '../../sdk/src/host/accesslines.js';
 import { memoryRecords } from '../../sdk/src/resources/records.js';
 import { holds } from '../../sdk/src/access/users.js';
-import { botCreate, botUpdate } from '../src/bottools.js';
+import { botCreate, botUpdate, groupCreate } from '../src/bottools.js';
 import { botProvider } from '../src/provider.js';
 import { botStore } from '../src/store.js';
 import { clearFolder } from '../../../tools/holders.ts';
@@ -38,7 +38,7 @@ const agents = async (one: BotRecord): Promise<string> => `# ${one.name}\n\n## I
 
 /** What each person holds, as the users file would answer them. */
 const PEOPLE: Record<string, { grants: Grant[]; memberships?: string[] }> = {
-  luiz: { grants: ['bot:put'] },
+  luiz: { grants: ['bot:put', 'session:create'] },
   maria: { grants: ['bot:chat'] },
   ana: { grants: ['bot:put'] },
   boss: { grants: ['*:*'] },
@@ -64,6 +64,9 @@ const TALKS: Record<string, { bot: string; owner?: Owner }> = {
   'luiz-orphan': { bot: 'orphan', owner: 'user:luiz' },
   'nobody-ello': { bot: 'ello' },
   'webhook-ello': { bot: 'ello', owner: 'plugin:webhook' },
+  'luiz-gaby': { bot: 'gaby', owner: 'user:luiz' },
+  'maria-gaby': { bot: 'gaby', owner: 'user:maria' },
+  'luiz-anas': { bot: 'anas', owner: 'user:luiz' },
 };
 
 /**
@@ -95,6 +98,12 @@ async function made(hasUsers = true) {
   await make('chief', 'user:boss');
   await make('squad', 'team:eng');
   await make('orphan', 'user:gone');
+  // Two bots that name group_create: Luiz's, and Ana's, whose owner may make no session.
+  for (const [slug, owner] of [['gaby', 'user:luiz'], ['anas', 'user:ana']] as const) {
+    await provider.write(`bot://${slug}`, { data: JSON.stringify({ name: slug, owner, tools: ['group_create'] }), encoding: 'utf-8' });
+  }
+  /** Each group made, with whom it acts for and who is in it. */
+  const groups: { owner: Owner; title: string | undefined; participants: { id: string }[] }[] = [];
   const seams: BotToolSeams = {
     store,
     provider,
@@ -103,8 +112,12 @@ async function made(hasUsers = true) {
     ownerGrants: hasUsers ? ownerGrants : async () => 'host',
     hasUsers,
     log: loggerOf((line: string, level?: string) => { logged.push({ line, level }); }),
+    makeGroup: async (owner, title, participants) => {
+      groups.push({ owner, title, participants });
+      return `ahp-session:/group-${groups.length}`;
+    },
   };
-  return { store, provider, logged, create: botCreate(seams), update: botUpdate(seams) };
+  return { store, provider, logged, groups, create: botCreate(seams), update: botUpdate(seams), group: groupCreate(seams) };
 }
 
 it('makes a bot when its owner talks to it, and the bot is the owner\'s', async () => {
@@ -276,3 +289,31 @@ it('writes a deny line naming nobody for a call that is no talk with a bot', asy
   expect(read.record.decision).toBe('deny');
   expect(read.record.fields).toMatchObject({ actor: 'nobody', action: 'bot_create', session: 'plain' });
 });
+
+it('makes a group chat for the bot\'s owner, with the bot and the people it names', async () => {
+  const { group, groups } = await made();
+
+  const said = await group.run({ title: 'Launch', people: ['user:maria'] }, called('luiz-gaby'));
+
+  expect(said).toBe('Made the group chat ahp-session:/group-1 for user:luiz, with you in it. Post into it with post_message and chat set to ahp-session:/group-1.');
+  expect(groups).toEqual([{ owner: 'user:luiz', title: 'Launch', participants: [{ id: 'bot:gaby' }, { id: 'user:maria' }] }]);
+});
+
+it('refuses a group chat to a talker, or an owner, who may not make a session', async () => {
+  const { group, groups } = await made();
+
+  expect(await group.run({}, called('maria-gaby'))).toBe('user:maria may not session:create, so this talk makes no group chat.');
+  expect(await group.run({}, called('luiz-anas'))).toBe('user:ana, who owns anas, may not session:create, so anas makes no group chat.');
+  expect(groups).toEqual([]);
+});
+
+it('refuses group_create to a bot whose tools do not name it, and people that are no person', async () => {
+  const { group, groups } = await made();
+  // Opt-in: a Back is offered it only where its bot's tools name it.
+  expect(group.optIn).toBe(true);
+
+  expect(await group.run({}, called('luiz-ello'))).toBe('ello does not name group_create in its tools, so it may not use it.');
+  expect(await group.run({ people: ['bot:otto'] }, called('luiz-gaby'))).toBe('people is a list of people, each as user:<id>.');
+  expect(groups).toEqual([]);
+});
+

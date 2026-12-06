@@ -189,3 +189,29 @@ it('posts into a group the bot is a participant of with post_message, and nowher
   expect(posted?.['responseParts']).toEqual([expect.objectContaining({ content: 'Hi Soft, here is my answer.' })]);
   expect(await groups.turns('g2')).toEqual([]);
 });
+
+it('makes a group chat with group_create that acts for the bot\'s owner, with the bot in it', async () => {
+  const { client, plugin, groups, options } = await hosted({ mentionDelay: 1 });
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', provider: 'base', tools: ['group_create'] }, createOnly: true } });
+  await group(client, 'group:/g1', [{ id: 'bot:ello' }]);
+  const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
+  const chat = opened.snapshot.state.defaultChat;
+  await client.handle({ method: 'subscribe', params: { channel: chat } });
+  client.handle({ method: 'dispatchAction', params: { channel: chat, action: { type: 'chat/turnStarted', turnId: 'm1', startedAt: new Date().toISOString(), message: { text: '@ello make us a room', origin: { kind: 'user' } } } } });
+  const rows = privateRows((slug) => plugin.records(privatesOf(slug)));
+  await until(async () => await rows.get('ello') !== undefined);
+  const session = (await rows.get('ello'))!;
+  const tool = (options.tools ?? []).find((one) => one.definition.name === 'group_create')!;
+  const make = async (): Promise<string> => String(await tool.run({ title: 'Room' }, { session, chat: `${session}#back` } as never));
+  let said = '';
+  await until(async () => { said = await make(); return said.startsWith('Made the group chat'); });
+
+  const made = /ahp-session:\/[0-9a-f-]+/.exec(said)?.[0] as string;
+  const id = made.slice('ahp-session:/'.length);
+  // The owner first, then the bot: the group acts for Soft, who lists it and changes who is in it.
+  expect((await groups.read(id))?.participants).toEqual([{ id: 'user:soft' }, { id: 'bot:ello' }]);
+  expect((await groups.read(id))?.head.title).toBe('Room');
+  const listed = await client.handle({ method: 'listSessions', params: { channel: ROOT } }) as { items: { resource: string }[] };
+  expect(listed.items.map((one) => one.resource)).toContain(made);
+});
+

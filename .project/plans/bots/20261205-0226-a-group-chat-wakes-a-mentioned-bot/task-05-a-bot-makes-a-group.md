@@ -1,6 +1,6 @@
 ---
 title: A bot makes a group
-status: todo
+status: done
 depends:
   - task-02-a-group-chat-is-a-session.md
 layer: "packages/bot"
@@ -38,3 +38,9 @@ A Back calls `group_create` to make a group chat of the host's group agent. The 
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- **Built on 2026-12-06.** `groupCreate` in `bottools.ts` checks the bot's owner and the talker with `actingOf`, each for `session:create`, and writes its line through `answer`.
+- The plugin makes the group on its own connection, with `ahpd.actsFor` naming the bot's owner.
+- So the host writes the owner in first, and the bot after.
+- `wake.ts` needed no change: a Back is offered each opt-in tool its bot's `tools` names. The manifest names `group_create` among the plugin's tools.
+- The host brings a group up as it is made. A group no message reached is listed to its people, and outlives the grace of an unused session.

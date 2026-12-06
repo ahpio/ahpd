@@ -190,6 +190,17 @@ it('refuses participants of the wrong shape, and on a session that is no group',
     .toMatchObject({ code: -32602, message: expect.stringContaining('only of a group') });
 });
 
+it('lists a group no message reached yet, to its participants', async () => {
+  const made = hosting();
+  const luiz = await withRole(made, 'luiz');
+  expect(await call(luiz.client, 'createSession', { channel: 'group:/quiet', provider: 'group', config: { participants: [{ id: 'user:maria' }] } })).toHaveProperty('result');
+
+  // A group is made with its people, and is no draft that waits for a first message.
+  const maria = await withRole(made, 'maria');
+  expect(await listed(maria.client)).toContain('group:/quiet');
+  expect(await listed(luiz.client)).toContain('group:/quiet');
+});
+
 it('serves no group agent on a host with no group store', async () => {
   const made = hosting('none');
   const luiz = await withRole(made, 'luiz');
