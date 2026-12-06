@@ -149,7 +149,9 @@ it('runs a held talk on a host with no runtime, with its sandbox off, a warning,
   let said = '';
   await until(() => { void told(client, p, uri).then((one) => { said = one; }); return said.includes('no sandbox runtime'); }, 'the warning');
   expect(said).toContain('run unsandboxed');
-  expect(said).toContain(`stay in ${folder}`);
+  // `said` is the state as JSON, so the folder is looked for as JSON writes it:
+  // a Windows path's backslashes are doubled there.
+  expect(said).toContain(JSON.stringify(`stay in ${folder}`).slice(1, -1));
   // Its edits stay held to the folder.
   expect(starts[0]?.refusesWrite?.(join(dir, 'project', 'a.md'))).toContain('writes only in');
   await host.close();
