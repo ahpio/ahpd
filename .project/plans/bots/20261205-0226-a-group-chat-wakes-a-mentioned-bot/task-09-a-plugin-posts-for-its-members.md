@@ -1,6 +1,6 @@
 ---
 title: A plugin reads and posts for its participants
-status: todo
+status: done
 depends:
   - task-02-a-group-chat-is-a-session.md
 layer: "packages/sdk"
@@ -44,3 +44,9 @@ A plugin reads a group's participants and last messages for a participant of its
 - `node tools/test-run.mjs packages/sdk` passes.
 
 ## Resume
+
+- **Built on 2026-12-06.** `PluginHost` has `groupParticipants`, `groupMessages`, `groupPost`, `groupSetParticipant` and `groupsWith`, each checked against the plugin's own kind in `plugins.ts`.
+- The host fills `PluginStarts.groups` with the calls of `host/groups.ts`, which hold no check of kind.
+- Departed from step 5: the host fires `group_message` for each message a group keeps, a person's and a post, and not `message` for a post. It carries the participant and the reply link, which `message` does not.
+- `participants_changed` fires when a group is made and when its participants change.
+- A post opens the group where the host does not hold it.

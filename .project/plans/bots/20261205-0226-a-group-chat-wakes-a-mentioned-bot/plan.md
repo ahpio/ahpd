@@ -65,7 +65,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 ### Runtime path
 
 ```
-person creates a group session -> owner sets participants -> host writes the people into members -> a participant's message -> group agent: turn kept in the group store with its participant -> message event
+person creates a group session -> owner sets participants -> host writes the people into members -> a participant's message -> group agent: turn kept in the group store with its participant -> group_message event
 bot plugin hears the message -> bot:ello a participant, and its speaking mode says yes -> wait mentionDelay -> wake-mention filled with the group's last wakeMessages -> Ello's private session
 Ello's Back -> post_message chat: the group -> host posts as bot:ello -> group turn of Ello's own
 Ello's Back -> get_session_context on a group -> mayOpen: the private session speaks for bot:ello, whose entry there has reads off -> refused
@@ -131,11 +131,11 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 ## Proposed architecture
 
 - **Data flow** - A person makes a group session of the host's group agent and sets its `participants`. The host writes each person participant into `members`, which the gate reads. Each message is a turn that ends as it begins, kept in the group store with its participant.
-- **Event flow** - The host fires `message` for a group's message. The bot plugin reads each bot participant's speaking mode, waits, fills `wake-mention.md` with the group's last messages, and wakes the bot's private session. The Back posts with `post_message` and `chat`, which the host writes as a turn of `bot:<slug>`.
+- **Event flow** - The host fires `group_message` for each message a group keeps. The bot plugin reads each bot participant's speaking mode, waits, fills `wake-mention.md` with the group's last messages, and wakes the bot's private session. The Back posts with `post_message` and `chat`, which the host writes as a turn of `bot:<slug>`.
 - **Read flow** - The private session speaks for `bot:<slug>`, named by the plugin when it makes the session. `ToolCall.mayOpen` refuses a group whose entry for that participant has `reads` off.
 - **State flow** - The group store keeps each group's title, participants and messages. The session store keeps `members`. The bot plugin keeps only its timers.
 - **Layer responsibilities** - `packages/sdk`: the group agent, the `groups` port and its memory store, the participant a session speaks for, and a plugin's group calls. `packages/server`: the file store and switching it on. `packages/bot`: speaking, posting, `readsGroups` on its entries, and `group_create`.
-- **Later, with no redesign** - A messaging plugin makes a group for a WhatsApp group and owns it. It adds its contacts as `messaging:<id>` participants with their names, a linked person as `user:<id>`, and its responder with a speaking mode. It posts a contact's message with `groupPost`, with `ahpd.replyTo` from WhatsApp's context. It hears `message` to send the rest out.
+- **Later, with no redesign** - A messaging plugin makes a group for a WhatsApp group and owns it. It adds its contacts as `messaging:<id>` participants with their names, a linked person as `user:<id>`, and its responder with a speaking mode. It posts a contact's message with `groupPost`, with `ahpd.replyTo` from WhatsApp's context. It hears `group_message` to send the rest out.
 - **Source-of-truth files** - [`code://packages/sdk/src/sessions/members.ts`](../../../../packages/sdk/src/sessions/members.ts), [`code://packages/sdk/src/types/host.ts`](../../../../packages/sdk/src/types/host.ts), [`code://packages/bot/src/post.ts`](../../../../packages/bot/src/post.ts)
 
 ## Tasks
@@ -145,7 +145,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 | [01 - A session keeps its members](task-01-a-session-keeps-its-members.md) | done | - |
 | [02 - A group chat is a session the host serves](task-02-a-group-chat-is-a-session.md) | done | 01 |
 | [08 - The daemon keeps groups in files](task-08-the-daemon-keeps-groups-in-files.md) | done | 02 |
-| [09 - A plugin reads and posts for its participants](task-09-a-plugin-posts-for-its-members.md) | todo | 02 |
+| [09 - A plugin reads and posts for its participants](task-09-a-plugin-posts-for-its-members.md) | done | 02 |
 | [10 - A session speaks for a participant](task-10-a-session-speaks-for-a-participant.md) | todo | 02 |
 | [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | doing | 09 |
 | [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | todo | 09, 10, 07 |
@@ -173,7 +173,8 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Answered on 2026-12-06:** Softov chose "Session access + group participants" and "Host checks a reads flag". Tasks 02 to 06 were written again, and tasks 08, 09 and 10 were added.
 - **Built on 2026-12-06:** task 02. The host serves its group agent where it has a group store, and writes `members` from the participants.
 - **Built on 2026-12-06:** task 08. The daemon keeps groups in files under `<configDir>/groups/`.
-- **Next action:** [task-09-a-plugin-posts-for-its-members.md](task-09-a-plugin-posts-for-its-members.md), then task 10.
+- **Built on 2026-12-06:** task 09. A plugin reads and posts for its own participants, and hears `group_message` and `participants_changed`.
+- **Next action:** [task-10-a-session-speaks-for-a-participant.md](task-10-a-session-speaks-for-a-participant.md).
 - **Open questions:** none block a task. *Open question: a bot in no group* waits on Softov.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 

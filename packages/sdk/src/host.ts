@@ -272,6 +272,8 @@ export function createHost(options: HostOptions): Host {
   const groupsServed = options.groups === undefined ? undefined : groupAgent(options.groups, {
     live: openGroups,
     problem: (line) => { ctx.log.warn(line); },
+    heard: (message) => { void ctx.fire({ type: 'group_message', ...message }); },
+    made: (session, participants) => { void ctx.fire({ type: 'participants_changed', session, participants }); },
   });
   if (groupsServed !== undefined) {
     if (agents.has(GROUP_PROVIDER)) throw new Error(`${GROUP_PROVIDER} is the host's group agent, and an agent of the same id cannot be served beside it.`);
@@ -1836,6 +1838,8 @@ export function createHost(options: HostOptions): Host {
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
+  // Before the areas, which hand a plugin its group calls as they start.
+  if (options.groups !== undefined) ctx.groups = createGroups(ctx, options.groups, openGroups);
   Object.assign(ctx, createTelemetry(ctx));
   // Each MCP server's log, which is a channel of its own rather than a second
   // destination for the host's.
@@ -1923,7 +1927,6 @@ export function createHost(options: HostOptions): Host {
   Object.assign(ctx, createWakes(ctx));
   ctx.agentMerge = createAgentMerge(ctx);
   Object.assign(ctx, createQueueDrain(ctx));
-  if (options.groups !== undefined) ctx.groups = createGroups(ctx, options.groups, openGroups);
   /*
    * Every subscription passes here - the command, and the two handshakes that
    * subscribe on their way in - so this is where a client that comes back is
