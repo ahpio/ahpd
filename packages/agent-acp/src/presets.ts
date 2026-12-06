@@ -341,8 +341,9 @@ export const KEY_VARIABLES: string[] = [...new Set(Object.keys(presets).flatMap(
 /**
  * The host mark each row shows, by the key a preset names.
  *
- * The mark is the vendor's, taken from Simple Icons, and the host resolves it
- * when the plugin loads. A row with no mark here shows the engine's own icon
+ * The mark is the vendor's, taken from Simple Icons, or from LobeHub Icons
+ * (MIT) where Simple Icons has none, as for Antigravity, and the host resolves
+ * it when the plugin loads. A row with no mark here shows the engine's own icon
  * instead, because no clear source and licence was found for one.
  */
 const MARKS: Record<string, string> = {
@@ -353,6 +354,7 @@ const MARKS: Record<string, string> = {
   cursor: 'cursor',
   qwen: 'qwen',
   cline: 'cline',
+  antigravity: 'antigravity',
 };
 
 /**
