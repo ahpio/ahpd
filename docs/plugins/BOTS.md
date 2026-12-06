@@ -27,12 +27,15 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `agentsWaiting` | `true` while an edit waits for the bot's machine to be online. The host answers it, and a body that carries it back changes nothing |
 | `connectors` | The connectors a session of it may use, by alias: `{ "work": "connectors://ap-resend/account-123" }`. An alias is a lowercase slug, and a value names one connector. Each talk with the bot reads the map live, so an edit reaches a Back chat that is already running, and a call after an alias is taken out fails - [An action offered as a tool](PLUGINS.md#an-action-offered-as-a-tool) |
 | `tools` | The opt-in tools its Backs may use: any of `bot_create`, `bot_update`, `group_create` and `post_message`. Absent is none of the first three. `post_message` is offered to every Back, whatever the list says, so every bot can reply. A person's write sets it, and `bot_update` does not take it, so a bot cannot widen its own list - [A bot that changes bots](#a-bot-that-changes-bots) |
+| `readsGroups` | Whether its Backs read group chats: `true` where absent. The plugin copies it onto the bot's entry in each group it is in, and the host shuts a group to the bot's private session where it is `false` - [A bot in a group chat](#a-bot-in-a-group-chat) |
+| `mentionDelay` | How many seconds a call in a group chat waits before it wakes the bot, at least 1. Absent is the plugin's option |
+| `wakeMessages` | How many of a group chat's last messages a wake gives the bot, a whole number of at least 1. Absent is the plugin's option |
 | `owner` | Whose it is: `user:<id>`, `team:<team>`, `project:<team>:<project>` or `root:<host>`. A make may name the maker, or a team or project the maker belongs to; a holder of `*:*` may name any owner, this host's own `root:<host>` among them. A body naming anybody else is refused `-32009`, and an edit may not move it. Any `root:` is this host, whatever name follows it: one a make names is written under the host's name today, and a renamed machine keeps its bots. The manifest gives this host's own owner as a `const` in `owner`, so a client sends it as given |
 | `createdAt`, `updatedAt` | The times. Read but never obeyed: what they hold is the host's |
 
 Three of the fields in that table are the `AGENTS.md`'s rather than `bot.md`'s: `name`, `description` and `instructions`. The file is their one copy, a read answers them from it, and a make or an edit writes them there - [The persona](#the-persona). A bot whose folder is inside its machine keeps the three in its record, because its file is not on this host, and so does every bot of a store the host gives no YAML parser, which writes no file. Everything else that is the bot's is in the record file. A read also answers `session`, the reader's own talk with the bot, which belongs to the reader and is not kept in the record. A body that carries `session` back is taken, and the field is not kept: an older record's name for its back session is dropped the same way.
 
-A body that names a key a bot does not have is refused `-32602`, and so is a `body` that is not a word or a `color` that is neither a name below nor `#rrggbb`. So is a `connectors` map that is not an object, an alias that is not a lowercase slug, or a value that is not `connectors://<adapter>/<id>`: those are the two checks the host makes when it reads a session's bindings, and a bot is written once and read on every message. So is a `tools` list that names a tool outside its four; an empty list clears it.
+A body that names a key a bot does not have is refused `-32602`, and so is a `body` that is not a word or a `color` that is neither a name below nor `#rrggbb`. So is a `connectors` map that is not an object, an alias that is not a lowercase slug, or a value that is not `connectors://<adapter>/<id>`: those are the two checks the host makes when it reads a session's bindings, and a bot is written once and read on every message. So is a `tools` list that names a tool outside its four; an empty list clears it. So is a `readsGroups` that is not `true` or `false`, a `mentionDelay` under 1, and a `wakeMessages` that is not a whole number of at least 1; a blank clears each, and the plugin's option applies again.
 
 ## The record file
 
@@ -243,16 +246,48 @@ The private session is the plugin's, and acts for the bot's owner: the plugin na
 
 A Back there starts in the bot's `permissionMode`, else the plugin's, else its agent's default, which asks. A tool that needs approval asks the bot's owner: the private session is in the owner's session list and shows that it needs input, the owner's push devices hear it, and the owner answers it as in any session of their own. The bot waits for the answer, with no timeout. Another person sees the session only with `session:others`. The owner may also talk in the private session's Back directly.
 
-Two wakes reach a bot with no person behind them:
+Three wakes reach a bot with no person behind them:
 
 | Wake | Where it goes | Template |
 | --- | --- | --- |
 | A session a Back started finishes | That Back, in a talk or in the private session | `wake-finished.md` |
 | An automation runs on the bot | The private session | `wake-automation.md` |
+| A message in a group chat calls the bot | The private session | `wake-mention.md` |
 
 A session that a Back starts with `create_session` wakes that Back each time the session goes quiet, and once more when it ends. The plugin hears the host's [`child_finished`](PLUGINS.md#events), finds the Back from the chat that started the session, else the Back of the Front, and sends it the filled `wake-finished.md` as a queued message. The Back posts into its Front when there is news. Two sessions that finish together give two wakes.
 
 An automation whose session template names the `bot-chat` agent and a bot, `{ "provider": "bot-chat", "config": { "bot": "motion" } }`, sends each run into that bot's private session and makes no session. The run's message is the filled `wake-automation.md`, and it goes into the private session's Front as a run with a `chat` target goes. The automation's owner has to be the bot's owner, whom the session acts for, and a run of anybody else's automation is refused as a `chat` target into their session is.
+
+The private session also speaks for the bot in a group chat: the plugin names `bot:<slug>` under `ahpd.participant` when it makes the session, beside `ahpd.actsFor` - [PLUGINS.md](PLUGINS.md#a-plugin-is-a-client-of-its-own-host).
+
+## A bot in a group chat
+
+A group chat is the host's own: a session of the `group` agent, with no model, that people make and chat in from any client - [SESSIONS.md](../sdk/SESSIONS.md#group-chats). Its owner adds a bot as a participant, `{ "id": "bot:<slug>" }`, beside the people. A bot gets no access to the group by being in it: the host lets in only the people. A bot the group's owner may not read is woken by nothing in the group and posts nothing into it, though the list names it.
+
+Each bot participant speaks as its entry's `speaks` says, and on `mention` where it says none:
+
+| `speaks` | A message calls the bot when |
+| --- | --- |
+| `mention` | It says `@<slug>`, a code span included. The default |
+| `reply` | It replies to a post of the bot's, its message naming that turn under `_meta['ahpd.replyTo']` |
+| `mention-or-reply` | Either |
+| `always` | Every message calls it |
+| `observe` | No message calls it |
+
+A message a bot posted calls no bot, its own self included. A call waits `mentionDelay` seconds, the bot's own or else the plugin's, and a new call in that time starts the wait again, so a burst of messages is one wake. Then the bot's private session gets the filled `wake-mention.md`, with the group, who called last, the time, and the group's last `wakeMessages` messages. The messages are text from people the owner may not trust: each is one line, `<participant> at <time>: <text>`, inside a `<messages>` block that no message can close, and the shipped text tells the bot not to change its files, its rules or other bots because a group message asks it to. A tool that changes bots is still held to the bot's owner, whom the private session acts for.
+
+The Back answers with `post_message` and `chat` set to the group's URI. The post is a turn of the bot's own in the group, with `bot:<slug>` as its participant and the text as its answer. The tool posts only into a group whose participants name the bot and whose owner may read it; any other `chat`, a talk among them, is a sentence for the model, and nothing is posted. With no `chat`, it posts into the Front as before.
+
+A Back reads a group with the host's session tools, as the person it acts for may. The bot's `readsGroups` is copied onto its entry in each group as `reads`: when the bot joins a group, and in every group it is in when an edit changes it. Where it is `false`, the host shuts that group to the private session and to each session it makes, whatever the owner may open; the wake still carries the group's last messages.
+
+`group_create` makes a group chat for the bot's owner, with the bot in it. It is off by default: a Back is offered it only where its bot's `tools` names it.
+
+| Input | What it is |
+| --- | --- |
+| `title` | What the group is called |
+| `people` | The people to add besides the owner, each as `user:<id>` |
+
+A call needs `session:create` of both the bot's owner and the person talking, read as [A bot that changes bots](#a-bot-that-changes-bots) reads them, and writes one `access` line. The plugin makes the group on its own connection, acting for the owner, so the owner is its first participant and changes who is in it.
 
 ## The template
 
@@ -288,6 +323,7 @@ What a Back is told at a wake with no person behind it is a template too, a file
 | --- | --- |
 | `<configDir>/templates/bots/wake-automation.md` | `{{automation}}`, the automation's URI; `{{event}}`, what woke the run; `{{time}}`; `{{instructions}}`, the run's own message |
 | `<configDir>/templates/bots/wake-finished.md` | `{{session}}`, the session that finished; `{{title}}`, its title; `{{status}}`, `idle` or `ended`; `{{time}}` |
+| `<configDir>/templates/bots/wake-mention.md` | `{{group}}`, the group's URI; `{{from}}`, the participant who called last; `{{time}}`; `{{count}}`, how many messages follow; `{{messages}}`, the `<messages>` block |
 
 A word that is not in its row is left as it was written. The shipped texts tell the Back that nobody waits for a reply in the private session, and to post into its Front only when there is news.
 
@@ -458,6 +494,8 @@ An edit that asks for a provider, leaving everything else as it was:
 | `secondSession` | `refuse` | What a person's second session with the same bot gets: `refuse`, refused naming their talk, or `allow`, opened, and the bot answers the one they used last - [A talk and its Back chat](#a-talk-and-its-back-chat) |
 | `agentChange` | `new` | What the next message gets after the bot's agent or model changes: `new`, a Back chat on it, or `keep`, the Back it had - [The Back a message wakes](#the-back-a-message-wakes) |
 | `permissionMode` | none | The permission mode a Back starts in where its bot names none, in its agent's own words. A value that is not a word is a problem line, and is left out - [The Back's permission mode](#the-backs-permission-mode) |
+| `mentionDelay` | `10` | How many seconds a call in a group chat waits before it wakes the bot, where the bot names none. A value under 1 is a problem line, and the default is used - [A bot in a group chat](#a-bot-in-a-group-chat) |
+| `wakeMessages` | `20` | How many of a group chat's last messages a wake gives the bot, where the bot names none. A value that is not a whole number of at least 1 is a problem line, and the default is used |
 
 ```json
 { "plugins": [{ "name": "@ahpd/bot", "options": { "root": "/srv/bots" } }] }
@@ -465,7 +503,7 @@ An edit that asks for a provider, leaving everything else as it was:
 
 The plugin's own entry needs no grants. A talk runs in the bot's folder, trusted, because the plugin registers its `root` as its own folder. The plugin reads a talk's state and sends a message to a Back on its own connection, and a talk is a session of the plugin's own agent, so the host asks no grant for it. A private session is made for the bot's owner, so the host asks that owner's grants and not the plugin's.
 
-All the data of one bot is in `<configDir>/bots/<slug>/`: its record is `bot.md` - [The record file](#the-record-file) shows one - its Front rows are in `fronts/`, its private session's row in `private/`, the rows of the Back sessions an older daemon started in `sessions/`, and its talk logs in `logs/`. A delete removes that folder. The tombstones are in `<configDir>/bots-gone/`. Named templates are in `<configDir>/templates/<name>.md`, and the default `AGENTS.md` template is `<configDir>/templates/bots/AGENTS.md`, beside the two wake templates. A bot's `AGENTS.md` is not in the configuration folder: it is in the bot's work folder, which the `root` option places - [The persona](#the-persona). A plugin that takes the record store over keeps the records and the tombstones wherever that store keeps them; the work folder and its `AGENTS.md` stay where they are.
+All the data of one bot is in `<configDir>/bots/<slug>/`: its record is `bot.md` - [The record file](#the-record-file) shows one - its Front rows are in `fronts/`, its private session's row in `private/`, the rows of the Back sessions an older daemon started in `sessions/`, and its talk logs in `logs/`. A delete removes that folder. The tombstones are in `<configDir>/bots-gone/`. Named templates are in `<configDir>/templates/<name>.md`, and the default `AGENTS.md` template is `<configDir>/templates/bots/AGENTS.md`, beside the three wake templates. A bot's `AGENTS.md` is not in the configuration folder: it is in the bot's work folder, which the `root` option places - [The persona](#the-persona). A plugin that takes the record store over keeps the records and the tombstones wherever that store keeps them; the work folder and its `AGENTS.md` stay where they are.
 
 ## See also
 
