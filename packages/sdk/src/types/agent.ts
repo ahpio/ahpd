@@ -312,6 +312,15 @@ export interface SessionPlace {
    * session's own.
    */
   machine?: MachineKeeper;
+  /**
+   * The one folder, as a path or a `file://` URI, that every chat of the
+   * session may write in. Kept with the session, so a restart and each new
+   * chat keep it. A write whose real path is outside it is refused in every
+   * permission mode, a link or a `..` out of it included, and each chat starts
+   * with the sandbox on, with this folder as its one read-write path. A read
+   * goes anywhere. Absent is a session that writes where its mode lets it.
+   */
+  writesOnlyIn?: string;
 }
 
 /**
@@ -467,6 +476,24 @@ export interface Start {
    * nothing here.
    */
   alwaysAsks?(toolName: string, contributor?: unknown): boolean;
+  /**
+   * Why a write to this path is refused, or nothing where it may go: the
+   * folder limit of a session an agent placed with `writesOnlyIn`.
+   *
+   * A backend asks it for each write or edit tool's path before its own mode,
+   * any approval it remembers, or `alwaysAsks` settles the call, and refuses
+   * the call with the sentence in every mode, `bypassPermissions` included. A
+   * relative path is read from the session's folder, and links and `..` are
+   * resolved first. Absent for a session that is not held to a folder.
+   */
+  refusesWrite?(path: string): string | undefined;
+  /**
+   * The folder a session placed with `writesOnlyIn` writes in, beside
+   * `refusesWrite`, for a backend whose runtime sandboxes its commands itself
+   * and names that folder as its one writable path. Absent for a session that
+   * is not held to a folder.
+   */
+  writesOnlyIn?: string;
   /**
    * Whether managed policy forbids elevated auto-approval, the root config's
    * `autoApprovePolicyRestricted` a VS Code window forwards from its policy,
@@ -1176,6 +1203,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * otherwise. A `computer` answer is checked as a client's `computer` is.
    */
   placeSession?(settings: Readonly<Record<string, unknown>>, reader?: Principal): SessionPlace | undefined | Promise<SessionPlace | undefined>;
+  /**
+   * Where this agent's commands run in a sandbox, which the host reads to warn
+   * a chat held to a folder whose commands nothing holds:
+   *
+   * - `host`: each command starts through `Start.computers.sandboxed`;
+   * - `own`: the agent's runtime sandboxes its commands itself;
+   * - `hostTerminals`: only the terminals it asks the host for start through
+   *   `Start.computers.sandboxed`, and commands it runs itself are not reached.
+   *
+   * Absent is an agent that runs no commands, or says nothing of them.
+   */
+  commandSandbox?: 'host' | 'own' | 'hostTerminals';
 
   /**
    * The session and chat this agent already has for an automation's run, or
@@ -1238,8 +1277,33 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * an agent that answers a program is passed over. Absent, or nothing, is a
    * backend with no program to miss, or one it finds. It answers for this host
    * alone and says nothing about a sign-in.
+   *
+   * Also asked by the agents channel each time it sends an agent record's row,
+   * which reads `unavailable` with a `program` alert while this names one.
    */
   missingProgram?(): string | undefined;
+
+  /**
+   * What a person is told installs the program `missingProgram` names: an
+   * install line, or the vendor's page.
+   *
+   * Only shown, never run, so it may come from a record its owner can edit.
+   * Absent, or nothing, is a sentence that says to install the program or put
+   * its folder on the daemon's PATH.
+   */
+  installHint?(): string | undefined;
+
+  /**
+   * The vendor's own line that installs the missing program on this host, and
+   * a way to run it once, while `missingProgram` names one.
+   *
+   * Only a line the backend ships may be answered here, never one its record
+   * holds, because a record's text is its owner's to edit and running it would
+   * run any command an owner wrote. The agents channel offers it as the
+   * `install` operation, for `config:change` alone, and checks the record again
+   * after a run. Absent, or nothing, offers no install.
+   */
+  installer?(): AgentInstaller | undefined;
 
   /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
@@ -1465,4 +1529,23 @@ export interface Endpoint {
   expectedStatus?: number;
   /** Text the body is expected to carry, when it is read at all. */
   expectedContent?: string;
+}
+
+/**
+ * How one run of an agent's install ended: whether the line exited with 0, its
+ * exit code where it had one, and the end of what it wrote, with every
+ * credential value replaced.
+ */
+export interface AgentInstall {
+  ok: boolean;
+  exitCode: number | null;
+  output: string;
+}
+
+/** The line an agent's install runs, and the run itself, which nothing calls but a person's request. */
+export interface AgentInstaller {
+  /** The vendor's line, as the operation's answer and a client show it. */
+  line: string;
+  /** Run the line once on this host. Never rejects: a failure is an answer with `ok: false`. */
+  run(): Promise<AgentInstall>;
 }

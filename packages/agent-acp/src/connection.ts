@@ -12,7 +12,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import { childEnvironment, heldBackLog } from '@ahpd/sdk';
+import { childEnvironment, heldBackLog, notInstalled } from '@ahpd/sdk';
 import { PROTOCOL_VERSION, RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import type {
   AuthenticateRequest,
@@ -167,14 +167,17 @@ const AUTH_STATUS = 'authStatus';
 /** The notification a server that advertises `authStatus` reports its sign-in with. */
 const AUTH_STATUS_UPDATE = '_auth/status_update';
 
-/** The sentence for a server that could not be started at all. */
-const unstarted = (command: string, cwd: string | undefined, error: NodeJS.ErrnoException): Error => {
+/**
+ * The sentence for a server that could not be started at all.
+ *
+ * A program not found is said as the agents channel says it on the record's
+ * row, with what installs it where the spawn was told.
+ */
+const unstarted = (command: string, cwd: string | undefined, error: NodeJS.ErrnoException, hint: string | undefined): Error => {
   if (error.code === 'ENOENT' && cwd !== undefined && !existsSync(cwd)) {
     return new Error(`${command} could not be started in ${cwd}, which does not exist`);
   }
-  if (error.code === 'ENOENT') {
-    return new Error(`${command} was not found; install it, or put its directory on the PATH the daemon runs with`);
-  }
+  if (error.code === 'ENOENT') return new Error(notInstalled(command, hint));
   return new Error(`${command} could not be started: ${error.message}`);
 };
 
@@ -313,7 +316,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
    * listened for either way, because an unheard `error` ends the daemon.
    */
   child.on('error', (error: NodeJS.ErrnoException) => {
-    if (child.pid === undefined) die(unstarted(options.command, options.cwd, error));
+    if (child.pid === undefined) die(unstarted(options.command, options.cwd, error, options.installHint));
   });
   child.on('exit', (code, signal) => { die(exited(options.command, code, signal)); });
 

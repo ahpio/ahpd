@@ -19,7 +19,7 @@
 
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import type { Engine, AgentView, Plugin, PluginHost, PluginPeer, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
-import { bag, fromEnvRef, isRecord, reason, secretRef } from '@ahpd/sdk';
+import { bag, fromEnvRef, installLine, isRecord, knownAgents, reason, secretRef } from '@ahpd/sdk';
 import { loginAdapter } from './adapter.js';
 import { acpAgent } from './agent.js';
 import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
@@ -121,7 +121,10 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
   cwd: { type: 'string', description: "The directory the server runs in; the session's working directory when absent." },
   authenticate: {
     type: 'object',
-    properties: { methodId: { type: 'string' } },
+    properties: {
+      methodId: { type: 'string' },
+      fromEnv: { type: 'array', items: { type: 'string' }, description: 'The variables this sign-in reads its key from: it is sent only once env, or a machine\'s env, sets one of them. Absent, it is always sent.' },
+    },
     required: ['methodId'],
     description: 'The sign-in to send after the handshake, as the methodId of a method the server lists in authMethods. A value naming one it does not offer fails the turn that opened.',
   },
@@ -405,6 +408,30 @@ const machineUnder = (row: AcpMachine | undefined, own: AcpMachine | undefined):
   return { ...row, ...own, ...(Object.keys(env).length === 0 ? {} : { env }) };
 };
 
+/** A record's `install` lines, each a string, or nothing. */
+const linesOf = (said: unknown): Record<string, string> | undefined => {
+  if (!isRecord(said)) return undefined;
+  const lines = Object.fromEntries(Object.entries(said).filter((one): one is [string, string] => typeof one[1] === 'string' && one[1] !== ''));
+  return Object.keys(lines).length === 0 ? undefined : lines;
+};
+
+/**
+ * What a person is told installs a record's program: its own `install` line
+ * for this system, then its own `page`, then its shipped row's line or page.
+ *
+ * The row is named only when the record runs the row's own command, because
+ * its line installs that command and no other. Only ever shown: the record's
+ * lines are its owner's text.
+ */
+const hintOf = (config: Record<string, unknown>, rowId: string | undefined): string | undefined => {
+  const lines = linesOf(config['install']);
+  const own = lines === undefined ? undefined : installLine({ install: lines }, process.platform);
+  if (own !== undefined) return own;
+  if (typeof config['page'] === 'string' && config['page'] !== '') return config['page'];
+  const known = rowId === undefined ? undefined : knownAgents[rowId];
+  return known === undefined ? undefined : installLine(known, process.platform) ?? known.page;
+};
+
 /**
  * One record's options, out of the values its engine's schema held it to and the
  * plugin's own.
@@ -450,17 +477,32 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ? config['args'].filter((one): one is string => typeof one === 'string')
     : row?.args;
   const own = config['authenticate'] === undefined ? undefined : bag(config['authenticate']);
-  const authenticate = own !== undefined && typeof own['methodId'] === 'string' && own['methodId'] !== ''
-    ? { methodId: own['methodId'] as string }
-    : undefined;
-  /*
-   * A row's sign-in is decided after its `env` is settled, because a variable
-   * written as a `$secret` is only a variable once it has been read.
-   */
+  const ownMethod = own !== undefined && typeof own['methodId'] === 'string' && own['methodId'] !== '' ? own['methodId'] : undefined;
+  const ownFrom = Array.isArray(own?.['fromEnv'])
+    ? (own['fromEnv'] as unknown[]).filter((one): one is string => typeof one === 'string' && one !== '')
+    : [];
   const wanted = row?.authenticate;
-  const signedIn = authenticate ?? (wanted !== undefined && wanted.fromEnv.some((one) => env[one] !== undefined)
-    ? { methodId: wanted.methodId }
-    : undefined);
+  /*
+   * The sign-in, and the variables it waits for. The record's own wins over
+   * the row's. Its `fromEnv` is the record's, else the row's when it names the
+   * row's method, as a record made from a template before templates carried
+   * `fromEnv` does: that sign-in reads a key the template left empty, and sent
+   * without one it asks the server for a key nobody gave. A method with no
+   * variables to wait for is always sent.
+   */
+  const chosen: { methodId: string; fromEnv?: string[] } | undefined = ownMethod === undefined
+    ? wanted
+    : {
+        methodId: ownMethod,
+        ...(ownFrom.length > 0 ? { fromEnv: ownFrom } : wanted?.methodId === ownMethod ? { fromEnv: wanted.fromEnv } : {}),
+      };
+  /*
+   * Decided after `env` is settled, because a variable written as a `$secret`
+   * is only a variable once it has been read.
+   */
+  const signedIn = chosen !== undefined && (chosen.fromEnv === undefined || chosen.fromEnv.some((one) => env[one] !== undefined))
+    ? { methodId: chosen.methodId }
+    : undefined;
   const cwd = typeof config['cwd'] === 'string' && config['cwd'] !== '' ? config['cwd'] : undefined;
   const hostTools = typeof config['hostTools'] === 'boolean' ? config['hostTools'] : shared.hostTools;
   const toolsChanged = changedOf(config['toolsChanged']) ?? shared.toolsChanged;
@@ -488,12 +530,17 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ? Object.fromEntries(Object.entries(config['toolRequestBounds'])
       .filter((one): one is [string, number] => typeof one[1] === 'number' && Number.isInteger(one[1]) && one[1] >= 0))
     : undefined;
+  // The shipped row whose command the record runs, which alone may name a line to run.
+  const rowId = row === undefined || command !== row.command ? undefined : (shipped[record.id] === undefined ? base : record.id);
+  const installHint = hintOf(config, rowId);
+  const known = rowId === undefined ? undefined : knownAgents[rowId];
+  const shippedLine = known === undefined ? undefined : installLine(known, process.platform);
   const machine = machineUnder(row?.machine, config['machine'] === undefined ? undefined : machineOf(config['machine'], record.id));
   // A machine also has the block's variables, so a row's variable written
   // there signs a session in that machine in. Only the name is looked for.
-  const inMachine = own === undefined && signedIn === undefined && wanted !== undefined
-    && wanted.fromEnv.some((one) => machine?.env?.[one] !== undefined)
-    ? { methodId: wanted.methodId }
+  const inMachine = signedIn === undefined && chosen?.fromEnv !== undefined
+    && chosen.fromEnv.some((one) => machine?.env?.[one] !== undefined)
+    ? { methodId: chosen.methodId }
     : undefined;
   return {
     command,
@@ -519,6 +566,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...bounds,
     ...(perMethod === undefined ? {} : { toolRequestBounds: perMethod }),
     ...(logins === undefined || logins.length === 0 ? {} : { logins }),
+    ...(installHint === undefined ? {} : { installHint }),
+    ...(shippedLine === undefined ? {} : { installLine: shippedLine }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.

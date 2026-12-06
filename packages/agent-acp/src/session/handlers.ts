@@ -1,4 +1,5 @@
 import { normalize } from 'node:path';
+import { RequestError } from '@agentclientprotocol/sdk';
 import { pathToFileURL } from 'node:url';
 import type {
   AvailableCommand,
@@ -523,6 +524,11 @@ export function createHandlers(ctx: SessionContext): Handlers {
     // is two rows. A path an agent in a machine names is its machine path, and
     // the host's is the one it names.
     const path = normalize(hostPathOf(request.path));
+    // A session held to its folder writes nowhere else, whatever its mode: the
+    // write is refused before anything is read or changed, in the host's words.
+    // A `RequestError`, since a plain Error reaches the server as "Internal error".
+    const refused = start.refusesWrite?.(path);
+    if (refused !== undefined) throw new RequestError(-32602, refused, { path: request.path });
     if (turnId !== undefined) await start.onFileEdit?.(turnId, path, 'before');
     await store.write(uriOf(path), { data: request.content, encoding: 'utf-8', mode: 'truncate' });
     if (turnId !== undefined) await start.onFileEdit?.(turnId, path, 'after');
@@ -559,7 +565,27 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const env = environmentOf(request);
     const id = machineIdOf(start);
     let run: OpenTerminal;
-    if (id === undefined) {
+    /*
+     * A chat whose sandbox is on starts the terminal inside it, on this host or
+     * in its machine: the port answers the runtime's descriptor, as it answers
+     * any command a backend runs for its agent.
+     */
+    const sandboxed = start.computers?.sandboxed;
+    if (sandboxed !== undefined && start.computers?.sandbox?.()?.enabled === 'on') {
+      const inside = await sandboxed(id, {
+        command: request.command,
+        ...(request.args !== undefined && request.args.length > 0 ? { args: request.args } : {}),
+        ...(env === undefined ? {} : { env }),
+        cwd: request.cwd === undefined || request.cwd === null ? cwd : hostPathOf(request.cwd),
+      });
+      run = {
+        cwd: inside.cwd ?? cwd,
+        command: inside.command,
+        args: inside.args,
+        ...(inside.env === undefined ? {} : { env: inside.env }),
+      };
+    }
+    else if (id === undefined) {
       run = {
         cwd: request.cwd ?? cwd,
         command: request.command,
@@ -715,7 +741,13 @@ export function createHandlers(ctx: SessionContext): Handlers {
     const requestId = `${toolCallId}:permission`;
     const raw = bag(request.toolCall.rawInput);
     const permissionKind = PERMISSION_KINDS[request.toolCall.kind ?? 'other'] ?? (called.startsWith('mcp__') ? 'mcp' : 'custom-tool');
-    const path = request.toolCall.locations?.[0]?.path;
+    /*
+     * The path the question names: the first location, or for a write the
+     * first one outside the session's folder, so the host refuses an edit
+     * that touches any file out of it, as its folder limit refuses one.
+     */
+    const locations = (request.toolCall.locations ?? []).map((one) => one.path);
+    const path = (permissionKind === 'write' ? locations.find((one) => start.refusesWrite?.(one) !== undefined) : undefined) ?? locations[0];
     const url = str(raw.url);
     const line = str(raw.command);
     /*

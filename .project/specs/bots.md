@@ -22,7 +22,9 @@ refs:
   - "[code://packages/sdk/src/sessions/actsfor.ts](../../packages/sdk/src/sessions/actsfor.ts) - `ACTS_FOR_META`, the owner a plugin's session acts for"
   - "[code://packages/bot/src/template.ts](../../packages/bot/src/template.ts) - the default `AGENTS.md` and the two wake templates"
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
-  - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, and the turn a restart left open"
+  - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
+  - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
+  - "[code://packages/sdk/src/host/sandbox.ts](../../packages/sdk/src/host/sandbox.ts) - a manager's chat sandbox, on with its folder the one writable path"
   - "[code://packages/bot/src/template.ts#L59-L67](../../packages/bot/src/template.ts#L59-L67) - `firstTurn`, the filled template for each new chat"
   - "[code://packages/bot/src/catalogue.ts#L68-L193](../../packages/bot/src/catalogue.ts#L68-L193) - `botCatalogue`, the `x-ahpd-bots://` channel"
   - "[code://packages/bot/src/store.ts#L97-L244](../../packages/bot/src/store.ts#L97-L244) - `botStore`, the cache over the host record store"
@@ -113,7 +115,7 @@ A worker chat and a chat that a harness's own tool call made still refuse a conf
 
 ### An edit clears a field
 
-WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode` or `computer`
+WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode`, `folderOnly` or `computer`
 THEN the bot has that field no more.
 A field that the edit leaves out stays.
 
@@ -159,6 +161,24 @@ AND a word not in that list stays as written.
 WHEN a bot names a template that `<configDir>/templates/` does not hold
 THEN the new chat gets the default template
 AND the host shows a problem line that names the bot and the template.
+
+### A manager bot edits only its own folder
+
+WHEN a make names a template whose frontmatter says `folderOnly: true`
+AND the body says no `folderOnly` of its own
+THEN the record keeps `folderOnly: true`, and an edit of the template later leaves it
+AND an edit with `false` or a blank clears it.
+WHEN a chat of a `folderOnly` bot's talk writes or edits a file whose real path is outside the bot's folder
+THEN the write is refused in every permission mode, on Claude, pi, cofold and an ACP agent's writes through the host
+AND the agent is told why, and the turn goes on.
+A path through `..` or a link out of the folder is outside it, and a read goes anywhere.
+WHEN that chat runs a command
+THEN the command runs in a sandbox whose one writable path is the folder, which starts on
+AND the talk's owner may turn it off on a chat with `sandboxEnabled`.
+A Claude agent whose own `sandbox` is `on` offers no `sandboxEnabled`, since its sandbox is on.
+WHEN the host has no sandbox runtime, or a chat runs on an ACP agent
+THEN the talk runs, and the chat's sandbox state carries a warning that names what is not sandboxed.
+A session the manager starts with `independent` is not held.
 
 ### A bot owns one folder
 

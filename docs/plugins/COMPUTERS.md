@@ -1086,7 +1086,7 @@ A backend reads its chat's resolved sandbox from `Start.computers.sandbox(chat)`
 - a command the person let leave the sandbox runs outside it where `allowUnsandboxedCommands` allows one;
 - a person's terminal and a `!` command are left as they are.
 
-On this host the runtime is this plugin's own dependency, run with the daemon's Node, and its settings and sockets go under `tmp/` in the configuration folder. Inside a machine it is the `srt` on the machine's `PATH`, with its settings written into the machine by the command that starts it. The settings are the ones VS Code's terminal sandbox writes: writes in the working folder and the sandbox's own folder, the user's home denied, the platform's filesystem lists, and the domain lists unless the whole network is allowed.
+On this host the runtime is this plugin's own dependency, run with the daemon's Node, and its settings and sockets go under `tmp/` in the configuration folder. Inside a machine it is the `srt` on the machine's `PATH`, with its settings written into the machine by the command that starts it. The settings are the ones VS Code's terminal sandbox writes: writes in the working folder, unless the chat's `addCurrentWorkingDirectory` is off, as a [manager bot](BOTS.md#a-manager-bot)'s is, and the sandbox's own folder, the user's home denied, the platform's filesystem lists, and the domain lists unless the whole network is allowed.
 
 ### Each computer
 
