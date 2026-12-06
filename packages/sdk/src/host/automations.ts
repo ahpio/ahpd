@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { continues, retargeted, targetOf } from '../automations/targets.js';
 import { computerSource } from '../machines/computers.js';
 import { Status, idOf, uriFor } from '../sessions/catalog.js';
+import { mintDefaultChatUri } from '../vscode/chatminting.js';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
 import { EVENT_TRIGGERS, pluginTriggerTypes, wrongIn } from '../automations/automations.js';
 import { sameOwnerOrHost, withConnectorChoices } from '../connectors/fields.js';
@@ -23,6 +24,7 @@ import type { WakeFacts } from '../automations/wakemessage.js';
 import type { AutomationWake, SessionEventKind, SessionRule } from '../types/triggers.js';
 import type { Owner } from '../types/usage.js';
 import type { Principal } from '../types/users.js';
+import type { SessionCreation } from '../types/sessions.js';
 import type { HostContext } from './context.js';
 import type { Connection } from '../types/host.js';
 import { accessLine, actorOf } from './accesslines.js';
@@ -252,7 +254,7 @@ export interface Automations {
    * `named` is the plugin's own door, called with the URI once the host has
    * named it - before the tree is made and before the backend spawns.
    */
-  startForPlugin(wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void): Promise<string>;
+  startForPlugin(wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void | Promise<void>): Promise<string>;
   /**
    * A chat a plugin asked for, in a session this host is running.
    *
@@ -373,12 +375,37 @@ export function createAutomations(ctx: HostContext): Automations {
       && (statusOf(one) & (Status.InProgress | Status.InputNeeded)) !== 0);
 
   /**
+   * Move one session's creation on, and keep the move only if its commit landed.
+   *
+   * The row in memory is what the next reader sees, so a phase its commit
+   * refused is put back: the row never says more than the disk does.
+   */
+  const advanceCreation = async (uri: string, change: Partial<SessionCreation>): Promise<void> => {
+    const id = idOf(uri);
+    const previous = kept.creation(id);
+    if (previous === undefined) throw new Error(`session ${id} has no creation record to advance`);
+    kept.setCreation(id, { ...previous, ...change });
+    try { await kept.commit(id); }
+    catch (error) {
+      kept.setCreation(id, previous);
+      throw error;
+    }
+  };
+
+  /**
    * Move the run a session belongs to, when that session stops working.
    *
    * Only when nothing else of the run is still busy: one session finishing is
    * not the run finishing.
    */
   const settleRun = (uri: string, ending: RunEnding): void => {
+    // The first prompt of a plugin's session ended its turn: it is settled and
+    // is never sent again.
+    if (kept.creation(idOf(uri))?.initialPrompt === 'admitted') {
+      void advanceCreation(uri, { initialPrompt: 'settled' }).catch((error: unknown) => {
+        log.warn(`${uri}: could not record that its first prompt ended: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
     const from = origins.get(uri);
     if (from === undefined) return;
     const run = options.automations?.runOf?.(from.run);
@@ -851,7 +878,7 @@ export function createAutomations(ctx: HostContext): Automations {
    * of a worktree session - and what each road adds is the question that is
    * its own.
    */
-  const beginSession = async (wanted: StartSession, named?: (uri: string) => void): Promise<string> => {
+  const beginSession = async (wanted: StartSession, named?: (uri: string) => void | Promise<void>, reserve = false, fixed?: string): Promise<string> => {
     const defaultPerson = principalFor(wanted.owner);
     const provider = wanted.provider ?? defaultAgentFor(ctx, {
       may: ownerMay(ctx, {
@@ -861,25 +888,10 @@ export function createAutomations(ctx: HostContext): Automations {
       onComputer: wanted.config?.computer !== undefined,
     });
     if (provider === undefined) throw new Error(noProvider(provider));
-    // Named the way a client's `createSession` names a session.
-    const uri = uriFor(crypto.randomUUID());
+    // Named the way a client's `createSession` names a session, or by the
+    // name a reservation already holds.
+    const uri = fixed ?? uriFor(crypto.randomUUID());
     unheld(uri);
-    /*
-     * Told before anything is made, which is what puts a plugin's own answer
-     * in the first tool list: the backend is spawned with the list built
-     * while the session is being set up, so a reader that learns the URI after
-     * the start answers has already missed it.
-     *
-     * A door that throws has heard as much as it could and is not this
-     * session's failure: it is logged against the host and the start goes on,
-     * which is the same answer a plugin that asks too early gets.
-     */
-    if (named !== undefined) {
-      try { named(uri); }
-      catch (error) {
-        log.warn(`${uri} is being started, but the plugin that asked was not told: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
     const config = wanted.config ?? {};
     // The same steps a client's `createSession` takes: the folder the daemon's
     // `workspacelessFolder` says where none is named, the host's own keys are
@@ -925,6 +937,52 @@ export function createAutomations(ctx: HostContext): Automations {
     }
     const wrong = await admitted(person, charged.get(uri)?.scope, config, provider, uri, owner);
     if (wrong !== undefined) throw refusedRun(owner, 'automation:run', wrong, { resource: uri, rule: 'admission' });
+    /*
+     * A plugin's start is written down before anything is made.
+     *
+     * The row says `reserved` with the request, and is on disk before the
+     * plugin is told the URI, so a plugin that saves its own record in `named`
+     * and then crashes finds the same session to finish rather than making a
+     * second. `named` is awaited, which is what puts a plugin's own answer in
+     * the first tool list, and a `named` that rejects stops the start before a
+     * machine or a backend exists: the plugin never durably learned the name.
+     */
+    if (reserve && kept.creation(idOf(uri)) === undefined) {
+      if (!isDeepStrictEqual(config, JSON.parse(JSON.stringify(config)))) {
+        throw new RpcError(INVALID_PARAMS, 'Session config cannot be kept for a later resume without losing values');
+      }
+      if (kept.setUri === undefined || (where !== undefined && kept.setWorkingDirectory === undefined)) {
+        throw new Error('Session store cannot preserve creation identity and folder');
+      }
+      const id = idOf(uri);
+      kept.setUri(id, uri);
+      kept.setProvider(id, provider);
+      kept.setConfig(id, { ...config });
+      if (where !== undefined) kept.setWorkingDirectory?.(id, localPath(where));
+      if (owner !== undefined) kept.setOwner(id, owner);
+      if (wanted.title !== undefined) kept.setCustomTitle?.(id, wanted.title);
+      if (wanted.tools !== undefined) kept.setTools?.(id, wanted.tools);
+      if (wanted.userSettings !== undefined) kept.setUserSettings?.(id, wanted.userSettings);
+      if (wanted.trusted === true && wanted.workingDirectory !== undefined) kept.setTrustedFolder?.(id, localPath(wanted.workingDirectory));
+      const first = wanted.text.trim() !== '';
+      kept.setCreation(id, {
+        phase: 'reserved',
+        initialPrompt: first ? 'pending' : 'none',
+        ...(first ? { prompt: wanted.text } : {}),
+        ...(wanted.instructions === undefined ? {} : { instructions: wanted.instructions }),
+        ...(wanted.customizations === undefined ? {} : { customizations: wanted.customizations }),
+        ...(wanted.model === undefined ? {} : { model: wanted.model as NonNullable<SessionCreation['model']> }),
+      });
+      if (wanted.customizations !== undefined) options.clientPlugins?.spare(wanted.customizations.map((one) => localPath(one.uri)));
+      // The default chat is named now, so a resume opens the same one.
+      ctx.keepChat(uri, mintDefaultChatUri('opaque', uri, undefined), id, true);
+      await kept.commit(id);
+      if (named !== undefined) await named(uri);
+      if (ctx.closed) throw new Error(CLOSING);
+      await advanceCreation(uri, { phase: 'admitted' });
+    }
+    // A resume has its row, and is on its way to the same phase the start was.
+    else if (reserve && kept.creation(idOf(uri))?.phase === 'reserved') await advanceCreation(uri, { phase: 'admitted' });
     // A source in the config is made into a machine before anything runs, the
     // same step a client's `createSession` takes.
     await placedIn(uri, provider, config, where, wanted.owner);
@@ -989,6 +1047,10 @@ export function createAutomations(ctx: HostContext): Automations {
         ...(wanted.userSettings === undefined ? {} : { userSettings: wanted.userSettings }),
       },
     );
+    if (reserve) {
+      await advanceCreation(uri, { phase: 'complete' });
+      if (wanted.text.trim() !== '') await advanceCreation(uri, { initialPrompt: 'admitted' });
+    }
     ctx.oweTree(uri, {}, () => ({}));
     fireRun(wanted);
     beginIn(uri, wanted);
@@ -1197,6 +1259,80 @@ export function createAutomations(ctx: HostContext): Automations {
   };
 
   /**
+   * The starts and resumes of reserved sessions that have not finished, by URI.
+   *
+   * A resume waits for the one before it, so a start still running and a resume
+   * of the same session are one after the other and make one session. The
+   * returned function says this one has finished.
+   */
+  const unfinished = new Map<string, Promise<void>>();
+  const finishing = (uri: string): (() => void) => {
+    let done!: () => void;
+    const mine = new Promise<void>((resolve) => { done = resolve; });
+    unfinished.set(uri, mine);
+    void mine.then(() => { if (unfinished.get(uri) === mine) unfinished.delete(uri); });
+    return done;
+  };
+
+  /**
+   * Finish a reserved session a crash cut, for its owner alone.
+   *
+   * It never makes a new URI. A session that opens is only brought on to
+   * `complete`. One that does not is made again under the same URI, from the
+   * row. The first prompt goes only when its row says `pending`, which is the
+   * one state that proves it was never sent: `admitted` was written before the
+   * send, so a crash after it cannot say whether the send happened.
+   */
+  const resumeReserved = async (wanted: StartSession): Promise<string> => {
+    const uri = wanted.resume as string;
+    const id = idOf(uri);
+    const earlier = unfinished.get(uri);
+    const gate = finishing(uri);
+    try {
+      if (earlier !== undefined) await earlier;
+      const creation = kept.creation(id);
+      // One answer for a session that is not there and one that is not theirs,
+      // so a refusal tells a stranger nothing about what is reserved.
+      if (creation === undefined || kept.uri?.(id) !== uri || kept.owner(id) !== wanted.owner) {
+        throw new RpcError(-32009, `${wanted.owner ?? 'Nobody'} has no reserved session at ${uri}`);
+      }
+      const prompt = creation.initialPrompt === 'pending' ? creation.prompt ?? '' : '';
+      const model = creation.model;
+      if (creation.phase === 'complete' && prompt === '') return uri;
+      if (await opensSession(uri)) {
+        if (creation.phase !== 'complete') await advanceCreation(uri, { phase: 'complete' });
+        if (prompt !== '') {
+          const release = ctx.hold(uri);
+          try {
+            if (!sessions.has(uri)) await ctx.wake(uri);
+            await advanceCreation(uri, { initialPrompt: 'admitted' });
+            beginIn(uri, { text: prompt, owner: wanted.owner as Owner, ...(model === undefined ? {} : { model }) });
+          } finally { release(); }
+        }
+        return uri;
+      }
+      const folder = kept.workingDirectory?.(id);
+      const config = kept.config(id);
+      const rebuilt: StartSession = {
+        text: prompt,
+        ...(wanted.owner === undefined ? {} : { owner: wanted.owner }),
+        ...(kept.provider(id) === undefined ? {} : { provider: kept.provider(id) as string }),
+        ...(folder === undefined ? {} : { workingDirectory: folder }),
+        ...(kept.trustedFolder?.(id) === undefined ? {} : { trusted: true }),
+        ...(kept.userSettings?.(id) === undefined ? {} : { userSettings: kept.userSettings(id) as boolean }),
+        ...(config === undefined ? {} : { config }),
+        ...(model === undefined ? {} : { model }),
+        ...(creation.customizations === undefined ? {} : { customizations: [...creation.customizations] }),
+        ...(kept.customTitle?.(id) === undefined ? {} : { title: kept.customTitle(id) as string }),
+        ...(creation.instructions === undefined ? {} : { instructions: [...creation.instructions] }),
+        ...(kept.tools?.(id) === undefined ? {} : { tools: [...(kept.tools(id) as string[])] }),
+      };
+      return await beginSession(rebuilt, undefined, true, uri);
+    }
+    finally { gate(); }
+  };
+
+  /**
    * A session a plugin asked for, as the owner it named.
    *
    * A plugin starts work for somebody - the person whose bot it is, the person
@@ -1225,7 +1361,7 @@ export function createAutomations(ctx: HostContext): Automations {
    * to add. A folder the plugin registered as its own, or one under it, needs
    * no grant: the manifest announced it before the install.
    */
-  const beginPluginSession = async (wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void): Promise<string> => {
+  const beginPluginSession = async (wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void | Promise<void>): Promise<string> => {
     if (wanted.trusted === true && (wanted.workingDirectory === undefined ? who?.can?.('session:trust') !== true : !mayTrust(who, wanted.workingDirectory))) {
       const by = `plugin:${who?.by ?? 'unknown'}`;
       accessLine(log, 'deny', actorOf(by, { kind: 'plugin' }), { action: 'session:trust', rule: 'grant', grant: 'session:trust', reason: refusalReason(by, 'session:trust') });
@@ -1238,7 +1374,12 @@ export function createAutomations(ctx: HostContext): Automations {
         throw refusedRun(owner, 'session:create', refusalReason(person.id, 'session:create'), { rule: 'grant', grant: 'session:create' });
       }
     }
-    return await beginSession(wanted, named);
+    if (wanted.resume !== undefined) return await resumeReserved(wanted);
+    // The name is chosen here so a resume can wait for this start to finish.
+    const uri = uriFor(crypto.randomUUID());
+    const gate = finishing(uri);
+    try { return await beginSession(wanted, named, true, uri); }
+    finally { gate(); }
   };
 
   /**
@@ -1256,7 +1397,7 @@ export function createAutomations(ctx: HostContext): Automations {
 
   const startForAutomation = (wanted: StartSession): Promise<string> => startHeld(() => beginAutomation(wanted));
 
-  const startForPlugin = (wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void): Promise<string> =>
+  const startForPlugin = (wanted: StartSession, who?: PluginStarts, named?: (uri: string) => void | Promise<void>): Promise<string> =>
     startHeld(() => beginPluginSession(wanted, who, named));
 
   /**

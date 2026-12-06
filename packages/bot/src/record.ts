@@ -81,10 +81,30 @@ export interface BotKept {
   model?: string;
   /** The session preset it starts from. */
   preset?: string;
+  /**
+   * The permission mode its Backs start in, in the words its agent names its
+   * own `permissionMode` with: `acceptEdits` or `auto` on Claude, for one.
+   * Absent is the plugin's option, then the agent's own default.
+   */
+  permissionMode?: string;
   /** The folder it works in, which is its own and never moves. */
   workspace: string;
   /** The machine it runs in, where it names one. */
   computer?: string;
+  /**
+   * Where its folder is in that machine, as the host answered when the bot
+   * named it: `mounted` is the folder on this host, mounted at the same path,
+   * and `inside` is a folder only the machine holds. Absent for a bot that
+   * names no machine, and for one named before the host was asked, which is a
+   * folder inside the machine.
+   */
+  machineFolder?: 'mounted' | 'inside';
+  /**
+   * Whether the parts this record keeps wait to be written into the bot's
+   * `AGENTS.md` in its machine: an edit made while the machine was offline,
+   * which the next start of a Back writes. Absent once nothing waits.
+   */
+  agentsWaiting?: true;
   /**
    * The connectors its sessions may use, by alias.
    *
@@ -131,6 +151,15 @@ export interface BotRecord extends BotKept {
   state?: 'unavailable';
 }
 
+/**
+ * Whether a bot's folder is on this host, where its `AGENTS.md` is read and
+ * written as a file: a bot that names no machine, and one whose machine mounts
+ * the folder at the same path. A folder inside a machine is reached only
+ * through it.
+ */
+export const folderHere = (bot: Pick<BotKept, 'computer' | 'machineFolder'>): boolean =>
+  bot.computer === undefined || bot.machineFolder === 'mounted';
+
 /** A record as it was written, with whatever parts an older one kept, before its file is read. */
 export type KeptBot = BotKept & Partial<Pick<BotRecord, 'name' | 'description' | 'instructions'>>;
 
@@ -171,6 +200,8 @@ export interface BotDraft {
   provider?: string | undefined;
   model?: string | undefined;
   preset?: string | undefined;
+  /** The permission mode its Backs start in; a blank clears it. */
+  permissionMode?: string | undefined;
   computer?: string | undefined;
   connectors?: Record<string, string> | undefined;
 }
@@ -178,7 +209,7 @@ export interface BotDraft {
 /** The keys a body may carry: a bot's own fields, and nothing else. */
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
-  'provider', 'model', 'preset', 'workspace', 'computer', 'connectors', 'owner',
+  'provider', 'model', 'preset', 'permissionMode', 'workspace', 'computer', 'connectors', 'owner',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -190,6 +221,12 @@ const FIELDS = [
   // The reader's own session with the bot, which a read answers beside the
   // record, and the back session's name an older record held. Neither is kept.
   'session',
+  // Where its folder is in its machine, which the host answers and a body
+  // that carries it back does not change.
+  'machineFolder',
+  // Whether an edit waits for the machine, which the host answers and a body
+  // that carries it back does not change.
+  'agentsWaiting',
 ];
 
 /** An owner, as the four kinds the usage rules spell. */
@@ -348,6 +385,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     provider: edited(body, 'provider', existing?.provider),
     model: edited(body, 'model', existing?.model),
     preset: edited(body, 'preset', existing?.preset),
+    permissionMode: edited(body, 'permissionMode', existing?.permissionMode),
     computer: edited(body, 'computer', existing?.computer),
     // Absent rather than empty where the body named none: a bot with no
     // connectors and one whose map nobody has read are the same bot, and the

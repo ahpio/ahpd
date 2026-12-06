@@ -19,19 +19,22 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `provider` | The agent provider a session of it runs on, AHP's `provider`, where a bot chooses one |
 | `model` | The model it asks for |
 | `preset` | The session preset it starts from. Where one is set it wins over `provider` and `model` |
+| `permissionMode` | The permission mode its Backs start in, in its agent's own words, such as `acceptEdits` or `auto` on Claude. Absent is the plugin's option, then the agent's own - [The Back's permission mode](#the-backs-permission-mode) |
 | `workspace` | The folder it works in, under `root`. Its own, and never moved |
-| `computer` | The machine it runs in, where it names one |
+| `computer` | The machine it runs in for its whole life, where it names one: `disposable:<profile>` for a machine of its own, or `computer://<id>` for one it shares - [A bot in a machine](#a-bot-in-a-machine) |
+| `machineFolder` | Where its folder is in that machine: `mounted` or `inside`. The host answers it, and a body that carries it back changes nothing |
+| `agentsWaiting` | `true` while an edit waits for the bot's machine to be online. The host answers it, and a body that carries it back changes nothing |
 | `connectors` | The connectors a session of it may use, by alias: `{ "work": "connectors://ap-resend/account-123" }`. An alias is a lowercase slug, and a value names one connector. Each talk with the bot reads the map live, so an edit reaches a Back chat that is already running, and a call after an alias is taken out fails - [An action offered as a tool](PLUGINS.md#an-action-offered-as-a-tool) |
 | `owner` | Whose it is: `user:<id>`, `team:<team>`, `project:<team>:<project>` or `root:<host>`. A make may name the maker, or a team or project the maker belongs to; a holder of `*:*` may name any owner, this host's own `root:<host>` among them. A body naming anybody else is refused `-32009`, and an edit may not move it. Any `root:` is this host, whatever name follows it: one a make names is written under the host's name today, and a renamed machine keeps its bots. The manifest gives this host's own owner as a `const` in `owner`, so a client sends it as given |
 | `createdAt`, `updatedAt` | The times. Read but never obeyed: what they hold is the host's |
 
-Three of the fields in that table are the `AGENTS.md`'s rather than `bot.md`'s: `name`, `description` and `instructions`. The file is their one copy, a read answers them from it, and a make or an edit writes them there - [The persona](#the-persona). A bot on a computer keeps the three in its record, because its file is not on this host, and so does every bot of a store the host gives no YAML parser, which writes no file. Everything else that is the bot's is in the record file. A read also answers `session`, the reader's own talk with the bot, which belongs to the reader and is not kept in the record. A body that carries `session` back is taken, and the field is not kept: an older record's name for its back session is dropped the same way.
+Three of the fields in that table are the `AGENTS.md`'s rather than `bot.md`'s: `name`, `description` and `instructions`. The file is their one copy, a read answers them from it, and a make or an edit writes them there - [The persona](#the-persona). A bot whose folder is inside its machine keeps the three in its record, because its file is not on this host, and so does every bot of a store the host gives no YAML parser, which writes no file. Everything else that is the bot's is in the record file. A read also answers `session`, the reader's own talk with the bot, which belongs to the reader and is not kept in the record. A body that carries `session` back is taken, and the field is not kept: an older record's name for its back session is dropped the same way.
 
 A body that names a key a bot does not have is refused `-32602`, and so is a `body` that is not a word or a `color` that is neither a name below nor `#rrggbb`. So is a `connectors` map that is not an object, an alias that is not a lowercase slug, or a value that is not `connectors://<adapter>/<id>`: those are the two checks the host makes when it reads a session's bindings, and a bot is written once and read on every message.
 
 ## The record file
 
-Each bot has a folder of its own in the daemon's configuration, `<configDir>/bots/<slug>/`. Its record is `bot.md`, the fields as YAML frontmatter between two `---` lines; the host writes nothing below them. A bot on a computer, and every bot of a store with no YAML, also keeps `name` and `description` in that frontmatter and its `instructions` below it, because there is no file of this host's to read them from - [The persona](#the-persona). The folder name is the `id`, and a record whose frontmatter names another one is reported and left out. The bot's rows and logs are in that folder too - [Options](#options) says where.
+Each bot has a folder of its own in the daemon's configuration, `<configDir>/bots/<slug>/`. Its record is `bot.md`, the fields as YAML frontmatter between two `---` lines; the host writes nothing below them. A bot whose folder is inside its machine, and every bot of a store with no YAML, also keeps `name` and `description` in that frontmatter and its `instructions` below it, because there is no file of this host's to read them from - [The persona](#the-persona). The folder name is the `id`, and a record whose frontmatter names another one is reported and left out. The bot's rows and logs are in that folder too - [Options](#options) says where.
 
 ```md
 ---
@@ -104,7 +107,35 @@ A make fills the bot's template into the file: the `templates` record it names, 
 
 A folder with no `AGENTS.md` - one whose make failed to write it, or one a person emptied - gets the same text at the first wake of a Back chat. The file is the bot's rules: every harness reads it, and a wake never writes over a file that is there.
 
-A bot on a computer keeps its persona in its record. Its `AGENTS.md` is on that computer, and the host neither reads nor writes it yet: a read answers the parts the record holds. An edit while the computer is offline does not wait yet either - it changes the record, and nothing writes it to the file when the computer is back. That wait is [A bot runs in a machine, task 04](../../.project/plans/bots/20261028-0545-a-bot-runs-in-a-machine/task-04-an-edit-to-a-bot-on-a-machine-waits.md).
+A bot whose folder is inside its machine keeps its persona in its record as well - [A bot in a machine](#a-bot-in-a-machine).
+
+## A bot in a machine
+
+A bot that names a `computer` runs in that machine for its whole life: every talk with it, and every Back chat of a talk, runs there. The value is one of two:
+
+| Value | What the bot runs in |
+| --- | --- |
+| `disposable:<profile>` | A machine of its own, made from that disposable profile at its first talk. Every later talk runs in the same machine, no delay after a talk removes it, and it goes when the bot is deleted. The bot's owner pays for the time it is up |
+| `computer://<id>` | A machine that is already there, which other bots may name too. Each bot works in its own folder there, and deleting a bot leaves the machine |
+
+The value is checked when the bot is made, and again by an edit that names another one:
+
+- Any other shape is refused `-32602`.
+- The person who writes it needs `computer:write`, whatever owner the bot is made for. Without it the write is refused `-32009`, with a sentence that names the grant. A root connection, and a host with no users directory, are asked for nothing.
+- The host asks the computer plugin about the one value. A profile this host has not, a profile that is not disposable, a machine that is not there and a machine kept for another bot are each refused `-32602` with the plugin's sentence. A host with no computer plugin, or one whose plugin cannot answer, refuses every bot that names a machine.
+
+The answer also says where the bot's folder is, kept on the record as `machineFolder`:
+
+| `machineFolder` | When | Where the folder and its `AGENTS.md` are |
+| --- | --- | --- |
+| `mounted` | A profile on this host's Docker with `sessionFolder`, or a machine that binds a folder above the bot's at its own path | On this host, mounted in the machine at the same path. The host reads and writes the file as for a bot with no machine |
+| `inside` | A VM, a profile with no `sessionFolder`, or a shared machine that mounts nothing of the folder | Only in the machine. The record keeps the persona, and the host reaches the file through the machine |
+
+A bot whose folder is inside its machine has its `AGENTS.md` written there while the machine is online: a make and an edit write the parts into the file, and keep the rest of what it says. While the machine is offline, or before a bot's own machine is first made, the edit waits in the record: a read answers what the person wrote, with `agentsWaiting: true`, and the next start of a Back chat writes it. When nothing waits, each start of a Back reads the file, and the record keeps its parts as the last ones the host read, which a read answers while the machine is offline. The host reads and writes only in the bot's own machine: the one kept for it, or a `computer://` machine no other bot keeps. Anything else is refused `-32009`.
+
+An edit that names another agent for a bot from `disposable:<profile>` - its `preset`, else its `provider` - or another `computer` removes the machine kept for it, because that machine was made from the old profile for the old agent, and the next talk makes one from the new value. A model change keeps the machine, and a shared `computer://` machine is never removed. A folder mounted from this host and the bot's state volume stay. A folder that was inside the machine goes with it, so the edit's `AGENTS.md` waits, with `agentsWaiting: true`, for the next start of a Back. A machine that cannot be removed is a problem line.
+
+A bot's machine names its agent state for the bot, so two bots of one person each keep their own sign-in - [Agent state](COMPUTERS.md#agent-state).
 
 ## The slug
 
@@ -116,7 +147,7 @@ A slug is fixed when the bot is made and an edit cannot move it. A deleted slug 
 
 A bot works in a folder of its own, `<root>/<slug>` unless the body named one, where `root` is the plugin's option and starts at `~/.bots`. No two bots share a folder and an edit never moves one: two bots in one tree would be two of them working over each other, so a body naming a folder another bot has is refused `-32602`. A folder a body names outside `root` is refused `-32009`, `Permission denied: <folder>`, as the protocol answers a path outside the allowed set. A make that names no folder is refused `-32010` where `<root>/<slug>` already has files, because every host of one user shares the root and the files may be another host's bot. Name the folder in the make to take it. A client tries the next slug. The folder is made when the bot is made, so a bot has one whether or not anybody has talked to it yet.
 
-Its `AGENTS.md` is in that folder, with `CLAUDE.md` beside it - [The persona](#the-persona). A delete removes the daemon's own data for the bot, `<configDir>/bots/<slug>/`, and leaves the work folder and its `AGENTS.md` where they are: what a bot worked on is the person's to keep.
+Its `AGENTS.md` is in that folder, with `CLAUDE.md` beside it - [The persona](#the-persona). A delete removes the daemon's own data for the bot, `<configDir>/bots/<slug>/`, and leaves the work folder and its `AGENTS.md` where they are: what a bot worked on is the person's to keep. A delete also removes the machine kept for the bot, and a machine that cannot be removed is a problem line - [A bot in a machine](#a-bot-in-a-machine).
 
 ## Bodies and colours
 
@@ -144,7 +175,7 @@ A talk's session, its Front and its row carry the bot in `_meta['ahpd.bot']`, na
 
 ### The Back a message wakes
 
-A Front has one Back, found by its id: the chat of the session whose `tool` origin names the Front. The first message starts it on the bot's `preset`, or its `provider` and `model`, titled `@main/<bot>/<person>` and offered `post_message`; a bot that names neither runs it on the host's default agent, the root config's `defaultAgent` or the first agent found ([HOST.md](../sdk/HOST.md#root-config)). The Back's origin names the Front and the `subagent` call the Front turn shows, so a client draws it under that call, as a subagent's chat. The person is the talk owner's id, or `root` for the root, and `main` is one fixed word for now. With `policies.check` on, the Back's turns are checked and charged as the talk owner's, not as the plugin's. Every later message continues the same Back, and two messages that arrive together for one Front start one Back. Once the bot's record names another agent or model, the next message starts a new Back on it, which knows nothing of the talk before it; the old one stays a chat of the session, to be read. With the plugin's `agentChange` at `keep`, the old Back goes on. The change waits while the old Back runs a turn or a Front turn waits on it, and a change of the host's default agent alone starts no new Back. Which Back a Front goes to is kept in the bot's `backs/` rows, and a Back from before the rows goes on until the next edit. A Back session an older daemon started stays as it is, and the next message starts a Back chat.
+A Front has one Back, found by its id: the chat of the session whose `tool` origin names the Front. The first message starts it on the bot's `preset`, or its `provider` and `model`, titled `@main/<bot>/<person>` and offered `post_message`, [`bot_create` and `bot_update`](#a-bot-that-changes-bots); a bot that names neither runs it on the host's default agent, the root config's `defaultAgent` or the first agent found ([HOST.md](../sdk/HOST.md#root-config)). The Back's origin names the Front and the `subagent` call the Front turn shows, so a client draws it under that call, as a subagent's chat. The person is the talk owner's id, or `root` for the root, and `main` is one fixed word for now. With `policies.check` on, the Back's turns are checked and charged as the talk owner's, not as the plugin's. Every later message continues the same Back, and two messages that arrive together for one Front start one Back. Once the bot's record names another agent or model, the next message starts a new Back on it, which knows nothing of the talk before it; the old one stays a chat of the session, to be read. With the plugin's `agentChange` at `keep`, the old Back goes on. The change waits while the old Back runs a turn or a Front turn waits on it, and a change of the host's default agent alone starts no new Back. Which Back a Front goes to is kept in the bot's `backs/` rows, and a Back from before the rows goes on until the next edit. A Back session an older daemon started stays as it is, and the next message starts a Back chat.
 
 A message that reaches the wake is sent to the Back as a **queued** `chat/pendingMessageSet`, whatever the Back is doing, as VS Code's Agents window sends a message from one session into another: the host takes it up at once when the Back is idle, and after the turn in front of it otherwise. The message is an agent's (`origin: { kind: 'agent' }`), and its `_meta['vscode.chat.delegation']` names the talk's session and the Front. It names no model, agent or attachments, so the Back runs it on its own defaults; the Front keeps those with the person's message. The Front turn is answered by the turn the last message it sent becomes, and a stop of the Front turn takes back the messages still waiting in the Back and cancels its running turn.
 
@@ -162,6 +193,18 @@ time: <ISO time with the host's offset>
 ```
 
 The block says what changes from message to message; the system prompt does not. The Front shows and keeps only the person's own words. With the plugin's `contextIn` at `meta`, the Back is handed the words as they were said, and the Front they came from only in the message's `_meta['vscode.chat.delegation']`, as [VS Code's host](https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L2615-L2621) delegates a prompt another session's agent wrote: the model reads no person or time then.
+
+### The Back's permission mode
+
+A Back starts in the permission mode its bot's `permissionMode` names, else the one the plugin's `permissionMode` option names. Where neither names one, a Back in a person's talk starts on its agent's own default, which asks that person, and a Back no person watches, such as one in the bot's private session once it has one, starts in `auto`. The value is the agent's own word: Claude and pi offer `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions` and `dontAsk`, and an ACP agent offers its server's modes.
+
+The plugin reads no list of modes. It passes the mode, and the host checks it against the schema of the Back's agent, as it checks any chat's. A mode the agent does not offer is refused there, and the Back starts on the agent's own mode, with a problem line that names the mode. An agent that knows its modes only once a session runs, such as an ACP agent before its server names them, cannot be checked at the start, and the host hands it the mode as it is.
+
+A mode edit reaches a running Back at its next message, as a `chat/configChanged` the host checks the same way. While the bot names the same mode, the plugin leaves the Back alone, so a mode a person set on the Back stays until the bot's mode changes. A blank `permissionMode` names no mode, and the running Back keeps the one it has. Which mode the plugin last gave each Back is kept in its `backs/` row.
+
+A Back is a chat like any other to its person. The session's chat list shows it with its `tool` origin, the person talks in it directly, and they change its model, permission mode, effort and the rest of its config as they change any chat's. The plugin changes it on its own connection. Each change needs what any change in the talk needs: the talk's owner, or a person the host grants `session:others`.
+
+`auto` lets the agent decide when to ask, and `bypassPermissions` asks nothing. A bot that names either for a talk that other people use takes the same choice for each of them. Under `managedRules: checked`, a tool the operator's [`eligibleForAutoApproval`](../server/CONFIGURE.md) sets `false` still asks in every mode.
 
 ### What the Back answers with
 
@@ -230,6 +273,28 @@ A bot names it as `template: short`. A make or an edit that names a template tha
 A listing shows what a read would allow: a list that showed a bot the reader cannot open would be a list of names they cannot use.
 
 A talk with a bot needs `bot:chat`, apart from reading it, unless the bot is the person's own: a member of the owning team or project reads the bot and needs the grant to talk to it. A person who may read a bot and not talk to it is answered `There is no bot <slug>.` A talk is a session, so it also needs what any session needs: the person's own `session:create`, the use of the `bot-chat` agent, which is the host's, and `chat:create` for its Back - [USERS.md](../sdk/USERS.md#roles).
+
+A bot that names a `computer` needs `computer:write` of the person who makes it, or who names another one in an edit, whatever owner the bot is for. A talk with a bot from `disposable:<profile>` also needs `computer:write` of the person who opens it, as any session that names a source does - [A bot in a machine](#a-bot-in-a-machine).
+
+## A bot that changes bots
+
+A Back makes a bot with `bot_create` and changes one with `bot_update`, so a bot can change its own record, or another bot's, while a person talks to it. Both are offered only to a chat that names them, which a Back started since 0.17 does. They are a second way: a Back still edits its own `AGENTS.md` with its harness's tools, and a person still talks to and uses a Back directly.
+
+| Tool | Inputs |
+| --- | --- |
+| `bot_create` | `slug` and `name`, required, and `description`, `color`, `body`, `labels`, `instructions`, `template`, `provider`, `model`, `preset`, `computer` |
+| `bot_update` | `slug`, the bot to change, or the calling bot where it is absent; the same fields, each optional; `ifMatch`, the `updatedAt` last read |
+
+An edit changes only the fields it names, and `name`, `description` and `instructions` are written to the bot's `AGENTS.md`, as an edit by its owner is. A bot made with `bot_create` belongs to the calling bot's owner, in a folder of its own. Neither tool names an `owner`, a `workspace` or `connectors`.
+
+A call needs two people's grants, and it is written as the bot's owner:
+
+- The bot's owner may make that write: `bot:put`, and for an edit one of the four ways into the bot in [Who may do what](#who-may-do-what). A bot can do no more than its owner.
+- The person talking may make it too: the owner of the talk, with `bot:put`, the same way into an edited bot, and `computer:write` for a call that names a `computer`. A person who holds only `bot:chat` changes no bot through somebody's bot.
+
+The host answers both from the users file. The write then runs as `x-ahpd/bots/put` runs a person's, with every check it has, the owner's `computer:write` among them. A refusal is a sentence the Back reads, and a refusal of the write is its own sentence after `Not written:`. A bot owned by a team or a project cannot use the tools: its grants are no one person's, so the host cannot read them, and the call is refused. So is a call in a talk that a plugin owns, such as one a webhook made, or that nobody owns, and a call in a chat that is no talk with a bot. On a host with no users, every call is the host's own and may change any bot.
+
+Each call writes one line to the host log, `access allow` once the write returned or `access deny` with its `reason`. The line names the bot as `actor=bot:<slug>`, the `owner` it acted for, the `talker`, the `action`, `bot_create` or `bot_update`, and the bot it changed as `resource=bot://<slug>`, so a change by a bot is told apart from one its owner made.
 
 ## A watch
 
@@ -302,7 +367,7 @@ A bot that runs on a provider of its own, with something to be:
 }
 ```
 
-An edit keeps every field its body leaves out. A blank clears a `description`, `instructions`, `template`, `provider`, `model`, `preset` or `computer`: `{ "provider": "" }` puts a bot back on the host's default agent.
+An edit keeps every field its body leaves out. A blank clears a `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode` or `computer`: `{ "provider": "" }` puts a bot back on the host's default agent.
 
 An edit that asks for a provider, leaving everything else as it was:
 
@@ -321,6 +386,7 @@ An edit that asks for a provider, leaving everything else as it was:
 | `askIn` | `main` | Where the Back's question or approval is shown: `main`, copied into the Front turn and answered there, or `own`, left in the Back and listed on the talk's `inputNeeded`, as VS Code lists a subagent's requests on its session - [What the Back answers with](#what-the-back-answers-with) |
 | `secondSession` | `refuse` | What a person's second session with the same bot gets: `refuse`, refused naming their talk, or `allow`, opened, and the bot answers the one they used last - [A talk and its Back chat](#a-talk-and-its-back-chat) |
 | `agentChange` | `new` | What the next message gets after the bot's agent or model changes: `new`, a Back chat on it, or `keep`, the Back it had - [The Back a message wakes](#the-back-a-message-wakes) |
+| `permissionMode` | none | The permission mode a Back starts in where its bot names none, in its agent's own words. A value that is not a word is a problem line, and is left out - [The Back's permission mode](#the-backs-permission-mode) |
 
 ```json
 { "plugins": [{ "name": "@ahpd/bot", "options": { "root": "/srv/bots" } }] }

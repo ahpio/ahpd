@@ -590,7 +590,7 @@ const OWNER = /^(?:user|team|project|root|plugin):.+$/;
  */
 const SESSION_REQUEST_FIELDS = Object.keys({
   owner: true, provider: true, workingDirectory: true, trusted: true, userSettings: true,
-  config: true, model: true, title: true, instructions: true, tools: true, prompt: true,
+  config: true, model: true, title: true, instructions: true, tools: true, prompt: true, resume: true,
 } satisfies Record<keyof SessionRequest, true>);
 
 /** The fields a `ChatRequest` has, keyed by the interface as the session list is. */
@@ -633,6 +633,17 @@ export const checkSessionRequest = (value: unknown, by: string): StartSession =>
   const owner = object.owner;
   if (typeof owner !== 'string' || !OWNER.test(owner)) {
     throw new Error(miss(by, 'startSession', String(owner), 'an owner: user:, team:, project:, root: or plugin:'));
+  }
+  // A resume names a session already reserved, and nothing else: whatever else
+  // the request said would be a second answer to what the reservation holds.
+  if (object.resume !== undefined) {
+    if (typeof object.resume !== 'string' || object.resume.trim() === '') {
+      throw new Error(miss(by, 'startSession', 'resume', 'the exact URI of a session this plugin started, as a string'));
+    }
+    if (Object.keys(object).some((key) => key !== 'owner' && key !== 'resume')) {
+      throw new Error(miss(by, 'startSession', 'resume', 'owner and resume only, without the fields of a new session'));
+    }
+    return { owner: owner as Owner, resume: object.resume, text: '' };
   }
   const provider = object.provider;
   if (provider !== undefined && !right(provider, 'string')) {

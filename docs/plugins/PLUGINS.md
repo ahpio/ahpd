@@ -1126,12 +1126,9 @@ or another plugin serves: the later one is dropped with a problem line.
 
 A `HostTool` may carry `effects`: `reads`, `writes`, `network` and
 `destructive`, each optional and nothing set when the tool does not say.
-It may also carry `advancedPermission: true`, which is a different claim: the
-tool does more than a session's ordinary work, so the host withholds it from
-every session until `advancedTools` says otherwise. Nothing the reference host
-ships declares it, so a plugin that marks a tool is asking the operator for
-something rather than taking it - decision
-[A tool says when it needs advanced permission, and the host says whether it has it](../sdk/TOOLS.md).
+A plugin that offers a tool which does more than a session's ordinary work
+keeps it behind an option of its own, off by default, as the computer plugin
+does with `tools`: the operator turns it on rather than the plugin taking it.
 
 ```ts
 host.registerTool({
@@ -1273,6 +1270,14 @@ A field the request does not have is refused rather than dropped, and the messag
 
 Two reads go with it. `host.sessionKept(uri)` answers whether this host keeps the session at a URI, which is how a plugin decides whether a leftover machine is one of its own to adopt. `host.sessionOwner(uri)` answers whose that session is, or nothing where this host has none, which is how a plugin adopts a session somebody else started - a bot linking one its owner already has - without putting work into a place its writer has no business being. `host.sessionOpens(uri)` answers whether this host can open that session now: running, or restored from its catalogue. The store keeps a row longer than a session lasts, since a session that ran no turn leaves nothing a restart can read, so a plugin that hands a session back to a person, such as a bot answering a person's talk, asks `sessionOpens` and not `sessionKept`. All three are promises read when they are called, because the plugin that registers the store may load after yours.
 
+A start is written down before the plugin is told its URI. The session's row is saved as `reserved` with the request, then `startSession`'s second argument is called with the URI, and only after it answers does the host make a machine and a backend. That second argument may return a promise, which the host waits for, so a plugin saves its own record of the URI there. If it rejects, no backend is made and the start refuses with that error, but the row stays reserved, because the plugin may already have kept the name.
+
+A plugin that crashed after it kept the name finishes the same session instead of making another: `host.startSession({ owner, resume: uri })`. It takes the owner and the URI and nothing else, and never a naming callback, since the URI is already named; a callback of its own would also have to wait for the resume it is inside. The owner must be the one the session was started for. A URI that is not reserved and one that is another person's get the same refusal, so it tells a stranger nothing. A resume makes no new URI. It brings a reserved session on to complete, and sends the first prompt only when its row still says it was not sent: a prompt marked as possibly sent is not sent again. A resume that comes while the original start is still running waits for it, so the two make one session.
+
+While a session is reserved, `host.sessionOwner(uri)` answers its owner at its exact URI, without asking a backend to open it, so a plugin that crashed can find what it was in the middle of.
+
+A store that a host is given keeps the reservation in `SessionStore.creation(id)`, `setCreation(id, value)` and `commit(id)`. `commit` resolves once the row is on disk and rejects when it could not be written. `memorySessions()` has nothing to wait for, and `fileSessions()` writes the one row at once instead of waiting for its timer.
+
 ### Starting a chat on a backend
 
 A plugin that already has a session and needs one more conversation inside it - a bot's Back chat answering the message that woke it - says so with `host.startChat(session, wanted)`, which answers the new chat's URI. The session is named by its URI and stays what it is: its owner, its provider, its tree and its other chats.
@@ -1371,6 +1376,18 @@ if (!(await host.acceptsToken(presented))) return refuse();
 ```
 
 It is not the door's answer. A daemon with no connection token opens its door to any connection, so on a host with no token and no users every token answers `false`. A person whose record requires the issuer is not signed in by a local token, so theirs answers `false` too. The check is made at each call, so a token revoked since the last call answers `false` at the next one.
+
+### What a record's owner may do
+
+`host.ownerGrants(owner)` answers what the owner of one of your records may do, for a plugin that acts for an owner who is not the caller, as the bot plugin acts for a bot's owner:
+
+```ts
+const grants = await host.ownerGrants?.('user:luiz');
+if (grants === undefined) return refuse();
+const may = grants === 'host' || grants.can('bot:put');
+```
+
+The answer is the host's own answer for whom a session's owner acts for. A person is `{ id, roles, memberships, can }`: the person this process met, else the one the users file names, and `can` reads the file at each question. A `root:` or `plugin:` owner is `'host'`, which may do anything, and so is every owner on a host with no users. A person the file does not name, or no longer names, and a `team:` or `project:` owner are `undefined`, and a plugin refuses on that. The answer carries no token, key scope or folder of the person. The method is optional: a host that does not have it, and one built with no reader, answers nothing.
 
 ### A new chat's preamble
 

@@ -137,6 +137,8 @@ export interface AutomationRunState extends Omit<AutomationRun, 'owner'> {
 
 /** How a store asks the host to start a session, since only the host can. */
 export interface StartSession {
+  /** A plugin finishing the reserved session at this exact URI, for its owner alone. */
+  resume?: string;
   /** The provider named in the automation's session template, or the default. */
   provider?: string;
   /** Where it should work. */

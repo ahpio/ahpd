@@ -557,8 +557,8 @@ describe('pluginHost', () => {
 
 describe('requests', () => {
   it('refuses a startSession field the request does not have, naming it and the fields it has', () => {
-    expect(() => checkSessionRequest({ owner: 'user:soft', resume: 'ahp-session:/x' }, 'bots'))
-      .toThrow(/plugin bots: startSession needs resume to be a field of a session request: owner, provider, workingDirectory, trusted, userSettings, config, model, title, instructions, tools, prompt/);
+    expect(() => checkSessionRequest({ owner: 'user:soft', parent: 'ahp-session:/x' }, 'bots'))
+      .toThrow(/plugin bots: startSession needs parent to be a field of a session request: owner, provider, workingDirectory, trusted, userSettings, config, model, title, instructions, tools, prompt, resume/);
   });
 
   it('refuses a startChat field the request does not have, naming it and the fields it has', () => {

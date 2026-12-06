@@ -24,6 +24,9 @@
     },
     "agentChange": {
       "description": "O que a próxima mensagem recebe quando o agente ou o modelo do bot muda. 'new' (padrão) abre um chat de trabalho nele; 'keep' continua no que já havia."
+    },
+    "permissionMode": {
+      "description": "O modo de permissão em que o chat de trabalho de um bot começa quando o bot não nomeia nenhum, nas palavras do próprio agente, como acceptEdits ou auto. Sem padrão: um chat de trabalho na conversa de uma pessoa mantém o modo do agente, que pergunta a essa pessoa. Um modo que o agente não oferece não é passado."
     }
   },
   "session": {

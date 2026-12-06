@@ -15,8 +15,10 @@ refs:
   - "[code://packages/bot/src/provider.ts#L372-L391](../../packages/bot/src/provider.ts#L372-L391) - `mayLink` and `workspaceFor`"
   - "[code://packages/bot/src/provider.ts#L471-L547](../../packages/bot/src/provider.ts#L471-L547) - `write`, make and edit of a bot"
   - "[code://packages/bot/src/provider.ts#L562-L574](../../packages/bot/src/provider.ts#L562-L574) - `remove`, which leaves a tombstone"
-  - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started"
+  - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started, and the mode it starts in"
+  - "[code://packages/sdk/src/host/chatactions.ts](../../packages/sdk/src/host/chatactions.ts) - `chat/configChanged`, which a chat a plugin started takes"
   - "[code://packages/bot/src/talks.ts](../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person"
+  - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create` and `bot_update`, the tools a Back changes bots with"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, and the turn a restart left open"
   - "[code://packages/bot/src/template.ts#L59-L67](../../packages/bot/src/template.ts#L59-L67) - `firstTurn`, the filled template for each new chat"
   - "[code://packages/bot/src/catalogue.ts#L68-L193](../../packages/bot/src/catalogue.ts#L68-L193) - `botCatalogue`, the `x-ahpd-bots://` channel"
@@ -40,6 +42,21 @@ AND the slug is a lowercase slug of at most 40 characters that no bot or tombsto
 THEN the plugin makes the bot's folder, when the bot names no computer
 AND starts no session.
 The record has no `session` field. A body that has one is accepted, and the plugin does not keep the field.
+
+### A bot in a machine
+
+WHEN a make, or an edit, names a `computer` the bot did not have
+THEN the value is `disposable:<profile>` or `computer://<id>`, or the write is refused with -32602
+AND the writer holds `computer:write`, whatever the owner, or the write is refused with -32009
+AND the host's `placeMachine` answers the place of the bot's folder, or its refusal is answered with -32602.
+The record keeps the place as `machineFolder`: `mounted` is the folder on this host, and `inside` is a folder only the machine holds.
+WHEN a talk starts with a bot from `disposable:<profile>`
+THEN the session runs in the machine kept for `bot:<slug>`, which the bot's owner pays for and which no delay removes
+AND the machine names its state volumes for `bot:<slug>`.
+WHEN a person removes that bot
+THEN the plugin asks the host to release the machine.
+WHEN a person edits a bot whose folder is inside an offline machine
+THEN the record keeps the edit with `agentsWaiting`, and the next start of a Back writes it into the machine.
 
 ### A person talks to a bot
 
@@ -70,9 +87,29 @@ AND the old Back stays a chat of the session.
 A row for each Front, in the bot's `backs/`, names its current Back and what it was started on.
 A Back with no row is taken as one that the record names now.
 
+### The mode of a Back
+
+WHEN the plugin starts a Back
+THEN it passes the bot's `permissionMode`, else the plugin option `permissionMode`, in the config of `startChat`
+AND it passes `auto` for a Back that no person watches, where neither names a mode.
+A Back in a person's talk with no mode named starts on its agent's own default, which asks that person.
+The host checks the mode against the schema of the Back's agent, and refuses a mode that the agent does not offer.
+On that refusal, the Back starts with no mode, and the plugin reports a problem.
+At the next message, a running Back takes the bot's mode as a `chat/configChanged` where the mode changed since the plugin last set it.
+While the mode of the bot stays the same, the plugin leaves the Back alone, so a mode that a person set stays.
+The row of each Front keeps the mode that the plugin last set.
+
+### A person changes a Back's config
+
+WHEN the owner of a talk, or a person with `session:others`, sends `chat/configChanged` on a Back
+THEN the host takes it as it takes a change on any chat, checked against the schema of the Back's agent
+AND the plugin's own connection changes the Back the same way.
+The chat list of the session shows the Back with its `tool` origin, and the person talks in the Back directly.
+A worker chat and a chat that a harness's own tool call made still refuse a config change.
+
 ### An edit clears a field
 
-WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset` or `computer`
+WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode` or `computer`
 THEN the bot has that field no more.
 A field that the edit leaves out stays.
 
@@ -169,6 +206,17 @@ THEN the plugin refuses it with -32010
 AND a make-only write to a slug that exists is refused with -32010
 AND a write whose `ifMatch` differs from the record's `updatedAt` is refused with -32011.
 
+### A bot changes a bot
+
+WHEN a Back calls `bot_create` or `bot_update`
+THEN the plugin checks the bot's owner and the owner of the talk, both read with the host's `ownerGrants`
+AND each needs `bot:put`, an edit also one of the ways into the edited bot, and a `computer` also `computer:write` of the talker
+AND the plugin writes through the provider's `write` as the bot's owner, so a made bot is the owner's
+AND the plugin refuses a bot of a team or a project, and a talk that a plugin or nobody owns
+AND each call writes one `access` line that names the bot, its owner, the talker and the changed bot.
+A bot can do no more than its owner, and a talk can do no more than the person whose talk it is.
+A Back still edits its own `AGENTS.md` with its harness's tools, and a person still uses a Back directly.
+
 ### A bot is removed
 
 WHEN a person removes a bot
@@ -197,7 +245,4 @@ AND the plugin sends each change to that bot to the watcher.
 
 ## Known gaps
 
-A bot that names a computer profile does not get a machine of its own, and a bot has no agent state of its own.
-Removing a bot does not remove a machine.
-[A bot runs in a machine](../plans/bots/20261028-0545-a-bot-runs-in-a-machine/plan.md) (draft) gives each bot its own machine and its own agent state.
-It also checks a shared machine, and removes the machine of a bot that is removed.
+A bot made before [A bot runs in a machine](../plans/bots/20261028-0545-a-bot-runs-in-a-machine/plan.md) keeps a `computer` that nothing checked, and its folder counts as inside the machine.

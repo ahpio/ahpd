@@ -12,6 +12,7 @@ import type { TurnHandle } from './chat.js';
 import { prepareAgentsTemplate } from './folder.js';
 import { backSessions, BOTS_DIR, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, sessionsOf } from './names.js';
 import { postMessage } from './post.js';
+import { botCreate, botUpdate } from './bottools.js';
 import { botProvider } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
@@ -23,7 +24,7 @@ import type { AskIn } from './ask.js';
 import type { BotRecord } from './record.js';
 import type { SecondSession } from './talks.js';
 import type { AgentChange, ContextIn, MainTurnAbsence } from './wake.js';
-import type { Bag, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
+import type { Bag, MachinePlaceAsked, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
 import type { BotSessions } from './wake.js';
 
 /**
@@ -78,6 +79,7 @@ export const defaults = {
   askIn: 'main',
   secondSession: 'refuse',
   agentChange: 'new',
+  // `permissionMode` has no default: a Back in a person's talk keeps its agent's own mode.
 } as const;
 
 /** What the plugin's connection to the host calls itself, which is how it knows its own frames. */
@@ -485,6 +487,17 @@ export const apply: Plugin['apply'] = (host, options) => {
    * on it, or the Back it had. The schema names the two.
    */
   const agentChange: AgentChange = options.agentChange === 'keep' ? 'keep' : defaults.agentChange;
+  /*
+   * The permission mode a bot's Back starts in where the bot names none, in
+   * its agent's own words. No default: a Back in a person's talk keeps its
+   * agent's own mode, which asks that person. A value that is not a word is
+   * reported and left out.
+   */
+  const askedMode = options.permissionMode;
+  const permissionMode = typeof askedMode === 'string' && askedMode.trim() !== '' ? askedMode.trim() : undefined;
+  if (askedMode !== undefined && typeof askedMode !== 'string') {
+    host.problem(`${name}: permissionMode is ${JSON.stringify(askedMode)}, which is not a mode's name; a Back starts in its bot's mode or its agent's own`);
+  }
   const kept = host.records('templates', { body: 'text' });
   const templates = {
     // A bot file is edited by hand too, so a name is checked again here.
@@ -674,6 +687,19 @@ export const apply: Plugin['apply'] = (host, options) => {
     mayUse,
     available,
     talks,
+    // Asked of the host about the one value a write names, never a listing.
+    ...(host.placeMachine === undefined ? {} : { placeMachine: (value: string, asked: MachinePlaceAsked) => host.placeMachine!(value, asked) }),
+    /*
+     * The machine kept for a bot that is gone. A machine that cannot be
+     * removed is said rather than thrown: the bot is gone either way, and its
+     * tombstone is already written.
+     */
+    ...(host.readMachineFile === undefined ? {} : { readMachineFile: (value: string, keeper: string, path: string) => host.readMachineFile!(value, keeper, path) }),
+    ...(host.writeMachineFile === undefined ? {} : { writeMachineFile: (value: string, keeper: string, path: string, text: string) => host.writeMachineFile!(value, keeper, path, text) }),
+    releaseMachine: async (keeper: string) => {
+      try { await host.releaseMachine?.(keeper); }
+      catch (error) { host.problem(`The machine kept for ${keeper} was not removed: ${reason(error)}`); }
+    },
   });
   /*
    * Read, listed and watched by address, and changed by the two commands alone.
@@ -719,6 +745,8 @@ export const apply: Plugin['apply'] = (host, options) => {
      * is given the file a first wake would have made.
      */
     agents,
+    // And the file in a bot's machine, written or read before a Back starts.
+    sync: (bot) => provider.sync(bot),
     /*
      * The Back chat of a Front: the chat of the session whose `tool` origin
      * names the Front chat, read off the session's own state, which is what a
@@ -766,7 +794,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       return frontHandles.get(chat);
     },
     problem: (line) => { host.problem(`${name}: ${line}`); },
-  }, absent, contextIn, agentChange);
+  }, absent, contextIn, agentChange, permissionMode);
   /*
    * A back session's connectors, which are the bot's: the host asks this at
    * each tool list and each call, so an edit to a bot reaches a session it has
@@ -813,6 +841,22 @@ export const apply: Plugin['apply'] = (host, options) => {
    * name somebody else's.
    */
   host.registerTool(postMessage(wake));
+  /*
+   * How a Back makes and edits bots: checked against the bot's owner and the
+   * owner of the talk, both read from the host, and written through the
+   * provider as the owner. See `bottools.ts`.
+   */
+  const botTools = {
+    store,
+    provider,
+    botOf: (session: string) => wake.botOf(session),
+    sessionOwner: (uri: string) => host.sessionOwner(uri),
+    ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
+    hasUsers: host.hasUsers === true,
+    log: host.log,
+  };
+  host.registerTool(botCreate(botTools));
+  host.registerTool(botUpdate(botTools));
   /*
    * A turn of a back session a main turn waits on: the message it took up,
    * where it was one the wake sent, waits no more, and the main turn is
