@@ -80,6 +80,7 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 | The private session is a `bot-chat` session that the bot plugin owns, one for each bot | Softov, 2026-12-04, chose "A bot-chat session, plugin-owned" | 01 |
 | A Back nobody watches starts in its agent's default and asks. Its approvals go to the bot's owner like any session that needs them: the private session shows as needing them in the owner's session list and through the push plugin, and the bot waits for the answer. A bot whose mode is `auto` runs alone. This replaces "Only where nobody watches" of 2026-12-04 for the private session | Softov, 2026-12-05, "then when a bot need something like a tool call. it can ask for permission?", and chose "Ask the bot's owner" | 08 |
 | Each bot names the tools its Backs may use in a list on its record, off by default: `bot_create`, `bot_update`, `group_create` and `post_message` | Softov, 2026-12-05, "onto the bot I think we should be able to to some of those things be configurable. like if it can read or cannot the others groups and so on.", and chose all four settings | 09 |
+| `post_message` is not off: every Back is offered it, whatever the bot's `tools` says, so a new bot can reply | Softov, 2026-12-05, "post_message not off." | 09 |
 | The record's field is `tools`, set when the bot is made or edited, as every field is | `(defaulted: one word for one thing, as ChatRequest names a chat's opt-in tools)` | 09 |
 | A person's write sets `tools`, and `bot_update` does not take it | `(defaulted: a bot that widened its own tools would give itself what its owner did not)` | 09 |
 | A running Back keeps the tools it started with, and `bot_create` and `bot_update` check the record at each call | `(defaulted: a plugin cannot change a running chat's opt-in tools, and a tool taken away must stop at once)` | 09 |
@@ -144,8 +145,7 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Built on 2026-12-05:** task 09. A bot names its opt-in tools in `tools`, and names none by default.
 - **Built on 2026-12-05:** task 06. The docs, the spec and the domain reference say all of it.
 - **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
-- **Open questions:**
-  1. Is `post_message` off by default too, so a new bot cannot reply - proposed: on by default; the other three start off.
+- **Open questions:** none. `post_message` stays on for every Back (Softov, 2026-12-05).
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
 ## Final verification checklist
