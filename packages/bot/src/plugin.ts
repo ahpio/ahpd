@@ -14,6 +14,7 @@ import {
   backSessions, BOTS_DIR, CHAT_PROVIDER, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, privateRows,
   privatesOf, sessionsOf,
 } from './names.js';
+import { groupReads } from './groups.js';
 import { privateSessions } from './private.js';
 import { postMessage } from './post.js';
 import { botCreate, botUpdate } from './bottools.js';
@@ -656,10 +657,30 @@ export const apply: Plugin['apply'] = (host, options) => {
   const agentsFiles = agentsWatch(fileResources().watch, (slug) => { catalogue.touch(slug); });
   void store.ready().then(() => { for (const bot of store.all()) agentsFiles.follow(bot); }, () => {});
   host.registerClose(() => { agentsFiles.close(); });
+  /*
+   * Each bot's `readsGroups`, copied onto its entries in the host's group
+   * chats, where the host checks it. See `groups.ts`.
+   */
+  const reading = groupReads({
+    name,
+    bot: (slug) => store.get(slug),
+    participants: (uri) => host.groupParticipants(uri),
+    setParticipant: (uri, participant, fields) => host.groupSetParticipant(uri, participant, fields),
+    groupsWith: (participant) => host.groupsWith(participant),
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  host.on('participants_changed', (event) => {
+    store.ready().then(() => reading.participantsChanged(event.session, event.participants)).catch((error: unknown) => {
+      host.problem(`${name}: the bots of ${event.session} were not read: ${reason(error)}`);
+    });
+  });
   const told: BotCatalogue = {
     put: (bot, before) => {
       catalogue.put(bot, before);
       agentsFiles.follow(bot);
+      reading.botChanged(bot, before).catch((error: unknown) => {
+        host.problem(`${name}: the groups of ${bot.id} were not set: ${reason(error)}`);
+      });
     },
     remove: (bot) => {
       catalogue.remove(bot);

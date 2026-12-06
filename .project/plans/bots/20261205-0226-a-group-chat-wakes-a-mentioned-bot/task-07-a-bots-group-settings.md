@@ -1,6 +1,6 @@
 ---
 title: A bot's group settings are on its record
-status: doing
+status: done
 depends:
   - task-09-a-plugin-posts-for-its-members.md
 layer: "packages/bot"
@@ -45,3 +45,8 @@ A bot record keeps `readsGroups`, yes by default, and `mentionDelay` and `wakeMe
 - A hand edit that a write would refuse drops the field, so the plugin option applies.
 - `bot-record.test.ts` and `bot-provider.test.ts` hold the cases.
 - **Step 4 waited** on Softov, who chose "Host checks a reads flag" on 2026-12-06. Steps 4 and 5 copy the flag, and task 10 checks it.
+- **Steps 4 and 5 built on 2026-12-06.** `groupReads` in `packages/bot/src/groups.ts` copies a bot's `readsGroups` onto its entries as `reads`.
+- It copies on `participants_changed`, and on an edit that changes the setting.
+- An entry that already says what the bot says is left alone, so each copy is heard once.
+- The host now counts an open group as a group while it still records the session, since `participants_changed` fires from inside the group's `create`.
+- `groupsWith` answers no group on a host that serves none, so an edit of a bot there says nothing.

@@ -1959,7 +1959,8 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     },
     groupsWith: async (participant) => {
       if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
-      return await groupCalls().groupsWith(participant);
+      // A host that serves no group chats has no group to name.
+      return starts.groups === undefined ? [] : await starts.groups.groupsWith(participant);
     },
     sessionOwner: async (uri) => {
       const sessions = await options.sessions?.();
