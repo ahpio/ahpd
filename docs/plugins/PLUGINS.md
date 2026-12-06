@@ -2703,7 +2703,7 @@ and the log says `host tools: computer://box cannot reach the daemon at
 127.0.0.1:8080, so they were left out`.
 
 The shipped rows are `codex`, `gemini`, `copilot`, `opencode`, `kilo`, `goose`,
-`pi`, `dsh`, `devin`, `cursor`, `amp`, `qwen`, `cline` and `omp`, so
+`pi`, `dsh`, `devin`, `cursor`, `amp`, `qwen`, `cline`, `omp` and `antigravity`, so
 `gemini --acp`, `codex-acp` and `@deepseek-ai/dsh-acp` are three records and not
 three packages. Only a record that is written is served, so an ACP agent's
 binary that is not installed costs nothing until somebody makes one. A row that
