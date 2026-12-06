@@ -149,7 +149,7 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 | [10 - A session speaks for a participant](task-10-a-session-speaks-for-a-participant.md) | done | 02 |
 | [07 - A bot's group settings are on its record](task-07-a-bots-group-settings.md) | done | 09 |
 | [03 - A mention wakes the bot](task-03-a-mention-wakes-the-bot.md) | done | 09, 10, 07 |
-| [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | todo | 09 |
+| [04 - A bot posts into its group](task-04-a-bot-posts-into-its-group.md) | done | 09 |
 | [05 - A bot makes a group](task-05-a-bot-makes-a-group.md) | todo | 02 |
 | [06 - The docs name group chats](task-06-the-docs-name-group-chats.md) | todo | 03, 04, 05, 08 |
 
@@ -177,7 +177,8 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Built on 2026-12-06:** task 10. A plugin's session speaks for a participant, and a group whose entry for it reads nothing is shut to it.
 - **Built on 2026-12-06:** task 07 steps 4 and 5. The bot plugin copies `readsGroups` onto the bot's entries.
 - **Built on 2026-12-06:** task 03. A message that calls a bot wakes its private session with `wake-mention.md`, after the wait.
-- **Next action:** [task-04-a-bot-posts-into-its-group.md](task-04-a-bot-posts-into-its-group.md), then task 05.
+- **Built on 2026-12-06:** task 04. `post_message` with `chat` posts into a group the bot is a participant of.
+- **Next action:** [task-05-a-bot-makes-a-group.md](task-05-a-bot-makes-a-group.md).
 - **Open questions:** none block a task. *Open question: a bot in no group* waits on Softov.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.
 

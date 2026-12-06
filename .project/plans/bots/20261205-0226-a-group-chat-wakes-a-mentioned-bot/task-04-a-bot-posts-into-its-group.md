@@ -1,6 +1,6 @@
 ---
 title: A bot posts into its group
-status: todo
+status: done
 depends:
   - task-09-a-plugin-posts-for-its-members.md
 layer: "packages/bot"
@@ -34,3 +34,7 @@ refs:
 - `node tools/test-run.mjs packages/bot` passes.
 
 ## Resume
+
+- **Built on 2026-12-06.** `post_message` takes `chat`, and posts with `groupPost` as `bot:<slug>` of the calling session's bot.
+- The plugin refuses a group whose participants do not name the bot, or whose owner may not read it, in one sentence for the model.
+- The cases are in `packages/bot/test/bot-groups.test.ts`, beside the host that serves the groups. The call with no `chat` keeps the cases of `bot-post.test.ts`.
