@@ -1,6 +1,6 @@
 ---
 title: The antigravity row names its login
-status: todo
+status: done
 depends: []
 layer: sdk, agent-acp
 refs:
@@ -48,3 +48,4 @@ A preset row may name its login: the arguments, the hosts its sign-in link may b
 
 ## Resume
 
+Done 2026-12-07. `AgentLoginShape` and `AgentLogin` are exported from the sdk's types. `loginer` answers a copy of the row's login, so a caller cannot change the row. A record's own `login` key, like its `args` and `install`, reaches nothing. The program is found with `onPath` on the record's PATH, else the daemon's, which is the lookup `missingOf` uses.

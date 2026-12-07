@@ -1306,6 +1306,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   installer?(): AgentInstaller | undefined;
 
   /**
+   * The sign-in the program's shipped row names, while the program is found:
+   * the program, the row's arguments, and what the sign-in prints and reads.
+   *
+   * Only a login a backend ships may be answered here, never one its record
+   * holds, for the reason `installer` gives. The agents channel offers it as
+   * the `login` operation, for `config:change` alone, runs it in a terminal
+   * the caller owns, and offers `loginCode` while it reads a code. Absent, or
+   * nothing, offers no login.
+   */
+  loginer?(): AgentLogin | undefined;
+
+  /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
    * written into a folder the backend reads.
    *
@@ -1540,6 +1552,34 @@ export interface AgentInstall {
   ok: boolean;
   exitCode: number | null;
   output: string;
+}
+
+/**
+ * How one program signs in, as a shipped row names it.
+ *
+ * Nothing in it is guessed from a program's output: a row names it only after
+ * its program's own sign-in was read. `link` says the program prints a sign-in
+ * link, and which hosts that link may be at; a URL at any other host is never
+ * offered. `code` says the program then reads one line, a code the sign-in
+ * page shows. A row with neither is a plain terminal sign-in.
+ */
+export interface AgentLoginShape {
+  /** The arguments that run the program's sign-in and nothing else, such as `['acp', '--login']`. */
+  args: string[];
+  /** The program prints an `https:` sign-in link at one of these hosts, each a whole host name. */
+  link?: { hosts: string[] };
+  /** The program reads one line on its input, the code the sign-in page shows. */
+  code?: boolean;
+}
+
+/** One agent's sign-in, which nothing runs but a person's request. */
+export interface AgentLogin extends AgentLoginShape {
+  /** The program, absolute, as it was found on the PATH the agent's sessions run with. */
+  program: string;
+  /** The variables it runs with, over the host's child environment allowlist. Their credential values are replaced wherever its output is shown. */
+  env?: Readonly<Record<string, string>>;
+  /** Values replaced wherever its output is shown, beside the credentials of `env`, such as a record's keys. */
+  secrets?: readonly string[];
 }
 
 /** The line an agent's install runs, and the run itself, which nothing calls but a person's request. */
