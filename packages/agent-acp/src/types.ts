@@ -47,7 +47,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -361,6 +361,12 @@ export interface AcpOptions {
    * `install` is never put here.
    */
   installLine?: string;
+  /**
+   * The sign-in the shipped row names, set only when the record runs that
+   * row's own command, as `installLine` is. The one login this agent's
+   * `loginer` answers; a record's own text never reaches it.
+   */
+  login?: AgentLoginShape;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */

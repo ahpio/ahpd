@@ -574,6 +574,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(logins === undefined || logins.length === 0 ? {} : { logins }),
     ...(installHint === undefined ? {} : { installHint }),
     ...(shippedLine === undefined ? {} : { installLine: shippedLine }),
+    // The row's sign-in, under the same rule as its line: only for the row's own command.
+    ...(rowId === undefined || row?.login === undefined ? {} : { login: structuredClone(row.login) }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.
