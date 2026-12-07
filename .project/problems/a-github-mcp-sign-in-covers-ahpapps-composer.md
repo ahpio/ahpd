@@ -24,7 +24,7 @@ The same session in VS Code asked for no sign-in.
 - The Claude CLI reports the server `failed`: "Incompatible auth server: does not support dynamic client registration".
 - ahpd asks the server unsigned, gets a refusal, and publishes the server as `authRequired`, so a client can sign it in.
 - ahpapp draws each live `authRequired` server as a pending block in the place of the composer, with one button that opens the sign-in sheet.
-- Why VS Code does not ask is not checked. It lists the same state as a server that needs authentication. It may sign in with its own GitHub account, or draw the state as an item that does not block.
+- VS Code does not ask in the chat. Its MCP servers panel shows a **Sign In** button on `github-mcp-server`, as Softov saw on 2026-12-07. The button asks which GitHub account to give the server, then opens a page.
 
 ## Impact
 
@@ -38,4 +38,4 @@ Use the session from VS Code or ahpw, or remove the server from the Claude setti
 
 - **A.** ahpapp draws a server's sign-in as a line above the composer that leaves it usable, and that a person can close.
 - **B.** ahpapp blocks the composer only for a tool call that waits on the sign-in (`toolAuthentication`), not for the server's state alone.
-- **C.** Read how VS Code draws `IChatMcpAuthenticationRequiredServer`, and follow it.
+- **C.** As VS Code does: ahpapp offers the sign-in on the server's row in its MCP servers list, and never in the composer's place.
