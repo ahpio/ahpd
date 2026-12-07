@@ -1,6 +1,6 @@
 ---
 title: A terminal ends its whole tree
-status: todo
+status: done
 depends: []
 layer: sdk, server
 refs:
@@ -19,7 +19,8 @@ A host terminal can be ended with every process in its group, at once, under a p
 - `UPDATE: packages/sdk/src/types/terminals.ts:263-271` - `Pty` gains an optional `pid`; `Terminal` gains an optional `end()`.
 - `UPDATE: packages/sdk/src/machines/terminals.ts:945-964` - the store's terminal answers `end()`: the group by the pty's pid, else as `close` does on pipes, and `taskkill /T /F` on Windows.
 - `UPDATE: packages/server/src/pty.ts` - the Bun pseudoterminal says its pid.
-- `UPDATE: packages/sdk/test/pty.test.ts` - the cases below.
+- `UPDATE: packages/server/test/server-pty.test.ts` - the Bun pseudoterminal says its pid.
+- `CREATE: packages/server/test/terminal-end.test.ts` - `end` on pipes and under a real pseudoterminal.
 
 ## Steps
 
@@ -27,12 +28,13 @@ A host terminal can be ended with every process in its group, at once, under a p
 2. Add `end?(): void` to `Terminal`: end the process and its group with `SIGKILL`, and let go.
 3. Answer `end` in the store's terminal: under a pty with a pid, kill `-pid`; on Windows, end the tree by pid; else run `close`.
 4. Make the Bun pseudoterminal answer `pid` from its subprocess.
-5. Add a case that runs `sh -c 'sleep 300 & sleep 300'` on pipes and under a pty, calls `end`, and finds both sleeps gone.
+5. Add a case that starts a child which ignores a hang-up, on pipes and under a pty, calls `end`, and finds the shell and the child gone.
 
 ## Validation
 
-- `node tools/test-run.mjs packages/sdk/test/pty.test.ts` passes, the pty case skipped where no pty loads.
+- `node tools/test-run.mjs packages/server/test/terminal-end.test.ts packages/server/test/server-pty.test.ts` passes; the pty case returns early where `node-pty` does not load.
 - `pnpm typecheck` passes.
 
 ## Resume
 
+Done 2026-12-07. The cases live in `packages/server`, not `packages/sdk`, because a real pseudoterminal needs the daemon's `node-pty` loader. The child in the case ignores a hang-up: with a plain child, `close` under a pty also ended it, so the case did not tell `end` from `close`. With the hang-up ignored, `close` fails the pty case and `end` passes it.
