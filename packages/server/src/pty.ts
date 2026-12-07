@@ -120,6 +120,8 @@ const bunTerminal = (Bun: BunRuntime, platform: string): SpawnPty => (file, args
     });
   }
   return {
+    // The subprocess's own, as `node-pty` says its pid: what a caller ends the group by.
+    ...(proc === undefined ? {} : { pid: proc.pid }),
     onData: (listen) => { heard.push(listen); },
     onExit: (listen) => { ended.push(listen); },
     // Nothing once the terminal has closed, where Bun's `write` throws:
@@ -236,6 +238,6 @@ interface BunRuntime {
 }
 
 /** A subprocess `Bun.spawn` answered: `exited` resolves to its exit code. */
-interface BunSubprocess { terminal: BunTerminal; exited: Promise<number>; kill(signal?: number | string): void }
+interface BunSubprocess { terminal: BunTerminal; exited: Promise<number>; pid: number; kill(signal?: number | string): void }
 
 interface BunTerminal { readonly closed: boolean; write(data: string): number; resize(cols: number, rows: number): void; close(): void }

@@ -204,6 +204,16 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         return;
       }
       /*
+       * A terminal the host opened for one person takes input, a size, a
+       * title, a claim or a clearing from them alone, and from a holder of
+       * `*:*`, whatever the action's own grant admits.
+       */
+      if (!ctx.mayTerminal({ principal: who, root: connection.root }, channel)) {
+        accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'terminal:others', method: type, resource: channel, reason: 'not-owner' });
+        no(`${channel} is another person's terminal`);
+        return;
+      }
+      /*
        * An action sent into a session the caller does not own is the owner's
        * business too: reading, changing or ending somebody else's session needs
        * `session:others`, whatever the action's own grant admits. The session
