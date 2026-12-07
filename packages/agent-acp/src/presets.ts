@@ -22,7 +22,7 @@
  * Only an agent that ships an ACP server is here. Crush has none.
  */
 
-import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
+import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
 import { readAntigravityUsage } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
 import type { AcpMachine } from './types.js';
@@ -52,6 +52,16 @@ export interface AcpPreset {
    * with the sentence naming the methods its handshake offered.
    */
   authenticate?: { methodId: string; fromEnv: string[] };
+  /**
+   * The program's own sign-in, which a person runs from a client with the
+   * `login` operation: the arguments that run it, the hosts its sign-in link
+   * may be at, and whether it then reads a code.
+   *
+   * Set only for a row whose program's sign-in output was read, and the row
+   * says when. It signs in the daemon's own user, which every record of the
+   * row that runs on no `acp-login` connector reads.
+   */
+  login?: AgentLoginShape;
   /**
    * Whether this agent asks before it loads a project's own configuration.
    *
@@ -315,6 +325,15 @@ export const presets: Record<string, AcpPreset> = {
       { id: 'plan', name: 'Plan' },
     ],
     authenticate: { methodId: 'gemini-api-key', fromEnv: ['GEMINI_API_KEY'] },
+    /*
+     * `agy acp --login` prints "Open this link in a browser to log in with
+     * Google:", an `https://accounts.google.com/o/oauth2/auth?...` link whose
+     * redirect is antigravity.google, so it opens in any browser, then reads
+     * "the authorization code, or the full URL of the page you land on", and
+     * exits. Read from a run on 2026-12-07.
+     * https://antigravity.google/docs/ide/extensions/acp/
+     */
+    login: { args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true },
     usage: (env) => readAntigravityUsage(env),
   },
 };

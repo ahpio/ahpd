@@ -78,6 +78,15 @@
         "description": "Ejecuta en este host la línea de instalación del proveedor para el programa que le falta al agente, y luego comprueba el agente de nuevo.",
         "confirmation": "¿Instalar el programa de este agente en este host? Esto descarga de internet el script de instalación del proveedor y lo ejecuta como el usuario del daemon."
       },
+      "login": {
+        "label": "Iniciar sesión",
+        "description": "Ejecuta en este host el inicio de sesión del propio agente, en un terminal que solo tú puedes abrir, y responde la página donde iniciarla.",
+        "confirmation": "¿Iniciar sesión en el programa de este agente en este host? La sesión es del usuario del daemon, así que toda sesión de este agente que no corre en un conector de inicio de sesión la usa."
+      },
+      "loginCode": {
+        "label": "Enviar código",
+        "description": "Escribe en el inicio de sesión que iniciaste el código que muestra la página."
+      },
       "remove": {
         "label": "Eliminar",
         "description": "Cierra las sesiones del agente y lo elimina.",

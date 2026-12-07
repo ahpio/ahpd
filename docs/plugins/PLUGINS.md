@@ -2179,11 +2179,13 @@ own included, and is refused the subscription. A subscribe also takes
 `?owner=me`, which narrows the listing to the caller's own agents: a `host`
 agent belongs to everyone and to nobody, so it is left out.
 
-The channel lists six operations for `x-ahpd/invokeOperation`, and each row
+The channel lists eight operations for `x-ahpd/invokeOperation`, and each row
 carries `operations`, the ids it offers now: `enable` on a paused or disabled
 record, `pause` on an enabled one, `disable` on a record that is not disabled,
 `check` on an enabled one, `install` on an enabled one whose program is missing
-and whose agent ships an install line, and `remove` on every one. Each runs the
+and whose agent ships an install line, `login` on an enabled one whose program
+is found and whose row names a sign-in, on a host with terminals, `loginCode`
+while a sign-in of it reads a code, and `remove` on every one. Each runs the
 same code as its fixed command below.
 
 `install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist and a limit of 10 minutes, after which its process group is ended. It answers `{ ok, exitCode, output, line, progressToken, terminal, row }`, where `output` is the last 8000 characters it wrote with escape sequences removed and every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
@@ -2192,7 +2194,13 @@ The line runs in a host terminal named `Install <agent name>`, which `terminal` 
 
 While the line runs, the row carries `operation: { id: 'install', status: 'running' }`, as a list's row carries the call running on it, and the caller is sent `root/progress` under a token of the run's own, `x-ahpd-agents/install/<id>/<uuid>`, which the answer names as `progressToken`. The first frame says `Installing <agent name>`, each next one the last line the install wrote with every secret replaced, at most one each 500 ms, and the last one carries `total` equal to its `progress` and says `Installed <agent name>` or `The install of <agent name> failed`, whether the line worked or not, as VS Code closes its download notification. Each frame's `_meta` names the record as `x-ahpd.agent`, the title as `x-ahpd.title` and the terminal as `x-ahpd.terminal`, so a client can open it. The frames go to the same connections that may see the terminal.
 
-Seven commands serve an agent:
+`login` signs an agent's program in, such as `agy acp --login`, from a client, with no shell on the host. It needs `config:change` and asks a confirmation, because it signs in the daemon's own user, which every session of that program reads unless it runs on an `acp-login` connector. Only a sign-in the agent's shipped row names is run: the program the agent's sessions run, found on their PATH, with the row's arguments, never anything the record writes. It runs with the record's environment over the daemon's child environment allowlist, a limit of 10 minutes that ends its process group, and the terminal's echo off. A second sign-in of one record while one runs is refused. A row names its sign-in as `{ args, link?: { hosts }, code? }`: `link` says the program prints a sign-in link at one of those hosts, and `code` that it then reads the code the sign-in page shows. A row with neither is a plain terminal sign-in.
+
+The sign-in runs in a host terminal named `Log in to <agent name>`, which belongs to the person who asked as an install's does, and stays once it exits until the next sign-in of the record, its removal, a dispose or a restart. `login` answers once the program prints a link at a host its row names, exits, or 30 seconds pass, and at once for a row that names no link: `{ terminal, progressToken, link?, code, running, row }`, with `ok`, `exitCode` and `output` when it has already ended. `link` is the first `https:` address in the output whose host is one the row names, whole, with no user name, password or port; any other address is never offered. `code` says the client may now send the code. While it runs, the row carries `operation: { id: 'login', status: 'running' }`, and the caller is sent the frames an install sends, under `x-ahpd-agents/login/<id>/<uuid>`: `Signing in to <agent name>`, the latest line, and `Signed in to <agent name>` or `The sign-in to <agent name> failed` with `total`. Each frame's `_meta` names the terminal, and `x-ahpd.link` once the link is read and `x-ahpd.code: true` while the sign-in reads a code.
+
+`loginCode` takes the code as its input, `{ code }`, a field marked `secret` and `writeOnly`, and needs `config:change`. Only the person who started that sign-in may send it, and anybody else, a holder of `*:*` and the root connection included, is refused `-32009`. The code is one line of at most 8192 characters with no control character. The terminal writes `<secret>` wherever its output holds it from then on, in what it keeps and what it sends, and the host types the code and Enter into the program. The code is in no log line, answer, alert or frame, and the `--wire` capture writes it as `<redacted>`. The answer is `{ sent: true }`. A zero exit drops the record's `login` alert and checks the agent again, as `check` does; a failure raises a `login` alert with the last line the program wrote, every secret and the code replaced.
+
+Nine commands serve an agent:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
@@ -2203,6 +2211,8 @@ Seven commands serve an agent:
 | `x-ahpd/agents/pause` | `agent:put`, and the owner's | Writes `mode: paused` on `{ id }`, folds the new list and answers the row. The record stays open with its alerts, and its sessions are kept |
 | `x-ahpd/agents/enable` | `agent:put`, and the owner's | Writes `mode: enabled` on `{ id }`, opens the record again, folds the new list and answers the row |
 | `x-ahpd/agents/install` | `config:change` | Runs the install line the agent of `{ id }` ships for its missing program, once, then checks the record again. Refused for a record that is not enabled, whose program is found, or whose agent ships no line |
+| `x-ahpd/agents/login` | `config:change` | Runs the sign-in the shipped row of `{ id }` names, in a terminal the caller owns, and answers the terminal and the sign-in link. Refused for a record that is not enabled, whose program is missing, whose row names no sign-in, on a host with no terminals, or while one runs |
+| `x-ahpd/agents/loginCode` | `config:change` | Types `{ id, code }`'s code and Enter into the sign-in of `{ id }` the caller started, and answers `{ sent: true }`. Refused to anybody else, for a sign-in that reads no code, and for a code that is not one line |
 
 The owner narrows the grant, as it does for a connector. A `host` agent needs
 `agent:put` or `agent:remove` and `agent:host` beside either. A `team:<team>`
