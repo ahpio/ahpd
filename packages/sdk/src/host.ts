@@ -866,6 +866,10 @@ export function createHost(options: HostOptions): Host {
     if (action.type === 'root/agentsChanged') {
       return { ...envelope, action: { ...action, agents: agentsFor(connection, action.agents) } };
     }
+    // A terminal one person owns is on their list, and on nobody else's.
+    if (action.type === 'root/terminalsChanged') {
+      return { ...envelope, action: { ...action, terminals: ctx.terminalsFor(connection, action.terminals) } };
+    }
     if (action.type !== 'root/configChanged') return envelope;
     const config = (typeof action.config === 'object' && action.config !== null ? action.config : {}) as Record<string, unknown>;
     /*
@@ -2316,6 +2320,8 @@ export function createHost(options: HostOptions): Host {
 
   const host: Host = {
     clients,
+    ownedTerminal: (asked) => ctx.ownedTerminal(asked),
+    progress: (owner, frame) => { ctx.progressTo(owner, frame); },
     /*
      * In arrival order, which is the order the set iterates in.
      *
