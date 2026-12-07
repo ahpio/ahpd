@@ -1241,6 +1241,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     holderOf: agentHolder,
     // What a field marked `x-ahpd-connector` is checked against at a put.
     connectors: () => connectorLists.refs(),
+    // An install runs in a terminal the caller owns, and its progress goes to who may see it.
+    terminal: (asked) => host.ownedTerminal(asked),
+    progress: (owner, frame) => { host.progress(owner, frame); },
     onProblem: listProblem,
   });
   /*

@@ -115,7 +115,7 @@ Install (command or invokeOperation, config:change)
 | --- | --- | --- |
 | [01 - a-terminal-ends-its-whole-tree](task-01-a-terminal-ends-its-whole-tree.md) | done | - |
 | [02 - a-host-terminal-belongs-to-who-asked](task-02-a-host-terminal-belongs-to-who-asked.md) | done | - |
-| [03 - an-install-runs-in-its-own-terminal](task-03-an-install-runs-in-its-own-terminal.md) | todo | 01, 02 |
+| [03 - an-install-runs-in-its-own-terminal](task-03-an-install-runs-in-its-own-terminal.md) | done | 01, 02 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 02, 03 |
 
 ## Risks and tradeoffs
@@ -128,8 +128,8 @@ Install (command or invokeOperation, config:change)
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, 2026-12-07.
-- **Next action:** [task-03-an-install-runs-in-its-own-terminal.md](task-03-an-install-runs-in-its-own-terminal.md).
+- **Done so far:** tasks 01, 02 and 03, 2026-12-07.
+- **Next action:** [task-04-the-docs-say-it.md](task-04-the-docs-say-it.md).
 - **Open questions:** none.
 - **Watch out for:** a host with no users directory has no owner rule; a root connection has no principal and is the host's own.
 
