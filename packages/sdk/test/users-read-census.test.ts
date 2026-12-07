@@ -85,6 +85,8 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/spawn.ts', 'if (options.users === undefined) return true;', 'grant', "startTrusts: a start's sender against the session's owner, which a host with no directory does not record"],
   ['host/spawn.ts', 'people: options.users !== undefined,', 'identity', 'whether the host has people'],
   ['host/tooling.ts', 'if (options.users === undefined) return undefined;', 'identity', "the person a chat's turn acts for"],
+  ['host/terminals.ts', 'if (options.users === undefined || who.root === true) return true;', 'grant', "who may see a terminal the host opened for one person, an owner rule; with no directory there is no second person"],
+  ['host/terminals.ts', 'if (options.users === undefined || connection.root === true) return true;', 'grant', "who is sent the progress of one person's terminal, the same owner rule"],
   ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/tooling.ts', 'if (!heldToGrants(caller, options.users !== undefined)) return true;', 'grant', 'callerMay, a sessionless tool call, through heldToGrants'],
   ['host/owners.ts', "const known = principalFor(owner) ?? (owner.startsWith('user:') ? await options.users?.principalOf?.(owner.slice('user:'.length)) : undefined);", 'identity', "who work on a session acts for - a host tool call, a model gateway token - when this process has not met the session's owner since a restart"],

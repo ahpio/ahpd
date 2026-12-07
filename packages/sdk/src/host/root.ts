@@ -916,6 +916,8 @@ export function createRoot(ctx: HostContext): Root {
       // The host's list for the one connection asking: an agent it may not
       // use is listed with no models.
       agents: connection === undefined ? held.agents : ctx.agentsFor(connection, held.agents),
+      // And the terminals it may see: one another person owns is left off.
+      ...(connection === undefined || held.terminals === undefined ? {} : { terminals: ctx.terminalsFor(connection, held.terminals) }),
       config: {
         schema: { ...config.schema, properties: reads ? offered : Object.fromEntries(Object.entries(offered).filter(([key]) => !daemonHeld(key))) },
         values,

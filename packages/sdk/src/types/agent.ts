@@ -1546,6 +1546,17 @@ export interface AgentInstall {
 export interface AgentInstaller {
   /** The vendor's line, as the operation's answer and a client show it. */
   line: string;
-  /** Run the line once on this host. Never rejects: a failure is an answer with `ok: false`. */
+  /**
+   * The variables the line runs with, over the host's child environment
+   * allowlist, when the host runs it in a terminal of its own. Their
+   * credential values are replaced wherever the output is shown.
+   */
+  env?: Readonly<Record<string, string>>;
+  /** Values replaced wherever the output is shown, beside the credentials of `env`, such as a record's keys. */
+  secrets?: readonly string[];
+  /**
+   * Run the line once on this host, for a host with no terminal to run it in.
+   * Never rejects: a failure is an answer with `ok: false`.
+   */
   run(): Promise<AgentInstall>;
 }
