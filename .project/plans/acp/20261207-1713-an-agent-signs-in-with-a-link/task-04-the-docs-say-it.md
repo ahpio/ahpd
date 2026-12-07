@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-a-terminal-hides-a-typed-secret.md, task-02-the-antigravity-row-names-its-login.md, task-03-an-agent-signs-in-with-a-link.md]
 layer: docs
 refs:
@@ -35,3 +35,4 @@ The docs and the spec say what Log in runs, what it answers, how the code is sen
 
 ## Resume
 
+Done 2026-12-07. The release notes are in `docs/updates/v0_17.md`, since 0.17.0 is still unreleased. `PLUGINS.md` now counts eight operations and nine commands on `x-ahpd-agents`. The agent-acp README says which row names a sign-in and its shape. `deferred.md` was written with the plan, and nothing was added to it.
