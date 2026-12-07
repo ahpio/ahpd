@@ -1,6 +1,6 @@
 ---
 title: A host terminal belongs to who asked for it
-status: todo
+status: done
 depends: []
 layer: sdk
 refs:
@@ -29,6 +29,7 @@ The host can open a terminal of its own for one person. Only that person, the ro
 - `UPDATE: packages/sdk/src/host/tooling.ts` - `ahp_terminals` lists only what the session's owner may see.
 - `UPDATE: packages/sdk/src/types/host.ts` - `Host.ownedTerminal`, `Host.progress` and their types.
 - `CREATE: packages/sdk/test/host-terminal-owner.test.ts` - the owner rule over a real users file.
+- `UPDATE: packages/sdk/test/users-read-census.test.ts` - the two new reads of `options.users`, classed as owner rules.
 
 ## Steps
 
@@ -59,3 +60,4 @@ The host can open a terminal of its own for one person. Only that person, the ro
 
 ## Resume
 
+Done 2026-12-07. The owner is kept as `user:<id>` or `plugin:<name>`, so a plugin and a person of one name are two owners. The `ahp_terminals` tool asks by the owner the session acts for, and a session with no recorded owner sees no owned terminal. The refusal at the gate is `-32009` with `@gate/terminal-others`, and the access line says `terminal:others`. Each case was checked to fail with the rule turned off. The census test of `options.users` reads needed the two new reads, which the plan did not know of.

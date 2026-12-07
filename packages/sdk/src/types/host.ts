@@ -2823,4 +2823,63 @@ export interface Host {
    * the stores are closed.
    */
   close(): Promise<void>;
+
+  /**
+   * Open a terminal of the host's own for one person, running one shell line.
+   *
+   * The terminal is on the root's list and its channel can be subscribed to,
+   * typed into and disposed, but only by its owner, the root connection and a
+   * holder of `*:*`; on a host with no users directory, by anybody, as every
+   * terminal is. It stays once its line exits, so what it wrote can be read,
+   * until `dispose`. Nothing on a host with no terminal store, or one that is
+   * closing.
+   */
+  ownedTerminal(asked: OwnedTerminalOptions): OwnedTerminal | undefined;
+
+  /**
+   * Send one `root/progress` frame to the connections that may see the
+   * terminals `owner` owns: theirs, the root connection's, and those of a
+   * holder of `*:*`; on a host with no users directory, every connection.
+   */
+  progress(owner: Principal | undefined, frame: ProgressFrame): void;
+}
+
+/** What `Host.ownedTerminal` opens a terminal with. */
+export interface OwnedTerminalOptions {
+  /** The terminal's title. */
+  name: string;
+  /** The shell line it runs, once, and exits. */
+  command: string;
+  /** The shell the line runs in, absolute. The store's own choice when absent. */
+  shell?: string;
+  /** Variables over the store's own allowlist. */
+  env?: Readonly<Record<string, string>>;
+  /** Whose it is. Nobody is the root connection's, or anybody's on a host with no users directory. */
+  owner: Principal | undefined;
+  /** The client that asked, which holds the terminal's claim. */
+  client: string;
+}
+
+/** A terminal `Host.ownedTerminal` opened. */
+export interface OwnedTerminal {
+  /** Its channel, which the root's list names. */
+  uri: string;
+  /** Hear each piece of what it writes, escape sequences and all. */
+  onData(listen: (data: string) => void): void;
+  /** Its exit code once its process goes, or `undefined` when it gave none. */
+  exited: Promise<number | undefined>;
+  /** End its process and every process in its group at once. */
+  end(): void;
+  /** Take it off the host: its process, its channel, its place on the list and its owner. */
+  dispose(): void;
+}
+
+/** One `root/progress` frame, less the channel, which is the root's. */
+export interface ProgressFrame {
+  progressToken: string;
+  progress: number;
+  /** Present on the last frame, equal to `progress`. */
+  total?: number;
+  message?: string;
+  _meta?: Record<string, unknown>;
 }

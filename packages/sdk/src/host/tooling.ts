@@ -3077,7 +3077,8 @@ export function createTooling(ctx: HostContext): Tooling {
       mark: (resource, action) => { ctx.resourceAnnotations.write(resource, action, { by: `session:${uri}`, name: 'agent' }); },
       under: (folders) => ctx.resourceAnnotations.under(folders),
     },
-    terminals: () => [...terminals.values()].map((held) => ({
+    // The terminals the session's owner may see: one another person owns is left out.
+    terminals: () => [...terminals.values()].filter((held) => ctx.mayTerminal({ acting: ctx.actingOwner(uri) ?? '' }, held.uri)).map((held) => ({
       uri: held.uri,
       title: held.title(),
       cwd: String((held.state() as Record<string, unknown>).cwd ?? ''),
