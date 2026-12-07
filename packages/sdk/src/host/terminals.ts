@@ -101,7 +101,7 @@ export interface TerminalViewer {
  * plugin's name, so a plugin and a person of the same name are two owners.
  * Nobody, the root connection's, has none.
  */
-const ownerKey = (principal: Principal | undefined): string | undefined => {
+export const ownerKey = (principal: Principal | undefined): string | undefined => {
   if (principal === undefined) return undefined;
   const plugin = (principal as { plugin?: string }).plugin;
   return plugin === undefined ? `user:${principal.id}` : `plugin:${plugin}`;

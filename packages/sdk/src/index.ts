@@ -165,7 +165,7 @@ export { recordsChannel, recordsDomain, recordsMethods, servedRecords } from './
 export { summaryChannel, SUMMARY_DELAY_MS } from './summary/channel.js';
 export type { AlertGroup, AlertRow, AreaSummary, Summary, SummaryArea, SummaryChannel, SummaryOptions } from './summary/channel.js';
 export type { RecordEntry, RecordsChannel, RecordsChannelOptions, RecordsDomain, RecordsListing, RecordsSource, ServedRecords } from './resources/recordschannel.js';
-export { agentsChannel, INSTALL_LIMIT_MS, INSTALL_OUTPUT_CHARS } from './agents/channel.js';
+export { agentsChannel, INSTALL_LIMIT_MS, INSTALL_OUTPUT_CHARS, LOGIN_LIMIT_MS } from './agents/channel.js';
 export type { AgentsChannel, AgentsChannelOptions } from './agents/channel.js';
 export { hostAgent, mayUseAgent, mayUseAgentFor, ownershipOf } from './agents/usable.js';
 export type { Acting, Ownership } from './agents/usable.js';
