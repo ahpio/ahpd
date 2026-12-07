@@ -1,6 +1,6 @@
 ---
 title: A session keeps its members
-status: todo
+status: done
 depends: []
 layer: "packages/sdk"
 refs:
@@ -42,3 +42,12 @@ A session of an agent that declares members has a `members` setting, a config ke
 - `node tools/test-run.mjs packages/sdk` passes, and `pnpm exec tsc -p tsconfig.json --noEmit` passes.
 
 ## Resume
+
+- **Built on 2026-12-05.** `Agent.members` declares the list, and the host offers `members` only on such an agent's sessions.
+- `memberOf` in `gate.ts` finds a person in the list, and `ownsOrActsFor` in `owners.ts` asks it.
+- Routing, admission, actions and a tool's `mayOpen` ask `ownsOrActsFor`, so each lets a member in.
+- `ownerOrActsFor` decides who changes the list, in the action gate of `actions.ts`, with `*:*` beside it.
+- `createSession` refuses a list for another agent, and `checkMembers` refuses a list of the wrong shape.
+- The list is kept in the session's config row, so a restart keeps it. The session's `setConfig` judges each new list first.
+- The host hands each turn's recorded sender to the backend as `TurnOptions.sender`, so a group says which member spoke.
+- A non-`user:` entry, such as `bot:<slug>`, lets nobody in, and is the agent's own to read.

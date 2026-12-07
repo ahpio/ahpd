@@ -81,6 +81,9 @@ import { createChangesets } from './host/changesets.js';
 import { createFacts } from './host/facts.js';
 import { createArtifactIntegrations } from './host/artifactintegrations.js';
 import { createClientArtifactRegistry } from './host/clientartifactintegrations.js';
+import { createGroups } from './host/groups.js';
+import { groupAgent, GROUP_PROVIDER } from './groups/agent.js';
+import type { GroupLive } from './groups/agent.js';
 import { createOwners } from './host/owners.js';
 import { createMachines } from './host/machines.js';
 import { createSessionConfig } from './host/sessionconfig.js';
@@ -210,7 +213,7 @@ function heldPrincipal(who: Principal): Principal {
 const PORTS = [
   'resources', 'terminals', 'changes', 'directories', 'worktrees',
   'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'policies', 'vault', 'records',
-  'commandParser',
+  'commandParser', 'groups',
 ] as const satisfies readonly (keyof HostOptions)[];
 
 export function createHost(options: HostOptions): Host {
@@ -259,6 +262,23 @@ export function createHost(options: HostOptions): Host {
   const problem = agentsProblem(options.agents);
   if (problem !== undefined) throw new Error(problem);
   for (const agent of options.agents) agents.set(agent.provider, agent);
+  /*
+   * The host's own group agent, served where the host was given a group
+   * store: a session with no model whose participants are people, bots and
+   * a plugin's contacts. Its id is the host's, so an agent that takes it is
+   * refused rather than shadowed.
+   */
+  const openGroups = new Map<string, GroupLive>();
+  const groupsServed = options.groups === undefined ? undefined : groupAgent(options.groups, {
+    live: openGroups,
+    problem: (line) => { ctx.log.warn(line); },
+    heard: (message) => { void ctx.fire({ type: 'group_message', ...message }); },
+    made: (session, participants) => { void ctx.fire({ type: 'participants_changed', session, participants }); },
+  });
+  if (groupsServed !== undefined) {
+    if (agents.has(GROUP_PROVIDER)) throw new Error(`${GROUP_PROVIDER} is the host's group agent, and an agent of the same id cannot be served beside it.`);
+    agents.set(GROUP_PROVIDER, groupsServed);
+  }
   /**
    * Every directory any backend catalogues, plus the host's own.
    *
@@ -845,6 +865,10 @@ export function createHost(options: HostOptions): Host {
     }
     if (action.type === 'root/agentsChanged') {
       return { ...envelope, action: { ...action, agents: agentsFor(connection, action.agents) } };
+    }
+    // A terminal one person owns is on their list, and on nobody else's.
+    if (action.type === 'root/terminalsChanged') {
+      return { ...envelope, action: { ...action, terminals: ctx.terminalsFor(connection, action.terminals) } };
     }
     if (action.type !== 'root/configChanged') return envelope;
     const config = (typeof action.config === 'object' && action.config !== null ? action.config : {}) as Record<string, unknown>;
@@ -1818,6 +1842,8 @@ export function createHost(options: HostOptions): Host {
   // Before any area is built, because everything a person or a backend does
   // goes out through `emit`, which folds into this stream on the way.
   ctx.sessionEvents = createSessionEvents(ctx);
+  // Before the areas, which hand a plugin its group calls as they start.
+  if (options.groups !== undefined) ctx.groups = createGroups(ctx, options.groups, openGroups);
   Object.assign(ctx, createTelemetry(ctx));
   // Each MCP server's log, which is a channel of its own rather than a second
   // destination for the host's.
@@ -2294,6 +2320,8 @@ export function createHost(options: HostOptions): Host {
 
   const host: Host = {
     clients,
+    ownedTerminal: (asked) => ctx.ownedTerminal(asked),
+    progress: (owner, frame) => { ctx.progressTo(owner, frame); },
     /*
      * In arrival order, which is the order the set iterates in.
      *
@@ -2363,6 +2391,8 @@ export function createHost(options: HostOptions): Host {
        */
       const next = new Map<string, Agent>();
       for (const agent of folded.agents) next.set(agent.provider, agent);
+      // The host's own group agent stays, as the store it serves stays.
+      if (groupsServed !== undefined) next.set(GROUP_PROVIDER, groupsServed);
       for (const [provider, agent] of agents) {
         if (!next.has(provider) && runningOn(provider)) next.set(provider, agent);
       }

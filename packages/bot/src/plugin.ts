@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, GROUP_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -14,14 +15,16 @@ import {
   backSessions, BOTS_DIR, CHAT_PROVIDER, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, privateRows,
   privatesOf, sessionsOf,
 } from './names.js';
+import { groupReads } from './groups.js';
+import { botMentions } from './mention.js';
 import { privateSessions } from './private.js';
 import { postMessage } from './post.js';
-import { botCreate, botUpdate } from './bottools.js';
-import { botProvider } from './provider.js';
+import { botCreate, botUpdate, groupCreate } from './bottools.js';
+import { botProvider, mayRead } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf, WAKE_AUTOMATION, wakeFilled } from './template.js';
+import { agentsTextOf, WAKE_AUTOMATION, WAKE_MENTION, wakeFilled } from './template.js';
 import { timeWithOffset } from './context.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
 import type { InstructionsIn, Yaml } from './agents.js';
@@ -84,6 +87,8 @@ export const defaults = {
   askIn: 'main',
   secondSession: 'refuse',
   agentChange: 'new',
+  mentionDelay: 10,
+  wakeMessages: 20,
   // `permissionMode` has no default: a Back in a person's talk keeps its agent's own mode.
 } as const;
 
@@ -503,6 +508,21 @@ export const apply: Plugin['apply'] = (host, options) => {
   if (askedMode !== undefined && typeof askedMode !== 'string') {
     host.problem(`${name}: permissionMode is ${JSON.stringify(askedMode)}, which is not a mode's name; a Back starts in its bot's mode or its agent's own`);
   }
+  /*
+   * How long a mention in a group waits, in seconds, and how many of the
+   * group's last messages its wake gives: the plugin's, where a bot names
+   * neither. The schema says each is a number of at least 1; a value that is
+   * not is reported, and the default is used.
+   */
+  const counted = (key: 'mentionDelay' | 'wakeMessages', whole: boolean): number => {
+    const said = options[key];
+    if (said === undefined) return defaults[key];
+    if (typeof said === 'number' && Number.isFinite(said) && said >= 1 && (!whole || Number.isInteger(said))) return said;
+    host.problem(`${name}: ${key} is ${JSON.stringify(said)}, which is not ${whole ? 'a whole number' : 'a number'} of at least 1; using ${defaults[key]}`);
+    return defaults[key];
+  };
+  const mentionDelay = counted('mentionDelay', false);
+  const wakeMessages = counted('wakeMessages', true);
   const kept = host.records('templates', { body: 'text' });
   const templates = {
     // A bot file is edited by hand too, so a name is checked again here.
@@ -656,10 +676,30 @@ export const apply: Plugin['apply'] = (host, options) => {
   const agentsFiles = agentsWatch(fileResources().watch, (slug) => { catalogue.touch(slug); });
   void store.ready().then(() => { for (const bot of store.all()) agentsFiles.follow(bot); }, () => {});
   host.registerClose(() => { agentsFiles.close(); });
+  /*
+   * Each bot's `readsGroups`, copied onto its entries in the host's group
+   * chats, where the host checks it. See `groups.ts`.
+   */
+  const reading = groupReads({
+    name,
+    bot: (slug) => store.get(slug),
+    participants: (uri) => host.groupParticipants(uri),
+    setParticipant: (uri, participant, fields) => host.groupSetParticipant(uri, participant, fields),
+    groupsWith: (participant) => host.groupsWith(participant),
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  host.on('participants_changed', (event) => {
+    store.ready().then(() => reading.participantsChanged(event.session, event.participants)).catch((error: unknown) => {
+      host.problem(`${name}: the bots of ${event.session} were not read: ${reason(error)}`);
+    });
+  });
   const told: BotCatalogue = {
     put: (bot, before) => {
       catalogue.put(bot, before);
       agentsFiles.follow(bot);
+      reading.botChanged(bot, before).catch((error: unknown) => {
+        host.problem(`${name}: the groups of ${bot.id} were not set: ${reason(error)}`);
+      });
     },
     remove: (bot) => {
       catalogue.remove(bot);
@@ -750,7 +790,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     exists: async (uri) => await host.sessionOwner(uri) !== undefined,
     create: async (uri, bot, owner) => {
       const { conn } = await connection();
-      await conn.request('createSession', { channel: uri, provider: CHAT_PROVIDER, config: { bot }, _meta: { [ACTS_FOR_META]: owner } });
+      // It acts for the bot's owner, and speaks for the bot in a group, so a group whose entry for it reads nothing stays shut.
+      await conn.request('createSession', { channel: uri, provider: CHAT_PROVIDER, config: { bot }, _meta: { [ACTS_FOR_META]: owner, [PARTICIPANT_META]: `${name}:${bot}` } });
     },
     front: async (uri) => {
       const { channels } = await connection();
@@ -761,6 +802,45 @@ export const apply: Plugin['apply'] = (host, options) => {
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(() => privates.load(store.all().map((bot) => bot.id)), () => {});
+  /*
+   * Whether a group's owner may read a bot: the person a plugin's group acts
+   * for, read with `ownerGrants`. A bot the owner is not told of is woken by
+   * nothing in the group, and posts nothing into it.
+   */
+  const groupOwnerReads = async (group: string, bot: BotRecord): Promise<boolean> => {
+    const owner = await host.sessionOwner(group);
+    // A host with no users has nobody but itself.
+    if (owner === undefined) return host.hasUsers !== true;
+    const acting = owner.startsWith('plugin:') ? await host.sessionActsFor?.(group) : owner;
+    if (acting === undefined) return false;
+    if (acting.startsWith('root:')) return true;
+    const grants = await host.ownerGrants?.(acting);
+    if (grants === undefined) return false;
+    if (grants === 'host') return true;
+    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+  };
+  /*
+   * A message in a group that calls a bot wakes its private session, after
+   * the wait, with `wake-mention.md`. See `mention.ts`.
+   */
+  const mentions = botMentions({
+    name,
+    bot: (slug) => store.get(slug),
+    participants: (group) => host.groupParticipants(group),
+    messages: (group, last) => host.groupMessages(group, last),
+    ownerMayRead: groupOwnerReads,
+    text: (words) => wakeFilled(host.configDir, WAKE_MENTION, words),
+    wake: (bot, text) => privates.wake(bot, text),
+    delay: mentionDelay,
+    wakeMessages,
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  host.on('group_message', (event) => {
+    store.ready().then(() => mentions.heard(event)).catch((error: unknown) => {
+      host.problem(`${name}: a message in ${event.session} was not read for a mention: ${reason(error)}`);
+    });
+  });
+  host.registerClose(() => { mentions.close(); });
   /** The chat whose tool call made `chat`, read off its `tool` origin in the session's chat list. */
   const parentOf = async (session: string, chat: string): Promise<string | undefined> => {
     const { channels } = await connection();
@@ -898,7 +978,25 @@ export const apply: Plugin['apply'] = (host, options) => {
    * session, and the event names the session that ended a turn - neither can
    * name somebody else's.
    */
-  host.registerTool(postMessage(wake));
+  /*
+   * A Back's post into a group chat, as its bot: only into a group whose
+   * participants name the bot, and whose owner may read it. A refusal is a
+   * sentence for the model, as every answer of the tool is.
+   */
+  host.registerTool(postMessage(wake, async (group, slug, text) => {
+    const refused = `${group} is no group chat you are a participant of, so nothing was posted.`;
+    const participants = await host.groupParticipants(group);
+    if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
+    const bot = store.get(slug);
+    if (bot === undefined || !await groupOwnerReads(group, bot)) return refused;
+    try {
+      await host.groupPost(group, `${name}:${slug}`, text);
+    }
+    catch (error) {
+      return `Nothing was posted to ${group}: ${reason(error)}`;
+    }
+    return undefined;
+  }));
   /*
    * How a Back makes and edits bots: checked against the bot's owner and the
    * owner of the talk, both read from the host, and written through the
@@ -913,8 +1011,22 @@ export const apply: Plugin['apply'] = (host, options) => {
     ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
     hasUsers: host.hasUsers === true,
     log: host.log,
+    /*
+     * A group chat made on the plugin's own connection, acting for the bot's
+     * owner: the host asks that owner's session:create, writes them in as its
+     * first participant, and lets them change who is in it.
+     */
+    makeGroup: async (owner: Owner, title: string | undefined, participants: { id: string }[]) => {
+      const uri = `ahp-session:/${randomUUID()}`;
+      const { conn } = await connection();
+      await conn.request('createSession', {
+        channel: uri, provider: GROUP_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
+      });
+      return uri;
+    },
   };
   host.registerTool(botCreate(botTools));
+  host.registerTool(groupCreate(botTools));
   host.registerTool(botUpdate(botTools));
   /*
    * A turn of a back session a main turn waits on: the message it took up,

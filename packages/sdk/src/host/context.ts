@@ -27,6 +27,7 @@ import type { Facts } from './facts.js';
 import type { McpLogs } from './mcplogs.js';
 import type { Telemetry } from './telemetry.js';
 import type { Auth } from './auth.js';
+import type { Groups } from './groups.js';
 import type { Owners } from './owners.js';
 import type { Machines } from './machines.js';
 import type { SessionConfig } from './sessionconfig.js';
@@ -118,6 +119,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   claims: Map<string, Claimed>;
   /** The backends this host serves, by the id clients name. */
   agents: Map<string, Agent>;
+  /** The host's group chats, where it was given a group store. */
+  groups?: Groups;
   /** The backend a client gets when it names none, which is the ordinary case; none on a host with no agent. */
   first: Agent | undefined;
   /** Every connection the host is serving right now. */

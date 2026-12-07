@@ -60,6 +60,7 @@ function fakeBun(options: { terminal?: boolean; terminalRefused?: boolean; refus
       return {
         terminal,
         exited: new Promise<number>((resolve) => { exited = resolve; }),
+        pid: 4242,
         // Bun throws for a signal it does not know, running or exited, as 1.3.13 and 1.4.4 did by hand.
         kill: (signal?: number | string) => {
           if (options.refuseSignal !== undefined) throw options.refuseSignal;
@@ -117,6 +118,12 @@ describe('a terminal under Bun', () => {
     });
     // No `exit` callback: up to Bun 1.3.13 one turns a start Bun refuses into a crash.
     expect(Object.keys(bun.spawned[0]?.options.terminal as object)).toEqual(['cols', 'rows', 'data']);
+  });
+
+  it("says the subprocess's pid, which a caller ends the group by", async () => {
+    const bun = fakeBun();
+    const { terminal } = started(await bunBinding(bun));
+    expect(terminal.pid).toBe(4242);
   });
 
   it('is a pseudoterminal to the store, which reads its output, its marks and its exit code', async () => {

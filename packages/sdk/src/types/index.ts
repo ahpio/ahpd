@@ -17,7 +17,7 @@ export type { OnWire, WireTurn } from './wire.js';
 export type { Request, Wire, Peer, Handler } from './rpc.js';
 export type { Summary } from './catalog.js';
 export type { Emit, SessionOptions, Session, Chosen, ConfigTaken, MessageFrom, MessageAttachment, SteeringMessage, SubagentChat, SubagentRequest, HarnessPlanEntry, HarnessPlanChange, PlanUpdate, TurnOptions } from './session.js';
-export type { HostOptions, StandingCheck, Connection, ConnectedClient, ClientChange, ClientRegistry, Credential, Host, Diagnostics, HostTool, ToolSession, SessionlessToolCall, ToolCall, ArtifactStatusAccessor, ToolCaller, AskedQuestion, AskedOption, AskedAnswers, RootConfigPort, RootConfigAnswer, RootConfigStore, ResourceAnnotationsStore, JoinedNode, NodeChange, NodeRegistry, WorkspaceFiles, WorkspaceFilesResult } from './host.js';
+export type { HostOptions, StandingCheck, Connection, ConnectedClient, ClientChange, ClientRegistry, Credential, Host, Diagnostics, HostTool, ToolSession, SessionlessToolCall, ToolCall, ArtifactStatusAccessor, ToolCaller, AskedQuestion, AskedOption, AskedAnswers, RootConfigPort, RootConfigAnswer, RootConfigStore, ResourceAnnotationsStore, JoinedNode, NodeChange, NodeRegistry, WorkspaceFiles, WorkspaceFilesResult, OwnedTerminal, OwnedTerminalOptions, ProgressFrame } from './host.js';
 export type { AnnouncedPlugin, CapturedPlugin, ClientPlugins, HeldCopies, SyncedPlugin, TemplatePlugin } from './clientplugins.js';
 export type { Alert, GrantEntry, InstallAnswer, OwnerGrants, ChannelHandle, ChatRequest, ChannelSubscriber, ChatPreamble, OpenedChat, Loaded, LoaderContext, Plugin, PluginChannel, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginMethod, PluginPeer, PluginSpec, PluginStarts, ProviderConfiguration, Contribution, PortContribution, PortKey, PortOf, PublishOptions, Route, ServedChannel, ServedMethod, SessionRequest, TriggerTypeDefinition } from './plugin.js';
 export type {
@@ -25,8 +25,9 @@ export type {
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
   LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
-  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent,
+  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, GroupMessageEvent, ParticipantsChangedEvent,
 } from './events.js';
+export type { GroupCalls } from './groups.js';
 export type { Page } from './paging.js';
 export type {
   Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,

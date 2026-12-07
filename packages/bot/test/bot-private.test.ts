@@ -322,6 +322,9 @@ it('sends two automation runs on bot-chat with Ello into Ello\'s private session
   await until(async () => (await sessionsOf(first)).length > 0);
   const session = (await rows.get('ello'))!;
   expect(await sessionsOf(first)).toEqual([session]);
+  // The plugin's private session acts for Ello's owner, and speaks for Ello in a group.
+  expect(one.sessions.actsFor?.(idOf(session))).toBe('user:soft');
+  expect(one.sessions.participant?.(idOf(session))).toBe('bot:ello');
   const front = (await one.channels.hold(session, (state) => state?.['defaultChat'])) as string;
   const texts = async (): Promise<string[]> => ((await one.channels.hold(front, (state) => state?.['turns'])) as { message: { text: string } }[] ?? [])
     .map((turn) => turn.message.text);

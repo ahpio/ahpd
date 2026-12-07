@@ -103,6 +103,7 @@ import { daemonRootConfig } from '../rootconfig.js';
 import { fileRootConfigStore } from '../rootconfigstore.js';
 import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
+import { fileGroups } from '../groupstore.js';
 import { pty } from '../pty.js';
 import { shellIntegrationOf } from '../shellintegration.js';
 import { screen } from '../screen.js';
@@ -1240,6 +1241,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     holderOf: agentHolder,
     // What a field marked `x-ahpd-connector` is checked against at a put.
     connectors: () => connectorLists.refs(),
+    // An install runs in a terminal the caller owns, and its progress goes to who may see it.
+    terminal: (asked) => host.ownedTerminal(asked),
+    progress: (owner, frame) => { host.progress(owner, frame); },
     onProblem: listProblem,
   });
   /*
@@ -1706,6 +1710,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // The comments on files outside any session, kept between restarts beside the root config.
     resourceAnnotations: fileResourceAnnotations({
       folder: join(configDir(), 'annotations'),
+      onProblem: (message) => { stamp(message, 'warn'); },
+    }),
+    // The host's group chats, their participants and their messages, kept between restarts; a plugin's `registerGroups` takes them over.
+    groups: fileGroups({
+      folder: join(configDir(), 'groups'),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
     /*

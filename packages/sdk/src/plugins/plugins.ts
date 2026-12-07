@@ -12,6 +12,7 @@
  */
 
 import { isAbsolute } from 'node:path';
+import type { GroupCalls, Participant } from '../types/groups.js';
 import type { Agent } from '../types/agent.js';
 import type { AgentOwner, ServedEngine } from '../types/agents.js';
 import type { SessionConfigAnswerer } from '../types/completions.js';
@@ -102,7 +103,7 @@ function keptTool(tool: HostTool): HostTool {
 const PORT_KEYS = [
   'resources', 'terminals', 'changes', 'directories', 'worktrees',
   'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'policies', 'vault', 'records',
-  'commandParser',
+  'commandParser', 'groups',
 ] as const satisfies readonly PortKey[];
 
 /*
@@ -1561,6 +1562,26 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
   const triggers: PluginTriggers = { by, types: {} };
   const starts: PluginStarts = { by };
   /*
+   * A group's participants a plugin answers for: those of its own kind,
+   * `<plugin>:<id>`. It reads, posts and changes nothing for any other.
+   */
+  const ownKind = (id: string): boolean => id.startsWith(`${by}:`) && id.length > by.length + 1;
+  const groupCalls = (): GroupCalls => {
+    if (starts.groups === undefined) throw new Error('This host serves no group chats');
+    return starts.groups;
+  };
+  /** A group's participants, where one is of this plugin's kind, or the refusal. */
+  const withOwnKind = async (uri: string): Promise<Participant[]> => {
+    const list = await groupCalls().participants(uri);
+    if (list === undefined || !list.some((one) => ownKind(one.id))) throw new Error(`${uri} is no group with a participant of ${by}'s`);
+    return list;
+  };
+  /** Refuse a participant of another kind, or one the group does not name. */
+  const named = (participant: string, list: readonly Participant[], uri: string): void => {
+    if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
+    if (!list.some((one) => one.id === participant)) throw new Error(`${participant} is no participant of ${uri}`);
+  };
+  /*
    * The connections this plugin has open, in the order it opened them.
    *
    * Held here rather than on the picked-up `PluginConnects`, which is what the
@@ -1915,6 +1936,31 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       if (creation !== undefined && creation.phase !== 'complete') return sessions?.uri?.(idOf(uri)) === uri ? acting : undefined;
       if (starts.opens === undefined) return acting;
       return await starts.opens(uri) ? acting : undefined;
+    },
+    groupParticipants: async (uri) => {
+      const list = await starts.groups?.participants(uri);
+      return list?.some((one) => ownKind(one.id)) === true ? list : undefined;
+    },
+    groupMessages: async (uri, last) => {
+      await withOwnKind(uri);
+      return await groupCalls().messages(uri, last);
+    },
+    groupPost: async (uri, participant, text, replyTo) => {
+      const list = await withOwnKind(uri);
+      named(participant, list, uri);
+      return await groupCalls().post(uri, participant, text, replyTo);
+    },
+    groupSetParticipant: async (uri, participant, fields) => {
+      const list = await withOwnKind(uri);
+      named(participant, list, uri);
+      const extra = Object.keys(fields).find((key) => key !== 'reads' && key !== 'speaks');
+      if (extra !== undefined) throw new Error(`${by} may change only reads and speaks of a participant, not ${extra}`);
+      await groupCalls().setParticipant(uri, participant, fields);
+    },
+    groupsWith: async (participant) => {
+      if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
+      // A host that serves no group chats has no group to name.
+      return starts.groups === undefined ? [] : await starts.groups.groupsWith(participant);
     },
     sessionOwner: async (uri) => {
       const sessions = await options.sessions?.();
@@ -2340,6 +2386,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     registerComputers: (computers, when) => { setPort('computers', 'registerComputers', computers, when); },
     registerContainers: (containers, when) => { setPort('containers', 'registerContainers', containers, when); },
     registerUsage: (usage, when) => { setPort('usage', 'registerUsage', usage, when); },
+    registerGroups: (store, when) => { setPort('groups', 'registerGroups', store, when); },
     registerPolicies: (policies, when) => { setPort('policies', 'registerPolicies', policies, when); },
     registerVault: (vault, when) => { setPort('vault', 'registerVault', vault, when); },
     registerRecords: (store, when) => { setPort('records', 'registerRecords', store, when); },
