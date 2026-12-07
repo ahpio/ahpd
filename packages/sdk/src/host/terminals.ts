@@ -869,6 +869,13 @@ export function createTerminals(ctx: HostContext): Terminals {
         if (terminal.end !== undefined) terminal.end();
         else terminal.close();
       },
+      typeHidden: (text) => {
+        if (terminal.hide === undefined) throw new Error('this terminal cannot keep a typed value out of its output');
+        if (terminal.exitCode() !== undefined) throw new Error('the terminal has exited');
+        // Hidden first, so an echo of it is replaced from its first character.
+        terminal.hide(text);
+        terminal.write(`${text}${terminal.state().isPty === true ? '\r' : '\n'}`);
+      },
       dispose: () => {
         listeners.clear();
         openers.delete(uri);

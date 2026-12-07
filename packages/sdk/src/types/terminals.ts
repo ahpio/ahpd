@@ -213,6 +213,14 @@ export interface Terminal {
    */
   end?(): void;
   /**
+   * Write `<secret>` wherever the output holds `secret`, from now on: in what
+   * the terminal keeps and in each `terminal/data` it sends. A piece that ends
+   * with the start of a hidden value is held until the next piece or the exit,
+   * so a value split across two reads is replaced whole. Absent on a terminal
+   * that cannot keep a value out of its output.
+   */
+  hide?(secret: string): void;
+  /**
    * Resolves when the process has gone, or immediately when it already has.
    *
    * The exit code is the one `exitCode()` reports, and `signal` is set when

@@ -1,6 +1,6 @@
 ---
 title: A terminal hides a typed secret
-status: todo
+status: done
 depends: []
 layer: sdk
 refs:
@@ -45,3 +45,4 @@ The host can type a secret into a terminal it owns, followed by Enter. From then
 
 ## Resume
 
+Done 2026-12-07. The store also replaces a hidden value in the line a `terminal/commandExecuted` carries, since a pseudoterminal keeps typed input for it. A tail held back is said just before `terminal/exited`. The split case was checked to fail with the hold-back turned off, and the third case shows the value with `hide` turned off.
