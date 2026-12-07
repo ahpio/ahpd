@@ -101,8 +101,8 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "id": { "type": "string" },
-              "supportsReasoningEffort": { "type": "array", "items": { "type": "string" } }
+              "id": { "type": "string", "description": "The model's id at baseUrl." },
+              "supportsReasoningEffort": { "type": "array", "items": { "type": "string" }, "description": "The thinking levels the model accepts, of off, low, medium and high. Absent, every level when the endpoint says the model reasons." }
             },
             "required": ["id"]
           },
