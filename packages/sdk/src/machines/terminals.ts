@@ -962,6 +962,38 @@ export function createTerminal(
       try { process.kill(-group, 'SIGKILL'); }
       catch { child?.kill(); }
     },
+
+    /*
+     * The whole group, under a pseudoterminal as on pipes. A pseudoterminal's
+     * process leads its own session, so its pid names its group, and a
+     * `SIGKILL` there reaches what the shell started, which a hang-up sent to
+     * the shell alone may not. With no pid to name, a pseudoterminal is killed
+     * as `close` kills it, and pipes are ended as `close` ends them.
+     */
+    end: () => {
+      const group = terminal?.pid;
+      if (terminal === undefined || group === undefined || group <= 0) {
+        if (terminal !== undefined) {
+          try { terminal.kill(windows ? undefined : 'SIGKILL'); }
+          catch { /* gone */ }
+          return;
+        }
+        // On pipes, `close` already ends the group, or the tree on Windows.
+        child?.stdin.end();
+        const piped = child?.pid;
+        if (piped === undefined) return;
+        if (windows) { endTree(piped); return; }
+        try { process.kill(-piped, 'SIGKILL'); }
+        catch { child?.kill('SIGKILL'); }
+        return;
+      }
+      if (windows) { endTree(group); return; }
+      try { process.kill(-group, 'SIGKILL'); }
+      catch {
+        try { terminal.kill('SIGKILL'); }
+        catch { /* gone */ }
+      }
+    },
   };
 }
 

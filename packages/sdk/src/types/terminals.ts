@@ -206,6 +206,13 @@ export interface Terminal {
   /** Kill the process and let go. */
   close(): void;
   /**
+   * End the process and every process in its group at once, with `SIGKILL`,
+   * and let go: what a limit on a command does, where `close` under a
+   * pseudoterminal hangs up the shell alone. On Windows, the tree by pid.
+   * Absent on a terminal that can do no more than `close`.
+   */
+  end?(): void;
+  /**
    * Resolves when the process has gone, or immediately when it already has.
    *
    * The exit code is the one `exitCode()` reports, and `signal` is set when
@@ -268,6 +275,12 @@ export interface Pty {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
+  /**
+   * The process the terminal runs, which leads its own session and so its own
+   * process group. `node-pty` and Bun both say it; a terminal that does not
+   * can be ended only through `kill`.
+   */
+  readonly pid?: number;
 }
 
 /**
