@@ -115,7 +115,7 @@ Log in (command or invokeOperation, config:change, confirmation)
 | --- | --- | --- |
 | [01 - a-terminal-hides-a-typed-secret](task-01-a-terminal-hides-a-typed-secret.md) | done | - |
 | [02 - the-antigravity-row-names-its-login](task-02-the-antigravity-row-names-its-login.md) | done | - |
-| [03 - an-agent-signs-in-with-a-link](task-03-an-agent-signs-in-with-a-link.md) | todo | 01, 02 |
+| [03 - an-agent-signs-in-with-a-link](task-03-an-agent-signs-in-with-a-link.md) | done | 01, 02 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 02, 03 |
 
 ## Risks and tradeoffs
@@ -128,8 +128,8 @@ Log in (command or invokeOperation, config:change, confirmation)
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, 2026-12-07.
-- **Next action:** [task-03-an-agent-signs-in-with-a-link.md](task-03-an-agent-signs-in-with-a-link.md).
+- **Done so far:** tasks 01 to 03, 2026-12-07.
+- **Next action:** [task-04-the-docs-say-it.md](task-04-the-docs-say-it.md).
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` or a real sign-in; every case runs a scripted fake that prints `agy`'s shape.
 

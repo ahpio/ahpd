@@ -1,6 +1,6 @@
 ---
 title: An agent signs in with a link
-status: todo
+status: done
 depends: [task-01-a-terminal-hides-a-typed-secret.md, task-02-the-antigravity-row-names-its-login.md]
 layer: sdk, server
 refs:
@@ -20,9 +20,9 @@ An agent record whose row names a login offers Log in to a holder of `config:cha
 
 - `UPDATE: packages/sdk/src/agents/channel.ts` - `login` and `loginCode`, as commands and operations; the running logins; the link; the frames; the row's `operation`; the alert; the check; the kept terminal; `LOGIN_LIMIT_MS` and the `loginLimitMs` option.
 - `UPDATE: packages/sdk/src/index.ts` - exports `LOGIN_LIMIT_MS`.
+- `UPDATE: packages/sdk/src/host/terminals.ts` - `ownerKey` is exported, so the channel names the login's owner as the terminal does.
 - `UPDATE: packages/server/src/wire.ts` - the capture replaces a login code.
 - `CREATE: packages/sdk/test/agents-login.test.ts` - the channel's cases, over a real users file and a real host terminal on pipes.
-- `CREATE: packages/sdk/test/fixtures/fake-login.sh` - a scripted program that prints `agy`'s shape, reads a line and exits as the case asks.
 - `UPDATE: packages/server/test/wire-writer.test.ts` - the code is `<redacted>` in both commands.
 - `CREATE: packages/server/test/agent-login-echo.test.ts` - the login line under a real pseudoterminal keeps no echo of the code.
 
@@ -64,3 +64,11 @@ An agent record whose row names a login offers Log in to a holder of `config:cha
 
 ## Resume
 
+Done 2026-12-07. Departures and findings:
+
+- The fake program is written by each case into its own folder, not kept as a fixture, so the case sets its link, its echo and its wait.
+- `loginLine` is exported from the channel's module, so the pseudoterminal case runs the channel's own line.
+- `ownerKey` is exported from `host/terminals.ts`: the code's sender is compared as the terminal names its owner.
+- `login` answers `code`, `running`, and `ok`, `exitCode` and `output` once ended; the last frame carries no `x-ahpd.code`.
+- A record removed while it signed in gets no alert and no check.
+- Each security case was checked to fail with its rule off: the grant, the owner rule, the link's host, its scheme, user name and port, the store's `hide`, the echo, and the row's arguments in agent-acp. The channel's own replacement of the code is a second layer: with the store's `hide` on, the code never reaches it, so no case fails without it.
