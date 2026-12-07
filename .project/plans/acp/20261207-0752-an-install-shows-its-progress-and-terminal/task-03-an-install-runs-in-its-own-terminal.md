@@ -1,6 +1,6 @@
 ---
 title: An install runs in its own terminal, with progress
-status: todo
+status: done
 depends: [task-01-a-terminal-ends-its-whole-tree.md, task-02-a-host-terminal-belongs-to-who-asked.md]
 layer: sdk, agent-acp, server
 refs:
@@ -23,6 +23,8 @@ An install runs its shipped line in a host terminal owned by the caller. The cha
 - `UPDATE: packages/sdk/src/agents/channel.ts` - the `terminal` and `progress` options, the run in a terminal, the frames, the row's `operation`, the kept terminal per record, the answer.
 - `UPDATE: packages/sdk/src/kinds/operations.ts` - `run` is handed the caller's client id.
 - `UPDATE: packages/agent-acp/src/agent.ts:219-234` - the installer answers its environment and its secrets beside `run`.
+- `UPDATE: packages/agent-acp/src/install.ts` - the limit and the cut come from the sdk, so the two runs share one value.
+- `UPDATE: packages/sdk/src/index.ts` - exports `INSTALL_LIMIT_MS` and `INSTALL_OUTPUT_CHARS`.
 - `UPDATE: packages/server/src/commands/run.ts:1229-1246` - the channel's `terminal` and `progress` call the host's.
 - `UPDATE: packages/sdk/test/agents-missing-program.test.ts` - the cases below.
 - `UPDATE: packages/agent-acp/test/agent-acp-install.test.ts` - the installer's environment and secrets, and the record's own `install` text never answered as its line.
@@ -59,3 +61,10 @@ An install runs its shipped line in a host terminal owned by the caller. The cha
 
 ## Resume
 
+Done 2026-12-07. Found on the way:
+
+- The protocol's strict schema reports `_meta` as an undeclared key of `ProgressParams`. The host's debug logs already send `_meta` on `root/progress`, as VS Code's host does, so the frames keep it. A client that reads only declared keys still draws `message`.
+- `invokeOperation` handed `run` no client id; `run` now takes it as a fifth argument, so the terminal's claim names the client that asked.
+- `INSTALL_LIMIT_MS` and `INSTALL_OUTPUT_CHARS` moved to the sdk, and agent-acp re-exports them.
+- A refresh that fails during an install no longer leaves the terminal running unwatched, and a terminal that never says it exited after the limit is waited on 5 s more, then given up.
+- The secrets case and the limit case were checked to fail with the rule turned off.

@@ -76,6 +76,15 @@
  * and the agent ships a line; a record's own `install` text is never run. It
  * runs outside the command queue, one at a time for each record.
  *
+ * The line runs in a host terminal the caller owns, which only they, the root
+ * connection and a holder of `*:*` may see, and which stays once the line
+ * exits so what it wrote can be read. While it runs, the row carries
+ * `operation: { id: 'install', status: 'running' }`, and the caller is sent
+ * `root/progress` under a token of the run's own: "Installing <name>" first,
+ * then the line the install last wrote with every secret replaced, and a last
+ * frame with `total` whether it worked or not. Each frame names the terminal
+ * in `_meta`. A host with no terminals runs the installer's own `run`.
+ *
  * Beside the commands, the channel lists the same operations for
  * `x-ahpd/invokeOperation`, and each row carries `operations`, the ids it
  * offers now.
@@ -104,12 +113,16 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { notInstalled } from '../machines/agents.js';
+import { childEnvironment, looksLikeCredentialName } from '../machines/childenv.js';
+import { shellOf } from '../machines/terminals.js';
+import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { Agent, AgentInstall, AgentInstaller } from '../types/agent.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
+import type { OwnedTerminal, OwnedTerminalOptions, ProgressFrame } from '../types/host.js';
 import type { ConnectorRef } from '../types/connectors.js';
 import type { Operation } from '../types/kinds.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -141,6 +154,18 @@ const MAX_ALERTS = 50;
 
 /** How often a record whose program is missing is asked again, by default. */
 export const RECHECK_MS = 30_000;
+
+/** How long one install may run before its process tree is ended. */
+export const INSTALL_LIMIT_MS = 10 * 60_000;
+
+/** How much of what an install wrote is answered, from its end. */
+export const INSTALL_OUTPUT_CHARS = 8000;
+
+/** The least time between two progress frames of one install that say a new line. */
+const PROGRESS_EVERY_MS = 500;
+
+/** How long an install ended at its limit is waited on to say it exited. */
+const END_GRACE_MS = 5_000;
 
 /** How a agents channel reads its store, and what it asks the host to take. */
 export interface AgentsChannelOptions {
@@ -207,6 +232,16 @@ export interface AgentsChannelOptions {
    * again while one is. `RECHECK_MS` when absent.
    */
   recheckMs?: number;
+  /**
+   * Open a host terminal one person owns, for an install line: the host's
+   * `ownedTerminal`. Absent, or answering nothing, an install runs its
+   * installer's own `run` and shows no terminal.
+   */
+  terminal?(asked: OwnedTerminalOptions): OwnedTerminal | undefined;
+  /** Send one `root/progress` frame to who may see `owner`'s terminals: the host's `progress`. */
+  progress?(owner: Principal | undefined, frame: ProgressFrame): void;
+  /** How long an install in a terminal may run. `INSTALL_LIMIT_MS` when absent. */
+  installLimitMs?: number;
 }
 
 /** The live values one opened record is read through. */
@@ -372,6 +407,11 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   const missing = new Map<string, string>();
   /** The ids an install is running for, so a second request is refused rather than run beside it. */
   const installing = new Set<string>();
+  /**
+   * The terminal of each record's last install, kept so what it wrote can be
+   * read, until the next install of the record or its removal.
+   */
+  const installTerminals = new Map<string, OwnedTerminal>();
   /** The timer that asks the missing records again, running while any is. */
   let recheck: ReturnType<typeof setInterval> | undefined;
   /**
@@ -618,6 +658,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       ...record,
       state: stateOf(record),
       operations: offersOf(record),
+      // The call running on it, as a list's row says one.
+      ...(installing.has(record.id) ? { operation: { id: 'install', status: 'running' } } : {}),
       ...(icons.length === 0 ? {} : { icons }),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -1303,6 +1345,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     openFailures.delete(id);
     forgetProgram(id);
     views.drop(id);
+    installTerminals.get(id)?.dispose();
+    installTerminals.delete(id);
     try {
       await take(await sync());
     } catch (error) {
@@ -1410,22 +1454,117 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
 
   /** The last line a run wrote, cut short, for an alert that says one sentence. */
   const lastLine = (output: string): string => {
-    const lines = output.split(/\r?\n/).map((one) => one.trim()).filter((one) => one !== '');
+    const lines = output.split(/\r\n|\r|\n/).map((one) => one.trim()).filter((one) => one !== '');
     const last = lines[lines.length - 1] ?? '';
     return last.length > 300 ? `${last.slice(0, 300)}...` : last;
   };
+
+  /** Every value an install's output must never show: credential values of its environment, and the secrets it names. */
+  const secretsOf = (installer: AgentInstaller): string[] => {
+    const credentials = (env: Readonly<Record<string, string>>): string[] =>
+      Object.entries(env).filter(([name, value]) => looksLikeCredentialName(name) && value !== '').map(([, value]) => value);
+    return [
+      ...credentials(childEnvironment(process.env).env),
+      ...credentials(installer.env ?? {}),
+      ...(installer.secrets ?? []).filter((one) => one !== ''),
+    ];
+  };
+
+  /** Text with every secret replaced, the longest first, so a secret that holds another is replaced whole. */
+  const secretsReplaced = (text: string, secrets: readonly string[]): string => {
+    let said = text;
+    for (const secret of [...secrets].sort((a, b) => b.length - a.length)) said = said.split(secret).join('<secret>');
+    return said;
+  };
+
+  /** What a terminal wrote, as text: no escape sequences, and each line ended by a newline. */
+  const plainOf = (raw: string): string => removeAnsiEscapeCodes(raw).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  /**
+   * Run an install line in a terminal the caller owns, once.
+   *
+   * Says each new last line through `said`, at most each `PROGRESS_EVERY_MS`.
+   * Never rejects: a line that ran past the limit is ended with its whole
+   * group, and answers `ok: false` with no exit code.
+   */
+  const runInTerminal = async (
+    opened: OwnedTerminal,
+    secrets: readonly string[],
+    said: (line: string) => void,
+  ): Promise<AgentInstall> => {
+    const limitMs = options.installLimitMs ?? INSTALL_LIMIT_MS;
+    // Kept a little past the cut, so a secret split at the edge is still whole when replaced.
+    let raw = '';
+    let sent = '';
+    let sentAt = 0;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const latest = (): string => secretsReplaced(lastLine(plainOf(raw)), secrets);
+    const say = (): void => {
+      pending = undefined;
+      if (over) return;
+      const line = latest();
+      if (line === '' || line === sent) return;
+      sent = line;
+      sentAt = Date.now();
+      said(line);
+    };
+    opened.onData((data) => {
+      raw = (raw + data).slice(-INSTALL_OUTPUT_CHARS * 2);
+      if (pending !== undefined) return;
+      const wait = PROGRESS_EVERY_MS - (Date.now() - sentAt);
+      if (wait <= 0) say();
+      else pending = setTimeout(say, wait);
+    });
+    let timedOut = false;
+    /*
+     * At the limit the group is ended, and the exit it causes is waited on for
+     * a few seconds more: a terminal that never says it exited does not hold
+     * the call for ever.
+     */
+    let gaveUp: () => void = () => {};
+    const givenUp = new Promise<undefined>((done) => { gaveUp = () => { done(undefined); }; });
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const limit = setTimeout(() => {
+      timedOut = true;
+      opened.end();
+      grace = setTimeout(gaveUp, END_GRACE_MS);
+    }, limitMs);
+    let code: number | undefined;
+    try {
+      code = await Promise.race([opened.exited, givenUp]);
+    } finally {
+      over = true;
+      clearTimeout(limit);
+      if (grace !== undefined) clearTimeout(grace);
+      if (pending !== undefined) clearTimeout(pending);
+    }
+    const ended = timedOut ? `\nThe install ran past ${String(Math.round(limitMs / 1000))} s and was ended.` : '';
+    const text = secretsReplaced(plainOf(raw) + ended, secrets);
+    return {
+      ok: code === 0 && !timedOut,
+      exitCode: timedOut ? null : code ?? null,
+      output: text.length > INSTALL_OUTPUT_CHARS ? text.slice(-INSTALL_OUTPUT_CHARS) : text,
+    };
+  };
+
+  /** The shell an install line runs in: POSIX `sh`, as the vendors write their lines, or PowerShell on Windows. */
+  const installShell = (): string => (process.platform === 'win32' ? shellOf() : '/bin/sh');
 
   /**
    * Run one record's install once, then check it again.
    *
    * Not queued with the other commands: an install may take minutes, and a put
    * or a check must not wait behind it. A second install of the same record
-   * while one runs is refused. A run that fails raises an `install` alert with
-   * the last line it wrote; one that works drops it. Either way the record is
-   * asked for its program again, so an install that put the program where the
-   * daemon finds it reads `ready`. The answer is the run and the row.
+   * while one runs is refused. The line runs in a terminal the caller owns,
+   * which replaces the record's last install terminal, and the caller is sent
+   * `root/progress` while it runs. A run that fails raises an `install` alert
+   * with the last line it wrote; one that works drops it. Either way the record
+   * is asked for its program again, so an install that put the program where
+   * the daemon finds it reads `ready`. The answer is the run, the row, the
+   * terminal and the token.
    */
-  const installOne = async (params: Record<string, unknown>): Promise<unknown> => {
+  const installOne = async (params: Record<string, unknown>, reader: Principal | undefined, client: string): Promise<unknown> => {
     const id = idParam(INSTALL, params);
     const before = await options.collection.get(id);
     if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
@@ -1439,14 +1578,53 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     }
     if (installing.has(id)) throw new RpcError(INVALID_PARAMS, `An install of ${id} is already running.`);
     installing.add(id);
+    const name = typeof before.name === 'string' && before.name !== '' ? before.name : id;
+    const title = `Installing ${name}`;
+    const token = `${SCHEME}/install/${id}/${crypto.randomUUID()}`;
+    const secrets = secretsOf(installer);
+    let step = 0;
+    let terminal: string | undefined;
+    const frame = (message: string, last = false): void => {
+      step += 1;
+      try {
+        options.progress?.(reader, {
+          progressToken: token,
+          progress: step,
+          ...(last ? { total: step } : {}),
+          message,
+          _meta: { 'x-ahpd.agent': id, 'x-ahpd.title': title, ...(terminal === undefined ? {} : { 'x-ahpd.terminal': terminal }) },
+        });
+      } catch (error) {
+        problem(`a progress frame of ${id}'s install could not be sent: ${reason(error)}`);
+      }
+    };
     let ran: AgentInstall;
     try {
-      ran = await installer.run();
-    } catch (error) {
-      ran = { ok: false, exitCode: null, output: reason(error) };
+      let opened: OwnedTerminal | undefined;
+      try {
+        opened = options.terminal?.({ name: `Install ${name}`, command: installer.line, shell: installShell(), ...(installer.env === undefined ? {} : { env: installer.env }), owner: reader, client });
+      } catch (error) {
+        problem(`${id}'s install terminal could not be opened, so it runs without one: ${reason(error)}`);
+      }
+      if (opened !== undefined) {
+        installTerminals.get(id)?.dispose();
+        installTerminals.set(id, opened);
+        terminal = opened.uri;
+      }
+      frame(title);
+      // The row says the install runs; a refresh that fails leaves the run to finish.
+      await channel.refresh().catch(() => {});
+      try {
+        ran = opened === undefined
+          ? await installer.run()
+          : await runInTerminal(opened, secrets, (line) => { frame(line); });
+      } catch (error) {
+        ran = { ok: false, exitCode: null, output: secretsReplaced(reason(error), secrets) };
+      }
     } finally {
       installing.delete(id);
     }
+    frame(ran.ok ? `Installed ${name}` : `The install of ${name} failed`, true);
     if (ran.ok) {
       if (alerts.get(id)?.drop('install') === true) settle(id);
     } else {
@@ -1457,7 +1635,15 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const after = await options.collection.get(id) ?? before;
     const shown = row(after);
     await channel.refresh();
-    return { ok: ran.ok, exitCode: ran.exitCode, output: ran.output, line: installer.line, row: shown };
+    return {
+      ok: ran.ok,
+      exitCode: ran.exitCode,
+      output: ran.output,
+      line: installer.line,
+      progressToken: token,
+      ...(terminal === undefined ? {} : { terminal }),
+      row: shown,
+    };
   };
 
   const install: PluginMethod = {
@@ -1466,7 +1652,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       title: "Install an agent's program",
       description: "Runs the vendor's install line for one agent whose program this host cannot find, which downloads and runs a script from the internet on this host, then checks the agent again.",
     }),
-    handle: (params) => installOne(params),
+    handle: (params, reader, client) => installOne(params, reader, client),
   };
 
   /**
@@ -1569,6 +1755,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     target: string | undefined,
     _input: Record<string, unknown> | undefined,
     reader: Principal | undefined,
+    client?: string,
   ): Promise<unknown> => {
     if (target === undefined) throw new RpcError(INVALID_PARAMS, `${operation.id} runs on one agent, so it needs a target`);
     const params = { id: target };
@@ -1577,7 +1764,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (operation.id === 'disable') return await inTurn(() => toggleOne(DISABLE, 'disabled', params, reader));
     if (operation.id === 'check') return await inTurn(() => checkOne(params, reader));
     // Outside the queue: an install may take minutes.
-    if (operation.id === 'install') return await installOne(params);
+    if (operation.id === 'install') return await installOne(params, reader, client ?? '');
     if (operation.id === 'remove') return await inTurn(() => removeOne(params, reader));
     throw new RpcError(INVALID_PARAMS, `${operation.id} is not an operation of ${URI}`);
   };
