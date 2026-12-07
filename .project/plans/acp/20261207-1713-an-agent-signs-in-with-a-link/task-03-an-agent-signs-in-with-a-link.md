@@ -22,6 +22,9 @@ An agent record whose row names a login offers Log in to a holder of `config:cha
 - `UPDATE: packages/sdk/src/index.ts` - exports `LOGIN_LIMIT_MS`.
 - `UPDATE: packages/sdk/src/host/terminals.ts` - `ownerKey` is exported, so the channel names the login's owner as the terminal does.
 - `UPDATE: packages/server/src/wire.ts` - the capture replaces a login code.
+- `UPDATE: packages/sdk/src/i18n/pt.json` - the words of `login` and `loginCode` in Portuguese.
+- `UPDATE: packages/sdk/src/i18n/es.json` - the words of `login` and `loginCode` in Spanish.
+- `UPDATE: packages/sdk/test/agents-channel.test.ts` - the channel lists eight operations.
 - `CREATE: packages/sdk/test/agents-login.test.ts` - the channel's cases, over a real users file and a real host terminal on pipes.
 - `UPDATE: packages/server/test/wire-writer.test.ts` - the code is `<redacted>` in both commands.
 - `CREATE: packages/server/test/agent-login-echo.test.ts` - the login line under a real pseudoterminal keeps no echo of the code.
@@ -72,3 +75,4 @@ Done 2026-12-07. Departures and findings:
 - `login` answers `code`, `running`, and `ok`, `exitCode` and `output` once ended; the last frame carries no `x-ahpd.code`.
 - A record removed while it signed in gets no alert and no check.
 - Each security case was checked to fail with its rule off: the grant, the owner rule, the link's host, its scheme, user name and port, the store's `hide`, the echo, and the row's arguments in agent-acp. The channel's own replacement of the code is a second layer: with the store's `hide` on, the code never reaches it, so no case fails without it.
+- The agents channel's operations are drawn in the client's locale, so `login` and `loginCode` gained Portuguese and Spanish words. The plan did not know of the catalogs; the full sdk run found it.
