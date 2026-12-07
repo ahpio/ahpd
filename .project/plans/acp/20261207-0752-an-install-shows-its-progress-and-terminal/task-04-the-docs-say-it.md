@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-a-terminal-ends-its-whole-tree.md, task-02-a-host-terminal-belongs-to-who-asked.md, task-03-an-install-runs-in-its-own-terminal.md]
 layer: docs
 refs:
@@ -36,3 +36,4 @@ The docs and the spec say where an install runs, what it sends while it runs, an
 
 ## Resume
 
+Done 2026-12-07. The release notes are in `docs/updates/v0_17.md`, since 0.17.0 is still unreleased. `PLUGINS.md` no longer says the install has no stdin: in a terminal a person may type into it, and only a host with no terminal store runs it without stdin.
