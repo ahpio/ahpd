@@ -42,10 +42,16 @@ export const title = 'Agent ACP';
 /** One option's value in a record's `env`: a variable, or the name of a secret it is. */
 const envValue = { type: 'string', secret: true, secretAtUse: true };
 
+/** What the one field of a reference says, so a form can say it. */
+const REFERENCE_SAYS = {
+  fromEnv: "The name of a variable in the daemon's own environment, whose value is used.",
+  $secret: 'The name of a secret in the vault, such as host:NAME.',
+} as const;
+
 /** One name a `$secret` or a `fromEnv` reference is written as. */
 const referenceOf = (keyword: '$secret' | 'fromEnv'): Record<string, unknown> => ({
   type: 'object',
-  properties: { [keyword]: { type: 'string' } },
+  properties: { [keyword]: { type: 'string', description: REFERENCE_SAYS[keyword] } },
   required: [keyword],
   additionalProperties: false,
 });
@@ -122,7 +128,7 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
   authenticate: {
     type: 'object',
     properties: {
-      methodId: { type: 'string' },
+      methodId: { type: 'string', description: 'The id of a sign-in method the server lists in authMethods.' },
       fromEnv: { type: 'array', items: { type: 'string' }, description: 'The variables this sign-in reads its key from: it is sent only once env, or a machine\'s env, sets one of them. Absent, it is always sent.' },
     },
     required: ['methodId'],

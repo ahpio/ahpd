@@ -430,10 +430,16 @@ export const outputStyle: Declaration = {
   toFlags: (value) => typeof value === 'string' && value !== '' ? { outputStyle: value } : {},
 };
 
+/** What the one field of a reference says, so a form can say it. */
+const REFERENCE_SAYS = {
+  fromEnv: "The name of a variable in the daemon's own environment, whose value is used.",
+  $secret: 'The name of a secret in the vault, such as host:NAME.',
+} as const;
+
 /** One name and value a `$secret` or a `fromEnv` reference is written as. */
 const REFERENCE = (keyword: '$secret' | 'fromEnv'): Bag => ({
   type: 'object',
-  properties: { [keyword]: { type: 'string' } },
+  properties: { [keyword]: { type: 'string', description: REFERENCE_SAYS[keyword] } },
   required: [keyword],
   additionalProperties: false,
 });
@@ -534,7 +540,10 @@ export const DECLARED: Record<string, Declaration> = {
 /** One model a record writes out: an id, and the name the picker draws. */
 const MODEL: Bag = {
   type: 'object',
-  properties: { id: { type: 'string' }, name: { type: 'string' } },
+  properties: {
+    id: { type: 'string', description: 'The model id the CLI runs on when this model is picked.' },
+    name: { type: 'string', description: 'The name the model picker shows; the id when absent.' },
+  },
   required: ['id'],
 };
 
@@ -547,12 +556,13 @@ const MODEL: Bag = {
 const MODEL_SOURCE: Bag = {
   type: 'object',
   properties: {
-    fetch: { type: 'string' },
-    match: { type: 'string' },
+    fetch: { type: 'string', description: 'The URL of an OpenAI-style model list, which answers { data: [{ id, name? }] }.' },
+    match: { type: 'string', description: 'Which ids to keep, where * is any run of characters. Every id when absent.' },
     key: {
       secret: true,
       secretAtUse: true,
-      oneOf: [REFERENCE('fromEnv'), { type: 'string' }],
+      oneOf: [{ type: 'string' }, REFERENCE('fromEnv'), REFERENCE('$secret')],
+      description: 'The bearer token sent with the request, as the token\'s text, which the host keeps in its vault. A host record may instead name a host secret already in the vault, { "$secret": "host:NAME" }, or the daemon\'s variable, { fromEnv: NAME }.',
     },
   },
   required: ['fetch'],
@@ -574,9 +584,9 @@ const OF_A_VARIANT: Record<string, Bag> = {
   modelSources: {
     type: 'array',
     items: MODEL_SOURCE,
-    description: "Endpoints whose model lists this record offers, each filtered by match. key is the bearer token, written as { fromEnv } or { \"$secret\" }.",
+    description: 'Endpoints to read more models from. Each list is read with fetch, kept to the ids match covers, and offered after models, each id once.',
   },
-  keepCliModels: { type: 'boolean', description: 'With models, add them to the CLI model list rather than replace it.' },
+  keepCliModels: { type: 'boolean', description: "With models or modelSources, add their models to the CLI's list rather than replace it." },
   computerConfigDir: {
     anyOf: [{ type: 'string' }, { const: false }],
     description: "Claude CLI configuration directory inside a computer, over the plugin's. Set to false to keep the computer image's own configuration.",
