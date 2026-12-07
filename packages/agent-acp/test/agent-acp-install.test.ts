@@ -70,6 +70,16 @@ it('offers the shipped line, never the record\'s own install text', async () => 
   expect(agent.installHint?.()).not.toBe(shipped);
 });
 
+it('names the record\'s credential values as secrets, for a host that runs the line in a terminal', async () => {
+  const engine = await engineOf();
+  const made = engine.open(viewOf('antigravity', { env: { PATH: empty, GEMINI_API_KEY: 'gm-record-key', PLAIN: 'shown' } })).installer?.();
+  expect(made?.line).toBe(shipped);
+  expect(made?.secrets).toEqual(['gm-record-key']);
+  // The record's own variables are never the line's: it runs with the host's allowlist.
+  expect(made?.env?.['GEMINI_API_KEY']).toBeUndefined();
+  expect(made?.env?.['PLAIN']).toBeUndefined();
+});
+
 it('offers no install for a custom command, nor for a row whose command the record changed', async () => {
   const engine = await engineOf();
   expect(engine.open(viewOf('custom', { command: 'ahpd-no-such-program-acp', env: { PATH: empty } })).installer?.()).toBeUndefined();

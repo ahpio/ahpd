@@ -219,17 +219,21 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     /*
      * The shipped row's own line, while the command is missing: never the
      * record's `install`, which its owner can edit. Run with the daemon's child
-     * environment, and with the record's credential values kept out of what is
-     * answered.
+     * environment, in a host terminal where the host has one and by `run`
+     * where it has none, and with the record's credential values kept out of
+     * what is shown.
      */
     installer: () => {
       const now = current();
       const line = now.installLine;
       if (line === undefined || missingOf(now) === undefined) return undefined;
       const secrets = Object.entries(now.env ?? {}).filter(([name]) => looksLikeCredentialName(name)).map(([, value]) => value);
+      const base = now.childEnv?.();
       return {
         line,
-        run: () => runInstall({ line, ...(now.childEnv === undefined ? {} : { base: now.childEnv() }), secrets }),
+        ...(base === undefined ? {} : { env: base }),
+        secrets,
+        run: () => runInstall({ line, ...(base === undefined ? {} : { base }), secrets }),
       };
     },
 

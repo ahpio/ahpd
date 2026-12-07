@@ -1,5 +1,6 @@
 /**
- * One run of a shipped install line, on a person's request.
+ * One run of a shipped install line, on a person's request, for a host with
+ * no terminal to run it in. A host with one runs the same line there.
  *
  * The line is a vendor's own, from `knownAgents`, and never a record's: a
  * record's `install` is text its owner can edit, so running it would run any
@@ -15,15 +16,15 @@
  */
 
 import { execFile, spawn } from 'node:child_process';
-import { childEnvironment, looksLikeCredentialName, reason } from '@ahpd/sdk';
+import { childEnvironment, INSTALL_LIMIT_MS, INSTALL_OUTPUT_CHARS, looksLikeCredentialName, reason } from '@ahpd/sdk';
 import type { AgentInstall } from '@ahpd/sdk';
 import { redactSecret } from './logins.js';
 
-/** How long one install may run before its process tree is ended. */
-export const INSTALL_LIMIT_MS = 10 * 60_000;
-
-/** How much of what an install wrote is answered, from its end. */
-export const INSTALL_OUTPUT_CHARS = 8000;
+/*
+ * The host's own limit and cut, the same whether the line runs here or in a
+ * host terminal.
+ */
+export { INSTALL_LIMIT_MS, INSTALL_OUTPUT_CHARS };
 
 /** One run: the line, the environment it starts from, and what is never shown. */
 export interface InstallRun {

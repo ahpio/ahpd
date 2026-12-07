@@ -341,12 +341,23 @@ The reason: a record that cannot start must say what it lacks, as plan [a missin
 WHEN a record runs its shipped row's own command and that command is missing
 THEN the row offers `install`, which needs `config:change`
 AND the operation runs the row's line from `knownAgents` for this system once, never the record's `install` text
-AND the run has the daemon's child environment allowlist, no stdin and a limit of 10 minutes
-AND the answer carries the exit code and the last 8000 characters of output, with each credential value replaced
+AND the run has the daemon's child environment allowlist and a limit of 10 minutes, which ends its process group
+AND the line runs in a host terminal the caller owns
+AND only the owner, the root connection and a holder of `*:*` may list, open, type into or dispose it
+AND the terminal stays once the line exits, until the next install of the record, its removal, a dispose or a restart
+AND the row carries `operation: { id: 'install', status: 'running' }` while the line runs
+AND the caller is sent `root/progress` under a token of the run's own, the title first
+AND each next frame says the last line written, with each secret replaced
+AND a last frame with `total` closes the token on success and on failure
+AND each frame names the terminal in `_meta`
+AND the answer carries the exit code, the last 8000 characters of output with each credential value replaced, the terminal and the token
 AND the record is checked again.
+WHEN the host has no terminal store
+THEN the line runs once with no terminal and no stdin, and the first and the last frame are still sent.
 WHEN a record runs a command of its own
 THEN it offers no install.
 The reason: the line is a vendor's script from the internet, and a record's text is its owner's to edit.
+The terminal shows what the script writes, as plan [an install shows its progress and its terminal](../plans/acp/20261207-0752-an-install-shows-its-progress-and-terminal/plan.md) asks.
 
 ### Start carries the host's files, shells and tools
 

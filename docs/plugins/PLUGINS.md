@@ -228,6 +228,7 @@ against its contract before it is recorded.
 | `registerVault(vault, when?)` | set | where this host's secrets are kept: `get`, `set`, `delete` and `list`, all four |
 | `registerCommandParser(split, when?)` | set | reads a shell command before the terminal rules match it: `(line, shell)` in, `{ subCommands, writeDests, unanalyzable }` or `undefined` out |
 | `registerRecords(store, when?)` | set | where every plugin's records are kept: `collection(name, options)` |
+| `registerGroups(store, when?)` | set | where the host's group chats are kept: `list`, `read`, `create`, `setParticipants`, `append` and `turns`, all six. The daemon's keeps one file for each group under `<configDir>/groups/`, and a plugin over sqlite or postgresql takes it over - [SESSIONS.md](../sdk/SESSIONS.md#group-chats) |
 | `registerRoute(handler)` | register, open key | one HTTP route served on this host's own listener, under `/plugins/<name>/` |
 | `registerTriggerType(definition)` | register, open key | one event trigger type an automation may be saved with, listed beside the host's own `session` and `watch` |
 | `registerChatPreamble(preamble)` | append | text the host puts before the first turn of each chat a person or a tool opens |
@@ -1256,6 +1257,20 @@ The host asks the owner's `session:create` and use of the agent, not the plugin'
 An owner it cannot answer for, a team, a project, a plugin or a person the users file does not name, refuses the create, and so does a person's connection that names one.
 The bot plugin makes each bot's private session this way - [BOTS.md](BOTS.md#a-bot-s-private-session).
 
+Name a participant of a group chat under `ahpd.participant`, `PARTICIPANT_META` from `@ahpd/sdk`, and the session speaks for it: `{ "_meta": { "ahpd.actsFor": "user:soft", "ahpd.participant": "bot:ello" } }`. Only one of the plugin's own kind, `<plugin>:<id>` with the plugin's name, and only from its own connection: anything else refuses the create. A restart keeps it, and a session made from this one keeps it too. The session's tools read only the groups that participant is in with `reads` on, whatever its owner may open.
+
+A plugin answers for the participants of its own kind in the host's group chats - [SESSIONS.md](../sdk/SESSIONS.md#group-chats):
+
+| Call | What it does |
+| --- | --- |
+| `groupParticipants(uri)` | A group's entries, where one is of the plugin's kind; nothing for any other session |
+| `groupMessages(uri, last?)` | A group's last messages, oldest first, each the protocol's turn with `ahpd.participant` on its message |
+| `groupPost(uri, participant, text, replyTo?)` | Post as a participant of the plugin's kind that the group names, and answer the turn's id |
+| `groupSetParticipant(uri, participant, { reads?, speaks? })` | Change only `reads` and `speaks` of an entry of the plugin's kind |
+| `groupsWith(participant)` | The groups whose participants name one of the plugin's kind; none on a host with no groups |
+
+Each refuses a group with no participant of the plugin's kind, and a participant of another kind, a person among them. A messaging plugin can own a group for a conversation that has several people on its side, add its contacts as its own participants with their `name`, and post each of their messages as them. The bot plugin uses the calls for its bots - [BOTS.md](BOTS.md#a-bot-in-a-group-chat).
+
 ### Starting a session as an owner
 
 A plugin that needs a session of its own - a bot, a machine that has to be talked to - has nobody at the keyboard to be, so `host.startSession(wanted)` starts one for an owner it names and answers its URI. It is the same road a client's `createSession` takes rather than a second one: the tree is isolated, the owner's grants and policies are asked about, the machine the config names is made, and the session lands in the catalogue as that owner's, which is where the person finds it afterwards.
@@ -1533,6 +1548,8 @@ does not stop the next handler or the action it observed.
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |
+| `group_message` | `session`, a group chat, `chat`, `turn`, `text`, `participant` (`user:<id>` or `<plugin>:<id>`) where the host knows it, and `replyTo`, the turn it replies to, where its message names one. Raised once the group has kept the message, a person's or a plugin's post |
+| `participants_changed` | `session`, a group chat, and `participants`, its entries now. Raised when a group is made and each time its participants change |
 | `child_finished` | `session`, the session whose turn started a child with `create_session`, `child`, `ended` (`false` while the child is only quiet), and `chat`, the parent's chat that started it, and `title` where the host has them. Raised each time the host says `childFinished` on the parent: each time the child goes quiet, and once more when it ends. A parent asleep in the catalogue is woken first |
 | `listening` | `runtime`, `host`, `port`, `guarded`, and `connectionToken` where one is required, the daemon's endpoint record for the plugins in its own process, as VS Code's local endpoint record carries it |
 | `stopping` | nothing |
@@ -2169,7 +2186,11 @@ record, `pause` on an enabled one, `disable` on a record that is not disabled,
 and whose agent ships an install line, and `remove` on every one. Each runs the
 same code as its fixed command below.
 
-`install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist, no stdin and a limit of 10 minutes, after which its process tree is ended. It answers `{ ok, exitCode, output, line, row }`, where `output` is the last 8000 characters it wrote with every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
+`install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist and a limit of 10 minutes, after which its process group is ended. It answers `{ ok, exitCode, output, line, progressToken, terminal, row }`, where `output` is the last 8000 characters it wrote with escape sequences removed and every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
+
+The line runs in a host terminal named `Install <agent name>`, which `terminal` in the answer names. The terminal belongs to the person who asked: only they, the root connection and a holder of `*:*` see it on the root's list, subscribe to it, type into it or dispose it, and anybody else is refused `-32009`. A person watching it may type an answer to a question the script asks. It stays once the line exits, so a failure can be read, until the next install of the same record, the record's removal, a dispose or a restart. A host with no terminal store runs the line with no terminal and no stdin, and the answer has no `terminal`.
+
+While the line runs, the row carries `operation: { id: 'install', status: 'running' }`, as a list's row carries the call running on it, and the caller is sent `root/progress` under a token of the run's own, `x-ahpd-agents/install/<id>/<uuid>`, which the answer names as `progressToken`. The first frame says `Installing <agent name>`, each next one the last line the install wrote with every secret replaced, at most one each 500 ms, and the last one carries `total` equal to its `progress` and says `Installed <agent name>` or `The install of <agent name> failed`, whether the line worked or not, as VS Code closes its download notification. Each frame's `_meta` names the record as `x-ahpd.agent`, the title as `x-ahpd.title` and the terminal as `x-ahpd.terminal`, so a client can open it. The frames go to the same connections that may see the terminal.
 
 Seven commands serve an agent:
 

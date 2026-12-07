@@ -424,6 +424,20 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
   };
 
   /**
+   * Whether this command names a terminal the host opened for somebody else.
+   *
+   * A terminal `ownedTerminal` opened is its owner's: any command whose
+   * `channel` names it, a subscribe and a dispose among them, is refused to
+   * anybody else but a holder of `*:*`, whatever their terminal grants say.
+   * The refusal never says whose it is.
+   */
+  const ownerOfTerminal = (method: string, channel: string, who: Principal): void => {
+    if (channel === '' || ctx.mayTerminal({ principal: who, root: connection.root }, channel)) return;
+    accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'terminal:others', method, resource: channel, reason: 'not-owner' });
+    throw new RpcError(-32009, `@gate/terminal-others ${channel} is another person's terminal`);
+  };
+
+  /**
    * The users gate for one command, which throws what the client is told.
    *
    * Asked of every command at the boundary, and of each channel an
@@ -459,6 +473,7 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
      * session of an agent it registered, as a bot's plugin reads its talks.
      */
     const channel = typeof params.channel === 'string' ? params.channel : '';
+    ownerOfTerminal(method, channel, who);
     const own = needed.filter((one) => ownAgentExcused(ctx, who, channel, one));
     /*
      * A plugin's session that acts for an owner it names is asked of that
