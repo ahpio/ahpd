@@ -16,7 +16,7 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
-  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert and offers `install`"
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login` and `loginCode`"
   - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
@@ -358,6 +358,31 @@ WHEN a record runs a command of its own
 THEN it offers no install.
 The reason: the line is a vendor's script from the internet, and a record's text is its owner's to edit.
 The terminal shows what the script writes, as plan [an install shows its progress and its terminal](../plans/acp/20261207-0752-an-install-shows-its-progress-and-terminal/plan.md) asks.
+
+### An ACP agent signs in from a client
+
+WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in
+AND the host has a terminal store
+THEN the row offers `login`, which needs `config:change` and asks a confirmation
+AND the operation runs the program with the row's arguments, never the record's text
+AND the run has the record's environment over the child environment allowlist, and a limit of 10 minutes that ends its process group
+AND the program runs in a host terminal the caller owns, with the echo off on POSIX
+AND the answer comes once a link is read, the program exits, or 30 seconds pass
+AND it names the terminal, the token, and the first `https:` link whose host the row names, with no user name, password or port
+AND the frames are an install's, with the link and `x-ahpd.code` in `_meta`
+AND the row carries `operation: { id: 'login', status: 'running' }` while it runs
+AND a second sign-in of the record while one runs is refused.
+WHEN the row says the sign-in reads a code
+THEN the row offers `loginCode` while it runs, with a `code` input marked `secret` and `writeOnly`
+AND only the caller who started the sign-in may send it, and anybody else is refused `-32009`
+AND a code that is not one line of at most 8192 characters is refused
+AND the terminal writes `<secret>` for the code in what it keeps and sends, before the code and Enter are typed
+AND the code is in no log line, answer, alert, frame or `--wire` capture.
+WHEN the program exits 0
+THEN the `login` alert is dropped and the agent is checked again.
+WHEN it fails or runs past its limit
+THEN a `login` alert says the last line, every secret and the code replaced.
+The reason: a person signs an agent in with no shell on the host, as plan [an agent signs in with a link](../plans/acp/20261207-1713-an-agent-signs-in-with-a-link/plan.md) asks.
 
 ### Start carries the host's files, shells and tools
 

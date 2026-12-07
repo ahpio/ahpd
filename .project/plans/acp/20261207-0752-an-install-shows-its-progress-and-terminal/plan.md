@@ -11,7 +11,7 @@ changes:
   - specs/agent-backends.md
 refs:
   - git://b74ecf39c - the commit of ahpd this plan was read at
-  - "[code://.project/briefs/an-acp-agent-installs-and-signs-in-with-progress.md](../../../briefs/an-acp-agent-installs-and-signs-in-with-progress.md) - the brief; this plan builds its install half, and the brief stays for the sign-in half"
+  - git://86ea97ca6 - the last commit that holds the brief `briefs/an-acp-agent-installs-and-signs-in-with-progress.md`; this plan builds its install half, and plan [an agent signs in with a link](../20261207-1713-an-agent-signs-in-with-a-link/plan.md) its sign-in half
   - "[code://packages/sdk/src/agents/channel.ts#L1419-L1470](../../../../packages/sdk/src/agents/channel.ts#L1419-L1470) - `installOne`: runs `installer.run()` once and answers only at the end"
   - "[code://packages/sdk/src/agents/channel.ts#L1535-L1551](../../../../packages/sdk/src/agents/channel.ts#L1535-L1551) - `operationsOf`: every agent operation is `idle`, also while an install runs"
   - "[code://packages/sdk/src/agents/channel.ts#L1569-L1590](../../../../packages/sdk/src/agents/channel.ts#L1569-L1590) - `run`, which gets no client id, and the empty `begin` and `settle`"

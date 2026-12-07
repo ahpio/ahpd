@@ -2870,6 +2870,14 @@ export interface OwnedTerminal {
   exited: Promise<number | undefined>;
   /** End its process and every process in its group at once. */
   end(): void;
+  /**
+   * Type one secret line and Enter into it: `\r` under a pseudoterminal, `\n`
+   * on pipes. From then on the terminal writes `<secret>` wherever its output
+   * holds the text, in what it keeps and what it sends, before the text is
+   * typed. Throws, and types nothing, where the terminal cannot hide a value
+   * or has exited. Nothing is said of the text: no log line, no action.
+   */
+  typeHidden(text: string): void;
   /** Take it off the host: its process, its channel, its place on the list and its owner. */
   dispose(): void;
 }

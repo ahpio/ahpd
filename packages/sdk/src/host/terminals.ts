@@ -101,7 +101,7 @@ export interface TerminalViewer {
  * plugin's name, so a plugin and a person of the same name are two owners.
  * Nobody, the root connection's, has none.
  */
-const ownerKey = (principal: Principal | undefined): string | undefined => {
+export const ownerKey = (principal: Principal | undefined): string | undefined => {
   if (principal === undefined) return undefined;
   const plugin = (principal as { plugin?: string }).plugin;
   return plugin === undefined ? `user:${principal.id}` : `plugin:${plugin}`;
@@ -868,6 +868,13 @@ export function createTerminals(ctx: HostContext): Terminals {
       end: () => {
         if (terminal.end !== undefined) terminal.end();
         else terminal.close();
+      },
+      typeHidden: (text) => {
+        if (terminal.hide === undefined) throw new Error('this terminal cannot keep a typed value out of its output');
+        if (terminal.exitCode() !== undefined) throw new Error('the terminal has exited');
+        // Hidden first, so an echo of it is replaced from its first character.
+        terminal.hide(text);
+        terminal.write(`${text}${terminal.state().isPty === true ? '\r' : '\n'}`);
       },
       dispose: () => {
         listeners.clear();

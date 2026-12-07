@@ -7,7 +7,7 @@ Softov split the brief into steps on 2026-12-07: "we could start by steps. first
 
 | What | Why it waits | Where it goes |
 | --- | --- | --- |
-| A `login` operation on an ACP agent's row, offered where its server lists a `terminal` auth method, or where its row names a terminal sign-in; it runs the command with the method's `args` and `env` in a host terminal, a zero exit drops the sign-in alert and checks the agent again, and it needs `config:change` | Softov's scope, 2026-12-07 | the next acp plan, from the brief [an-acp-agent-installs-and-signs-in-with-progress](../../../briefs/an-acp-agent-installs-and-signs-in-with-progress.md) |
+| A `login` operation on an ACP agent's row, offered where its server lists a `terminal` auth method, or where its row names a terminal sign-in; it runs the command with the method's `args` and `env` in a host terminal, a zero exit drops the sign-in alert and checks the agent again, and it needs `config:change` | Softov's scope, 2026-12-07 | plan [an agent signs in with a link](../20261207-1713-an-agent-signs-in-with-a-link/plan.md) |
 | The bridge advertises `clientCapabilities.auth.terminal` only where the host can run a terminal sign-in | Softov's scope, 2026-12-07 | the same plan |
 | The `antigravity` row names `agy acp --login`. Softov: it "does something like a link to open"; it prints a sign-in URL to open, then takes a pasted code, and exits. `agy` is not installed here, so it is tested with scripted fakes | Softov's scope, 2026-12-07 | the same plan |
 | The sign-in terminal belongs to the person who pressed Login, and closes when the login exits. Softov, 2026-12-07: "Only who pressed Login". The owner rule this plan builds in task 02 is what it reuses | Softov's scope, 2026-12-07 | the same plan |
