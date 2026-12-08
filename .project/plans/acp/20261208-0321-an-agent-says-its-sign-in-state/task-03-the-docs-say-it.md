@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-an-acp-program-keeps-its-sign-in-state.md, task-02-the-row-says-its-sign-in-state.md]
 layer: docs
 refs:
@@ -36,3 +36,5 @@ The docs and the spec say what `signIn` is, which events move it, and when `veri
 - Each link in the changed docs resolves.
 
 ## Resume
+
+Done 2026-12-08. The release notes are in `docs/updates/v0_17.md`, since 0.17.0 is still unreleased. `PLUGINS.md` gained a paragraph and a table of the moves after the alerts, and the operations paragraph says `verify` waits on `signIn`. The paragraph keeps the file's hard wrap where it already had one. `Agent.signIn` is named in the `signIn` paragraph, since `PLUGINS.md` documents no other `Agent` hook of the channel by name.
