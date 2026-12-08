@@ -1,6 +1,6 @@
 ---
 title: The agent view shows the program
-status: todo
+status: done
 depends: [task-01-the-row-declares-its-usage-read.md, task-02-the-probe-reads-initialize.md]
 layer: agent-acp
 refs:
@@ -60,3 +60,13 @@ It also shows how its row reads usage and models, above its logins. The data mov
 
 ## Resume
 
+Done 2026-12-08. Departures and findings:
+
+- A login's move still sets `/logins` alone, as before, so a connector's case reads the same; a program's move sets the whole data at `/`.
+- `OpenLogins` asks `watchPrograms` once, when its first agent view opens, since a plugin load has no hook to stop a watch. A load that opens no view adds no listener.
+- `programInputOf` in `plugin.ts` answers nothing for a record whose `rowArgs` is absent, so a record on its own command shows no line of a row.
+- The account is noted only on this host, `machineAsked(start)` undefined, for a record that runs its row's own command, and on no connector.
+- `maskedEmail` keeps one character of a local part of three or fewer, so the fixture's `ana@example.test` shows as `a****@example.test`.
+- The lines read "Sessions", "Prompts", "MCP servers" and "Sign-out" for the capabilities, and "Sign-in", "Account", "Plan", "Usage" and "Models" after them.
+- The connector case was checked to fail with the session's guard removed.
+- Before this task, `pnpm typecheck` found three type errors in the cases and `initialize.ts` of tasks 01 and 02; they are fixed in their own commit.
