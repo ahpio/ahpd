@@ -1,6 +1,6 @@
 ---
 title: The agent signs its program out
-status: todo
+status: done
 depends: [task-01-the-initialize-read-gets-its-own-limit.md]
 layer: "sdk types, agent-acp"
 refs:
@@ -44,4 +44,10 @@ An `Agent` answers `signOut()` while its program's kept initialize facts say it 
 
 ## Resume
 
-Empty until started.
+`AgentSignOut` answers `AgentSignOutRead`, `Agent.signOut()` sits beside `signIn`, and `AcpConnection.logout()` sends `methods.agent.logout` through `heard`. `signout.ts` holds `signOutProgram`, which shares the 20 s limit between the handshake and the sign-out and answers `refused` for a `RequestError` on a live process and `goneReason` otherwise, and `signOutOf`, which answers nothing before a read or when the facts say no `auth.logout`.
+
+Gates: typecheck and the agent-acp sign-out cases pass on Linux.
+
+- **Next action:** task 03.
+- **Open questions:** none.
+- **Watch out for:** the `refused` branch keys on the SDK's `RequestError`, so a refusal that reaches the bridge as another error is said as how the process ended.
