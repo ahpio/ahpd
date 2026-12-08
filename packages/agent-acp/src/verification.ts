@@ -18,14 +18,16 @@
  * kept, logged or put in an error's message, because its query holds a value
  * tied to the account.
  *
- * What is kept is whether each program, by its absolute path, last said its
- * account waits: the sign-in is the daemon user's, so every record that runs
- * the same program waits on the same verification.
+ * What is kept is where each program's sign-in stands, by its absolute path:
+ * `required`, `verify` while its account waits on a verification, or `ready`.
+ * The sign-in is the daemon user's, so every record that runs the same program
+ * shares one state. A read moves it, as a turn and a sign-in do; nothing is
+ * kept for a program nothing has said a word about yet.
  */
 
 import { execFile } from 'node:child_process';
 import { linkAt, onPath, removeAnsiEscapeCodes } from '@ahpd/sdk';
-import type { AgentVerificationShape, AgentVerifyRead } from '@ahpd/sdk';
+import type { AgentSignInState, AgentVerificationShape, AgentVerifyRead } from '@ahpd/sdk';
 import type { AcpOptions } from './types.js';
 
 /**
@@ -34,49 +36,73 @@ import type { AcpOptions } from './types.js';
  */
 export const VERIFY_READ_MS = 8_000;
 
-/** The programs whose last word was that their account waits on a verification. */
-const waiting = new Set<string>();
+/** Where each program's sign-in stands, by its absolute path, once something said. */
+const states = new Map<string, AgentSignInState>();
 
-/** Who hears a program's verification move, each told the program it moved for. */
+/** Who hears a program's sign-in state move, each told the program it moved for. */
 const listeners = new Set<(program: string) => void>();
 
-/** Hear each program whose verification moves; the function returned stops it. */
-export const watchVerification = (onChange: (program: string) => void): (() => void) => {
+/** Hear each program whose sign-in state moves, its verification among it; the function returned stops it. */
+export const watchSignIn = (onChange: (program: string) => void): (() => void) => {
   listeners.add(onChange);
   return () => { listeners.delete(onChange); };
 };
 
-/** Whether a program last said its account waits on a verification. */
-export const verificationWaits = (program: string): boolean => waiting.has(program);
+/** Where a program's sign-in stands, or nothing while nothing has said. */
+export const signInStateOf = (program: string): AgentSignInState | undefined => states.get(program);
 
-/** Note whether a program's account waits, and tell each listener when that moved. */
-export const noteVerification = (program: string, waits: boolean): void => {
-  if (waiting.has(program) === waits) return;
-  if (waits) waiting.add(program);
-  else waiting.delete(program);
+/** Note where a program's sign-in stands, and tell each listener when that moved. */
+export const noteSignIn = (program: string, state: AgentSignInState): void => {
+  if (states.get(program) === state) return;
+  states.set(program, state);
   for (const one of [...listeners]) {
     try { one(program); }
     catch { /* a listener's failure is its own */ }
   }
 };
 
-/** Forget every program's verification, for a test. */
-export const forgetVerifications = (): void => { waiting.clear(); };
+/** Whether a program last said its account waits on a verification. */
+export const verificationWaits = (program: string): boolean => states.get(program) === 'verify';
+
+/**
+ * Note whether a program's account waits on a verification. A verification
+ * that no longer waits leaves the program `ready`, and any other state stays.
+ */
+export const noteVerification = (program: string, waits: boolean): void => {
+  if (waits) noteSignIn(program, 'verify');
+  else if (states.get(program) === 'verify') noteSignIn(program, 'ready');
+};
+
+/** Forget every program's sign-in state, its verification among it, for a test. */
+export const forgetVerifications = (): void => { states.clear(); };
+
+/** What one read found: what `verify` answers, and where it leaves the program's sign-in, or nothing. */
+interface AccountRead {
+  read: AgentVerifyRead;
+  found: AgentSignInState | undefined;
+}
+
+/** A read that found nothing either way. */
+const NOTHING: AccountRead = { read: { verified: false }, found: undefined };
 
 /**
  * Run the row's command once and read what it says.
  *
- * An exit 0 is `verified`. Any other end is read for the row's words and a
- * link at one of its hosts, as the login's link is read; output without the
- * words answers no link, so a sign-in page at the same host is never taken
- * for a verification. Never rejects, and never says what it read anywhere.
+ * An exit 0 is `verified`, and `ready`. Any other exit is read for the row's
+ * words and a link at one of its hosts, as the login's link is read: both are
+ * `verify`, and the words with no such link say nothing either way. Output
+ * without the words answers no link, so a sign-in page at the same host is
+ * never taken for a verification. Output with the row's `signedOut` words is
+ * `required`, and any other exit found no failure of the sign-in, so it is
+ * `ready`. A command that could not start, or ran out of time, found nothing.
+ * Never rejects, and never says what it read anywhere.
  */
-export const readVerification = (
+const readAccount = (
   program: string,
   shape: AgentVerificationShape,
   env: Readonly<Record<string, string>>,
-  limitMs: number = VERIFY_READ_MS,
-): Promise<AgentVerifyRead> => new Promise((resolve) => {
+  limitMs: number,
+): Promise<AccountRead> => new Promise((resolve) => {
   try {
     execFile(program, [...shape.args], {
       env: env as NodeJS.ProcessEnv,
@@ -85,22 +111,37 @@ export const readVerification = (
       windowsHide: true,
     }, (error, stdout, stderr) => {
       if (error === null) {
-        resolve({ verified: true });
+        resolve({ read: { verified: true }, found: 'ready' });
+        return;
+      }
+      // Only an exit has a number for its code: a spawn that failed, a full buffer or the limit's signal has none.
+      if (typeof error.code !== 'number') {
+        resolve(NOTHING);
         return;
       }
       // The error's own message quotes stderr, so it is never read or said.
       const text = removeAnsiEscapeCodes(`${String(stdout)}\n${String(stderr)}`);
-      if (!text.toLowerCase().includes(shape.says.toLowerCase())) {
-        resolve({ verified: false });
+      const folded = text.toLowerCase();
+      if (folded.includes(shape.says.toLowerCase())) {
+        const link = linkAt(text, shape.link.hosts);
+        resolve(link === undefined ? NOTHING : { read: { verified: false, link }, found: 'verify' });
         return;
       }
-      const link = linkAt(text, shape.link.hosts);
-      resolve(link === undefined ? { verified: false } : { verified: false, link });
+      const signedOut = shape.signedOut !== undefined && shape.signedOut !== '' && folded.includes(shape.signedOut.toLowerCase());
+      resolve({ read: { verified: false }, found: signedOut ? 'required' : 'ready' });
     });
   } catch {
-    resolve({ verified: false });
+    resolve(NOTHING);
   }
 });
+
+/** Run the row's command once, and answer what `verify` answers of it. */
+export const readVerification = async (
+  program: string,
+  shape: AgentVerificationShape,
+  env: Readonly<Record<string, string>>,
+  limitMs: number = VERIFY_READ_MS,
+): Promise<AgentVerifyRead> => (await readAccount(program, shape, env, limitMs)).read;
 
 /** The program a read the row names runs: the record's command, found on the PATH its sessions run with. */
 export const rowProgramOf = (options: Pick<AcpOptions, 'command' | 'env'>): string | undefined =>
@@ -110,20 +151,25 @@ export const rowProgramOf = (options: Pick<AcpOptions, 'command' | 'env'>): stri
 export const verifyProgramOf = (options: Pick<AcpOptions, 'command' | 'env' | 'verify'>): string | undefined =>
   options.verify === undefined ? undefined : rowProgramOf(options);
 
+/** The program whose sign-in state a record shares, where its row names a login or a verification. */
+export const signInProgramOf = (options: Pick<AcpOptions, 'command' | 'env' | 'login' | 'verify'>): string | undefined =>
+  options.login === undefined && options.verify === undefined ? undefined : rowProgramOf(options);
+
 /** The environment a read the row names runs with: a session's, the child allowlist with the record's `env` over it. */
 export const verifyEnvOf = (options: Pick<AcpOptions, 'childEnv' | 'env'>): Record<string, string> =>
   ({ ...(options.childEnv?.() ?? {}), ...options.env });
 
 /**
- * Read one record's verification and note it: a link says the account waits,
- * an exit 0 says it does not, and anything else leaves what was noted.
+ * Read one record's verification and note where it leaves the sign-in: a
+ * link says the account waits, an exit 0 or a read with neither a failure nor
+ * a verification says it is ready, the row's `signedOut` words say it is not
+ * signed in, and a read that found nothing leaves what was noted.
  */
 export const readAndNote = async (options: AcpOptions): Promise<AgentVerifyRead> => {
   const program = verifyProgramOf(options);
   if (program === undefined || options.verify === undefined) return { verified: false };
-  const read = await readVerification(program, options.verify, verifyEnvOf(options));
-  if (read.verified) noteVerification(program, false);
-  else if (read.link !== undefined) noteVerification(program, true);
+  const { read, found } = await readAccount(program, options.verify, verifyEnvOf(options), VERIFY_READ_MS);
+  if (found !== undefined) noteSignIn(program, found);
   return read;
 };
 

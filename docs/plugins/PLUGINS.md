@@ -2172,6 +2172,21 @@ A row also carries `alerts` when the agent has a problem: a list of `Alert`, eac
 
 An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, an open that works clears `open` and every `env:` and `secret:` alert, a found program clears `program`, an install that exits with 0 clears `install`, and a completed turn or a `verify` that reads the account verified clears `verify`. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
 
+A row whose agent's shipped row names a sign-in also carries `signIn`, where that sign-in stands: `required`, `verify` or `ready`. It carries none while nothing is known yet, as before the first check, and none on a row with no sign-in or whose program is missing. A client draws `login` as the agent's main action while `signIn` is `required` or absent, and otherwise as a way to sign in again from the row's menu. `verify` is offered only while `signIn` is `verify`, which is while the `verify` alert stands. The state belongs to the program, since a sign-in signs in the daemon's user, so every record that runs the same program carries the same one. It is in memory only. An `Agent` answers it with `signIn()`, `{ state, note }`, and the host notes a sign-in's end with `note`.
+
+| What happened | `signIn` |
+| --- | --- |
+| A `login` exited 0 | `ready`, then the check it runs reads the account again |
+| A `login` failed | `required`, beside the `login` alert |
+| The verification read found a page at a host its row names | `verify` |
+| The verification read exited 0 | `ready` |
+| The verification read's output holds its row's `signedOut` words | `required` |
+| The verification read exited otherwise, with no page and no `signedOut` words | `ready` |
+| A turn on no `acp-login` connector ended `authRequired`, met a refused `authenticate`, or failed saying "Authentication required" | `required` |
+| A turn on no `acp-login` connector completed | `ready` |
+
+The verification read runs at the agent's probe, which runs at a start, on `check`, after a `login` or an `install`, and at an edit, and on `verify`. A read that could not start or ran out of time moves nothing, and neither does one whose output holds the verification words with no page.
+
 The program is asked of the agent's `missingProgram` each time its row is sent: on each read, on `check`, after an `install`, and every 30 seconds while any record's program is missing, so a program installed later reads `ready` without a restart. The host looks for the command on the PATH the agent runs with, or at the absolute path it names, whatever the record's `machine` block says. A record that is `unavailable` for its program stays in the root agent list, so a session placed in a machine by its own `computer` setting may still run it there. A session on this host is refused at its start with the alert's sentence.
 
 A row also carries `views` when the agent shows one: its views by surface, `{ main: { root, components, dataModel? } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-agents/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
@@ -2190,7 +2205,8 @@ record, `pause` on an enabled one, `disable` on a record that is not disabled,
 and whose agent ships an install line, `login` on an enabled one whose program
 is found and whose row names a sign-in, on a host with terminals, `loginCode`
 while a sign-in of it reads a code, `verify` on an enabled one while its
-`verify` alert stands, and `remove` on every one. Each runs the
+`verify` alert stands, which on a row that carries `signIn` is while it is
+`verify`, and `remove` on every one. Each runs the
 same code as its fixed command below.
 
 `install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist and a limit of 10 minutes, after which its process group is ended. It answers `{ ok, exitCode, output, line, progressToken, terminal, row }`, where `output` is the last 8000 characters it wrote with escape sequences removed and every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
@@ -2207,7 +2223,7 @@ The sign-in runs in a host terminal named `Log in to <agent name>`, which belong
 
 A `login` that exits 0, and an `install` that ends well, also has the host probe the agent it serves again, at once, and send `root/agentsChanged` with what the probe answers: its models, commands, customizations and account. A client's page shows them without a session opening the agent first. ACP names models only on `session/new`, so an ACP agent's probe answers its models only where its shipped row names a command that lists them, as `antigravity` names `agy models`; any other has its models from a session.
 
-A shipped row may name how its program says the account waits on a verification, as `{ args, link: { hosts }, says }`: a command that only reads, the hosts its page may be at, and words its output holds when the page is one. The program is the one the sessions run, found on their PATH, with the row's arguments, never anything the record writes, and a read runs at most 8 seconds. The agent reads it at its probe, and when a turn ends with the program's own word that the account waits. While the account waits, the row carries the `verify` alert with no link: the row goes to every reader of the agent, and the link holds a value tied to the account. `verify` reads the page again and answers it to its caller alone. It needs `config:change`, who may run `login` for the same account, and asks no confirmation. It answers `{ verified: false, link, row }` while the account waits, `{ verified: true, row }` once the command exits 0, and `{ verified: false, row }` when its output holds no link at a host the row names. `link` follows the sign-in link's rule. A verified read drops the alert and has the host probe the agent again. The link is in no log line, alert or problem line, and the `--wire` capture writes its query as `<redacted>`.
+A shipped row may name how its program says the account waits on a verification, as `{ args, link: { hosts }, says, signedOut? }`: a command that only reads, the hosts its page may be at, words its output holds when the page is one, and words it holds when the program is not signed in. The program is the one the sessions run, found on their PATH, with the row's arguments, never anything the record writes, and a read runs at most 8 seconds. The agent reads it at its probe, and when a turn ends with the program's own word that the account waits. While the account waits, the row carries the `verify` alert with no link: the row goes to every reader of the agent, and the link holds a value tied to the account. `verify` reads the page again and answers it to its caller alone. It needs `config:change`, who may run `login` for the same account, and asks no confirmation. It answers `{ verified: false, link, row }` while the account waits, `{ verified: true, row }` once the command exits 0, and `{ verified: false, row }` when its output holds no link at a host the row names. `link` follows the sign-in link's rule. A verified read drops the alert and has the host probe the agent again. The link is in no log line, alert or problem line, and the `--wire` capture writes its query as `<redacted>`.
 
 Nine commands serve an agent:
 
