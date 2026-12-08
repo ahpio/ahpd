@@ -143,17 +143,17 @@ const KEEPS_NONE = 'this host keeps no client plugins';
 /**
  * What an agent working a session another window delegated here is told.
  *
- * The window's own text, word for word, from its `remoteSessionOrigin`
- * contribution: every delegated task's result, blocker or question goes back
- * to the chat the work came from, through the tool that same contribution
- * names. The tool's name is the one spelling this file changes, so the text
- * and the rule below cannot come apart.
+ * Adapted from the window's `remoteSessionOrigin` contribution with upfront
+ * constraints, explicit scope boundaries on retries and acknowledgments, and
+ * uniform natural prose: every delegated task's result, blocker or question
+ * goes back to the chat the work came from, through the tool that same
+ * contribution names. The tool's name is the one spelling this file changes, so
+ * the text and the rule below cannot come apart.
  */
 const REMOTE_SESSION_ORIGIN_INSTRUCTION = `<remote_session_origin>
-For each delegated task from the origin, including follow-ups, send results, blockers, or questions to the exact originating chat using ${SEND_REMOTE_MESSAGE} with session "origin" before ending your turn, unless explicitly told not to report back. Final answers are not forwarded.
-Load ${SEND_REMOTE_MESSAGE} with tool search if needed.
-Only claim delivery after "sent" or "queued"; report failures here. Do not retry uncertain delivery.
-Do not acknowledge messages with no new task or question. Continue independent work or end your turn; do not sleep or poll for replies.
+Final answers in this chat are not forwarded to the originating chat. For each delegated task or follow-up from the origin, send results, blockers, or questions to the exact originating chat using ${SEND_REMOTE_MESSAGE} with session "origin" before ending your turn, unless you are explicitly told not to report back. Load ${SEND_REMOTE_MESSAGE} with tool search if it is not already loaded.
+Claim delivery only after the tool returns "sent" or "queued". If delivery fails or its outcome is uncertain, report that status in this chat and do not retry an uncertain delivery unless explicitly asked to resend.
+If an incoming message carries no new task or question, do not send an acknowledgment; instead continue independent work or end your turn without sleeping or polling for replies.
 </remote_session_origin>`;
 
 /**
