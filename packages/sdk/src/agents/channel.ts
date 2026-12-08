@@ -136,7 +136,7 @@ import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentVerifier } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentSignOut, AgentVerifier } from '../types/agent.js';
 import { linkAt } from './links.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
@@ -163,6 +163,7 @@ const INSTALL = `${DOMAIN}/install`;
 const LOGIN = `${DOMAIN}/login`;
 const LOGIN_CODE = `${DOMAIN}/loginCode`;
 const VERIFY = `${DOMAIN}/verify`;
+const LOGOUT = `${DOMAIN}/logout`;
 
 /** The grant an install needs: it runs a vendor's script on the whole host. */
 const INSTALL_GRANT = 'config:change' as Grant;
@@ -477,6 +478,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   const installTerminals = new Map<string, OwnedTerminal>();
   /** The sign-ins running, by record id: one at a time for each record. */
   const signingIn = new Map<string, SigningIn>();
+  /** The ids a sign-out is running for, so a second request is refused rather than run beside it. */
+  const loggingOut = new Set<string>();
   /**
    * The terminal of each record's last sign-in, kept so what it wrote can be
    * read, until the next sign-in of the record or its removal.
@@ -588,6 +591,13 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   const signInHookOf = (id: string): AgentSignIn | undefined => {
     if (loginerOf(id) === undefined) return undefined;
     try { return open.get(id)?.agent.signIn?.(); }
+    catch { return undefined; }
+  };
+
+  /** The sign-out one open agent's program takes, while its program is found; nothing when it throws. */
+  const signOutHookOf = (id: string): AgentSignOut | undefined => {
+    if (missing.has(id)) return undefined;
+    try { return open.get(id)?.agent.signOut?.(); }
     catch { return undefined; }
   };
 
@@ -737,14 +747,15 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   };
 
   /**
-   * The ids of the operations one record offers now: what its mode offers,
+   * The ids the operations one record offers now: what its mode offers,
    * `install` while it is on, its program is missing and its agent ships a
    * line, `login` while it is on, its program is found, its row names a login
-   * and the host has terminals, and `loginCode` while a sign-in of it reads a
-   * code, and `verify` while its `verify` alert stands, which on a record
-   * whose row names a login is while its `signIn` is `verify`. Asked after
-   * `programOf` and `verificationOf`, which keep `missing` and `verifying`
-   * current.
+   * and the host has terminals, `loginCode` while a sign-in of it reads a
+   * code, `verify` while its `verify` alert stands, which on a record whose
+   * row names a login is while its `signIn` is `verify`, and `logout` while
+   * its program takes a sign-out and its `signIn` is `ready` or `verify`.
+   * Asked after `programOf` and `verificationOf`, which keep `missing` and
+   * `verifying` current.
    */
   const offersOf = (record: StoredRecord): string[] => {
     const ids = offersOn(modeOf(record));
@@ -753,6 +764,10 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (signingIn.get(record.id)?.code === true) ids.splice(ids.indexOf('remove'), 0, 'loginCode');
     const verifies = verifying.has(record.id) && (loginerOf(record.id) === undefined || signInOf(record) === 'verify');
     if (modeOf(record) === 'enabled' && verifies) ids.splice(ids.indexOf('remove'), 0, 'verify');
+    const state = signInOf(record);
+    if (modeOf(record) === 'enabled' && signOutHookOf(record.id) !== undefined && (state === 'ready' || state === 'verify')) {
+      ids.splice(ids.indexOf('remove'), 0, 'logout');
+    }
     return ids;
   };
 
@@ -2058,6 +2073,65 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   };
 
   /**
+   * Sign the daemon user out of one record's program, and answer whether it
+   * did.
+   *
+   * A run spawns the row's own program, asks `initialize`, sends ACP `logout`
+   * and closes it, which takes time, so it is not queued with the other
+   * commands. A success drops the `verify` and `logout` alerts, notes the
+   * sign-in `required` and has the host probe the agent again. A failure
+   * raises the `logout` alert with the host's short reason, never the
+   * program's words, and leaves the sign-in as it was.
+   */
+  const logoutOne = async (params: Record<string, unknown>): Promise<unknown> => {
+    const id = idParam(LOGOUT, params);
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const mode = modeOf(before);
+    if (mode !== 'enabled') throw new RpcError(INVALID_PARAMS, `${id} is ${mode === 'disabled' ? 'turned off' : 'paused'}, so nothing signs out for it.`);
+    programOf(before);
+    if (missing.has(id)) throw new RpcError(INVALID_PARAMS, `${id} cannot sign out until its program is found: ${missing.get(id) ?? ''}`);
+    const signOut = signOutHookOf(id);
+    if (signOut === undefined) throw new RpcError(INVALID_PARAMS, `${id}'s program says it takes no sign-out.`);
+    const state = signInOf(before);
+    if (state !== 'ready' && state !== 'verify') throw new RpcError(INVALID_PARAMS, `${id}'s program is not signed in, so there is nothing to sign out.`);
+    if (loggingOut.has(id)) throw new RpcError(INVALID_PARAMS, `A sign-out of ${id} is already running.`);
+    loggingOut.add(id);
+    let read: Awaited<ReturnType<AgentSignOut['run']>>;
+    try { read = await signOut.run(); }
+    catch { read = { ok: false, reason: 'refused' }; }
+    finally { loggingOut.delete(id); }
+    try {
+      if (read.ok) {
+        verifying.delete(id);
+        if (alerts.get(id)?.drop('verify') === true) settle(id);
+        if (alerts.get(id)?.drop('logout') === true) settle(id);
+        noteSignIn(id, 'required');
+        probeAgain(id);
+      } else {
+        alertsOf(id).add({ level: 'error', ref: 'logout', text: `The sign-out failed: ${read.reason}` });
+      }
+    } catch (error) {
+      problem(`${id}'s sign-out ended, but the record could not be updated: ${reason(error)}`);
+    }
+    await channel.refresh().catch(() => {});
+    const after = await options.collection.get(id) ?? before;
+    return {
+      ...(read.ok ? { ok: true } : { ok: false, reason: read.reason }),
+      row: row(after),
+    };
+  };
+
+  const logout: PluginMethod = {
+    grant: INSTALL_GRANT,
+    describe: () => ({
+      title: "Sign an agent's program out",
+      description: "Asks the agent's program for ACP logout, then checks the agent again. It signs out the daemon's own user, never a login connector's profile.",
+    }),
+    handle: (params) => logoutOne(params),
+  };
+
+  /**
    * Put one record in one mode, once its turn comes.
    *
    * A record that is off is not opened, so turning one off leaves the backend a
@@ -2120,6 +2194,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     [LOGIN]: login,
     [LOGIN_CODE]: loginCode,
     [VERIFY]: verify,
+    [LOGOUT]: logout,
   };
 
   /** The operations the list offers now, which the fixed commands serve. */
@@ -2179,6 +2254,16 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       grant: INSTALL_GRANT,
       status: 'idle',
     },
+    {
+      id: 'logout',
+      kind: 'host',
+      label: 'Sign out',
+      description: "Asks the agent's program to sign the daemon user out, then checks the agent again.",
+      confirmation: "Sign this agent's program out on this host? It signs out the daemon user's sign-in, so every session of this agent that runs on no login connector stops being signed in.",
+      scopes: ['agent'],
+      grant: INSTALL_GRANT,
+      status: 'idle',
+    },
     { id: 'remove', kind: 'host', label: 'Remove', description: "Ends the agent's sessions and deletes the agent.", confirmation: 'Remove this agent? Its sessions end, and the agent is deleted.', scopes: ['agent'], grant: 'agent:remove', status: 'idle' },
   ];
 
@@ -2216,6 +2301,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (operation.id === 'loginCode') return await loginCodeOne({ ...params, code: input?.['code'] }, reader);
     // Outside the queue: the read runs the program.
     if (operation.id === 'verify') return await verifyOne(params);
+    // Outside the queue too: the sign-out spawns the program.
+    if (operation.id === 'logout') return await logoutOne(params);
     if (operation.id === 'remove') return await inTurn(() => removeOne(params, reader));
     throw new RpcError(INVALID_PARAMS, `${operation.id} is not an operation of ${URI}`);
   };
