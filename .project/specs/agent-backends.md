@@ -407,6 +407,21 @@ AND a `verify` that reads it verified has the host probe the agent again.
 WHEN the turn runs on an `acp-login` connector
 THEN it fails over as an executor error does, and reads no verification.
 
+### An agent's row says its sign-in state
+
+WHEN a record's shipped row names a sign-in and its program is found
+THEN its row carries `signIn`, `required`, `verify` or `ready`, once anything is known, and none before
+AND every record that runs the same program carries the same state
+AND `login` stays in its `operations` as it was offered before
+AND `verify` is in its `operations` only while `signIn` is `verify`.
+WHEN a `login` exits 0, the verification read exits 0 or finds neither a failure nor a page, or a turn on no `acp-login` connector completes
+THEN `signIn` is `ready`.
+WHEN a `login` fails, the verification read holds the row's `signedOut` words, or a turn on no `acp-login` connector ends `authRequired`, meets a refused `authenticate` or fails saying "Authentication required"
+THEN `signIn` is `required`.
+WHEN the verification read finds a page
+THEN `signIn` is `verify`.
+The reason: a client offers one main action by the agent's sign-in state, and a person signs in again from the row's menu, as plan [an agent says its sign-in state](../plans/acp/20261208-0321-an-agent-says-its-sign-in-state/plan.md) asks.
+
 ### An ACP agent's row reads its models
 
 WHEN a record runs its shipped row's own command, finds it, and the row names a model reader
