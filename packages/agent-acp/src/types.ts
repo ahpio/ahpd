@@ -647,6 +647,12 @@ export interface AcpConnection {
    * reason.
    */
   readonly ended: Promise<Error>;
+  /**
+   * How the server process ended, once it has: its code, or the signal that
+   * ended it. Nothing while it runs, and nothing for a program that never
+   * started.
+   */
+  exit(): { code: number | null; signal: NodeJS.Signals | null } | undefined;
   /** End the subprocess; settles once it has gone, and never rejects. */
   close(): Promise<void>;
 }
