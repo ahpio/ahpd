@@ -151,7 +151,8 @@ describe('Antigravity usage snapshots', () => {
 
     expect(antigravitySnapshotsOf({ status: 'ERROR' })).toBeUndefined();
     expect(antigravitySnapshotsOf(null)).toBeUndefined();
-    expect(typeof presets['antigravity']?.usage).toBe('function');
+    expect(presets['antigravity']?.usage?.args).toEqual(['usage', '--json']);
+    expect(presets['antigravity']?.usage?.parse('not json')).toBeUndefined();
   });
 });
 

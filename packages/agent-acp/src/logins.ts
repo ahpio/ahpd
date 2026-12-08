@@ -19,7 +19,7 @@ import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentView, CallOutcome, Connector, ConnectorAccount, ConnectorOwner, QuotaSnapshots, ViewHandle } from '@ahpd/sdk';
 import { isRecord, sameOwnerOrHost, str } from '@ahpd/sdk';
 import { KEY_VARIABLES, presets as shipped } from './presets.js';
-import { AGENT_VIEW, agentDataOf, LOGIN_VIEW, loginDataOf, maskedEmail } from './views.js';
+import { AGENT_VIEW, agentDataOf, LOGIN_VIEW, loginDataOf, maskedEmail, type AgentData, type ProgramInput } from './views.js';
 
 /** The adapter whose connectors are ACP logins. */
 export const LOGIN_ADAPTER = 'acp-login';
@@ -348,6 +348,23 @@ export class OpenLogins {
   /** What a call of a login calls, with its id and outcome for `x-ahpd/connectors/note`. */
   onCall: ((id: string, outcome: CallNote) => void) | undefined;
 
+  /**
+   * What one agent record's program is, where the record runs its row's
+   * command: the facts its probe read, its sign-in state and its row's reads.
+   * Asked each time the agent's data is made, never to read anything.
+   */
+  programOf: ((record: AgentView) => ProgramInput | undefined) | undefined;
+
+  /**
+   * Hear each move of what `programOf` answers, asked once, when the first
+   * agent view opens; the function it returns is never called, as a load
+   * keeps its views until it goes.
+   */
+  watchPrograms: ((onChange: () => void) => () => void) | undefined;
+
+  /** Whether `watchPrograms` has been asked. */
+  private watching = false;
+
   constructor(now: () => number = Date.now) {
     this.rests = new Rests(now);
   }
@@ -377,7 +394,24 @@ export class OpenLogins {
   agentOpened(record: AgentView, view: ViewHandle | undefined): void {
     if (view === undefined) return;
     this.agents.set(record.id, { view, record });
-    view.showView({ ...AGENT_VIEW, dataModel: agentDataOf(this.agentLogins(record), this.rests.now()) });
+    view.showView({ ...AGENT_VIEW, dataModel: this.agentData(record) });
+    if (!this.watching && this.watchPrograms !== undefined) {
+      this.watching = true;
+      this.watchPrograms(() => { this.programsMoved(); });
+    }
+  }
+
+  /** One agent's whole data: its program, where it runs its row's command, and its logins. */
+  private agentData(record: AgentView): AgentData {
+    let program: ProgramInput | undefined;
+    try { program = this.programOf?.(record); }
+    catch { program = undefined; }
+    return agentDataOf(this.agentLogins(record), this.rests.now(), program);
+  }
+
+  /** Set every open agent view's whole data again, once a program's facts or sign-in moved. */
+  programsMoved(): void {
+    for (const agent of this.agents.values()) agent.view.setViewData('/', this.agentData(agent.record));
   }
 
   /** Update every open agent view after login state changes. */
