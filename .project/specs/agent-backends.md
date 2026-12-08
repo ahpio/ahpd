@@ -16,7 +16,7 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
-  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login` and `loginCode`"
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode` and `verify`"
   - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
@@ -383,6 +383,40 @@ THEN the `login` alert is dropped and the agent is checked again.
 WHEN it fails or runs past its limit
 THEN a `login` alert says the last line, every secret and the code replaced.
 The reason: a person signs an agent in with no shell on the host, as plan [an agent signs in with a link](../plans/acp/20261207-1713-an-agent-signs-in-with-a-link/plan.md) asks.
+
+### A login reads the agent again
+
+WHEN a `login` exits 0, or an `install` ends well
+THEN the host probes the agent it serves for the record again
+AND sends `root/agentsChanged` with what the probe answers.
+The reason: the check a login runs builds a backend of its own, and a client's page would show the old models and account until a session opened the agent, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
+
+### An ACP agent's account waits on a verification
+
+WHEN a record runs its shipped row's own command, finds it, and the row names a verification
+AND a turn's only answer is the program's word that the account waits, or a probe reads it
+THEN the row's command is run once, for at most 8 seconds, and a link is read from its output only when the output holds the row's words
+AND the link is the first `https:` link whose host the row names, with no user name, password or port
+AND the row carries a `verify` alert with `operation: 'verify'` and no link, while a link was read
+AND the row offers `verify`, which needs `config:change`, reads the command again and answers the link to its caller alone
+AND the turn ends `authRequired`, with a sentence and the link in the error's `_meta["x-ahpd.link"]`, never in the message
+AND the link is in no log line, alert or problem line, and the `--wire` capture writes its query as `<redacted>`.
+WHEN a turn completes, or the command exits 0
+THEN the `verify` alert is dropped
+AND a `verify` that reads it verified has the host probe the agent again.
+WHEN the turn runs on an `acp-login` connector
+THEN it fails over as an executor error does, and reads no verification.
+
+### An ACP agent's row reads its models
+
+WHEN a record runs its shipped row's own command, finds it, and the row names a model reader
+THEN the agent's probe runs the reader's command once, for at most 8 seconds, and answers the models it lists
+AND each level the row names is folded off an id and a name, so the ids are the ones a session's `model` option lists
+AND an exit other than 0 answers no models, and the host keeps what it had.
+WHEN the row names no model reader
+THEN the probe answers no models, and the models come from a session.
+The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
+The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### Start carries the host's files, shells and tools
 

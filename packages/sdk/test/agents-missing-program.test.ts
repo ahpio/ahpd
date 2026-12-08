@@ -92,6 +92,8 @@ const engine = (): ServedEngine => ({
  */
 async function served(recheckMs = 60_000, over: { terminal?: boolean; installLimitMs?: number } = {}) {
   const opened: OwnedTerminalOptions[] = [];
+  /** The ids the channel asked the host to probe again, in order. */
+  const probedAgain: string[] = [];
   const collection = await memoryRecords().collection('agents', { format: 'json' });
   const engines = { checker: engine() };
   const users = fileUsers({ path: usersFile });
@@ -118,6 +120,7 @@ async function served(recheckMs = 60_000, over: { terminal?: boolean; installLim
       return new Set(agents.map((one) => one.provider));
     },
     endSessionsOf: async (id) => { await host?.endSessionsOf(id); },
+    probeAgain: (id) => { probedAgain.push(id); host?.probeAgain(id); },
     recheckMs,
     ...(over.terminal === true ? {
       terminal: (asked: OwnedTerminalOptions) => {
@@ -134,7 +137,7 @@ async function served(recheckMs = 60_000, over: { terminal?: boolean; installLim
   });
   host = createHost(hostOptions([]));
   await lists.openAll();
-  return { host, users, lists, opened, close: async () => { await host?.close(); } };
+  return { host, users, lists, opened, probedAgain, close: async () => { await host?.close(); } };
 }
 
 /** A client signed in as `id`, whose notifications are kept. */
@@ -310,11 +313,11 @@ it('refuses the install to a caller without config:change, in the host\'s words,
   await close();
 });
 
-it('runs the install once for config:change, checks the record again and answers its row', async () => {
+it('runs the install once for config:change, checks the record again, has the host probe it again and answers its row', async () => {
   program.missing = 'agy';
   const made = installer(true);
   program.install = made.made;
-  const { host, users, close } = await served();
+  const { host, users, probedAgain, close } = await served();
   const ad = await as(host, users, 'ad');
   await ad.call('x-ahpd/agents/put', hostPut);
   // Nothing runs by itself: a put, a read and a refresh do not install.
@@ -327,13 +330,15 @@ it('runs the install once for config:change, checks the record again and answers
   expect(answer['result']['row']).toMatchObject({ id: 'mine', state: 'ready' });
   expect(answer['result']['row']['alerts']).toBeUndefined();
   expect((await ad.rows())['mine']?.['state']).toBe('ready');
+  // The served agent is asked what it offers once the program is there.
+  expect(probedAgain).toEqual(['mine']);
   await close();
 });
 
 it('keeps a failed install as an alert, and the record unavailable', async () => {
   program.missing = 'agy';
   program.install = installer(false, 'downloading\ncurl: (6) Could not resolve host').made;
-  const { host, users, close } = await served();
+  const { host, users, probedAgain, close } = await served();
   const ad = await as(host, users, 'ad');
   await ad.call('x-ahpd/agents/put', hostPut);
 
@@ -345,6 +350,7 @@ it('keeps a failed install as an alert, and the record unavailable', async () =>
     expect.objectContaining({ ref: 'install', level: 'error', text: 'The install failed with exit code 1: curl: (6) Could not resolve host' }),
     expect.objectContaining({ ref: 'program' }),
   ]));
+  expect(probedAgain).toEqual([]);
   await close();
 });
 

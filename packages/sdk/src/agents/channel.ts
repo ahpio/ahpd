@@ -136,7 +136,8 @@ import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent, AgentInstall, AgentInstaller, AgentLogin } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentVerifier } from '../types/agent.js';
+import { linkAt } from './links.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
 import type { OwnedTerminal, OwnedTerminalOptions, ProgressFrame } from '../types/host.js';
@@ -161,6 +162,7 @@ const DISABLE = `${DOMAIN}/disable`;
 const INSTALL = `${DOMAIN}/install`;
 const LOGIN = `${DOMAIN}/login`;
 const LOGIN_CODE = `${DOMAIN}/loginCode`;
+const VERIFY = `${DOMAIN}/verify`;
 
 /** The grant an install needs: it runs a vendor's script on the whole host. */
 const INSTALL_GRANT = 'config:change' as Grant;
@@ -237,6 +239,13 @@ export interface AgentsChannelOptions {
    * on an embedder that defers no sleep.
    */
   turnedOn?(id: string): Promise<void>;
+  /**
+   * Ask the host to probe one served agent again and publish its answer: the
+   * host's `probeAgain`. Called after a sign-in or an install that ended
+   * well, because the check those run builds a backend of its own, and the
+   * one the host serves would otherwise keep what it answered before.
+   */
+  probeAgain?(id: string): void;
   /**
    * What already serves an agent id this store does not hold, if anything.
    *
@@ -473,6 +482,11 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * read, until the next sign-in of the record or its removal.
    */
   const loginTerminals = new Map<string, OwnedTerminal>();
+  /**
+   * The sentence each record's `verify` alert says, by id, while its agent's
+   * program says its account waits on a verification. Never the link.
+   */
+  const verifying = new Map<string, string>();
   /** The timer that asks the missing records again, running while any is. */
   let recheck: ReturnType<typeof setInterval> | undefined;
   /**
@@ -561,6 +575,32 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (missing.has(id)) return undefined;
     try { return open.get(id)?.agent.loginer?.(); }
     catch { return undefined; }
+  };
+
+  /** The verification one open agent's row names, while its program is found; nothing when it throws. */
+  const verifierOf = (id: string): AgentVerifier | undefined => {
+    if (missing.has(id)) return undefined;
+    try { return open.get(id)?.agent.verifier?.(); }
+    catch { return undefined; }
+  };
+
+  /**
+   * Ask one record's open agent whether its account waits on a verification,
+   * and raise or drop the `verify` alert. The alert names the `verify`
+   * operation and never the link, because the row goes to every reader of
+   * the agent and the link only to who may run that operation. It is raised
+   * again only when its sentence moves, so a read does not restamp it.
+   */
+  const verificationOf = (record: StoredRecord): void => {
+    const sentence = modeOf(record) === 'disabled' ? undefined : verifierOf(record.id)?.pending;
+    if (sentence === undefined || sentence === '') {
+      if (!verifying.delete(record.id)) return;
+      if (alerts.get(record.id)?.drop('verify') === true) settle(record.id);
+      return;
+    }
+    if (verifying.get(record.id) === sentence) return;
+    verifying.set(record.id, sentence);
+    alertsOf(record.id).add({ level: 'warning', text: sentence, ref: 'verify', operation: 'verify' });
   };
 
   /** Forget one id's program, and its alert. */
@@ -674,13 +714,16 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * `install` while it is on, its program is missing and its agent ships a
    * line, `login` while it is on, its program is found, its row names a login
    * and the host has terminals, and `loginCode` while a sign-in of it reads a
-   * code. Asked after `programOf`, which keeps `missing` current.
+   * code, and `verify` while its `verify` alert stands. Asked after
+   * `programOf` and `verificationOf`, which keep `missing` and `verifying`
+   * current.
    */
   const offersOf = (record: StoredRecord): string[] => {
     const ids = offersOn(modeOf(record));
     if (modeOf(record) === 'enabled' && installerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'install');
     if (modeOf(record) === 'enabled' && options.terminal !== undefined && loginerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'login');
     if (signingIn.get(record.id)?.code === true) ids.splice(ids.indexOf('remove'), 0, 'loginCode');
+    if (modeOf(record) === 'enabled' && verifying.has(record.id)) ids.splice(ids.indexOf('remove'), 0, 'verify');
     return ids;
   };
 
@@ -723,6 +766,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   /** One stored record as a client is shown it: its record, its state, its operations and its alerts where it has some. */
   const row = (record: StoredRecord): Record<string, unknown> => {
     programOf(record);
+    verificationOf(record);
     const held = alerts.get(record.id)?.list() ?? [];
     const icons = iconsOf(record);
     const shows = views.of(record.id);
@@ -820,7 +864,11 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const own = agent.probeChanged?.bind(agent);
     agent.probeChanged = (onChange) => {
       edits.add(onChange);
-      const stop = own?.(onChange);
+      // The backend's own notice also sends the rows again, since a row asks the agent what it shows: its verification.
+      const stop = own?.(() => {
+        onChange();
+        void channel.refresh().catch(() => {});
+      });
       return () => {
         edits.delete(onChange);
         stop?.();
@@ -930,6 +978,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
         views.drop(record.id);
         alerts.delete(record.id);
         openFailures.delete(record.id);
+        verifying.delete(record.id);
         forgetProgram(record.id);
         continue;
       }
@@ -1417,6 +1466,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     open.delete(id);
     alerts.delete(id);
     openFailures.delete(id);
+    verifying.delete(id);
     forgetProgram(id);
     views.drop(id);
     installTerminals.get(id)?.dispose();
@@ -1535,6 +1585,12 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       return before !== undefined && ownerAllows('agent', asOwner(before.owner), reader, 'put');
     },
     handle: (params, reader) => inTurn(() => checkOne(params, reader)),
+  };
+
+  /** Have the host probe the agent it serves for one record again; a host that cannot is said once per call. */
+  const probeAgain = (id: string): void => {
+    try { options.probeAgain?.(id); }
+    catch (error) { problem(`${id} could not be probed again: ${reason(error)}`); }
   };
 
   /** The last line a run wrote, cut short, for an alert that says one sentence. */
@@ -1716,6 +1772,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     frame(ran.ok ? `Installed ${name}` : `The install of ${name} failed`, true);
     if (ran.ok) {
       if (alerts.get(id)?.drop('install') === true) settle(id);
+      probeAgain(id);
     } else {
       const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
       const said = lastLine(ran.output);
@@ -1742,26 +1799,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       description: "Runs the vendor's install line for one agent whose program this host cannot find, which downloads and runs a script from the internet on this host, then checks the agent again.",
     }),
     handle: (params, reader, client) => installOne(params, reader, client),
-  };
-
-  /**
-   * The sign-in link in a program's output: the first `https:` address whose
-   * host is one the row names, whole, with no user name, password or port.
-   * Never any other address, and never one that holds a secret.
-   */
-  const linkIn = (text: string, hosts: readonly string[], secrets: readonly string[]): string | undefined => {
-    const allowed = new Set(hosts.map((one) => one.toLowerCase()));
-    for (const found of text.matchAll(/https:\/\/[^\s"'<>`]+/g)) {
-      const written = found[0].replace(/[.,;:]+$/, '');
-      let url: URL;
-      try { url = new URL(written); }
-      catch { continue; }
-      if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') continue;
-      if (!allowed.has(url.hostname.toLowerCase())) continue;
-      if (secretsReplaced(url.href, secrets) !== url.href) continue;
-      return url.href;
-    }
-    return undefined;
   };
 
   /**
@@ -1834,7 +1871,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     await channel.refresh().catch(() => {});
     const heard = (text: string): void => {
       if (link !== undefined || login.link === undefined) return;
-      link = linkIn(text, login.link.hosts, running.secrets);
+      link = linkAt(text, login.link.hosts, running.secrets);
       if (link === undefined) return;
       frame(`Open the sign-in page for ${name}`);
       answerNow();
@@ -1864,6 +1901,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
           const owner = asOwner(after.owner);
           const engine = engineOf(after);
           if (owner !== undefined && engine !== undefined && modeOf(after) !== 'disabled') await inTurn(() => buildAndProbe(after, owner, engine));
+          probeAgain(id);
         } else {
           const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
           const said = lastLine(ran.output);
@@ -1941,6 +1979,50 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   };
 
   /**
+   * Read one record's verification again, and answer the page to open.
+   *
+   * Not queued with the other commands: the read runs the program. The link
+   * is answered to this caller alone, who holds `config:change`, and kept
+   * nowhere. A read that says the account waits on nothing drops the
+   * `verify` alert and has the host probe the agent again.
+   */
+  const verifyOne = async (params: Record<string, unknown>): Promise<unknown> => {
+    const id = idParam(VERIFY, params);
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const mode = modeOf(before);
+    if (mode !== 'enabled') throw new RpcError(INVALID_PARAMS, `${id} is ${mode === 'disabled' ? 'turned off' : 'paused'}, so nothing is verified for it.`);
+    programOf(before);
+    const verifier = verifierOf(id);
+    if (verifier === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no verification this host reads.`);
+    let read: Awaited<ReturnType<AgentVerifier['read']>>;
+    try { read = await verifier.read(); }
+    catch { read = { verified: false }; }
+    if (read.verified) {
+      verifying.delete(id);
+      if (alerts.get(id)?.drop('verify') === true) settle(id);
+      probeAgain(id);
+    }
+    const after = await options.collection.get(id) ?? before;
+    const shown = row(after);
+    await channel.refresh().catch(() => {});
+    return {
+      verified: read.verified,
+      ...(read.verified || read.link === undefined ? {} : { link: read.link }),
+      row: shown,
+    };
+  };
+
+  const verify: PluginMethod = {
+    grant: INSTALL_GRANT,
+    describe: () => ({
+      title: "Read an agent's verification page",
+      description: "Asks an agent's program again whether the account it signs in as waits on a verification, and answers the page to open while it does.",
+    }),
+    handle: (params) => verifyOne(params),
+  };
+
+  /**
    * Put one record in one mode, once its turn comes.
    *
    * A record that is off is not opened, so turning one off leaves the backend a
@@ -2002,6 +2084,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     [INSTALL]: install,
     [LOGIN]: login,
     [LOGIN_CODE]: loginCode,
+    [VERIFY]: verify,
   };
 
   /** The operations the list offers now, which the fixed commands serve. */
@@ -2052,6 +2135,15 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       grant: INSTALL_GRANT,
       status: 'idle',
     },
+    {
+      id: 'verify',
+      kind: 'host',
+      label: 'Open verification page',
+      description: "Answers the page where the account this agent's program signs in as is verified, while it waits on one.",
+      scopes: ['agent'],
+      grant: INSTALL_GRANT,
+      status: 'idle',
+    },
     { id: 'remove', kind: 'host', label: 'Remove', description: "Ends the agent's sessions and deletes the agent.", confirmation: 'Remove this agent? Its sessions end, and the agent is deleted.', scopes: ['agent'], grant: 'agent:remove', status: 'idle' },
   ];
 
@@ -2087,6 +2179,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     // Outside the queue too: a sign-in waits on a person.
     if (operation.id === 'login') return await loginOne(params, reader, client ?? '');
     if (operation.id === 'loginCode') return await loginCodeOne({ ...params, code: input?.['code'] }, reader);
+    // Outside the queue: the read runs the program.
+    if (operation.id === 'verify') return await verifyOne(params);
     if (operation.id === 'remove') return await inTurn(() => removeOne(params, reader));
     throw new RpcError(INVALID_PARAMS, `${operation.id} is not an operation of ${URI}`);
   };

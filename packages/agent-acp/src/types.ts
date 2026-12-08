@@ -47,7 +47,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, AgentLoginShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -75,6 +75,19 @@ export interface AcpMachine {
 }
 
 /** What an embedder, or a plugin's options, may set. */
+/**
+ * How a shipped row reads its program's models with no session: a command
+ * that only lists them, one `<id>\t<name>` per line on stdout, and the
+ * thinking levels the program puts in an id, which are folded off so each id
+ * is one a session lists.
+ */
+export interface AcpModelsShape {
+  /** The arguments of the command, such as `['models']`. */
+  args: string[];
+  /** The levels an id may end with as `-<level>`, and a name as ` (<level>)`. */
+  levels?: string[];
+}
+
 export interface AcpOptions {
   /** The program to spawn as the ACP server. */
   command: string;
@@ -367,6 +380,18 @@ export interface AcpOptions {
    * `loginer` answers; a record's own text never reaches it.
    */
   login?: AgentLoginShape;
+  /**
+   * How the shipped row reads a verification the account waits on, set only
+   * when the record runs that row's own command, as `login` is. A record's
+   * own text never reaches it.
+   */
+  verify?: AgentVerificationShape;
+  /**
+   * How the shipped row reads its program's models with no session, set only
+   * when the record runs that row's own command, as `login` is. Absent, the
+   * models come from a session.
+   */
+  models?: AcpModelsShape;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */
