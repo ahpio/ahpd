@@ -965,6 +965,58 @@ const asksOf = (requests: ReadonlyMap<string, string[]>): string =>
  * writes the configuration once rather than once per package.
  */
 export const addPluginGrants = (path: string, requests: ReadonlyMap<string, string[]>): void => {
+  editPluginGrants(path, requests, (held, grants) => [...new Set([...held, ...grants])]);
+};
+
+/**
+ * Remove grants from the entries named, word for word, keeping the rest, in
+ * one write.
+ *
+ * Every copy of a grant goes, since a list written by hand may hold one twice
+ * and the person asked that it stops. An entry left with no grants loses the
+ * key, which reads as the empty list does; every other key stays as the entry
+ * holds it, and an object entry stays an object. Whether the entry holds what
+ * is asked is the caller's to check first, with `revocationRefusal`.
+ */
+export const removePluginGrants = (path: string, requests: ReadonlyMap<string, string[]>): void => {
+  editPluginGrants(path, requests, (held, grants) => {
+    const left = held.filter((one) => !grants.includes(one));
+    return left.length === 0 ? undefined : left;
+  });
+};
+
+/**
+ * Why an entry's grants cannot lose these, or `undefined` when it holds each
+ * one as written.
+ *
+ * A revoke removes a grant as the entry writes it. One the entry gives only
+ * through a wildcard or a group is refused naming the grant that gives it:
+ * removing that one removes more than was asked, and splitting it would
+ * rewrite grants nobody named.
+ */
+export const revocationRefusal = (id: string, held: readonly unknown[], asked: readonly string[]): string | undefined => {
+  const written = held.filter((one): one is string => typeof one === 'string');
+  const missing = asked.filter((one) => !written.includes(one));
+  if (missing.length === 0) return undefined;
+  const said = missing.map((one) => {
+    const covers = written.filter((grant) => holds(new Set([grant as Grant]), one as Grant));
+    return covers.length === 0 ? one : `${one} (${covers.join(', ')} gives it; revoke that grant instead)`;
+  });
+  return `Nothing was revoked: the entry of ${id} does not grant ${said.join(', ')}.`;
+};
+
+/**
+ * Rewrite the grants of the entries named, keeping everything else, in one
+ * write: the one place an entry's grants are written, for adding and removing.
+ *
+ * A string entry becomes the object form that carries the list. `change`
+ * answers the new list, or `undefined` to drop the key.
+ */
+const editPluginGrants = (
+  path: string,
+  requests: ReadonlyMap<string, string[]>,
+  change: (held: string[], grants: string[]) => string[] | undefined,
+): void => {
   const held = readEntry(path);
   const list = Array.isArray(held.plugins) ? [...held.plugins] : [];
   for (const [name, grants] of requests) {
@@ -975,7 +1027,9 @@ export const addPluginGrants = (path: string, requests: ReadonlyMap<string, stri
     if (at === -1) throw new Error(`${name} is not in plugins in ${path}.`);
     const spec = asSpec(list[at]) as PluginSpec;
     const entry = editableEntry(spec, list[at]);
-    entry.grants = [...new Set([...(entry.grants ?? []), ...grants])];
+    const next = change(entry.grants ?? [], grants);
+    if (next === undefined) delete entry.grants;
+    else entry.grants = next;
     list[at] = entry;
   }
   held.plugins = list;

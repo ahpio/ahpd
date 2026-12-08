@@ -1,6 +1,6 @@
 ---
 title: A client revokes a grant
-status: todo
+status: done
 depends: []
 layer: "server, docs"
 refs:
@@ -20,6 +20,8 @@ It answers `{ id, revoked, restart }`, with `ungranted` when the manifest asks f
 - `UPDATE: packages/server/src/install.ts:956-985` - one entry editor for grants, `addPluginGrants` over it, and `removePluginGrants`.
 - `UPDATE: packages/server/src/pluginschannel.ts` - add `revokeMethod` beside `grantMethod`, and list it.
 - `UPDATE: packages/server/test/fixtures/plugin-asks/index.ts` - keep the plugin's host on `globalThis`, so a case connects as the plugin.
+- `CREATE: packages/server/test/fixtures/plugin-port-asks/index.ts` - a plugin that holds a port, for the restart case.
+- `CREATE: packages/server/test/fixtures/plugin-port-asks/package.json` - its manifest.
 - `UPDATE: packages/server/test/plugins-channel.test.ts` - the method's cases.
 - `UPDATE: docs/plugins/PLUGINS.md` - the method, its grant, its answer and the port restart.
 - `UPDATE: docs/updates/v0_17.md` - one line under *Plugins*.
@@ -47,3 +49,9 @@ It answers `{ id, revoked, restart }`, with `ungranted` when the manifest asks f
 - `pnpm typecheck` and `pnpm boundary` pass.
 
 ## Resume
+
+- **Done 2026-12-08:** `x-ahpd/plugins/revoke` under `plugin:install`, over `removePluginGrants` and `revocationRefusal` in `install.ts`. `addPluginGrants` and `removePluginGrants` share `editPluginGrants`. Seven cases in `plugins-channel.test.ts`.
+- **Departure:** the probe for "the grant stops" is `x-ahpd/plugins/details`, gated by `plugin:list` alone. `session:create` cannot show it, because the host also asks `session:write` to use an agent, and `session:write` holds `session:create` as a group.
+- **Departure:** the test helper `live()` now hands the host to each plugin's connection after a load, as `run.ts` does.
+- **Checked:** each security case fails with its rule off: the grant as `plugin:write`, no apply, the entry rebuilt from `source` and `grants`, and no refusal.
+- **Found:** the writer's one rewrite is an old `name` key, which becomes `source`, as for a grant.

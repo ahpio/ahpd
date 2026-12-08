@@ -49,6 +49,8 @@ const MARKER_OFF = './fixtures/plugin-marker-off';
 /** The package whose manifest asks its entry for `session:create`, `session:read` and `chat:send`. */
 const ASKS = './fixtures/plugin-asks';
 const ASKED = ['session:create', 'session:read', 'chat:send'];
+/** The file plugin that holds a port, so it is never reloaded while the daemon runs. */
+const PORT_ASKS = './fixtures/plugin-port-asks';
 
 type Bag = Record<string, any>;
 
@@ -263,6 +265,8 @@ const live = async ({ run, fetch, sdk }: { run?: Runner; fetch?: Fetch; sdk?: st
         log: () => {},
         ...(reload === undefined ? {} : { reload }),
       });
+      // A plugin loaded again connects to this host, as the daemon hands it.
+      for (const one of set.fold().options.pluginConnects ?? []) one.host = host;
       await refresh();
       await host.daemonValuesChanged();
       return answer;
@@ -298,6 +302,7 @@ const live = async ({ run, fetch, sdk }: { run?: Runner; fetch?: Fetch; sdk?: st
   set = pluginSet({ base, ...where });
   const first = await loadPlugins(held().plugins as PluginSpec[], { base, ...where, set });
   host = createHost(first.options);
+  for (const one of first.options.pluginConnects ?? []) one.host = host;
   markRestart = () => { host.markRestartNeeded(); };
   return { host, users, close: async () => { await host.close(); } };
 };
@@ -1859,6 +1864,152 @@ it('refuses a grant the caller does not hold, a caller without plugin:install, a
   const mo = await as(host, users, 'mo');
   expect(await mo.call('x-ahpd/plugins/grant', { id: 'nothing-here' })).toMatchObject({ code: -32602 });
   expect(held().plugins).toEqual([ASKS]);
+  await close();
+});
+
+/**
+ * A connection as the plugin `key` names on `globalThis`, from the host of its
+ * latest apply, which is what its entry's grants are read into.
+ *
+ * `read` asks for a plugin's installed files, which needs `plugin:list` and
+ * nothing else, so it answers whether the entry gives that one grant now.
+ */
+const asPlugin = async (key: string, id: string) => {
+  const plugin = (globalThis as Record<string, unknown>)[key] as PluginHost;
+  const conn = plugin.connect();
+  await conn.request('initialize', { clientId: key, protocolVersions: ['0.9.0'] });
+  /** Whether the host answered, or the code it refused with. */
+  const read = async (): Promise<true | number | string> => conn.request('x-ahpd/plugins/details', { id, installed: true }).then(
+    () => true as const,
+    (error: { code?: number; message?: string }) => error.code ?? String(error.message),
+  );
+  return { read };
+};
+
+it('revokes a grant, and the plugin\'s connection loses it at once, with no restart', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [{ source: ASKS, grants: [...ASKED, 'plugin:list'] }] }));
+  const { host, users, close } = await live();
+  const mo = await as(host, users, 'mo');
+  const before = await asPlugin('__pluginAsksHost', 'asks');
+  expect(await before.read()).toBe(true);
+
+  // A grant the manifest does not ask for answers no `ungranted`.
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['plugin:list'] })).toEqual({
+    result: { id: 'asks', revoked: ['plugin:list'], restart: false },
+  });
+  expect(held().plugins).toEqual([{ source: ASKS, grants: ASKED }]);
+  // The reload closed the connection the plugin opened with the old grants.
+  expect(await before.read()).not.toBe(true);
+  // And a new one is refused what the entry no longer gives.
+  const after = await asPlugin('__pluginAsksHost', 'asks');
+  expect(await after.read()).toBe(-32009);
+
+  // One the manifest still asks for is said again, on the answer, the row and the alert.
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['session:create'] })).toEqual({
+    result: { id: 'asks', revoked: ['session:create'], restart: false, ungranted: ['session:create'] },
+  });
+  const rows = await mo.rows();
+  expect((rows['asks'] as Bag)['ungranted']).toEqual(['session:create']);
+  expect(((rows['asks'] as Bag)['alerts'] as Bag[]).map((one) => one.text).join('\n')).toMatch(/its manifest asks for session:create, which its entry does not grant; allow them on the plugin's page/);
+  await close();
+});
+
+it('revokes only the grants named, and keeps every other key of the entry and the file', async () => {
+  const entry = { source: ASKS, options: { tone: 'dry', depth: 2 }, grants: ['chat:send', 'session:read', 'plugin:list', 'chat:send', 'session:create'] };
+  writeFileSync(config, `${JSON.stringify({ port: 8123, plugins: [DECLARED, entry, { source: SECRET, grants: ['chat:send'] }] }, null, 2)}\n`);
+  const { host, users, close } = await live();
+  const mo = await as(host, users, 'mo');
+
+  // A grant the manifest does not ask for answers no `ungranted`; a grant written twice loses both copies.
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['plugin:list', 'chat:send'] })).toEqual({
+    result: { id: 'asks', revoked: ['plugin:list', 'chat:send'], restart: false, ungranted: ['chat:send'] },
+  });
+  // The whole file, as text: the keys keep their order, and nothing but the
+  // list changed.
+  expect(readFileSync(config, 'utf8')).toBe(`${JSON.stringify({
+    port: 8123,
+    plugins: [DECLARED, { source: ASKS, options: { tone: 'dry', depth: 2 }, grants: ['session:read', 'session:create'] }, { source: SECRET, grants: ['chat:send'] }],
+  }, null, 2)}\n`);
+
+  // The last grant takes the key with it; the entry stays an object.
+  await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['session:read', 'session:create'] });
+  expect(held()).toEqual({
+    port: 8123,
+    plugins: [DECLARED, { source: ASKS, options: { tone: 'dry', depth: 2 } }, { source: SECRET, grants: ['chat:send'] }],
+  });
+  await close();
+});
+
+it('revokes a grant written by hand under the old name key, as an install writes source', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [{ name: ASKS, grants: ['session:read', 'chat:send'] }] }));
+  const { host, users, close } = await live();
+  const jo = await as(host, users, 'jo');
+  // jo may install and holds none of these: removing one needs no more.
+  expect(await jo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['chat:send'] })).toMatchObject({ result: { id: 'asks', revoked: ['chat:send'] } });
+  // The one rewrite the shared writer makes: the module moves from name to source.
+  expect(held().plugins).toEqual([{ source: ASKS, grants: ['session:read'] }]);
+  await close();
+});
+
+it('refuses a revoke from a caller without plugin:install, and changes nothing', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [{ source: ASKS, grants: [...ASKED, 'plugin:list'] }] }));
+  const text = readFileSync(config, 'utf8');
+  const { host, users, close } = await live();
+  // cy may change plugins, and not take a grant back.
+  const cy = await as(host, users, 'cy');
+  expect(await cy.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['plugin:list'] })).toMatchObject({ code: -32009 });
+  const ha = await as(host, users, 'ha');
+  expect(await ha.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['plugin:list'] })).toMatchObject({ code: -32009 });
+  expect(readFileSync(config, 'utf8')).toBe(text);
+  // The plugin still holds it.
+  expect(await (await asPlugin('__pluginAsksHost', 'asks')).read()).toBe(true);
+  await close();
+});
+
+it('refuses a grant the entry does not hold as written, and removes none', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [{ source: ASKS, grants: ['session:*', 'chat:send'] }] }));
+  const text = readFileSync(config, 'utf8');
+  const { host, users, close } = await live();
+  const mo = await as(host, users, 'mo');
+
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['chat:send', 'plugin:list'] })).toMatchObject({
+    code: -32602, message: 'Nothing was revoked: the entry of asks does not grant plugin:list.',
+  });
+  // A wildcard gives it, and the refusal names the grant to revoke instead.
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['session:read'] })).toMatchObject({
+    code: -32602, message: 'Nothing was revoked: the entry of asks does not grant session:read (session:* gives it; revoke that grant instead).',
+  });
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks' })).toMatchObject({ code: -32602 });
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: [] })).toMatchObject({ code: -32602 });
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'nothing-here', grants: ['chat:send'] })).toMatchObject({ code: -32602 });
+  expect(readFileSync(config, 'utf8')).toBe(text);
+  await close();
+});
+
+it('refuses a revoke for a plugin only a start flag names, which has no entry', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [] }));
+  const { host, users, close } = await served({ typed: [ASKS] });
+  const mo = await as(host, users, 'mo');
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'asks', grants: ['chat:send'] })).toMatchObject({ code: -32602, message: expect.stringMatching(/asks is not in plugins in /) });
+  expect(held().plugins).toEqual([]);
+  await close();
+});
+
+it('revokes a grant of a plugin with a port, which keeps it until the daemon restarts', async () => {
+  writeFileSync(config, JSON.stringify({ plugins: [{ source: PORT_ASKS, grants: ['plugin:list'] }] }));
+  const { host, users, close } = await live();
+  const mo = await as(host, users, 'mo');
+  const before = await asPlugin('__pluginPortAsksHost', 'port-asks');
+  expect(await before.read()).toBe(true);
+
+  expect(await mo.call('x-ahpd/plugins/revoke', { id: 'port-asks', grants: ['plugin:list'] })).toEqual({
+    result: { id: 'port-asks', revoked: ['plugin:list'], restart: true },
+  });
+  // The file is written, and the next start reads it.
+  expect(held().plugins).toEqual([{ source: PORT_ASKS }]);
+  // A port cannot be reloaded, so the running plugin keeps the grant until then.
+  expect(await before.read()).toBe(true);
+  expect(await (await asPlugin('__pluginPortAsksHost', 'port-asks')).read()).toBe(true);
   await close();
 });
 
