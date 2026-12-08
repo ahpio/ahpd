@@ -105,6 +105,31 @@ export interface AcpUsageShape {
   parse: (stdout: string) => QuotaSnapshots | undefined;
 }
 
+/** One line of a program's own stats: a label, and the value it reported. */
+export interface AcpStatLine {
+  /** The label the program printed, such as `Total Cost`. */
+  label: string;
+  /** The value the program printed beside it, such as `$0.00`. */
+  value: string;
+}
+
+/**
+ * How a shipped row reads its program's local stats: a command that only
+ * reads them, and the function that turns what it writes on stdout into the
+ * lines, or nothing for output it cannot read.
+ *
+ * These are local counts, a cost and token totals, not a quota: a row's usage
+ * read answers a plan's windows instead. The command runs as the daemon user
+ * for an agent's view, with the same limit and environment as the usage read,
+ * and `parse` never throws.
+ */
+export interface AcpStatsShape {
+  /** The arguments of the command, such as `['stats']`. */
+  args: string[];
+  /** The lines the command's stdout names, or nothing. */
+  parse: (stdout: string) => AcpStatLine[] | undefined;
+}
+
 export interface AcpOptions {
   /** The program to spawn as the ACP server. */
   command: string;
@@ -415,6 +440,12 @@ export interface AcpOptions {
    * read.
    */
   usage?: AcpUsageShape;
+  /**
+   * How the shipped row reads its program's local stats, set only when the
+   * record runs that row's own command, as `login` is. Absent, no stats are
+   * read.
+   */
+  stats?: AcpStatsShape;
   /**
    * The shipped row's own arguments, set only when the record runs that
    * row's own command, as `login` is. The probe's `initialize` read runs the
