@@ -413,14 +413,33 @@ WHEN a record's shipped row names a sign-in and its program is found
 THEN its row carries `signIn`, `required`, `verify` or `ready`, once anything is known, and none before
 AND every record that runs the same program carries the same state
 AND `login` stays in its `operations` as it was offered before
-AND `verify` is in its `operations` only while `signIn` is `verify`.
+AND `verify` is in its `operations` only while `signIn` is `verify`
+AND `logout` is in its `operations` only while `signIn` is `ready` or `verify` and the initialize facts say the program takes ACP `logout`.
 WHEN a `login` exits 0, the verification read exits 0 or finds neither a failure nor a page, or a turn on no `acp-login` connector completes
 THEN `signIn` is `ready`.
 WHEN a `login` fails, the verification read holds the row's `signedOut` words, or a turn on no `acp-login` connector ends `authRequired`, meets a refused `authenticate` or fails saying "Authentication required"
 THEN `signIn` is `required`.
 WHEN the verification read finds a page
 THEN `signIn` is `verify`.
+WHEN a `logout` answers ok
+THEN `signIn` is `required`, and the check it runs reads the account again.
 The reason: a client offers one main action by the agent's sign-in state, and a person signs in again from the row's menu, as plan [an agent says its sign-in state](../plans/acp/20261208-0321-an-agent-says-its-sign-in-state/plan.md) asks.
+
+### An ACP agent signs its program out
+
+WHEN a record is on, runs its shipped row's own command, finds it, and its initialize facts say the program takes ACP `logout`
+AND its `signIn` is `ready` or `verify`
+THEN the row offers `logout`, labelled Sign out, which needs `config:change` and asks a confirmation
+AND the operation runs the program with the row's arguments and environment, never the record's text
+AND it asks `initialize`, sends ACP `logout`, and closes the process with everything it started, within 20 seconds
+AND it signs out the daemon user's own account, never an `acp-login` connector's profile
+AND a second sign-out of the record while one runs is refused.
+WHEN the sign-out answers ok
+THEN the `verify` and `logout` alerts are dropped, `signIn` is `required`, and the host probes the agent again.
+WHEN it fails or runs past its limit
+THEN a `logout` alert says the host's short reason, `timed out`, `exited with code N`, `could not start` or `refused`, and never what the program wrote
+AND `signIn` stays as it was.
+The reason: a person signs its program out from the row, and the sign-in is the daemon's, as plan [a start reads two agents at once, and a row signs out](../plans/acp/20261208-0929-a-start-reads-two-and-a-row-signs-out/plan.md) asks.
 
 ### An ACP agent's row reads its models
 
@@ -449,7 +468,10 @@ The reason: `opencode stats` and `kilo stats` report local counts, cost and toke
 ### An ACP agent's view says what its program is
 
 WHEN a record runs its shipped row's own command, finds it, and its probe runs
-THEN the probe spawns the program once with the row's own arguments, asks `initialize` and nothing else, and closes it within 8 seconds
+THEN the probe spawns the program once with the row's own arguments, asks `initialize` and nothing else, and closes it within 20 seconds
+AND the verification, model and usage reads keep their 8 seconds
+AND at most two initialize reads run at once, at a start and at any other probe
+AND a read that misses writes one log line naming the agent and the reason, `timed out`, `exited with code N` or `could not start`, and never what the program wrote
 AND it keeps the agent's name, title and version, the protocol version, the capabilities and each sign-in method's id, name, type and description, and no `_meta`, no terminal method's arguments or environment
 AND records that run the same program share one read and its answer.
 WHEN the row names a usage read

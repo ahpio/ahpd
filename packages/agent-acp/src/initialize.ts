@@ -24,7 +24,28 @@
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
 import { isRecord } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
-import { VERIFY_READ_MS } from './verification.js';
+import type { AcpConnection } from './types.js';
+
+/**
+ * How long an initialize read may run.
+ *
+ * A cold `kilo acp` answered in about 4.8 s and a cold `opencode acp` in about
+ * 3.2 s on 2026-12-08, and a machine under load can take several times that.
+ * The read is not inside a check's probe bound: it runs beside a start, and
+ * what it finds is drawn when it arrives.
+ */
+export const INITIALIZE_READ_MS = 20_000;
+
+/** How many reads spawn a program at once. */
+const READ_SLOTS = 2;
+
+/** What a read found: the facts it kept, or why it found none. */
+export interface InitializeRead {
+  /** What the program said of itself, for an answer that named a protocol version. */
+  about?: AgentAbout;
+  /** Why the read found nothing: `timed out`, `could not start`, or how the program exited. */
+  missed?: string;
+}
 
 /** What a program can do, as its `initialize` answer said it, each flag false where it said nothing. */
 export interface AgentAboutCapabilities {
@@ -134,7 +155,40 @@ export const aboutOf = (answer: InitializeResponse | undefined): AgentAbout | un
 };
 
 /** The reads running now, by program and arguments, so records on one program spawn it once. */
-const running = new Map<string, Promise<AgentAbout | undefined>>();
+const running = new Map<string, Promise<InitializeRead>>();
+
+/** The reads that have a slot now, at most `READ_SLOTS`. */
+let spawning = 0;
+
+/** The reads waiting for a slot, in the order they asked. */
+const waiting: (() => void)[] = [];
+
+/** Wait for one of the `READ_SLOTS`, and take it. */
+const takeSlot = async (): Promise<void> => {
+  if (spawning < READ_SLOTS) {
+    spawning += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => { waiting.push(resolve); });
+};
+
+/** Give the slot back: to the next read waiting for it, or to the count. */
+const giveSlot = (): void => {
+  const next = waiting.shift();
+  if (next === undefined) spawning -= 1;
+  else next();
+};
+
+/**
+ * Why a program is gone, as the miss line says it. Nothing the program wrote
+ * is read: the exit code and the signal are the whole of it.
+ */
+export const goneReason = (connection: Pick<AcpConnection, 'exit'>): string => {
+  const exit = connection.exit();
+  if (exit === undefined) return 'could not start';
+  if (exit.code !== null) return `exited with code ${exit.code}`;
+  return 'exited';
+};
 
 /**
  * Spawn the program once with the row's arguments, ask `initialize` and
@@ -142,39 +196,56 @@ const running = new Map<string, Promise<AgentAbout | undefined>>();
  *
  * The program runs with the session's environment, and nothing it writes is
  * logged: no `log` reaches the connection. An answer that does not come
- * within `limitMs`, a program that dies, and an answer with no protocol
- * version are all nothing. Never rejects. A read of the same program with the
- * same arguments while one runs is that read.
+ * within `limitMs` is `timed out`, a program that goes without answering is
+ * `could not start` or how it exited, and an answer with no protocol version
+ * is a read that found nothing. Never rejects. A read of the same program with
+ * the same arguments while one runs is that read, and `onMiss` is called once,
+ * by the read that started it. At most `READ_SLOTS` reads spawn a program at
+ * once, so a start with several agents does not start them all together.
  */
-export const readInitialize = (
+export const readInitialize = async (
   program: string,
   args: readonly string[],
   env: Readonly<Record<string, string>>,
-  limitMs: number = VERIFY_READ_MS,
-): Promise<AgentAbout | undefined> => {
+  limitMs: number = INITIALIZE_READ_MS,
+  onMiss?: (reason: string) => void,
+): Promise<InitializeRead> => {
   const key = [program, ...args].join('\0');
   const held = running.get(key);
   if (held !== undefined) return held;
-  const read = (async (): Promise<AgentAbout | undefined> => {
-    let connection: ReturnType<typeof connectAcp>;
+  const missed = (reason: string): InitializeRead => {
+    onMiss?.(reason);
+    return { missed: reason };
+  };
+  const read = (async (): Promise<InitializeRead> => {
+    await takeSlot();
     try {
-      connection = connectAcp({ command: program, args: [...args], base: { ...env }, handlers: { update: () => {} } });
-    } catch {
-      return undefined;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const limit = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => { resolve(undefined); }, limitMs);
-      timer.unref?.();
-    });
-    try {
-      const answer = await Promise.race([connection.initialize().catch(() => undefined), limit]);
-      return aboutOf(answer);
-    } catch {
-      return undefined;
+      let connection: AcpConnection;
+      try {
+        connection = connectAcp({ command: program, args: [...args], base: { ...env }, handlers: { update: () => {} } });
+      } catch {
+        return missed('could not start');
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => { resolve(undefined); }, limitMs);
+        timer.unref?.();
+      });
+      try {
+        const answer = await Promise.race([
+          connection.initialize().then((reply) => ({ reply }), (why) => ({ failed: why })),
+          limit,
+        ]);
+        if (answer === undefined) return missed('timed out');
+        if ('failed' in answer) return missed(goneReason(connection));
+        const about = aboutOf(answer.reply);
+        return about === undefined ? {} : { about };
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        await connection.close().catch(() => {});
+      }
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
-      await connection.close().catch(() => {});
+      giveSlot();
     }
   })();
   running.set(key, read);

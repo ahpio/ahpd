@@ -91,6 +91,11 @@
         "label": "Abrir página de verificación",
         "description": "Responde la página donde se verifica la cuenta con la que inicia sesión el programa de este agente, mientras espera una verificación."
       },
+      "logout": {
+        "label": "Salir",
+        "description": "Pide al programa del agente que desconecte al usuario del daemon, y después verifica el agente de nuevo.",
+        "confirmation": "¿Desconectar el programa de este agente en este host? Esto desconecta el inicio de sesión del usuario del daemon, así que toda sesión de este agente que no corre en un conector de inicio de sesión deja de estar conectada."
+      },
       "remove": {
         "label": "Eliminar",
         "description": "Cierra las sesiones del agente y lo elimina.",

@@ -13,7 +13,7 @@
  */
 
 import type { QuotaSnapshots } from '@ahpd/sdk';
-import { NAME_CHARS, plainText, readInitialize, type AgentAbout } from './initialize.js';
+import { NAME_CHARS, plainText, readInitialize, INITIALIZE_READ_MS, type AgentAbout } from './initialize.js';
 import { maskedEmail } from './views.js';
 import type { AcpOptions, AcpUsageShape } from './types.js';
 import { rowProgramOf, runRead, verifyEnvOf, type RowRun, type RowRuns } from './verification.js';
@@ -107,11 +107,16 @@ export const readAndKeepUsage = async (options: AcpOptions, runs: RowRuns): Prom
 /**
  * Ask one record's program what it is, where the record runs its row's own
  * command, and keep the answer for the program. A read that found nothing
- * keeps what was read before.
+ * keeps what was read before, and writes one line naming the agent and the
+ * reason - a start whose read missed is otherwise a view with a hole in it and
+ * no word of why. Nothing the program wrote is ever in that line.
  */
-export const readAndKeepAbout = async (options: AcpOptions): Promise<void> => {
+export const readAndKeepAbout = async (options: AcpOptions, limitMs: number = INITIALIZE_READ_MS): Promise<void> => {
   const program = rowProgramOf(options);
   if (program === undefined || options.rowArgs === undefined) return;
-  const about = await readInitialize(program, options.rowArgs, verifyEnvOf(options));
-  if (about !== undefined) noteAbout(program, about);
+  const name = options.displayName ?? options.command;
+  const read = await readInitialize(program, options.rowArgs, verifyEnvOf(options), limitMs, (reason) => {
+    options.log?.(`${name}: the initialize read missed: ${reason}`);
+  });
+  if (read.about !== undefined) noteAbout(program, read.about);
 };
