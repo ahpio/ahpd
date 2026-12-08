@@ -24,6 +24,7 @@ import type {
   ListSessionsResponse,
   LoadSessionRequest,
   LoadSessionResponse,
+  LogoutResponse,
   NewSessionRequest,
   NewSessionResponse,
   PromptResponse,
@@ -578,6 +579,15 @@ export interface AcpConnection {
    * it.
    */
   authenticate(request: AuthenticateRequest): Promise<AuthenticateResponse>;
+  /**
+   * Sign the daemon user out of the server's own sign-in.
+   *
+   * Asked after `initialize` on a connection of its own, because the sign-in
+   * is the daemon user's rather than any session's. Only a server whose
+   * handshake advertised `agentCapabilities.auth.logout` takes it, which is
+   * what the agent's kept facts say.
+   */
+  logout(): Promise<LogoutResponse>;
   /** Open one session on the server, which names it. */
   newSession(request: NewSessionRequest): Promise<NewSessionResponse>;
   /** Reopen a session the server already has, which replays its history. */

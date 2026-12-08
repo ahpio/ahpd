@@ -29,6 +29,7 @@ import type {
   ListSessionsResponse,
   LoadSessionRequest,
   LoadSessionResponse,
+  LogoutResponse,
   NewSessionRequest,
   NewSessionResponse,
   PromptResponse,
@@ -592,6 +593,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
     },
     authenticate: (request: AuthenticateRequest): Promise<AuthenticateResponse> =>
       heard(() => connection.agent.request(methods.agent.authenticate, request)),
+    logout: (): Promise<LogoutResponse> => heard(() => connection.agent.request(methods.agent.logout, {})),
     newSession: (request: NewSessionRequest): Promise<NewSessionResponse> =>
       heard(() => connection.agent.request(methods.agent.session.new, request)),
     loadSession: (request: LoadSessionRequest): Promise<LoadSessionResponse> =>
