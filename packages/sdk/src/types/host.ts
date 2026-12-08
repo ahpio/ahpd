@@ -2789,6 +2789,14 @@ export interface Host {
    */
   agentTurnedOn(agent: Agent | string): Promise<void>;
   /**
+   * Ask one served agent what it offers again, now, and publish the answer:
+   * its models, its commands, its customizations and its account, as at a
+   * start. For an agent whose sign-in or install just ended well, so a
+   * client's page shows what it offers without a session opening it first.
+   * A provider this host does not serve is nothing to ask.
+   */
+  probeAgain(provider: string): void;
+  /**
    * Say that a restart is what puts the configuration in force.
    *
    * The root's config carries the read-only value `ahpd.restartNeeded: true`

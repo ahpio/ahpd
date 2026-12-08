@@ -1811,6 +1811,45 @@ describe('what a backend offers, asked again', () => {
     expect(stopped).toBe(1);
   });
 
+  it('probes a served backend again when asked, as after a sign-in, and publishes its models', async () => {
+    let models: { id: string; name: string }[] = [];
+    let probes = 0;
+    const host = createHost({
+      path: WORK,
+      // No `probeChanged`: a backend whose first probe found nothing to watch is still asked again.
+      agents: [{
+        ...echo({ path: WORK, pace: 0 }),
+        provider: 'probed',
+        probe: async () => { probes += 1; return { models: [...models], commands: [], customizations: [] }; },
+      }],
+      ...machine(),
+    });
+    const p = peer();
+    const client = host.accept(p);
+    await client.handle(hello(['0.9.0'], { initialSubscriptions: ['ahp-root://'] }));
+    await settle();
+    expect(probes).toBe(1);
+    type Offering = { provider: string; models?: { id: string }[] }[];
+    const modelsIn = (agents: Offering): unknown[] => (agents.find((one) => one.provider === 'probed')?.models ?? []).map((one) => one.id);
+    const told = (): unknown[] => modelsIn(
+      (actions(p, 'ahp-root://').filter((one) => one.action.type === 'root/agentsChanged').at(-1)?.action.agents ?? []) as Offering,
+    );
+    models = [{ id: 'neon', name: 'Neon' }, { id: 'carbon', name: 'Carbon' }];
+    host.probeAgain('probed');
+    await settle();
+    expect(probes).toBe(2);
+    expect(told()).toEqual(['neon', 'carbon']);
+    // A provider the host does not serve is nothing to ask.
+    host.probeAgain('nobody');
+    await settle();
+    expect(probes).toBe(2);
+    await host.close();
+    // And a closed host asks nothing.
+    host.probeAgain('probed');
+    await settle();
+    expect(probes).toBe(2);
+  });
+
   it('probes one at a time, and once more for every change while one runs', async () => {
     let changed: (() => void) | undefined;
     let running = 0;

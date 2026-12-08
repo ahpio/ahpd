@@ -238,6 +238,13 @@ export interface AgentsChannelOptions {
    */
   turnedOn?(id: string): Promise<void>;
   /**
+   * Ask the host to probe one served agent again and publish its answer: the
+   * host's `probeAgain`. Called after a sign-in or an install that ended
+   * well, because the check those run builds a backend of its own, and the
+   * one the host serves would otherwise keep what it answered before.
+   */
+  probeAgain?(id: string): void;
+  /**
    * What already serves an agent id this store does not hold, if anything.
    *
    * Answers the daemon, or the plugin that brought the agent, so a put can
@@ -1537,6 +1544,12 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     handle: (params, reader) => inTurn(() => checkOne(params, reader)),
   };
 
+  /** Have the host probe the agent it serves for one record again; a host that cannot is said once per call. */
+  const probeAgain = (id: string): void => {
+    try { options.probeAgain?.(id); }
+    catch (error) { problem(`${id} could not be probed again: ${reason(error)}`); }
+  };
+
   /** The last line a run wrote, cut short, for an alert that says one sentence. */
   const lastLine = (output: string): string => {
     const lines = output.split(/\r\n|\r|\n/).map((one) => one.trim()).filter((one) => one !== '');
@@ -1716,6 +1729,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     frame(ran.ok ? `Installed ${name}` : `The install of ${name} failed`, true);
     if (ran.ok) {
       if (alerts.get(id)?.drop('install') === true) settle(id);
+      probeAgain(id);
     } else {
       const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
       const said = lastLine(ran.output);
@@ -1864,6 +1878,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
           const owner = asOwner(after.owner);
           const engine = engineOf(after);
           if (owner !== undefined && engine !== undefined && modeOf(after) !== 'disabled') await inTurn(() => buildAndProbe(after, owner, engine));
+          probeAgain(id);
         } else {
           const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
           const said = lastLine(ran.output);
