@@ -59,6 +59,17 @@ const SESSION_MODELS = [
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
 ];
 
+/** The first lines of what `opencode models` wrote on stdout on 2026-12-08. */
+const OPENCODE_IDS = ['opencode/big-pickle', 'opencode/deepseek-v4.1-flash-free', 'opencode/flint-40b-free'];
+const OPENCODE_MODELS = [...OPENCODE_IDS, ''].join('\n');
+
+/** The first lines of what `kilo models` wrote on stdout on 2026-12-08. */
+const KILO_IDS = ['kilo/~anthropic/claude-fable-latest', 'kilo/~anthropic/claude-opus-latest', 'kilo/~deepseek/deepseek-flash-latest:tee'];
+const KILO_MODELS = [...KILO_IDS, ''].join('\n');
+
+/** What a row answers for a program that lists an id with no name: the id is its name. */
+const unnamed = (ids: string[]): { id: string; name: string }[] => ids.map((id) => ({ id, name: id }));
+
 const made: string[] = [];
 afterEach(async () => {
   for (const path of made.splice(0)) await clearFolderSoon(path);
@@ -66,14 +77,14 @@ afterEach(async () => {
 });
 
 /**
- * A folder holding a fake `agy`, with builtins only, since a record's PATH
+ * A folder holding a fake program, with builtins only, since a record's PATH
  * holds this folder alone: `models` prints `listed` and exits `exit`, `usage`
  * exits 0, and each call touches `ran-<first argument>`.
  */
-function fakeAgy(listed: string, exit = 0): { dir: string; program: string; ran: (what: string) => boolean } {
+function fakeProgram(name: string, listed: string, exit = 0): { dir: string; program: string; ran: (what: string) => boolean } {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-models-'));
   made.push(dir);
-  const program = join(dir, 'agy');
+  const program = join(dir, name);
   const listFile = join(dir, 'listed');
   writeFileSync(listFile, listed);
   writeFileSync(program, [
@@ -87,6 +98,9 @@ function fakeAgy(listed: string, exit = 0): { dir: string; program: string; ran:
   chmodSync(program, 0o755);
   return { dir, program, ran: (what) => existsSync(join(dir, `ran-${what}`)) };
 }
+
+/** The fake `agy` the agy cases use. */
+const fakeAgy = (listed: string, exit = 0) => fakeProgram('agy', listed, exit);
 
 describe('the model list a row reads', () => {
   it('folds agy\'s 20 lines to the 8 models a session lists, in its order', () => {
@@ -104,6 +118,11 @@ describe('the model list a row reads', () => {
 
   it('folds nothing for a row that names no levels', () => {
     expect(modelsIn('a-high\tA (High)\n')).toEqual([{ id: 'a-high', name: 'A (High)' }]);
+  });
+
+  it('reads one id per line with no name, as opencode and kilo print them', () => {
+    expect(modelsIn(OPENCODE_MODELS)).toEqual(unnamed(OPENCODE_IDS));
+    expect(modelsIn(KILO_MODELS)).toEqual(unnamed(KILO_IDS));
   });
 });
 
@@ -149,9 +168,18 @@ describe('the row that names a model reader', () => {
     id, engine: 'acp', owner: 'host', name: id, description: undefined, icon: undefined, model: undefined, config,
   });
 
-  it('is antigravity\'s alone, agy models with its four levels', () => {
+  it('is antigravity\'s, opencode\'s and kilo\'s, with each row\'s own command', () => {
     expect(presets['antigravity']?.models).toEqual(SHAPE);
-    expect(Object.entries(presets).filter(([, row]) => row.models !== undefined).map(([id]) => id)).toEqual(['antigravity']);
+    expect(presets['opencode']?.models).toEqual({ args: ['models'] });
+    expect(presets['kilo']?.models).toEqual({ args: ['models'] });
+    expect(Object.entries(presets).filter(([, row]) => row.models !== undefined).map(([id]) => id).sort()).toEqual(['antigravity', 'kilo', 'opencode']);
+  });
+
+  it.skipIf(!posix)('answers opencode\'s models for a record on opencode', async () => {
+    const engine = await engineOf();
+    const opencode = fakeProgram('opencode', OPENCODE_MODELS);
+    expect((await engine.open(viewOf('opencode', { env: { PATH: opencode.dir } })).probe?.())?.models).toEqual(unnamed(OPENCODE_IDS));
+    expect(opencode.ran('models')).toBe(true);
   });
 
   it.skipIf(!posix)('reaches a record that runs the row\'s own command, and no other', async () => {
@@ -167,5 +195,10 @@ describe('the row that names a model reader', () => {
     // A record's own text is never a reader.
     expect((await engine.open(viewOf('mine', { command: 'agy', env: { PATH: other.dir }, models: SHAPE })).probe?.())?.models).toEqual([]);
     expect(other.ran('models')).toBe(false);
+    // Neither is a record on a command that is not its row's, though it lists
+    // the same shape as opencode.
+    const opencode = fakeProgram('opencode', OPENCODE_MODELS);
+    expect((await engine.open(viewOf('mine', { command: 'opencode', env: { PATH: opencode.dir }, models: { args: ['models'] } })).probe?.())?.models).toEqual([]);
+    expect(opencode.ran('models')).toBe(false);
   });
 });

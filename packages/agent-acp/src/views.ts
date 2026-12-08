@@ -5,7 +5,8 @@
  * Mirrors `packages/agent-claude/src/views.ts` so clients draw ACP logins and
  * agents with the exact same gauges and layout. An agent's view also says
  * what its program is, as the probe's reads found it: one line per fact that
- * is known, its sign-in methods and its usage windows, above its logins.
+ * is known, its sign-in methods, its usage windows and its local stats, above
+ * its logins.
  *
  * Every value a program sent is plain text in the data, bound only to a
  * `Text` or a `KeyValue`, which a client draws as text.
@@ -15,6 +16,7 @@ import type { AgentSignInState, PluginView, QuotaSnapshots } from '@ahpd/sdk';
 import type { ProgramFacts } from './facts.js';
 import type { AgentAbout } from './initialize.js';
 import type { PlanNote } from './logins.js';
+import type { AcpStatLine } from './types.js';
 
 /** One window of a plan, as a row draws it. */
 export type WindowData = {
@@ -79,8 +81,10 @@ export type ProgramData = {
   account?: { email?: string; plan?: string };
   /** The usage windows the row's usage read last found. */
   usage?: QuotaSnapshots;
-  /** How the row reads usage and models. */
-  reads: { usage: ReadData; models: ReadData };
+  /** The local stats lines the row's stats read last found. */
+  stats?: AcpStatLine[];
+  /** How the row reads usage, models and stats. `stats` is absent for a row that names no reader. */
+  reads: { usage: ReadData; models: ReadData; stats?: ReadData };
 };
 
 /**
@@ -98,6 +102,10 @@ export type AgentData = {
   usageTitle?: string;
   /** One row for each window of the daemon user's usage. */
   windows: WindowData[];
+  /** "Stats" while the program's stats read found a line, else absent. */
+  statsTitle?: string;
+  /** One line for each label and value the program's stats read found. */
+  stats: LineData[];
   /** The facts the lines are made of, for a client that reads data. Absent for a record that runs no row's command. */
   program?: ProgramData;
   /** The logins the agent may run on now, in the order its record names them. */
@@ -114,6 +122,10 @@ export interface ProgramInput {
   usage?: string;
   /** The row's model command, as `agy models`, or nothing for a row whose models come from a session. */
   models?: string;
+  /** The row's stats command, as `opencode stats`, or nothing for a row with none. */
+  stats?: string;
+  /** The lines the program's stats read last found. */
+  statsLines?: AcpStatLine[];
 }
 
 /**
@@ -223,9 +235,11 @@ const programDataOf = (input: ProgramInput, now: number): Omit<AgentData, 'login
   const about = input.facts?.about;
   const account = input.facts?.account;
   const usage = input.facts?.usage;
+  const statsLines = input.statsLines ?? [];
   const reads: ProgramData['reads'] = {
     usage: input.usage === undefined ? { how: 'none' } : { how: 'command', command: input.usage },
     models: input.models === undefined ? { how: 'session' } : { how: 'command', command: input.models },
+    ...(input.stats === undefined ? {} : { stats: { how: 'command', command: input.stats } }),
   };
   const methods = (about?.authMethods ?? []).map((one) => ({ label: one.name, value: one.description ?? '' }));
   const windows = windowsOf(usage, now);
@@ -243,16 +257,20 @@ const programDataOf = (input: ProgramInput, now: number): Omit<AgentData, 'login
       ...line('Plan', account?.plan),
       ...line('Usage', input.usage === undefined ? 'Not read' : `Read with ${input.usage}`),
       ...line('Models', input.models === undefined ? 'From a session' : `Read with ${input.models}`),
+      ...(input.stats === undefined ? [] : line('Stats', statsLines.length === 0 ? 'Not read' : `Read with ${input.stats}`)),
     ],
     ...(methods.length === 0 ? {} : { methodsTitle: 'Sign-in methods' }),
     methods,
     ...(windows.length === 0 ? {} : { usageTitle: 'Usage' }),
     windows,
+    ...(statsLines.length === 0 ? {} : { statsTitle: 'Stats' }),
+    stats: statsLines.map((one) => ({ label: one.label, value: one.value })),
     program: {
       ...(about === undefined ? {} : { about }),
       ...(input.signIn === undefined ? {} : { signIn: input.signIn }),
       ...(account === undefined ? {} : { account }),
       ...(usage === undefined ? {} : { usage }),
+      ...(statsLines.length === 0 ? {} : { stats: statsLines }),
       reads,
     },
   };
@@ -267,7 +285,7 @@ export const agentDataOf = (
   now: number = Date.now(),
   program?: ProgramInput,
 ): AgentData => ({
-  ...(program === undefined ? { about: [], methods: [], windows: [] } : programDataOf(program, now)),
+  ...(program === undefined ? { about: [], methods: [], windows: [], stats: [] } : programDataOf(program, now)),
   logins: logins.map((login) => ({ name: login.id, ...planDataOf(login.said, now) })),
 });
 
@@ -303,14 +321,15 @@ const itemLineOf = (id: string): PluginView['components'] => ({
 
 /**
  * An ACP agent's view, with no data: its program's lines, its sign-in methods
- * under their title, its usage windows under theirs, then a list over the
- * agent's logins, each with its plan and gauges. A list with no item and a
- * title the data does not hold draw nothing.
+ * under their title, its usage windows under theirs, its local stats under a
+ * title of their own, then a list over the agent's logins, each with its plan
+ * and gauges. A list with no item and a title the data does not hold draw
+ * nothing.
  */
 export const AGENT_VIEW: PluginView = {
   root: 'agent',
   components: {
-    agent: { id: 'agent', component: 'Column', children: ['about', 'methodsTitle', 'methods', 'usageTitle', 'windows', 'logins'] },
+    agent: { id: 'agent', component: 'Column', children: ['about', 'methodsTitle', 'methods', 'usageTitle', 'windows', 'statsTitle', 'stats', 'logins'] },
     about: { id: 'about', component: 'List', children: { path: '/about', componentId: 'aboutLine' } },
     ...itemLineOf('aboutLine'),
     methodsTitle: { id: 'methodsTitle', component: 'Text', text: { path: '/methodsTitle' }, weight: 'bold' },
@@ -319,6 +338,9 @@ export const AGENT_VIEW: PluginView = {
     usageTitle: { id: 'usageTitle', component: 'Text', text: { path: '/usageTitle' }, weight: 'bold' },
     windows: { id: 'windows', component: 'List', children: { path: '/windows', componentId: 'window' } },
     ...windowOf('window'),
+    statsTitle: { id: 'statsTitle', component: 'Text', text: { path: '/statsTitle' }, weight: 'bold' },
+    stats: { id: 'stats', component: 'List', children: { path: '/stats', componentId: 'statLine' } },
+    ...itemLineOf('statLine'),
     logins: { id: 'logins', component: 'List', children: { path: '/logins', componentId: 'login' } },
     login: { id: 'login', component: 'Column', children: ['loginName', 'loginPlan', 'loginWindows'] },
     loginName: { id: 'loginName', component: 'Text', text: { path: 'name' } },

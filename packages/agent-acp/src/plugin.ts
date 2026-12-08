@@ -25,6 +25,7 @@ import { acpAgent } from './agent.js';
 import { factsOf, watchFacts } from './facts.js';
 import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
 import { KEY_VARIABLES, presets as shipped, templates } from './presets.js';
+import { statsOf, watchStats } from './stats.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 import { rowProgramOf, signInProgramOf, signInStateOf, watchSignIn } from './verification.js';
 import type { ProgramInput } from './views.js';
@@ -585,6 +586,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(rowId === undefined || row?.models === undefined ? {} : { models: structuredClone(row.models) }),
     // And its usage read, under the same rule; its `parse` is the row's own function.
     ...(rowId === undefined || row?.usage === undefined ? {} : { usage: { args: [...row.usage.args], parse: row.usage.parse } }),
+    // And its stats read, under the same rule.
+    ...(rowId === undefined || row?.stats === undefined ? {} : { stats: { args: [...row.stats.args], parse: row.stats.parse } }),
     // And its own arguments, under the same rule, which alone the initialize read runs with.
     ...(rowId === undefined ? {} : { rowArgs: [...(row?.args ?? [])] }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
@@ -656,11 +659,14 @@ const programInputOf = (shared: Shared, record: AgentView): ProgramInput | undef
   const signInProgram = signInProgramOf(options);
   const facts = program === undefined ? undefined : factsOf(program);
   const signIn = signInProgram === undefined ? undefined : signInStateOf(signInProgram);
+  const stats = program === undefined ? undefined : statsOf(program);
   return {
     ...(facts === undefined ? {} : { facts }),
     ...(signIn === undefined ? {} : { signIn }),
     ...(options.usage === undefined ? {} : { usage: [options.command, ...options.usage.args].join(' ') }),
     ...(options.models === undefined ? {} : { models: [options.command, ...options.models.args].join(' ') }),
+    ...(options.stats === undefined ? {} : { stats: [options.command, ...options.stats.args].join(' ') }),
+    ...(stats === undefined ? {} : { statsLines: stats }),
   };
 };
 
@@ -711,7 +717,8 @@ export const apply: Plugin['apply'] = (host, options) => {
   logins.watchPrograms = (onChange) => {
     const facts = watchFacts(onChange);
     const signIn = watchSignIn(onChange);
-    return () => { facts(); signIn(); };
+    const stats = watchStats(onChange);
+    return () => { facts(); signIn(); stats(); };
   };
   host.registerAdapter(loginAdapter(logins, host.childEnv === undefined ? {} : { childEnv: host.childEnv }));
   host.registerEngine(engineOf(host, options, logins));
