@@ -23,6 +23,7 @@ import { turnsOf } from './transcript.js';
 import { modelsOf } from './models.js';
 import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
 import { readAndKeepAbout, readAndKeepUsage } from './facts.js';
+import { readAndKeepStats } from './stats.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
 /**
@@ -225,12 +226,17 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
        * agent's view. The probe runs each command once: `agy usage --json`
        * is both the verification and the usage, so one run serves both.
        */
+      /*
+       * And a row that names a stats read has its local counts read for the
+       * agent's view, beside the usage read, with the same limit.
+       */
       const program = rowProgramOf(now);
       const runs = program === undefined ? undefined : runsOf(program, verifyEnvOf(now));
       const [, models] = await Promise.all([
         now.verify === undefined || runs === undefined ? Promise.resolve(undefined) : readAndNote(now, runs),
         modelsOf(now),
         runs === undefined ? Promise.resolve() : readAndKeepUsage(now, runs),
+        runs === undefined ? Promise.resolve() : readAndKeepStats(now, runs),
         /*
          * And the program is asked what it is: spawned once with the row's
          * own arguments, asked `initialize` alone, and closed. A record that

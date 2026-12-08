@@ -21,6 +21,12 @@
  * row names its levels, and each is folded off the id and the name, which
  * gives the ids a session lists: a model chosen before a session opens is one
  * the session offers.
+ *
+ * A program may also list one id per line, with no name. `opencode models` and
+ * `kilo models` write `<provider>/<model>` alone, such as
+ * `opencode/big-pickle` or `kilo/~anthropic/claude-opus-latest`, and those are
+ * the values a session's `model` option lists unchanged. Read from a run on
+ * 2026-12-08. A line with no tab is its own name.
  */
 
 import { execFile } from 'node:child_process';
