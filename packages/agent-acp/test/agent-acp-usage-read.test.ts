@@ -87,9 +87,12 @@ function fakeAgy(said: string, exit = 0): { dir: string; program: string; reply:
 }
 
 /** An agent over the fake, with the `antigravity` row's verification and usage read, and what it logged. */
-const agentOf = (agy: { dir: string }, over: Partial<AcpOptions> = {}) => {
+/** Options over the defaults; a key set to `undefined` is left out. */
+type Over = { [K in keyof AcpOptions]?: AcpOptions[K] | undefined };
+
+const agentOf = (agy: { dir: string }, over: Over = {}) => {
   const logged: string[] = [];
-  const agent = acpAgent({
+  const options: AcpOptions = {
     command: 'agy',
     env: { PATH: agy.dir },
     provider: 'antigravity',
@@ -97,8 +100,10 @@ const agentOf = (agy: { dir: string }, over: Partial<AcpOptions> = {}) => {
     verify: structuredClone(VERIFY),
     usage: { args: ['usage', '--json'], parse: antigravityUsageIn },
     log: (line) => { logged.push(line); },
-    ...over,
-  });
+    ...Object.fromEntries(Object.entries(over).filter(([, value]) => value !== undefined)),
+  };
+  for (const [name, value] of Object.entries(over)) if (value === undefined) Reflect.deleteProperty(options, name);
+  const agent = acpAgent(options);
   return { agent, logged };
 };
 
