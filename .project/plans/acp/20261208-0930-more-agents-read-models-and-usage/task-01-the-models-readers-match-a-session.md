@@ -1,6 +1,6 @@
 ---
 title: The models readers say what a session says
-status: todo
+status: done
 depends: []
 layer: "agent-acp"
 refs:
