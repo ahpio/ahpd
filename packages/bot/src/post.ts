@@ -39,7 +39,7 @@ import type { Wake } from './wake.js';
  * is that a question is asked with the harness's tool, which is what task 06
  * shows in the main chat, and a harness with none asks in the text it posts.
  */
-export const POST_INSTRUCTION = 'A person talks to you in the main chat. Only post_message reaches them: each call adds its text to the main chat, while they wait on your reply or later, and a subagent you start can call it too. When you need an answer from them, ask with your question tool: it puts the question in the main chat and brings their answer back here. A harness with no question tool asks in the text it posts. send_message starts a turn in another chat and does not reach the person in the main chat. A subagent of yours messages you with send_message to the `this chat` link of your context.';
+export const POST_INSTRUCTION = 'A person talks to you in the main chat. Use post_message without `chat` to reach them, because only post_message reaches them: each call adds its text to the main chat while they wait on your reply or later, and a subagent you start can call it too. Pass a group URI in `chat` only when posting into a group chat you belong to instead of the main chat. When you need an answer from the person, ask with your question tool so the question appears in the main chat and brings their answer back here; a harness with no question tool asks in the text it posts. Do not use send_message to reply to the person: send_message starts a turn in another chat and does not reach the person in the main chat. Use send_message only for agent-to-agent messages, such as a subagent messaging you at the `this chat` link of your context.';
 
 /**
  * A post into one of the host's group chats, as the bot `slug`: nothing once
