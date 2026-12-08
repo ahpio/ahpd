@@ -33,7 +33,7 @@ export type {
   Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,
 } from './listen.js';
 export type { Account, Offered } from './probe.js';
-export type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentLoginShape, AgentVerificationShape, AgentVerifier, AgentVerifyRead, ImportedConversation, Listed, Start, BoundTool, ToolCallFacts, ToolDisplay, Endpoint, ToolEffects, RestoredSubagent, SessionAt, SessionMachine, SessionPlace, RunAsked, RunsIn, McpServer, StdioMcpServer, HttpMcpServer, ConfiguredMcpServer, ConfiguredStdioMcpServer, ConfiguredHttpMcpServer, ToolResultResource, PendingConfirmation, SchemaPolicy } from './agent.js';
+export type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentLoginShape, AgentSignIn, AgentSignInState, AgentVerificationShape, AgentVerifier, AgentVerifyRead, ImportedConversation, Listed, Start, BoundTool, ToolCallFacts, ToolDisplay, Endpoint, ToolEffects, RestoredSubagent, SessionAt, SessionMachine, SessionPlace, RunAsked, RunsIn, McpServer, StdioMcpServer, HttpMcpServer, ConfiguredMcpServer, ConfiguredStdioMcpServer, ConfiguredHttpMcpServer, ToolResultResource, PendingConfirmation, SchemaPolicy } from './agent.js';
 export type { ManagedSettingsPermissions, PermissionKind } from './permissions.js';
 export type {
   SandboxConfigValue, SandboxEnabledValue, SandboxFileSystemSetting, SandboxMaskedCredentials, SandboxProfile, SandboxUserConfiguredPaths,

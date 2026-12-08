@@ -21,7 +21,7 @@ import { acpSession } from './session.js';
 import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
 import { modelsOf } from './models.js';
-import { readAndNote, verificationSentence, verificationWaits, verifyProgramOf, watchVerification } from './verification.js';
+import { noteSignIn, readAndNote, rowProgramOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyProgramOf, watchSignIn } from './verification.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
 /**
@@ -226,12 +226,13 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     },
 
     /*
-     * Each time the verification of this agent's program moves, from a turn
-     * of any record that runs it, a read, or a probe, so the host sends the
-     * row again and asks the probe again.
+     * Each time the sign-in state of this agent's program moves, its
+     * verification among it, from a turn of any record that runs it, a read,
+     * a probe or a sign-in, so the host sends the row again and asks the probe
+     * again.
      */
-    probeChanged: (onChange) => watchVerification((program) => {
-      if (verifyProgramOf(current()) === program) onChange();
+    probeChanged: (onChange) => watchSignIn((program) => {
+      if (signInProgramOf(current()) === program) onChange();
     }),
 
     /*
@@ -246,6 +247,22 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
       return {
         pending: verificationWaits(program) ? verificationSentence(displayName) : undefined,
         read: () => readAndNote(current()),
+      };
+    },
+
+    /*
+     * Where the sign-in of the shipped row's login stands, while the command
+     * is found: shared by every record that runs the same program, since the
+     * login signs in the daemon user. The host notes what a sign-in found.
+     */
+    signIn: () => {
+      const now = current();
+      if (now.login === undefined) return undefined;
+      const program = rowProgramOf(now);
+      if (program === undefined) return undefined;
+      return {
+        state: signInStateOf(program),
+        note: (state) => { noteSignIn(program, state); },
       };
     },
 
