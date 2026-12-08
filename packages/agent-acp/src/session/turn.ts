@@ -4,8 +4,8 @@ import type { Bag, Chosen, MessageAttachment, MessageFrom, TurnOptions } from '@
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection, AcpOptions, AcpTurn } from '../types.js';
 import type { HeldFailure } from '../antigravity.js';
-import { noteVerification, readAndNote, verificationSentence, verifyProgramOf } from '../verification.js';
-import { bag, messageOf, UNTITLED } from './common.js';
+import { noteSignIn, noteVerification, readAndNote, signInProgramOf, verificationSentence, verifyProgramOf } from '../verification.js';
+import { bag, messageOf, SignInRefused, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
 import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, seconds, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
 import type { Bound, Look } from './quiet.js';
@@ -51,8 +51,24 @@ export interface Turn {
   endOwnTurn(ending: 'complete' | 'cancelled'): boolean;
 }
 
-/** A turn's failure as `chat/error` carries it: `_meta` holds what a client may draw beside the message. */
-type Failure = { errorType: string; message: string; _meta?: Record<string, unknown> };
+/**
+ * A turn's failure as `chat/error` carries it: `_meta` holds what a client may
+ * draw beside the message. `verification` marks agy's verification, and
+ * `signedOut` a sign-in the server refused; neither is sent.
+ */
+type Failure = { errorType: string; message: string; _meta?: Record<string, unknown>; verification?: true; signedOut?: true };
+
+/** Words a failure says when its server wants a sign-in, as ACP's own `auth_required` message says it. */
+const AUTHENTICATION_REQUIRED = /authentication required/iu;
+
+/**
+ * Whether a turn's failure says its program is not signed in: ACP's
+ * `auth_required` and agy's credential refusal, which end `authRequired`, a
+ * refused `authenticate`, or a failure that says "Authentication required".
+ * A verification is a sign-in that worked, and is not one.
+ */
+const signedOut = (failure: Failure): boolean => failure.verification !== true
+  && (failure.signedOut === true || failure.errorType === 'authRequired' || AUTHENTICATION_REQUIRED.test(failure.message));
 
 export function createTurn(ctx: SessionContext): Turn {
   /** The record's options as they are now, or the ones the session was built with. */
@@ -63,7 +79,7 @@ export function createTurn(ctx: SessionContext): Turn {
 
   /** The failure a held chunk ends the turn with, its verification sentence in place of agy's two words. */
   const plainFailure = (held: HeldFailure): Failure => (held.verification === true
-    ? { errorType: held.errorType, message: verificationSentence(ctx.options.displayName ?? 'ACP') }
+    ? { errorType: held.errorType, message: verificationSentence(ctx.options.displayName ?? 'ACP'), verification: true }
     : { errorType: held.errorType, message: held.message });
 
   /**
@@ -80,10 +96,27 @@ export function createTurn(ctx: SessionContext): Turn {
     return read.link === undefined ? failure : { ...failure, _meta: { 'x-ahpd.link': read.link } };
   };
 
-  /** A turn the server answered says the account waits on nothing now. */
+  /**
+   * A turn the server answered says the account waits on nothing now, and,
+   * on the daemon user's own sign-in, that it is ready. A turn on an
+   * `acp-login` connector runs on the connector's profile, which says nothing
+   * of the daemon user's sign-in beyond the verification it always cleared.
+   */
   const answered = (): void => {
+    if (ctx.login === undefined) {
+      const program = signInProgramOf(live());
+      if (program !== undefined) noteSignIn(program, 'ready');
+      return;
+    }
     const program = verifyProgramOf(live());
     if (program !== undefined) noteVerification(program, false);
+  };
+
+  /** A turn on the daemon user's own sign-in that failed because it is not signed in says so. */
+  const refusedSignIn = (failure: Failure): void => {
+    if (ctx.login !== undefined || !signedOut(failure)) return;
+    const program = signInProgramOf(live());
+    if (program !== undefined) noteSignIn(program, 'required');
   };
 
   const { emit, start, inside, turns } = ctx;
@@ -429,6 +462,7 @@ export function createTurn(ctx: SessionContext): Turn {
     }
     else if (ending === 'cancelled') emit('chat', { type: 'chat/turnCancelled', turnId, duration });
     else {
+      refusedSignIn(failure);
       const message = failure.message === '' ? 'The ACP server did not answer' : failure.message;
       if (!gone) ctx.error = message;
       emit('chat', {
@@ -657,7 +691,7 @@ export function createTurn(ctx: SessionContext): Turn {
      * error first, which fails a session still being created, then as what
      * `sendMessage` returned.
      */
-    const failed = (failure: { errorType: string; message: string }): void => {
+    const failed = (failure: Failure): void => {
       endTurn(turnId, 'error', failure);
       handed?.reject(new Error(failure.message));
     };
@@ -836,7 +870,11 @@ export function createTurn(ctx: SessionContext): Turn {
           // A server on this host that never opened the session is named by what it
           // ran, and not where the record keeps the trace from clients.
           const ran = opened?.path === undefined || ctx.options.stderrTail === 'log' ? '' : `\n${opened.command} was started with PATH ${opened.path}`;
-          failed({ errorType: 'sendFailed', message: `${said}${ran}${tail === '' ? '' : `\n${tail}`}` });
+          failed({
+            errorType: 'sendFailed',
+            message: `${said}${ran}${tail === '' ? '' : `\n${tail}`}`,
+            ...(why instanceof SignInRefused ? { signedOut: true as const } : {}),
+          });
           return;
         }
       }

@@ -1,6 +1,6 @@
 ---
 title: An ACP program keeps its sign-in state
-status: todo
+status: done
 depends: []
 layer: sdk types, agent-acp
 refs:
@@ -24,9 +24,10 @@ agent-acp keeps each program's sign-in state, `required`, `verify` or `ready`, a
 - `UPDATE: packages/agent-acp/src/agent.ts` - `signIn`, and `probeChanged` for a row with a login.
 - `UPDATE: packages/agent-acp/src/session/turn.ts` - a turn's auth failure notes `required`, a completed turn `ready`.
 - `UPDATE: packages/agent-acp/src/session/opening.ts` - a refused `authenticate` throws an error a turn can tell apart.
+- `UPDATE: packages/agent-acp/src/session/common.ts` - `SignInRefused`, the error both files share.
 - `UPDATE: packages/agent-acp/src/presets.ts` - the `antigravity` row's `verify` names `signedOut`.
 - `UPDATE: packages/agent-acp/test/agent-acp-verification.test.ts` - the fake reads a signed-out answer too.
-- `CREATE: packages/agent-acp/test/agent-acp-sign-in.test.ts` - the bridge's cases for each move.
+- `CREATE: packages/agent-acp/test/agent-acp-sign-in-state.test.ts` - the bridge's cases for each move.
 
 ## Steps
 
@@ -48,7 +49,7 @@ agent-acp keeps each program's sign-in state, `required`, `verify` or `ready`, a
 
 ## Validation
 
-- `packages/agent-acp/test/agent-acp-sign-in.test.ts` holds these cases:
+- `packages/agent-acp/test/agent-acp-sign-in-state.test.ts` holds these cases:
   - a row with a login answers no state before any read;
   - a read that finds a link says `verify`, and the verifier says it pending;
   - a read that exits 0 says `ready`, and clears the verification;
@@ -63,3 +64,12 @@ agent-acp keeps each program's sign-in state, `required`, `verify` or `ready`, a
 - `node tools/test-run.mjs packages/agent-acp` passes.
 
 ## Resume
+
+Done 2026-12-08. Departures and findings:
+
+- The test file is `agent-acp-sign-in-state.test.ts`, since `agent-acp-signin.test.ts` already holds the `authenticate` cases.
+- `SignInRefused` lives in `session/common.ts`, which `opening.ts` and `turn.ts` both import.
+- `watchVerification` is now `watchSignIn`, since it hears every move of the state; `forgetVerifications` keeps its name for the tests that call it.
+- A read's exit is told from a spawn failure, a full buffer and the limit's signal by its numeric code, as `execFile` reports them.
+- The verification test's `SHAPE` gained `signedOut`, so its row case still matches the `antigravity` row.
+- The connector case and the refused `authenticate` case were each checked to fail with their rule turned off.

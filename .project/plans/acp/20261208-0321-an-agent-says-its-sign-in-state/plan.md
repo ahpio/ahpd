@@ -101,7 +101,7 @@ verify read: link -> verify; exit 0 -> ready; "please sign in" -> required
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - an-acp-program-keeps-its-sign-in-state](task-01-an-acp-program-keeps-its-sign-in-state.md) | todo | - |
+| [01 - an-acp-program-keeps-its-sign-in-state](task-01-an-acp-program-keeps-its-sign-in-state.md) | done | - |
 | [02 - the-row-says-its-sign-in-state](task-02-the-row-says-its-sign-in-state.md) | todo | 01 |
 | [03 - the-docs-say-it](task-03-the-docs-say-it.md) | todo | 01, 02 |
 
@@ -114,8 +114,8 @@ verify read: link -> verify; exit 0 -> ready; "please sign in" -> required
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-an-acp-program-keeps-its-sign-in-state.md](task-01-an-acp-program-keeps-its-sign-in-state.md).
+- **Done so far:** task 01, 2026-12-08.
+- **Next action:** [task-02-the-row-says-its-sign-in-state.md](task-02-the-row-says-its-sign-in-state.md).
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape.
 

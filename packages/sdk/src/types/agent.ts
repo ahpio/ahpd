@@ -1330,6 +1330,17 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   verifier?(): AgentVerifier | undefined;
 
   /**
+   * Whether the account the program's shipped login signs in is signed in,
+   * while the row names a login and the program is found.
+   *
+   * The agents channel writes it on the row as `signIn` and offers `verify`
+   * only while it is `verify`. It notes a sign-in's end through `note`. A
+   * backend whose state moves calls its `probeChanged` listeners, which also
+   * send the row again. Absent, or nothing, carries no `signIn`.
+   */
+  signIn?(): AgentSignIn | undefined;
+
+  /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
    * written into a folder the backend reads.
    *
@@ -1607,6 +1618,33 @@ export interface AgentVerificationShape {
   link: { hosts: string[] };
   /** Words the output holds, case folded, when the link in it is a verification page and not some other page. */
   says: string;
+  /**
+   * Words the output holds, case folded, when the program is not signed in,
+   * such as agy's "Please sign in to view account usage". Absent, a read never
+   * says the program is signed out.
+   */
+  signedOut?: string;
+}
+
+/**
+ * Where an agent's sign-in stands: `required` once a check, a turn or a
+ * sign-in failed because it is not signed in, `verify` while its account waits
+ * on a verification, and `ready` once a sign-in, a check or a turn found
+ * neither.
+ */
+export type AgentSignInState = 'required' | 'verify' | 'ready';
+
+/**
+ * An agent's sign-in state, and a way to note what a sign-in found.
+ *
+ * Asked by the agents channel each time it sends the agent's row. `state` is
+ * nothing while nothing is known yet, as before the first check.
+ */
+export interface AgentSignIn {
+  /** The last word on the sign-in, or nothing before the first. */
+  state: AgentSignInState | undefined;
+  /** Note what a sign-in run by the host found: `ready` when it exited 0, `required` when it failed. */
+  note(state: 'required' | 'ready'): void;
 }
 
 /** What one read of a verification found. */

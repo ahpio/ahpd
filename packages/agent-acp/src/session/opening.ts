@@ -7,7 +7,7 @@ import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
 import { callPartOf, HOST_TOOLS, ready } from '../mapping.js';
 import type { AcpConnection, AcpOptions } from '../types.js';
-import { messageOf } from './common.js';
+import { messageOf, SignInRefused } from './common.js';
 import { OPENING_QUIET_MS, quietly as bounded } from './quiet.js';
 import type { SessionContext } from './context.js';
 import type { LogLevel } from '@ahpd/sdk';
@@ -650,7 +650,7 @@ export function createOpening(ctx: SessionContext): Opening {
       // A server that answers the sign-in and refuses it has said why, and that
       // is the turn's failure. The protocol's `auth_required` would send the
       // person back to the option they have already set.
-      throw new Error(`${provider}: sign-in with ${asked.methodId} failed: ${messageOf(why)}`);
+      throw new SignInRefused(`${provider}: sign-in with ${asked.methodId} failed: ${messageOf(why)}`);
     });
   };
 
