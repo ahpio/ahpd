@@ -359,8 +359,11 @@ export const presets: Record<string, AcpPreset> = {
      * writes "Please verify your account in your browser to continue:" and an
      * `https://accounts.google.com/v3/signin/continue?plt=...` link on stderr,
      * and exits 0 once the account is verified. Read from a run on 2026-12-08.
+     * Signed out, it exits 1 and writes "Error: Please sign in to view account
+     * usage. Launch the CLI without arguments to sign in." on stderr, read on
+     * 2026-12-08 with an empty HOME.
      */
-    verify: { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account' },
+    verify: { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account', signedOut: 'please sign in' },
     /*
      * `agy models` lists one `<id>\t<name>` per line, such as
      * `gemini-4-neon-high\tGemini 4 Neon (High)`, and exits 0. A session's

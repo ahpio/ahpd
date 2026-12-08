@@ -27,7 +27,7 @@ const REPO = join(import.meta.dirname, '../../..');
 const FIXTURE = fileURLToPath(new URL('./fixtures/acp-server.mjs', import.meta.url));
 /** agy's verification link, with made-up values. */
 const LINK = 'https://accounts.google.com/v3/signin/continue?plt=FAKEplt0123456789&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser=0';
-const SHAPE = { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account' };
+const SHAPE = { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account', signedOut: 'please sign in' };
 
 const made: string[] = [];
 const started: Session[] = [];
