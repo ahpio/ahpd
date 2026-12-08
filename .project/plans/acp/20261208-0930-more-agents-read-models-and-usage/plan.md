@@ -142,7 +142,7 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 | --- | --- | --- |
 | [01 - The models readers match a session](task-01-the-models-readers-match-a-session.md) | done | - |
 | [02 - The stats read and its view](task-02-the-stats-read-and-its-view.md) | done | 01 |
-| [03 - The docs and the spec](task-03-the-docs-and-the-spec.md) | todo | 01, 02 |
+| [03 - The docs and the spec](task-03-the-docs-and-the-spec.md) | done | 01, 02 |
 
 ## Risks and tradeoffs
 
@@ -153,16 +153,16 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 
 ## Resume state
 
-- **Done so far:** the survey and this plan, and tasks 01 and 02, 2026-12-08. `opencode` and `kilo` name a models reader and a stats reader, tested with the captured output.
-- **Next action:** [task-03-the-docs-and-the-spec.md](task-03-the-docs-and-the-spec.md).
+- **Done so far:** the survey and this plan, and tasks 01 to 03, 2026-12-08. `opencode` and `kilo` name a models reader and a stats reader, tested with the captured output, and the docs and the spec say so.
+- **Next action:** none; the plan stays `active` until the other builder's branch merges and the suite runs once more.
 - **Open questions:** none.
 - **Watch out for:** the session's ids, not the CLI's list, are the authority for a models reader. Do not add `gemini`. Keep every string a view shows through `plainText`.
 
 ## Final verification checklist
 
-- [ ] `opencode` and `kilo` answer their models and stats from a probe, and no other row answers either.
-- [ ] The captured models and stats shapes are tested with scripted fakes.
-- [ ] A record on its own command reads no row's models or stats, and logs nothing.
+- [x] `opencode` and `kilo` answer their models and stats from a probe, and no other row answers either.
+- [x] The captured models and stats shapes are tested with scripted fakes.
+- [x] A record on its own command reads no row's models or stats, and logs nothing.
 - [ ] The view draws Stats only for a row that names a reader, with `KeyValue` lines under a `Text` title.
 - [ ] `pnpm typecheck`, `pnpm boundary` and the sdk, agent-acp and server suites pass.
 - [ ] The README, `PLUGINS.md`, `docs/updates/v0_17.md` and the spec say what changed.

@@ -1,6 +1,6 @@
 ---
 title: The docs and the spec
-status: todo
+status: done
 depends: ["task-01-the-models-readers-match-a-session.md", "task-02-the-stats-read-and-its-view.md"]
 layer: "docs"
 refs:
