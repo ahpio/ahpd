@@ -1757,11 +1757,12 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
   /*
    * What the manifest asks for that the entry does not grant, said once per
    * load. A manifest never grants itself, on any host: only a person writes a
-   * grant into the entry, so the line names the command that does.
+   * grant into the entry, so the line names each way a person does: Allow on
+   * the plugin's page in a client, the command, and the file.
    */
   const unheld = ungrantedOf(manifest?.grants, grants);
   if (unheld.length > 0) {
-    problems.push(`plugin ${name}: its manifest asks for ${unheld.join(', ')}, which its entry does not grant; run ahpd plugin install --grant ${said}, or add them to its entry's grants`);
+    problems.push(`plugin ${name}: its manifest asks for ${unheld.join(', ')}, which its entry does not grant; allow them on the plugin's page in a client, run ahpd plugin install --grant ${said}, or add them to its entry's grants`);
   }
   const plugin: Plugin = {
     name,
