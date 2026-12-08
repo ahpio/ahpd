@@ -45,6 +45,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 - `rg "probeAgent|setAgentModels|held.models" packages/sdk/src` - an agent's models reach the root from its `probe` or from a session's handshake, and nothing else.
 - `rg "probe:" packages/agent-acp/src/agent.ts` - the ACP `probe` answers `models: []`, because ACP names models only on `session/new`.
 - `rg "agy models|models" packages/agent-acp/src/presets.ts` - no row reads its models out of band; `agy --help` lists a `models` subcommand with no `--json` flag.
+- `rg "learnModels|modelOption" packages/agent-acp/src/session/config.ts` - a session lists the values of the server's `model` option, and the older `availableModels` only where a server names no such option.
 - `rg "onChange\(\)" packages/sdk/src/agents/channel.ts` - an edit calls the host's `probeChanged` listener; a login or an install calls nothing.
 - `rg "interface Alert" packages/sdk/src/types/plugin.ts` - an alert has `level`, `text`, `ref` and `at`, and no action.
 - `rg "translate" packages/sdk/src/resources/recordschannel.ts` - a row is shaped by locale only, never by reader.
@@ -75,6 +76,20 @@ The link is one line of 319 characters at `accounts.google.com`, path `/v3/signi
 
 So the link comes only from `agy usage --json`, and the ACP stream says only that a verification is needed.
 
+`agy models` exits 0. It writes `Fetching available models...` on stderr, and on stdout one line per model, an id and a name split by a tab, with no escape sequence:
+
+```
+gemini-4-neon-high	Gemini 4 Neon (High)
+gemini-4-neon-xhigh	Gemini 4 Neon (XHigh)
+...
+gemini-pro-orchestrator-neon	Orchestrator (Neon)
+gemini-pro-orchestrator	Orchestrator (Carbon)
+...
+claude-sonnet-5-5-high	Claude Sonnet 5.5 (High)
+```
+
+The 20 lines are `session/new`'s `availableModels`. A session's `model` option has 8 values, the same ids with the level taken off, and its `thought_level` option has `low`, `medium`, `high` and `xhigh`.
+
 ### Runtime path
 
 ```
@@ -101,7 +116,11 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 | Build both now: the refresh after a login and the verification alert | Softov, 2026-12-08: "Build both now" | 01, 02, 03 |
 | After a login that ends well the host reads the agent's models and its state again at once, reusing what reads them today; the same after an install that ends well | Softov, 2026-12-08: "After a login that ends well, the host reads the agent's models and its state again at once ... do the same after an install that ends well if it has the same gap" | 01 |
 | What reads them today is the host's `probeAgent`; the channel gains `probeAgain(id)`, which the daemon wires to a new `Host.probeAgain`, and calls it after the check a zero exit runs | (defaulted: the one reader of a backend's models and account before a session; the backend `buildAndProbe` makes is not the one the host serves) | 01 |
-| Where an ACP agent's probe reads its models from | open, Softov's to answer: *Resume state* | 02 |
+| The row names how its agent's models are read, as `models: { args, levels? }` beside `usage`, `login` and `verify`, read by a reader in agent-acp as `usage` is; `antigravity` names `agy models`; a row that names none keeps its models from a session | Softov, 2026-12-08: "Models reader: the row names it, your option 1 ... Model the row field as a generic declaration of how the agent's models are read, beside `usage`, `login` and `verify` ... so other rows can name theirs later; a row that names none keeps today's behavior (models from a session)" | 02 |
+| The probe runs the models read at a start, after a login or an install, and at an edit, with the verify read's limits: the row's own program on the sessions' PATH, the session's environment, at most 8 seconds, never logged | Softov, 2026-12-08: "The probe after a login or install, and at start, runs it with the same limits as the verify read" | 02 |
+| `agy models` exits 0, writes "Fetching available models..." on stderr, and one `<id>\t<name>` line per model on stdout: 20 lines such as `gemini-4-neon-high\tGemini 4 Neon (High)` | the run of 2026-12-08 in *What agy sends* | 02 |
+| The reader folds a level the row names out of each id and name, `gemini-4-neon-high` and "Gemini 4 Neon (High)" to `gemini-4-neon` and "Gemini 4 Neon", one model per id in first-seen order; `antigravity` names the levels `low`, `medium`, `high` and `xhigh` | (defaulted: a session lists the 8 values of agy's `model` option, with the level a separate `thought_level` option, and a model chosen before a session must be one the session offers, or `unofferedModel: fail` ends its turn) | 02 |
+| A read that exits other than 0, or names no model, answers no models, and the host keeps what it had | (defaulted: the host already ignores an empty probe list) | 02 |
 | A verification shows as a `warning` alert on the agent's row, `ref: 'verify'`, with an "Open verification page" action | Softov, 2026-12-08: "the host shows it as an alert on the agent's row, with the verification link as an \"Open verification page\" action" | 03 |
 | The answer arrives as one `agent_message_chunk` `"\n⚠ Verification Required\n"` and `end_turn`; the link comes only from `agy usage --json`, on stderr, after "Please verify your account in your browser to continue:" | the run of 2026-12-08 in *What agy sends* | 03 |
 | The `antigravity` row names its verification as `{ args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account' }`; a row with none reads no verification | Softov, 2026-12-08: "The row names the hosts a verification link may be at, as it names the login's (`accounts.google.com`)" | 03 |
@@ -134,23 +153,23 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a-login-reads-the-agent-again](task-01-a-login-reads-the-agent-again.md) | done | - |
-| [02 - an-acp-probe-reads-its-models](task-02-an-acp-probe-reads-its-models.md) | blocked | 01 |
+| [02 - an-acp-probe-reads-its-models](task-02-an-acp-probe-reads-its-models.md) | doing | 01 |
 | [03 - a-verification-shows-on-the-row](task-03-a-verification-shows-on-the-row.md) | done | 01 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | done | 01, 03 |
 
 ## Risks and tradeoffs
 
-- Until task 02 is built, an ACP agent still shows "Models 0" after a login. Task 01 publishes what its probe answers, which is no model.
+- An ACP row that names no model reader still shows "Models 0" until a session opens it. Only `antigravity` names one.
+- The model list is read from a vendor's text. A vendor that changes it shows no model, and a session still lists them.
 - The verification is read from a vendor's text. A vendor that changes it shows no link, and the turn still ends with the error.
 - The probe of the `antigravity` row starts `agy usage --json` at each start and each edit, at most 10 seconds each.
 - The person in the session sees the link in the turn's error, whatever grants they hold. Softov asked for it; the link only works for whoever can sign in to that Google account.
 
 ## Resume state
 
-- **Done so far:** the plan, and tasks 01, 03 and 04, 2026-12-08.
-- **Next action:** Softov's answer to the open question, then [task-02-an-acp-probe-reads-its-models.md](task-02-an-acp-probe-reads-its-models.md).
-- **Open questions:**
-  1. Where does an ACP agent's probe read its models from, with no session? Options: the row names a model reader, `agy models`, as it names `usage` (no session made; agy-only; its text shape must first be read by running `agy models` once); the probe opens a throwaway ACP session in a scratch folder (every ACP agent; agy advertises no `session/delete`, so each probe leaves a conversation its `session/list` may show); or the bridge keeps the models its last session heard (no spawn; the first login still shows 0). Proposed: `agy models`, because it makes no session and costs one short process.
+- **Done so far:** the plan, and tasks 01, 03 and 04, 2026-12-08; Softov answered the model source on 2026-12-08.
+- **Next action:** [task-02-an-acp-probe-reads-its-models.md](task-02-an-acp-probe-reads-its-models.md).
+- **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape in *What agy sends*.
 
 ## Final verification checklist

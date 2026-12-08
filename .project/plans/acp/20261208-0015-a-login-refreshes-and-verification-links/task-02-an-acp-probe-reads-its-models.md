@@ -1,29 +1,51 @@
 ---
 title: An ACP probe reads its models
-status: blocked
+status: doing
 depends: [task-01-a-login-reads-the-agent-again.md]
 layer: agent-acp
 refs:
-  - "[code://packages/agent-acp/src/agent.ts#L197-L206](../../../../packages/agent-acp/src/agent.ts#L197-L206) - the probe that answers no models today"
-  - "[code://packages/agent-acp/src/antigravity.ts#L176-L201](../../../../packages/agent-acp/src/antigravity.ts#L176-L201) - `readAntigravityUsage`, the row-named reader a model reader would copy"
+  - "[code://packages/agent-acp/src/agent.ts#L197-L215](../../../../packages/agent-acp/src/agent.ts#L197-L215) - the probe, which runs the verify read and answers no models today"
+  - "[code://packages/agent-acp/src/verification.ts](../../../../packages/agent-acp/src/verification.ts) - the verify read, whose program, environment and limit the models read shares"
+  - "[code://packages/agent-acp/src/antigravity.ts#L176-L201](../../../../packages/agent-acp/src/antigravity.ts#L176-L201) - `readAntigravityUsage`, the row-named reader this copies"
+  - "[code://packages/agent-acp/src/session/config.ts#L195-L206](../../../../packages/agent-acp/src/session/config.ts#L195-L206) - a session lists the server's `model` option, whose ids the probe's must match"
 ---
 
 ## Objective
 
-An ACP agent's probe answers its models with no session, so the probe task 01 runs after a login shows them.
+An ACP agent whose row names a model reader answers its models from its probe, with the ids a session lists. A login, an install or a start then shows them with no session.
 
 ## Files
 
-- `UPDATE: packages/agent-acp/src/agent.ts` - the probe answers the models its source reads.
+- `CREATE: packages/agent-acp/src/models.ts` - the shape's reader: run, parse the lines, fold the levels.
+- `UPDATE: packages/agent-acp/src/verification.ts` - the program, the environment and the limit are shared by both reads.
+- `UPDATE: packages/agent-acp/src/presets.ts` - the `models` field, and the `antigravity` row's value.
+- `UPDATE: packages/agent-acp/src/types.ts` - `AcpModelsShape` and `AcpOptions.models`.
+- `UPDATE: packages/agent-acp/src/plugin.ts` - a record gets the row's `models` only when it runs the row's own command.
+- `UPDATE: packages/agent-acp/src/agent.ts` - the probe runs the models read beside the verify read.
+- `CREATE: packages/agent-acp/test/agent-acp-models.test.ts` - the reader and the probe, with a scripted fake.
 
 ## Steps
 
-1. Wait for Softov's answer on the model source, in the plan's *Resume state*.
+1. Add `AcpModelsShape { args, levels? }` and the `models` field on the preset row and on `AcpOptions`.
+2. Name `models: { args: ['models'], levels: ['low', 'medium', 'high', 'xhigh'] }` on the `antigravity` row.
+3. Pass the row's `models` to a record only for the row's own command.
+4. Write `readModels`: run the program for at most 8 s and read `<id>\t<name>` lines from stdout.
+5. Fold a named level off each id and name, and keep one model per id in first-seen order.
+6. Answer no models for an exit other than 0, and never log the output.
+7. Run the models read and the verify read side by side in the probe, and answer the models.
+8. Write the cases in *Validation*, with a fake program, never `agy`.
 
 ## Validation
 
-- Written once the source is chosen.
+- `packages/agent-acp/test/agent-acp-models.test.ts` holds these cases:
+  - agy's 20 lines fold to the 8 ids and names a session's `model` option lists;
+  - a line with a level the row does not name keeps its id;
+  - a name whose level does not match its id keeps its name;
+  - an exit other than 0, or no lines, answers no models;
+  - the probe answers the models, and a record with no reader answers none and runs nothing;
+  - a record that does not run the row's own command reads no models.
+- `node tools/test-run.mjs packages/agent-acp` passes, and the other suites as the plan says.
 
 ## Resume
 
-Blocked 2026-12-08: no ACP call names models outside `session/new`, and the three sources each have a cost only Softov can weigh. The question was parked because this session cannot ask it.
+Unblocked 2026-12-08 by Softov's answer.
