@@ -136,7 +136,7 @@ import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentVerifier } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentVerifier } from '../types/agent.js';
 import { linkAt } from './links.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
@@ -584,6 +584,33 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     catch { return undefined; }
   };
 
+  /** Where the sign-in of one open agent's row stands, and a way to note it, while it names a login; nothing when it throws. */
+  const signInHookOf = (id: string): AgentSignIn | undefined => {
+    if (loginerOf(id) === undefined) return undefined;
+    try { return open.get(id)?.agent.signIn?.(); }
+    catch { return undefined; }
+  };
+
+  /**
+   * Where one record's sign-in stands, as its row says it: `verify` while
+   * its `verify` alert stands, and otherwise its agent's word, for a record
+   * whose row names a login. Nothing for any other record, or while nothing is
+   * known. Asked after `verificationOf`, which keeps `verifying` current, so
+   * the row's `signIn` and its `verify` operation stay one fact.
+   */
+  const signInOf = (record: StoredRecord): AgentSignInState | undefined => {
+    if (loginerOf(record.id) === undefined) return undefined;
+    if (verifying.has(record.id)) return 'verify';
+    const state = signInHookOf(record.id)?.state;
+    return state === 'verify' ? undefined : state;
+  };
+
+  /** Note what a sign-in of one record found, on its agent; an agent that cannot be told is left as it is. */
+  const noteSignIn = (id: string, state: 'required' | 'ready'): void => {
+    try { signInHookOf(id)?.note(state); }
+    catch (error) { problem(`${id}'s sign-in state could not be noted: ${reason(error)}`); }
+  };
+
   /**
    * Ask one record's open agent whether its account waits on a verification,
    * and raise or drop the `verify` alert. The alert names the `verify`
@@ -714,7 +741,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * `install` while it is on, its program is missing and its agent ships a
    * line, `login` while it is on, its program is found, its row names a login
    * and the host has terminals, and `loginCode` while a sign-in of it reads a
-   * code, and `verify` while its `verify` alert stands. Asked after
+   * code, and `verify` while its `verify` alert stands, which on a record
+   * whose row names a login is while its `signIn` is `verify`. Asked after
    * `programOf` and `verificationOf`, which keep `missing` and `verifying`
    * current.
    */
@@ -723,7 +751,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (modeOf(record) === 'enabled' && installerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'install');
     if (modeOf(record) === 'enabled' && options.terminal !== undefined && loginerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'login');
     if (signingIn.get(record.id)?.code === true) ids.splice(ids.indexOf('remove'), 0, 'loginCode');
-    if (modeOf(record) === 'enabled' && verifying.has(record.id)) ids.splice(ids.indexOf('remove'), 0, 'verify');
+    const verifies = verifying.has(record.id) && (loginerOf(record.id) === undefined || signInOf(record) === 'verify');
+    if (modeOf(record) === 'enabled' && verifies) ids.splice(ids.indexOf('remove'), 0, 'verify');
     return ids;
   };
 
@@ -770,9 +799,12 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const held = alerts.get(record.id)?.list() ?? [];
     const icons = iconsOf(record);
     const shows = views.of(record.id);
+    const signIn = signInOf(record);
     return {
       ...record,
       state: stateOf(record),
+      // Where its sign-in stands, on a record whose row names a login, once anything is known.
+      ...(signIn === undefined ? {} : { signIn }),
       operations: offersOf(record),
       // The call running on it, as a list's row says one.
       ...(installing.has(record.id)
@@ -1898,6 +1930,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
         if (after === undefined) return;
         if (ran.ok) {
           if (alerts.get(id)?.drop('login') === true) settle(id);
+          // Signed in; the check below reads the account, and may find a verification it waits on.
+          noteSignIn(id, 'ready');
           const owner = asOwner(after.owner);
           const engine = engineOf(after);
           if (owner !== undefined && engine !== undefined && modeOf(after) !== 'disabled') await inTurn(() => buildAndProbe(after, owner, engine));
@@ -1906,6 +1940,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
           const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
           const said = lastLine(ran.output);
           alertsOf(id).add({ level: 'error', ref: 'login', text: `The sign-in failed${code}${said === '' ? '.' : `: ${said}`}` });
+          noteSignIn(id, 'required');
         }
         await channel.refresh();
       } catch (error) {
