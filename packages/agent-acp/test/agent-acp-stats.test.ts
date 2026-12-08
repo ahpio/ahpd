@@ -102,12 +102,13 @@ function fakeProgram(name: string, said: string, exit = 0): { dir: string; progr
   return { dir, program, reply, calls };
 }
 
-const opencodeOf = (opencode: { dir: string }) => acpAgent({
+const opencodeOf = (opencode: { dir: string }, logged: string[] = []) => acpAgent({
   command: 'opencode',
   env: { PATH: opencode.dir },
   provider: 'opencode',
   displayName: 'OpenCode',
   stats: { args: ['stats'], parse: statsTableIn },
+  log: (line) => { logged.push(line); },
 });
 
 describe('the stats table parser', () => {
@@ -140,7 +141,8 @@ describe('the stats table parser', () => {
 describe.skipIf(!posix)('the stats read', () => {
   it('runs stats once at a probe and keeps the lines for the program', async () => {
     const opencode = fakeProgram('opencode', TABLE);
-    const agent = opencodeOf(opencode);
+    const logged: string[] = [];
+    const agent = opencodeOf(opencode, logged);
     let heard = 0;
     const stop = watchStats((program) => { if (program === opencode.program) heard += 1; });
     try {
@@ -151,6 +153,9 @@ describe.skipIf(!posix)('the stats read', () => {
       // The same lines again move nothing.
       await agent.probe?.();
       expect(heard).toBe(1);
+      // Nothing the program wrote is said in a log line.
+      expect(logged.join('\n')).not.toContain('Total Cost');
+      expect(logged.join('\n')).not.toContain('Sessions');
     } finally {
       stop();
     }
