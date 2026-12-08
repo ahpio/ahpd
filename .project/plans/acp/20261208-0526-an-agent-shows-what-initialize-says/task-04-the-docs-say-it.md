@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-the-row-declares-its-usage-read.md, task-02-the-probe-reads-initialize.md, task-03-the-agent-view-shows-the-program.md]
 layer: docs
 refs:
@@ -40,3 +40,4 @@ They say how a row declares its usage read, and what the agent's view shows.
 
 ## Resume
 
+Done 2026-12-08. The README holds three paragraphs after the model reader's: the initialize read, the `usage` declaration, and the view with its refresh rule. `PLUGINS.md` is unchanged: its only "Plan usage" is the Claude engine's example, which names no ACP view. The spec gained the scenario "An ACP agent's view says what its program is". The release notes are in `docs/updates/v0_17.md`, since 0.17.0 is still unreleased. `deferred.md` says ahpw needs no change, and lists what waits.

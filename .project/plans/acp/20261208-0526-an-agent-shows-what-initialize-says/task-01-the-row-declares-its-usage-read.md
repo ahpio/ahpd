@@ -62,7 +62,7 @@ A row names its usage read as data, `{ args, parse }`, beside `login`, `verify` 
 
 Done 2026-12-08. Departures and findings:
 
-- `runRead`, `runsOf` and the split of `readAccount` into a run and `accountIn` live in `verification.ts`, so the verification and the usage read take the same run.
+- `runRead`, `runsOf` and `accountIn` live in `verification.ts`, so the verification and the usage read take the same run.
 - `readUsage`, `usageIn` and `readAndKeepUsage` live in `facts.ts` beside the store, since the adapter's connector read and the probe both call them.
 - The connector's limit is `CONNECTOR_USAGE_READ_MS` in `adapter.ts`, 30 seconds as before; `ANTIGRAVITY_USAGE_READ_MS` and `readAntigravityUsage` are gone.
 - The test also holds a case for the connector's read, which runs the row's declaration by name with the connector's environment.

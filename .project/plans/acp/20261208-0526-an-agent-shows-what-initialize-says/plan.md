@@ -147,7 +147,7 @@ page open -> the last data, no read
 | [01 - the-row-declares-its-usage-read](task-01-the-row-declares-its-usage-read.md) | done | - |
 | [02 - the-probe-reads-initialize](task-02-the-probe-reads-initialize.md) | done | 01 |
 | [03 - the-agent-view-shows-the-program](task-03-the-agent-view-shows-the-program.md) | done | 01, 02 |
-| [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 02, 03 |
+| [04 - the-docs-say-it](task-04-the-docs-say-it.md) | done | 01, 02, 03 |
 
 ## Risks and tradeoffs
 
@@ -158,8 +158,8 @@ page open -> the last data, no read
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 03, 2026-12-08.
-- **Next action:** [task-04-the-docs-say-it.md](task-04-the-docs-say-it.md).
+- **Done so far:** tasks 01 to 04, 2026-12-08.
+- **Next action:** Softov's review of the branch; then `implemented.md` and `status: built` by whoever closes the plan.
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake. `watchFacts` must never fire `probeChanged`, or a read starts a probe that reads again.
 
