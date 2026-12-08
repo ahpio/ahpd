@@ -1341,6 +1341,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   signIn?(): AgentSignIn | undefined;
 
   /**
+   * A sign-out of the daemon user's own sign-in, while the program's kept
+   * `initialize` answer says it takes ACP `logout`.
+   *
+   * The agents channel offers it as the `logout` operation, for
+   * `config:change` alone, only while `signIn` is `ready` or `verify`, and
+   * checks the agent again after a run. It signs out the daemon user's own
+   * sign-in, never a connector's profile. Absent, or nothing, offers no
+   * sign-out.
+   */
+  signOut?(): AgentSignOut | undefined;
+
+  /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
    * written into a folder the backend reads.
    *
@@ -1646,6 +1658,21 @@ export interface AgentSignIn {
   /** Note what a sign-in run by the host found: `ready` when it exited 0, `required` when it failed. */
   note(state: 'required' | 'ready'): void;
 }
+
+/** A sign-out of the daemon user's own sign-in, which nothing runs but a person's request. */
+export interface AgentSignOut {
+  /**
+   * Sign the program out once, and answer whether it did.
+   *
+   * Never rejects, and answers no program text: a failure is `{ ok: false }`
+   * with a reason of this host's, `timed out`, `exited with code N`,
+   * `could not start` or `refused`.
+   */
+  run(): Promise<AgentSignOutRead>;
+}
+
+/** What one sign-out answered: done, or why it did not, in this host's words. */
+export type AgentSignOutRead = { ok: true } | { ok: false; reason: string };
 
 /** What one read of a verification found. */
 export interface AgentVerifyRead {

@@ -1,17 +1,21 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentView, Bag, Engine } from '@ahpd/sdk';
 import { loadPlugins } from '../../server/src/plugins.js';
 import { acpAgent } from '../src/index.js';
-import { factsOf, forgetFacts } from '../src/facts.js';
+import { factsOf, forgetFacts, readAndKeepAbout } from '../src/facts.js';
 import { DESCRIPTION_CHARS, NAME_CHARS, readInitialize } from '../src/initialize.js';
 import { forgetVerifications } from '../src/verification.js';
 import type { AcpOptions } from '../src/types.js';
 import { clearFolderSoon } from '../../../tools/holders.ts';
 import { posix } from '../../../tools/posix.ts';
 import { WAIT_MS } from '../../../tools/wait.ts';
+
+// The slow-answer case waits about 8.5 s, which a loaded runner can stretch
+// past the suite's 20 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 /*
  * The initialize read an agent's probe runs.
@@ -69,6 +73,7 @@ const [dir] = process.argv.slice(2);
 const log = (entry) => appendFileSync(dir + '/log.jsonl', JSON.stringify(entry) + '\\n');
 writeFileSync(dir + '/pid-' + process.pid, '');
 log({ argv: process.argv.slice(3) });
+log({ at: Date.now(), phase: 'start' });
 process.stderr.write('stderr-from-the-server SECRETLINE\\n');
 let buffer = '';
 process.stdin.setEncoding('utf8');
@@ -82,10 +87,22 @@ process.stdin.on('data', (chunk) => {
     const message = JSON.parse(line);
     log({ method: message.method });
     if (message.method !== 'initialize' || !existsSync(dir + '/answer.json')) continue;
-    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: JSON.parse(readFileSync(dir + '/answer.json', 'utf8')) }) + '\\n');
+    const delay = existsSync(dir + '/delay.json') ? Number(readFileSync(dir + '/delay.json', 'utf8')) : 0;
+    setTimeout(() => {
+      log({ at: Date.now(), phase: 'answered' });
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: JSON.parse(readFileSync(dir + '/answer.json', 'utf8')) }) + '\\n');
+    }, delay);
   }
 });
-process.stdin.on('end', () => process.exit(0));
+let done = false;
+const finish = () => {
+  if (done) return;
+  done = true;
+  log({ at: Date.now(), phase: 'end' });
+};
+process.stdin.on('end', () => { finish(); process.exit(0); });
+process.on('exit', finish);
+process.on('SIGTERM', () => { finish(); process.exit(0); });
 `;
 
 const made: string[] = [];
@@ -96,14 +113,17 @@ afterEach(async () => {
   forgetVerifications();
 });
 
-/** A folder holding a fake `agy` whose ACP server answers `answer`, or never when it is undefined. */
-function fakeAgy(answer: unknown): { dir: string; program: string; answer: (next: unknown) => void; log: () => Bag[]; pids: () => number[] } {
+/** A folder holding a fake `agy` whose ACP server answers `answer` after `delayMs`, or never when it is undefined. */
+function fakeAgy(answer: unknown, delayMs = 0): { dir: string; program: string; answer: (next: unknown) => void; log: () => Bag[]; pids: () => number[] } {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-init-'));
   made.push(dir);
   const program = join(dir, 'agy');
   writeFileSync(join(dir, 'server.mjs'), SERVER);
+  writeFileSync(join(dir, 'delay.json'), String(delayMs));
   const set = (next: unknown): void => {
-    if (next === undefined) writeFileSync(join(dir, 'answer.json'), 'null');
+    if (next === undefined) {
+      if (existsSync(join(dir, 'answer.json'))) unlinkSync(join(dir, 'answer.json'));
+    }
     else writeFileSync(join(dir, 'answer.json'), JSON.stringify(next));
   };
   set(answer);
@@ -157,6 +177,33 @@ const agentOf = (agy: { dir: string }, over: Over = {}) => {
   return { agent, logged };
 };
 
+/** A folder holding a fake `agy` that is exactly `script`. */
+function fakeProgram(script: string): { dir: string; program: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-init-'));
+  made.push(dir);
+  const program = join(dir, 'agy');
+  writeFileSync(program, script);
+  chmodSync(program, 0o755);
+  return { dir, program };
+}
+
+/** A record's options over a `PATH` where `agy` is the only one, and the lines it logs. */
+function optionsOver(path: string, over: Over = {}): { options: AcpOptions; logged: string[] } {
+  const logged: string[] = [];
+  const options: AcpOptions = {
+    command: 'agy',
+    args: ROW_ARGS,
+    rowArgs: ROW_ARGS,
+    env: { PATH: path },
+    provider: 'antigravity',
+    displayName: 'Antigravity',
+    log: (line) => { logged.push(line); },
+    ...Object.fromEntries(Object.entries(over).filter(([, value]) => value !== undefined)),
+  };
+  for (const [name, value] of Object.entries(over)) if (value === undefined) Reflect.deleteProperty(options, name);
+  return { options, logged };
+}
+
 describe.skipIf(!posix)('the initialize read', () => {
   it('spawns the program once with the row\'s arguments, asks initialize alone, and leaves no process', async () => {
     const agy = fakeAgy(AGY_ANSWER);
@@ -205,9 +252,64 @@ describe.skipIf(!posix)('the initialize read', () => {
     await agent.probe?.();
     agy.answer(undefined);
     const started = Date.now();
-    expect(await readInitialize(agy.program, ROW_ARGS, { PATH: agy.dir }, 300)).toBeUndefined();
+    expect(await readInitialize(agy.program, ROW_ARGS, { PATH: agy.dir }, 300)).toEqual({ missed: 'timed out' });
     expect(Date.now() - started).toBeLessThan(WAIT_MS);
     await until(() => agy.pids().every(gone));
+    expect(factsOf(agy.program)?.about).toEqual(AGY_ABOUT);
+  });
+
+  it('says in one line why a program exited, and nothing it printed', async () => {
+    const fake = fakeProgram('#!/bin/sh\necho SECRETLINE >&2\nexit 3\n');
+    const { options, logged } = optionsOver(fake.dir);
+    await readAndKeepAbout(options);
+    expect(logged).toEqual(['Antigravity: the initialize read missed: exited with code 3']);
+    expect(logged.join('\n')).not.toContain('SECRETLINE');
+  });
+
+  it('says in one line that a read timed out', async () => {
+    const agy = fakeAgy(undefined);
+    const { options, logged } = optionsOver(agy.dir);
+    await readAndKeepAbout(options, 300);
+    expect(logged).toEqual(['Antigravity: the initialize read missed: timed out']);
+  });
+
+  it('says in one line that a program could not start', async () => {
+    const fake = fakeProgram('#!/nonexistent/interpreter\n');
+    const { options, logged } = optionsOver(fake.dir);
+    await readAndKeepAbout(options);
+    expect(logged).toEqual(['Antigravity: the initialize read missed: could not start']);
+  });
+
+  it('writes one line for two records on one program, naming the record that started it', async () => {
+    const agy = fakeAgy(undefined);
+    const one = optionsOver(agy.dir, { displayName: 'One' });
+    const two = optionsOver(agy.dir, { displayName: 'Two' });
+    await Promise.all([readAndKeepAbout(one.options, 300), readAndKeepAbout(two.options, 300)]);
+    expect(one.logged).toEqual(['One: the initialize read missed: timed out']);
+    expect(two.logged).toEqual([]);
+  });
+
+  it('spawns two programs at once and no more, and every one of three still fills its facts', async () => {
+    const fakes = [fakeAgy(AGY_ANSWER, 300), fakeAgy(AGY_ANSWER, 300), fakeAgy(AGY_ANSWER, 300)];
+    await Promise.all(fakes.map((agy) => agentOf(agy).agent.probe?.()));
+    const events = fakes
+      .flatMap((agy) => agy.log().filter((one) => one['phase'] === 'start' || one['phase'] === 'end'))
+      .map((one) => ({ at: Number(one['at']), delta: one['phase'] === 'start' ? 1 : -1 }))
+      .sort((a, b) => a.at - b.at || a.delta - b.delta);
+    let open = 0;
+    let most = 0;
+    for (const event of events) {
+      open += event.delta;
+      most = Math.max(most, open);
+    }
+    expect(most).toBe(2);
+    for (const agy of fakes) expect(factsOf(agy.program)?.about).toEqual(AGY_ABOUT);
+  });
+
+  it('waits past 8 s for a cold program to answer', async () => {
+    const agy = fakeAgy(AGY_ANSWER, 8500);
+    const { agent } = agentOf(agy);
+    await agent.probe?.();
     expect(factsOf(agy.program)?.about).toEqual(AGY_ABOUT);
   });
 

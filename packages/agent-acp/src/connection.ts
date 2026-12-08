@@ -29,6 +29,7 @@ import type {
   ListSessionsResponse,
   LoadSessionRequest,
   LoadSessionResponse,
+  LogoutResponse,
   NewSessionRequest,
   NewSessionResponse,
   PromptResponse,
@@ -301,6 +302,8 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
 
   /** Why the server is gone, once it is; undefined while it runs. */
   let death: Error | undefined;
+  /** How the server ended, once it has; undefined while it runs and for one that never started. */
+  let exitState: { code: number | null; signal: NodeJS.Signals | null } | undefined;
   /** Whether the server was told to go. */
   let closing = false;
   let heardDeath: (why: Error) => void = () => {};
@@ -318,7 +321,10 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
   child.on('error', (error: NodeJS.ErrnoException) => {
     if (child.pid === undefined) die(unstarted(options.command, options.cwd, error, options.installHint));
   });
-  child.on('exit', (code, signal) => { die(exited(options.command, code, signal)); });
+  child.on('exit', (code, signal) => {
+    exitState = { code, signal };
+    die(exited(options.command, code, signal));
+  });
 
   /*
    * When the server last wrote on stdout. A second listener sees the same
@@ -587,6 +593,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
     },
     authenticate: (request: AuthenticateRequest): Promise<AuthenticateResponse> =>
       heard(() => connection.agent.request(methods.agent.authenticate, request)),
+    logout: (): Promise<LogoutResponse> => heard(() => connection.agent.request(methods.agent.logout, {})),
     newSession: (request: NewSessionRequest): Promise<NewSessionResponse> =>
       heard(() => connection.agent.request(methods.agent.session.new, request)),
     loadSession: (request: LoadSessionRequest): Promise<LoadSessionResponse> =>
@@ -629,6 +636,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
     deleteSession: (sessionId: string): Promise<void> =>
       heard(() => connection.agent.request(methods.agent.session.delete, { sessionId })).then(() => {}),
     ended,
+    exit: () => exitState,
     close: async (): Promise<void> => {
       // The stdin end is what a well-behaved server reads as a shutdown; the
       // kill is for one that does not, and it goes to the whole group so what

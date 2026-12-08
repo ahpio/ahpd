@@ -23,6 +23,7 @@ import { turnsOf } from './transcript.js';
 import { modelsOf } from './models.js';
 import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
 import { readAndKeepAbout, readAndKeepUsage } from './facts.js';
+import { signOutOf } from './signout.js';
 import { readAndKeepStats } from './stats.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
@@ -287,6 +288,13 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
         note: (state) => { noteSignIn(program, state); },
       };
     },
+
+    /*
+     * The sign-out of the daemon user's own sign-in, while the program's kept
+     * `initialize` facts say it takes ACP `logout`. Nothing before a read has
+     * answered, and nothing for a record that runs its own command.
+     */
+    signOut: () => signOutOf(current()),
 
     /*
      * The command, where the PATH a session's server is started with does not

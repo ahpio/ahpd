@@ -2168,11 +2168,12 @@ A row also carries `alerts` when the agent has a problem: a list of `Alert`, eac
 | `program` | `error` | The agent's program is not installed on this host: `agy is not installed: curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 | `install` | `error` | The last `install` failed, with its exit code and the last line it wrote |
 | `login` | `error` | The last `login` failed, with its exit code and the last line it wrote |
+| `logout` | `error` | The last `logout` failed, with the host's short reason: `The sign-out failed: timed out` |
 | `verify` | `warning` | The account the agent's program signs in as waits on a verification: `Antigravity cannot answer until the account it signs in as is verified. Open the verification page, then send the message again.` It names `operation: 'verify'` |
 
 An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, an open that works clears `open` and every `env:` and `secret:` alert, a found program clears `program`, an install that exits with 0 clears `install`, and a completed turn or a `verify` that reads the account verified clears `verify`. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
 
-A row whose agent's shipped row names a sign-in also carries `signIn`, where that sign-in stands: `required`, `verify` or `ready`. It carries none while nothing is known yet, as before the first check, and none on a row with no sign-in or whose program is missing. A client draws `login` as the agent's main action while `signIn` is `required` or absent, and otherwise as a way to sign in again from the row's menu. `verify` is offered only while `signIn` is `verify`, which is while the `verify` alert stands. The state belongs to the program, since a sign-in signs in the daemon's user, so every record that runs the same program carries the same one. It is in memory only. An `Agent` answers it with `signIn()`, `{ state, note }`, and the host notes a sign-in's end with `note`.
+A row whose agent's shipped row names a sign-in also carries `signIn`, where that sign-in stands: `required`, `verify` or `ready`. It carries none while nothing is known yet, as before the first check, and none on a row with no sign-in or whose program is missing. A client draws `login` as the agent's main action while `signIn` is `required` or absent, and otherwise as a way to sign in again from the row's menu. `verify` is offered only while `signIn` is `verify`, which is while the `verify` alert stands. `logout` is offered only while `signIn` is `ready` or `verify` and the program's initialize facts say it takes ACP `logout`. The state belongs to the program, since a sign-in signs in the daemon's user, so every record that runs the same program carries the same one. It is in memory only. An `Agent` answers it with `signIn()`, `{ state, note }`, and the host notes a sign-in's end with `note`.
 
 | What happened | `signIn` |
 | --- | --- |
@@ -2182,6 +2183,8 @@ A row whose agent's shipped row names a sign-in also carries `signIn`, where tha
 | The verification read exited 0 | `ready` |
 | The verification read's output holds its row's `signedOut` words | `required` |
 | The verification read exited otherwise, with no page and no `signedOut` words | `ready` |
+| A `logout` answered ok | `required`, then the check it runs reads the account again |
+| A `logout` failed | as it was, beside the `logout` alert |
 | A turn on no `acp-login` connector ended `authRequired`, met a refused `authenticate`, or failed saying "Authentication required" | `required` |
 | A turn on no `acp-login` connector completed | `ready` |
 
@@ -2198,7 +2201,7 @@ own included, and is refused the subscription. A subscribe also takes
 `?owner=me`, which narrows the listing to the caller's own agents: a `host`
 agent belongs to everyone and to nobody, so it is left out.
 
-The channel lists nine operations for `x-ahpd/invokeOperation`, and each row
+The channel lists ten operations for `x-ahpd/invokeOperation`, and each row
 carries `operations`, the ids it offers now: `enable` on a paused or disabled
 record, `pause` on an enabled one, `disable` on a record that is not disabled,
 `check` on an enabled one, `install` on an enabled one whose program is missing
@@ -2206,7 +2209,8 @@ and whose agent ships an install line, `login` on an enabled one whose program
 is found and whose row names a sign-in, on a host with terminals, `loginCode`
 while a sign-in of it reads a code, `verify` on an enabled one while its
 `verify` alert stands, which on a row that carries `signIn` is while it is
-`verify`, and `remove` on every one. Each runs the
+`verify`, `logout` on an enabled one whose program takes ACP `logout` and whose
+`signIn` is `ready` or `verify`, and `remove` on every one. Each runs the
 same code as its fixed command below.
 
 `install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist and a limit of 10 minutes, after which its process group is ended. It answers `{ ok, exitCode, output, line, progressToken, terminal, row }`, where `output` is the last 8000 characters it wrote with escape sequences removed and every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
@@ -2225,7 +2229,22 @@ A `login` that exits 0, and an `install` that ends well, also has the host probe
 
 A shipped row may name how its program says the account waits on a verification, as `{ args, link: { hosts }, says, signedOut? }`: a command that only reads, the hosts its page may be at, words its output holds when the page is one, and words it holds when the program is not signed in. The program is the one the sessions run, found on their PATH, with the row's arguments, never anything the record writes, and a read runs at most 8 seconds. The agent reads it at its probe, and when a turn ends with the program's own word that the account waits. While the account waits, the row carries the `verify` alert with no link: the row goes to every reader of the agent, and the link holds a value tied to the account. `verify` reads the page again and answers it to its caller alone. It needs `config:change`, who may run `login` for the same account, and asks no confirmation. It answers `{ verified: false, link, row }` while the account waits, `{ verified: true, row }` once the command exits 0, and `{ verified: false, row }` when its output holds no link at a host the row names. `link` follows the sign-in link's rule. A verified read drops the alert and has the host probe the agent again. The link is in no log line, alert or problem line, and the `--wire` capture writes its query as `<redacted>`.
 
-Nine commands serve an agent:
+`logout` signs an agent's program out of the daemon user's account. It needs
+`config:change` and asks a confirmation, because the sign-in is the daemon's
+own, which every session of that program reads unless it runs on an
+`acp-login` connector. It spawns the program the agent's sessions run, found on
+their PATH, with the row's arguments and the record's environment over the
+daemon's child environment allowlist, never anything the record writes. It asks
+`initialize`, sends ACP `logout`, and closes the process with everything it
+started, all within 20 seconds. A sign-out that answers ok drops the `verify`
+alert, notes the sign-in `required` and has the host probe the agent again, as
+`check` does. A failure raises a `logout` alert with the host's short reason,
+`timed out`, `exited with code N`, `could not start` or `refused`, and never
+what the program wrote. A second sign-out of one record while one runs is
+refused. A record offers `logout` only while its program's initialize facts say
+it takes ACP `logout` and its `signIn` is `ready` or `verify`.
+
+Ten commands serve an agent:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
@@ -2239,6 +2258,7 @@ Nine commands serve an agent:
 | `x-ahpd/agents/login` | `config:change` | Runs the sign-in the shipped row of `{ id }` names, in a terminal the caller owns, and answers the terminal and the sign-in link. Refused for a record that is not enabled, whose program is missing, whose row names no sign-in, on a host with no terminals, or while one runs |
 | `x-ahpd/agents/loginCode` | `config:change` | Types `{ id, code }`'s code and Enter into the sign-in of `{ id }` the caller started, and answers `{ sent: true }`. Refused to anybody else, for a sign-in that reads no code, and for a code that is not one line |
 | `x-ahpd/agents/verify` | `config:change` | Reads the verification the shipped row of `{ id }` names again, and answers `{ verified, link?, row }`. Refused for a record that is not enabled, or whose row names no verification |
+| `x-ahpd/agents/logout` | `config:change` | Asks the program of `{ id }` for ACP `logout`, then checks the record again, and answers `{ ok, reason?, row }`. Refused for a record that is not enabled, a program that is missing or takes no sign-out, a sign-in that is not `ready` or `verify`, or while one runs |
 
 The owner narrows the grant, as it does for a connector. A `host` agent needs
 `agent:put` or `agent:remove` and `agent:host` beside either. A `team:<team>`
