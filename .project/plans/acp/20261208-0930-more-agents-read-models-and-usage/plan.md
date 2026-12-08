@@ -141,7 +141,7 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - The models readers match a session](task-01-the-models-readers-match-a-session.md) | done | - |
-| [02 - The stats read and its view](task-02-the-stats-read-and-its-view.md) | todo | 01 |
+| [02 - The stats read and its view](task-02-the-stats-read-and-its-view.md) | done | 01 |
 | [03 - The docs and the spec](task-03-the-docs-and-the-spec.md) | todo | 01, 02 |
 
 ## Risks and tradeoffs
@@ -153,8 +153,8 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 
 ## Resume state
 
-- **Done so far:** the survey and this plan, and task 01, 2026-12-08. `opencode` and `kilo` name a models reader, tested with the captured lines.
-- **Next action:** [task-02-the-stats-read-and-its-view.md](task-02-the-stats-read-and-its-view.md).
+- **Done so far:** the survey and this plan, and tasks 01 and 02, 2026-12-08. `opencode` and `kilo` name a models reader and a stats reader, tested with the captured output.
+- **Next action:** [task-03-the-docs-and-the-spec.md](task-03-the-docs-and-the-spec.md).
 - **Open questions:** none.
 - **Watch out for:** the session's ids, not the CLI's list, are the authority for a models reader. Do not add `gemini`. Keep every string a view shows through `plainText`.
 

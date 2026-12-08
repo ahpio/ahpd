@@ -1,6 +1,6 @@
 ---
 title: The stats read and its view
-status: todo
+status: done
 depends: ["task-01-the-models-readers-match-a-session.md"]
 layer: "agent-acp"
 refs:

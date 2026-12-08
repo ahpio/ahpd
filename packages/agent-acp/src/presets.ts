@@ -25,7 +25,8 @@
 import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type AgentVerificationShape, type Seed } from '@ahpd/sdk';
 import { antigravityUsageIn } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
-import type { AcpMachine, AcpModelsShape, AcpUsageShape } from './types.js';
+import { statsTableIn } from './stats.js';
+import type { AcpMachine, AcpModelsShape, AcpStatsShape, AcpUsageShape } from './types.js';
 
 /** One shipped agent: the fields `AcpOptions` takes, less the id and the sign-in. */
 export interface AcpPreset {
@@ -124,6 +125,15 @@ export interface AcpPreset {
    * when. A row with none reads no usage.
    */
   usage?: AcpUsageShape;
+  /**
+   * How the program reads its local stats with no session: a command that
+   * only reads them, and how its stdout is read. The agent's probe runs it as
+   * the daemon user, with the usage read's limit and environment.
+   *
+   * Set only for a row whose program's output was read, and the row says
+   * when. A row with none reads no stats.
+   */
+  stats?: AcpStatsShape;
   /**
    * Optional vendor-specific failure classifier for login failover, consulted
    * before the generic ACP/HTTP failure matcher.
@@ -234,6 +244,9 @@ export const presets: Record<string, AcpPreset> = {
     // `opencode/big-pickle`, and a session's `model` option lists the same
     // ids. Read from a run on 2026-12-08.
     models: { args: ['models'] },
+    // `opencode stats` reads the local store and writes a box table of
+    // sessions, cost and tokens, exiting 0. Read from a run on 2026-12-08.
+    stats: { args: ['stats'], parse: statsTableIn },
     machine: xdgOf('opencode', ['opencode.json', 'agent', 'command']),
   },
   kilo: {
@@ -245,6 +258,9 @@ export const presets: Record<string, AcpPreset> = {
     // `kilo/~anthropic/claude-opus-latest`, `~` and `:tee` ids included, and
     // a session's `model` option lists the same ids. Read on 2026-12-08.
     models: { args: ['models'] },
+    // `kilo stats` writes the same local table as its fork, exiting 0. Read
+    // from a run on 2026-12-08.
+    stats: { args: ['stats'], parse: statsTableIn },
     machine: xdgOf('kilo', ['kilo.json', 'agent', 'command']),
   },
   goose: {
