@@ -153,7 +153,7 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a-login-reads-the-agent-again](task-01-a-login-reads-the-agent-again.md) | done | - |
-| [02 - an-acp-probe-reads-its-models](task-02-an-acp-probe-reads-its-models.md) | doing | 01 |
+| [02 - an-acp-probe-reads-its-models](task-02-an-acp-probe-reads-its-models.md) | done | 01 |
 | [03 - a-verification-shows-on-the-row](task-03-a-verification-shows-on-the-row.md) | done | 01 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | done | 01, 03 |
 
@@ -167,8 +167,8 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 
 ## Resume state
 
-- **Done so far:** the plan, and tasks 01, 03 and 04, 2026-12-08; Softov answered the model source on 2026-12-08.
-- **Next action:** [task-02-an-acp-probe-reads-its-models.md](task-02-an-acp-probe-reads-its-models.md).
+- **Done so far:** tasks 01 to 04, 2026-12-08.
+- **Next action:** Softov's review of the branch; then `implemented.md` and `status: built` by whoever closes the plan. The next acp plan is the agent's `initialize` view, in [deferred.md](deferred.md).
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape in *What agy sends*.
 

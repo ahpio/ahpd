@@ -20,6 +20,7 @@ import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
+import { modelsOf } from './models.js';
 import { readAndNote, verificationSentence, verificationWaits, verifyProgramOf, watchVerification } from './verification.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
@@ -197,12 +198,12 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     /**
      * What the server offers before a session exists.
      *
-     * Nothing, and that is the honest answer: ACP advertises models and
-     * commands on `session/new` and in `session/update`, never on
-     * `initialize`, so there is no pre-session catalogue to report. A server's
-     * models are the session's to report, which is what `Session.models()` is
-     * for. The method states that emptiness rather than being omitted, and no
-     * server is spawned to answer it.
+     * ACP advertises models and commands on `session/new` and in
+     * `session/update`, never on `initialize`, so there is no pre-session
+     * catalogue in the protocol. A row whose program lists its models with a
+     * command of its own names it, and those are answered; any other answers
+     * none, and its models are the session's to report through
+     * `Session.models()`. No ACP server is spawned to answer it.
      */
     probe: async (): Promise<Offered> => {
       /*
@@ -211,8 +212,17 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
        * turn meets it. The read's link is not kept.
        */
       const now = current();
-      if (now.verify !== undefined) await readAndNote(now);
-      return { models: [], customizations: [], commands: [] };
+      /*
+       * And a row that names a model reader has its models read, beside the
+       * verification, so a client shows them before any session. A row with
+       * none answers no models, which the host keeps out: its models come
+       * from a session, as ACP names them on `session/new`.
+       */
+      const [, models] = await Promise.all([
+        now.verify === undefined ? Promise.resolve(undefined) : readAndNote(now),
+        modelsOf(now),
+      ]);
+      return { models, customizations: [], commands: [] };
     },
 
     /*
