@@ -137,9 +137,12 @@ const until = async (check: () => boolean, ms = WAIT_MS): Promise<void> => {
 };
 
 /** An agent over the fake, as a record of the `antigravity` row reads it, and what it logged. */
-const agentOf = (agy: { dir: string }, over: Partial<AcpOptions> = {}) => {
+/** Options over the defaults; a key set to `undefined` is left out. */
+type Over = { [K in keyof AcpOptions]?: AcpOptions[K] | undefined };
+
+const agentOf = (agy: { dir: string }, over: Over = {}) => {
   const logged: string[] = [];
-  const agent = acpAgent({
+  const options: AcpOptions = {
     command: 'agy',
     args: ROW_ARGS,
     rowArgs: ROW_ARGS,
@@ -147,8 +150,10 @@ const agentOf = (agy: { dir: string }, over: Partial<AcpOptions> = {}) => {
     provider: 'antigravity',
     displayName: 'Antigravity',
     log: (line) => { logged.push(line); },
-    ...over,
-  });
+    ...Object.fromEntries(Object.entries(over).filter(([, value]) => value !== undefined)),
+  };
+  for (const [name, value] of Object.entries(over)) if (value === undefined) Reflect.deleteProperty(options, name);
+  const agent = acpAgent(options);
   return { agent, logged };
 };
 

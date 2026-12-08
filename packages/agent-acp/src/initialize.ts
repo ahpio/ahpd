@@ -97,14 +97,16 @@ export const aboutOf = (answer: InitializeResponse | undefined): AgentAbout | un
   for (const one of Array.isArray(answer.authMethods) ? answer.authMethods : []) {
     if (authMethods.length === METHODS_KEPT) break;
     if (!isRecord(one)) continue;
-    const id = plainText(one['id'], NAME_CHARS);
-    const named = plainText(one['name'], NAME_CHARS);
+    // Read as a plain record: a program may name a `type` this SDK's union does not.
+    const method: Record<string, unknown> = one;
+    const id = plainText(method['id'], NAME_CHARS);
+    const named = plainText(method['name'], NAME_CHARS);
     if (id === undefined || named === undefined) continue;
-    const description = plainText(one['description'], DESCRIPTION_CHARS);
+    const description = plainText(method['description'], DESCRIPTION_CHARS);
     authMethods.push({
       id,
       name: named,
-      type: plainText(one['type'], NAME_CHARS) ?? 'agent',
+      type: plainText(method['type'], NAME_CHARS) ?? 'agent',
       ...(description === undefined ? {} : { description }),
     });
   }
