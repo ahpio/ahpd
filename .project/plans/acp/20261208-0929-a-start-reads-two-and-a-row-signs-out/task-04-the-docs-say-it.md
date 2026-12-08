@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-the-initialize-read-gets-its-own-limit.md, task-02-the-agent-signs-its-program-out.md, task-03-the-row-offers-sign-out.md]
 layer: "docs"
 refs:
@@ -38,4 +38,10 @@ The contract, the package README, the spec and the release page say the initiali
 
 ## Resume
 
-Empty until started.
+`PLUGINS.md` carries the `logout` alert row, the two sign-in moves, the ten operations, the list entry, the `x-ahpd/agents/logout` table row and a paragraph on the sign-out. The agent-acp README says the 20 s read, the two-at-a-time queue, the miss line and the Sign out operation. The spec's view block says the limit, the queue and the miss line, the sign-in block says when `logout` is offered, and a new block states the sign-out. `docs/updates/v0_17.md` has one ACP bullet for both changes. `deferred.md` still names the ahpw row.
+
+Gates: `pnpm typecheck` passes, and lint-prose prints only the long and passive findings this plan's files already carry.
+
+- **Next action:** none; the plan stays `active` for the final gates.
+- **Open questions:** none.
+- **Watch out for:** the README's initialize paragraph and the spec's view block must keep saying that the other reads stay at 8 seconds, or the 20 s reads as if it reached them.
