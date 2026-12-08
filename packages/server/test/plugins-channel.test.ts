@@ -1553,6 +1553,119 @@ it('updates a plugin to the version that fits this daemon, and loads it again', 
   await close();
 });
 
+/**
+ * A registry that answers a package's packument and each version's own
+ * manifest, as npm's registry does at `<name>` and `<name>/<version>`. Each
+ * version is `<version>` or `<version> <@ahpd/sdk peer range>`, the last one
+ * `latest`, and each manifest carries the `ahpd` field a plugin has.
+ */
+const registryWithManifests = (packages: Record<string, string[]>): Fetch => async (url) => {
+  const [name, version] = String(url).slice(registry().length + 1).split('/');
+  const versions = packages[name as string];
+  if (versions === undefined) return new Response('{"error":"Not found"}', { status: 404 });
+  const manifests = Object.fromEntries(versions.map((held) => {
+    const [at, range] = held.split(' ');
+    return [at as string, { name, version: at, ahpd: { entry: './index.mjs' }, ...(range === undefined ? {} : { peerDependencies: { '@ahpd/sdk': range } }) }];
+  }));
+  if (version !== undefined) {
+    const one = manifests[decodeURIComponent(version)];
+    return one === undefined ? new Response('{"error":"Not found"}', { status: 404 }) : Response.json(one);
+  }
+  return Response.json({ 'dist-tags': { latest: versions.at(-1)?.split(' ')[0] }, versions: manifests });
+};
+
+/**
+ * `demo` installed at 1.0.0 and named in `plugins` with `entry`, by a runner
+ * that lands the version `land` says, and whose module appends its version to
+ * `marker` each time the daemon applies it, so a case reads which code ran.
+ */
+const versionedDemo = async (entry: Record<string, unknown>, marker: string) => {
+  const manifests: Record<string, Record<string, unknown>> = { demo: { version: '1.0.0' } };
+  const { runner: npm, calls } = fakeNpm({ demo: '^1.0.0' }, { esm: true, manifests });
+  const module = join(home, 'ahpd', 'node_modules', 'demo', 'index.mjs');
+  const runner: Runner = async (program, argv) => {
+    const done = await npm(program, argv);
+    if (argv[0] === 'install' && existsSync(module)) {
+      writeFileSync(module, [
+        "import { appendFileSync } from 'node:fs';",
+        "export const name = 'demo';",
+        `export function apply() { appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${String(manifests['demo']?.version)}\n`)}); }`,
+        '',
+      ].join('\n'));
+    }
+    return done;
+  };
+  await runner('npm', ['install', '--prefix', join(home, 'ahpd'), 'demo']);
+  calls.length = 0;
+  writeFileSync(config, `${JSON.stringify({ plugins: [DECLARED, entry] }, null, 2)}\n`);
+  /** The version the runner lands next. */
+  const land = (version: string): void => { manifests['demo'] = { version }; };
+  return { runner, calls, land };
+};
+
+it('installs another version over a configured plugin, keeps its entry, and loads it again', async () => {
+  const marker = join(home, 'ran');
+  // Every key an entry may carry, and one it may not, all kept.
+  const entry = { source: 'demo', name: 'Demo', options: { tone: 'dry' }, grants: ['chat:send'], enabled: true, note: 'kept' };
+  const { runner, calls, land } = await versionedDemo(entry, marker);
+  const text = readFileSync(config, 'utf8');
+  const { host, users, close } = await live({
+    run: runner,
+    sdk: '0.14.1',
+    fetch: registryWithManifests({ demo: ['1.0.0 >=0.10', '1.1.0 >=0.14', '2.0.0 >=0.15'] }),
+  });
+  const jo = await as(host, users, 'jo');
+  expect(readFileSync(marker, 'utf8')).toBe('1.0.0\n');
+
+  land('1.1.0');
+  expect(await jo.call('x-ahpd/plugins/install', { source: 'demo@1.1.0' })).toEqual({ result: { id: 'demo', restart: false } });
+  expect(calls[0]?.argv.at(-1)).toBe('demo@1.1.0');
+  // The new code runs with no restart, and the entry is as it was, byte for byte.
+  expect(readFileSync(marker, 'utf8')).toBe('1.0.0\n1.1.0\n');
+  expect(readFileSync(config, 'utf8')).toBe(text);
+  expect((await jo.rows())['demo']).toMatchObject({ version: '1.1.0', loaded: true });
+
+  // And back down, the same way.
+  land('1.0.0');
+  expect(await jo.call('x-ahpd/plugins/install', { source: 'demo@1.0.0' })).toEqual({ result: { id: 'demo', restart: false } });
+  expect(readFileSync(marker, 'utf8')).toBe('1.0.0\n1.1.0\n1.0.0\n');
+  expect(readFileSync(config, 'utf8')).toBe(text);
+
+  // A version npm did not move is not loaded again.
+  expect(await jo.call('x-ahpd/plugins/install', { source: 'demo@1.0.0' })).toEqual({ result: { id: 'demo', restart: false } });
+  expect(readFileSync(marker, 'utf8')).toBe('1.0.0\n1.1.0\n1.0.0\n');
+
+  // The version named is not a pin `update` keeps: it asks npm for the newest that fits.
+  land('1.1.0');
+  calls.length = 0;
+  expect(await jo.call('x-ahpd/plugins/update', { id: 'demo' })).toEqual({ result: { id: 'demo', from: '1.0.0', to: '1.1.0', restart: false } });
+  expect(calls[0]?.argv.at(-1)).toBe('demo@1.1.0');
+  expect(readFileSync(config, 'utf8')).toBe(text);
+  await close();
+});
+
+it('refuses a version that does not fit this daemon before npm runs, and keeps the one installed', async () => {
+  const marker = join(home, 'ran');
+  const { runner, calls, land } = await versionedDemo({ source: 'demo', options: { tone: 'dry' } }, marker);
+  const text = readFileSync(config, 'utf8');
+  const { host, users, close } = await live({
+    run: runner,
+    sdk: '0.14.1',
+    fetch: registryWithManifests({ demo: ['1.0.0 >=0.10', '1.1.0 >=0.14', '2.0.0 >=0.15'] }),
+  });
+  const jo = await as(host, users, 'jo');
+  land('2.0.0');
+  expect(await jo.call('x-ahpd/plugins/install', { source: 'demo@2.0.0' })).toMatchObject({
+    code: -32602,
+    message: 'demo@2.0.0 needs @ahpd/sdk >=0.15, and this daemon ships 0.14.1, so it would not load. Install a version whose range admits 0.14.1, or update ahpd.',
+  });
+  expect(calls).toEqual([]);
+  expect(readFileSync(config, 'utf8')).toBe(text);
+  expect(readFileSync(marker, 'utf8')).toBe('1.0.0\n');
+  expect((await jo.rows())['demo']).toMatchObject({ version: '1.0.0', loaded: true });
+  await close();
+});
+
 it('puts a version the loader would refuse back, and leaves the plugin it had running', async () => {
   // npm replaced the package and the new version is one the loader would
   // refuse, so the version that worked goes back. That is the version the
@@ -1715,7 +1828,7 @@ const declaredVersion = (version: string, deprecated?: string): ListedVersion =>
 });
 
 /** A host serving the plugins channel with two plugin lists, kept under the case's home. */
-const listedHost = async () => {
+const listedHost = async ({ sdk, run }: { sdk?: string; run?: Runner } = {}) => {
   const dir = join(home, 'ahpd');
   const lists = pluginsChannel({
     configFile: config,
@@ -1725,6 +1838,8 @@ const listedHost = async () => {
     views: () => ({}),
     restartNeeded: () => {},
     marketplaces: () => [OURS, THEIRS],
+    ...(sdk === undefined ? {} : { sdk: () => sdk }),
+    ...(run === undefined ? {} : { run }),
   });
   const wire = servedRecords('ahpd', [lists.channel], lists.methods);
   const users = fileUsers({ path: usersFile });
@@ -1756,6 +1871,46 @@ it('answers every listed plugin with its marketplace, two with one id included, 
     ['other', OURS, undefined],
     ['declared', THEIRS, { id: 'declared', version: '1.0.0', marketplace: OURS }],
   ]);
+  await close();
+});
+
+it('marks each listed version with whether it fits this daemon\'s sdk', async () => {
+  const { host, users, keep, close } = await listedHost({ sdk: '0.14.1' });
+  await keep(OURS, [{
+    id: 'declared',
+    source: '@example/declared',
+    versions: [
+      { ...declaredVersion('2.0.0'), sdk: '>=0.15 <1' },
+      { ...declaredVersion('1.1.0'), sdk: '>=0.14 <1' },
+      { ...declaredVersion('1.0.1'), sdk: 'not a range' },
+      declaredVersion('1.0.0'),
+    ],
+  }]);
+  const ana = await as(host, users, 'ana');
+  const answer = await ana.call('x-ahpd/plugins/available', {});
+  // Newest first, as the list has them; a range npm cannot read does not fit,
+  // and no range is a version that loads anywhere.
+  expect((answer.result.plugins[0] as Bag).versions.map((one: Bag) => [one.version, one.sdk, one.fits])).toEqual([
+    ['2.0.0', '>=0.15 <1', false],
+    ['1.1.0', '>=0.14 <1', true],
+    ['1.0.1', 'not a range', false],
+    ['1.0.0', undefined, true],
+  ]);
+  await close();
+});
+
+it('refuses a listed version that does not fit this daemon before npm runs', async () => {
+  const { runner, calls } = fakeNpm({ '@example/declared': '2.0.0' });
+  const { host, users, keep, close } = await listedHost({ sdk: '0.14.1', run: runner });
+  await keep(OURS, [{ id: 'declared', source: '@example/declared', versions: [{ ...declaredVersion('2.0.0'), sdk: '>=0.15 <1' }, { ...declaredVersion('1.0.0'), sdk: '>=0.14 <1' }] }]);
+  const text = readFileSync(config, 'utf8');
+  const jo = await as(host, users, 'jo');
+  expect(await jo.call('x-ahpd/plugins/install', { source: '@example/declared@2.0.0' })).toMatchObject({
+    code: -32602,
+    message: '@example/declared@2.0.0 needs @ahpd/sdk >=0.15 <1, and this daemon ships 0.14.1, so it would not load. Install a version whose range admits 0.14.1, or update ahpd.',
+  });
+  expect(calls).toEqual([]);
+  expect(readFileSync(config, 'utf8')).toBe(text);
   await close();
 });
 

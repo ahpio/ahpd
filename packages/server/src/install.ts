@@ -26,7 +26,7 @@ import { holds, launch, readJsonObject, writeJsonAtomic } from '@ahpd/sdk';
 import type { Grant, PluginSpec } from '@ahpd/sdk';
 import { asSpec } from './config.js';
 import { hasScheme, isNamed, manifestGrants, sourceOf, pluginIdOf } from './plugins.js';
-import { isOffered, newestFitting, type Offered } from './compat.js';
+import { fitsSdk, isOffered, newestFitting, type Offered } from './compat.js';
 import { fittingListed, forgetInstalled, installedListing, listedVersions, recordInstalled } from './pluginlist.js';
 import type { Listing, ListedVersion } from './pluginlist.js';
 import { askRegistry, newer, parse, registryPath } from './update.js';
@@ -473,7 +473,7 @@ const fromRegistry = (spec: string): boolean =>
   !/^(?:\.|\/|~|file:|link:|git\+|git:|github:|https?:)/.test(spec);
 
 /** The version of a package installed in the plugin root, or `undefined` when it has none. */
-const installedVersion = (root: string, name: string): string | undefined => {
+export const installedVersion = (root: string, name: string): string | undefined => {
   const path = join(root, 'node_modules', name, 'package.json');
   try {
     const version = readEntry(path).version;
@@ -637,14 +637,33 @@ const refuseNonPlugins = async (names: readonly string[], options: InstallOption
     const target = chosen === undefined ? name : `${bare}@${chosen}`;
     const tag = target === bare ? 'latest' : target.slice(bare.length + 1);
     const version = listing?.plugin.versions.find((one) => one.version === tag);
-    if (listing !== undefined && version !== undefined) return { target, listed: { listing, version } };
+    if (listing !== undefined && version !== undefined) {
+      if (name !== bare) refuseUnfitting(name, version.sdk, options.sdk);
+      return { target, listed: { listing, version } };
+    }
     const manifest = await askRegistry(`${registryPath(bare)}/${encodeURIComponent(tag)}`, { fetch: options.fetch });
     if (manifest === undefined) return { target };
     if (typeof manifest !== 'object' || manifest === null || !('ahpd' in manifest)) {
       throw new Error(`${bare} is not an ahpd plugin: its package.json has no "ahpd" field.`);
     }
+    if (name !== bare) refuseUnfitting(name, sdkRangeOf(manifest), options.sdk);
     return { target };
   }));
+};
+
+/**
+ * Refuse a version a person named that this daemon would not load.
+ *
+ * A bare name is installed at the newest version that fits, so only a named
+ * version or tag reaches this. npm installs it either way, since the sdk is
+ * installed with `--legacy-peer-deps`, and the loader would refuse it at the
+ * next load: so it is refused before npm runs, in words, and the plugin
+ * installed before stays as it was. An sdk whose version cannot be read
+ * refuses nothing, as `fittingVersion` chooses nothing then.
+ */
+const refuseUnfitting = (name: string, range: string | undefined, sdk: string): void => {
+  if (fitsSdk(range, sdk) !== false) return;
+  throw new Error(`${name} needs ${SDK} ${range ?? ''}, and this daemon ships ${sdk}, so it would not load. Install a version whose range admits ${sdk}, or update ahpd.`);
 };
 
 /**
