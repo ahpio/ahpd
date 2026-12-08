@@ -230,6 +230,10 @@ export const presets: Record<string, AcpPreset> = {
     ...rowOf('opencode'),
     args: ['acp'],
     env: { OPENCODE_DISABLE_AUTOUPDATE: '1' },
+    // `opencode models` lists one `<provider>/<model>` per line, such as
+    // `opencode/big-pickle`, and a session's `model` option lists the same
+    // ids. Read from a run on 2026-12-08.
+    models: { args: ['models'] },
     machine: xdgOf('opencode', ['opencode.json', 'agent', 'command']),
   },
   kilo: {
@@ -237,6 +241,10 @@ export const presets: Record<string, AcpPreset> = {
     args: ['acp'],
     // Kilo is an OpenCode fork and reads its own copy of the switch.
     env: { OPENCODE_DISABLE_AUTOUPDATE: '1' },
+    // `kilo models` lists one `<provider>/<model>` per line, such as
+    // `kilo/~anthropic/claude-opus-latest`, `~` and `:tee` ids included, and
+    // a session's `model` option lists the same ids. Read on 2026-12-08.
+    models: { args: ['models'] },
     machine: xdgOf('kilo', ['kilo.json', 'agent', 'command']),
   },
   goose: {
