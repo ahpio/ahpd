@@ -34,7 +34,8 @@ The changeset source in [`code://packages/sdk/src/sessions/changes.ts`](../../pa
 The scopes are the uncommitted tree, the whole session and each turn.
 Each side of a diff has a URI that this host makes and reads back.
 The committed side is an `ahp-git:` URI, and a side that the host holds is an `ahp-edit:` URI.
-The operations are the ones of the VS Code agent host: commit, discard, stage, unstage, revert, checkout, and the two pull request operations.
+The operations are the ones of the VS Code agent host: commit, discard, discard-changes, stage, unstage, revert, checkout, and the two pull request operations.
+On Uncommitted, `discard` takes the whole changeset and `discard-changes` takes one file.
 The session's pull request facts go to clients in `_meta.github`, and what GitHub says of each pull request in `_meta['ahpd.pullRequests']`.
 
 ## Scenarios
