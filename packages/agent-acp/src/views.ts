@@ -3,10 +3,17 @@
  * and the data model each view reads.
  *
  * Mirrors `packages/agent-claude/src/views.ts` so clients draw ACP logins and
- * agents with the exact same gauges and layout.
+ * agents with the exact same gauges and layout. An agent's view also says
+ * what its program is, as the probe's reads found it: one line per fact that
+ * is known, its sign-in methods and its usage windows, above its logins.
+ *
+ * Every value a program sent is plain text in the data, bound only to a
+ * `Text` or a `KeyValue`, which a client draws as text.
  */
 
-import type { PluginView, QuotaSnapshots } from '@ahpd/sdk';
+import type { AgentSignInState, PluginView, QuotaSnapshots } from '@ahpd/sdk';
+import type { ProgramFacts } from './facts.js';
+import type { AgentAbout } from './initialize.js';
 import type { PlanNote } from './logins.js';
 
 /** One window of a plan, as a row draws it. */
@@ -53,11 +60,61 @@ export type AgentLoginData = PlanData & {
   name: string;
 };
 
-/** What an ACP agent draws: one entry for each login its record names. */
+/** One line of a view: a label at its start, and its value at its end. */
+export type LineData = {
+  label: string;
+  value: string;
+};
+
+/** How a row reads one fact: by a command it names, from a session, or not at all. */
+export type ReadData = { how: 'command'; command: string } | { how: 'session' } | { how: 'none' };
+
+/** What a record's row reads, and the program's facts, as data a client may read beside the lines. */
+export type ProgramData = {
+  /** What the program's `initialize` answer said, once read. */
+  about?: AgentAbout;
+  /** Where the daemon user's sign-in of the program stands, once known. */
+  signIn?: AgentSignInState;
+  /** The daemon user's account on the program, once a session reported it. */
+  account?: { email?: string; plan?: string };
+  /** The usage windows the row's usage read last found. */
+  usage?: QuotaSnapshots;
+  /** How the row reads usage and models. */
+  reads: { usage: ReadData; models: ReadData };
+};
+
+/**
+ * What an ACP agent draws: its program's lines, its sign-in methods, its
+ * usage windows, and one entry for each login its record names.
+ */
 export type AgentData = {
+  /** One line per known fact of the program, in the order a person reads them. */
+  about: LineData[];
+  /** "Sign-in methods" while the program names one, else absent. */
+  methodsTitle?: string;
+  /** One line per sign-in method: its name, and its description. */
+  methods: LineData[];
+  /** "Usage" while there is a window, else absent. */
+  usageTitle?: string;
+  /** One row for each window of the daemon user's usage. */
+  windows: WindowData[];
+  /** The facts the lines are made of, for a client that reads data. Absent for a record that runs no row's command. */
+  program?: ProgramData;
   /** The logins the agent may run on now, in the order its record names them. */
   logins: AgentLoginData[];
 };
+
+/** What one record's program is, as `agentDataOf` reads it. */
+export interface ProgramInput {
+  /** What the program said of itself so far. */
+  facts?: ProgramFacts;
+  /** Where its sign-in stands, where its row names a sign-in or a verification. */
+  signIn?: AgentSignInState;
+  /** The row's usage command, as `agy usage --json`, or nothing for a row with none. */
+  usage?: string;
+  /** The row's model command, as `agy models`, or nothing for a row whose models come from a session. */
+  models?: string;
+}
 
 /**
  * Mask an account email before it reaches a view: keeps up to the first three
@@ -121,8 +178,96 @@ export const loginDataOf = (said: PlanNote | undefined, now: number = Date.now()
   ...planDataOf(said, now),
 });
 
-/** The data an agent sends, from the logins its record names and their last answers. */
-export const agentDataOf = (logins: readonly { id: string; said?: PlanNote }[], now: number = Date.now()): AgentData => ({
+/** Words joined as a person reads a list: `a`, `a and b`, `a, b and c`. */
+const listed = (words: readonly string[]): string =>
+  words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
+
+/** What a program's sessions can do, in words. */
+const sessionsOf = (about: AgentAbout): string => {
+  const { sessions, loadSession } = about.capabilities;
+  const words = [
+    ...(loadSession ? ['load'] : []),
+    ...(sessions.list ? ['list'] : []),
+    ...(sessions.resume ? ['resume'] : []),
+    ...(sessions.fork ? ['fork'] : []),
+    ...(sessions.close ? ['close'] : []),
+    ...(sessions.delete ? ['delete'] : []),
+  ];
+  const text = listed(words);
+  const said = text === '' ? 'New sessions only' : `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  return sessions.additionalDirectories ? `${said}; extra folders` : said;
+};
+
+/** What a program's prompt may carry, in words. */
+const promptsOf = (about: AgentAbout): string => {
+  const { prompt } = about.capabilities;
+  return listed(['Text', ...(prompt.image ? ['images'] : []), ...(prompt.audio ? ['audio'] : []), ...(prompt.embeddedContext ? ['embedded files'] : [])]);
+};
+
+/** The MCP transports a program takes, in words: stdio always, as ACP asks of every agent. */
+const mcpOf = (about: AgentAbout): string =>
+  listed(['stdio', ...(about.capabilities.mcp.http ? ['HTTP'] : []), ...(about.capabilities.mcp.sse ? ['SSE'] : [])]);
+
+/** A sign-in state, as a person reads it. */
+const SIGN_IN_WORDS: Record<AgentSignInState, string> = {
+  required: 'Sign-in required',
+  verify: 'Verification required',
+  ready: 'Signed in',
+};
+
+/** One line, kept only when its value is known. */
+const line = (label: string, value: string | undefined): LineData[] => value === undefined || value === '' ? [] : [{ label, value }];
+
+/** The data of one record's program: its lines, methods and windows, and the facts they are made of. */
+const programDataOf = (input: ProgramInput, now: number): Omit<AgentData, 'logins'> => {
+  const about = input.facts?.about;
+  const account = input.facts?.account;
+  const usage = input.facts?.usage;
+  const reads: ProgramData['reads'] = {
+    usage: input.usage === undefined ? { how: 'none' } : { how: 'command', command: input.usage },
+    models: input.models === undefined ? { how: 'session' } : { how: 'command', command: input.models },
+  };
+  const methods = (about?.authMethods ?? []).map((one) => ({ label: one.name, value: one.description ?? '' }));
+  const windows = windowsOf(usage, now);
+  return {
+    about: [
+      ...line('Program', about?.agent?.title ?? about?.agent?.name),
+      ...line('Version', about?.agent?.version),
+      ...line('Protocol', about === undefined ? undefined : `ACP ${String(about.protocolVersion)}`),
+      ...line('Sessions', about === undefined ? undefined : sessionsOf(about)),
+      ...line('Prompts', about === undefined ? undefined : promptsOf(about)),
+      ...line('MCP servers', about === undefined ? undefined : mcpOf(about)),
+      ...line('Sign-out', about === undefined ? undefined : about.capabilities.auth.logout ? 'Offered' : 'Not offered'),
+      ...line('Sign-in', input.signIn === undefined ? undefined : SIGN_IN_WORDS[input.signIn]),
+      ...line('Account', account?.email),
+      ...line('Plan', account?.plan),
+      ...line('Usage', input.usage === undefined ? 'Not read' : `Read with ${input.usage}`),
+      ...line('Models', input.models === undefined ? 'From a session' : `Read with ${input.models}`),
+    ],
+    ...(methods.length === 0 ? {} : { methodsTitle: 'Sign-in methods' }),
+    methods,
+    ...(windows.length === 0 ? {} : { usageTitle: 'Usage' }),
+    windows,
+    program: {
+      ...(about === undefined ? {} : { about }),
+      ...(input.signIn === undefined ? {} : { signIn: input.signIn }),
+      ...(account === undefined ? {} : { account }),
+      ...(usage === undefined ? {} : { usage }),
+      reads,
+    },
+  };
+};
+
+/**
+ * The data an agent sends, from the logins its record names and their last
+ * answers, and from its program where the record runs its row's command.
+ */
+export const agentDataOf = (
+  logins: readonly { id: string; said?: PlanNote }[],
+  now: number = Date.now(),
+  program?: ProgramInput,
+): AgentData => ({
+  ...(program === undefined ? { about: [], methods: [], windows: [] } : programDataOf(program, now)),
   logins: logins.map((login) => ({ name: login.id, ...planDataOf(login.said, now) })),
 });
 
@@ -151,10 +296,29 @@ export const LOGIN_VIEW: PluginView = {
   },
 };
 
-/** An ACP agent's view, with no data: a list over the agent's logins, each with its plan and gauges. */
+/** One line of a list: its label and its value, each read from the item. */
+const itemLineOf = (id: string): PluginView['components'] => ({
+  [id]: { id, component: 'KeyValue', label: { path: 'label' }, value: { path: 'value' } },
+});
+
+/**
+ * An ACP agent's view, with no data: its program's lines, its sign-in methods
+ * under their title, its usage windows under theirs, then a list over the
+ * agent's logins, each with its plan and gauges. A list with no item and a
+ * title the data does not hold draw nothing.
+ */
 export const AGENT_VIEW: PluginView = {
-  root: 'logins',
+  root: 'agent',
   components: {
+    agent: { id: 'agent', component: 'Column', children: ['about', 'methodsTitle', 'methods', 'usageTitle', 'windows', 'logins'] },
+    about: { id: 'about', component: 'List', children: { path: '/about', componentId: 'aboutLine' } },
+    ...itemLineOf('aboutLine'),
+    methodsTitle: { id: 'methodsTitle', component: 'Text', text: { path: '/methodsTitle' }, weight: 'bold' },
+    methods: { id: 'methods', component: 'List', children: { path: '/methods', componentId: 'methodLine' } },
+    ...itemLineOf('methodLine'),
+    usageTitle: { id: 'usageTitle', component: 'Text', text: { path: '/usageTitle' }, weight: 'bold' },
+    windows: { id: 'windows', component: 'List', children: { path: '/windows', componentId: 'window' } },
+    ...windowOf('window'),
     logins: { id: 'logins', component: 'List', children: { path: '/logins', componentId: 'login' } },
     login: { id: 'login', component: 'Column', children: ['loginName', 'loginPlan', 'loginWindows'] },
     loginName: { id: 'loginName', component: 'Text', text: { path: 'name' } },

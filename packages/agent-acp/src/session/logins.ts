@@ -1,4 +1,7 @@
+import { machineAsked } from '@ahpd/sdk';
 import type { Account } from '@ahpd/sdk';
+import { noteAccount } from '../facts.js';
+import { rowProgramOf } from '../verification.js';
 import {
   classifyLoginFailure,
   loginsOf,
@@ -41,7 +44,7 @@ export interface SessionLogins {
   envForLogin: (login: Login | undefined) => Record<string, string> | undefined;
   /** The ACP authenticate request for `login` (explicit login method, preset env match, or record fallback). */
   authenticateForLogin: (login: Login | undefined, placed: boolean) => { methodId: string; _meta?: Record<string, unknown> } | undefined;
-  /** Forward an account update heard from the ACP server to the active login's plan view. */
+  /** Forward an account update heard from the ACP server to the active login's plan view, or to the program's view on the daemon user's sign-in. */
   noteLoginAccount: (account: Account) => void;
 }
 
@@ -186,6 +189,15 @@ export function createLogins(ctx: SessionContext): SessionLogins {
 
   const noteLoginAccount = (account: Account): void => {
     const login = ctx.login;
+    /*
+     * A session on the daemon user's own sign-in, on this host, of a record
+     * that runs its row's own command, reports the account the agent's view
+     * shows for the program.
+     */
+    if (login === undefined && account.status === 'signedIn' && ctx.options.rowArgs !== undefined && machineAsked(ctx.start) === undefined) {
+      const program = rowProgramOf(ctx.options);
+      if (program !== undefined) noteAccount(program, { email: account.email, plan: account.planType });
+    }
     const agent = ctx.options.agentLogins;
     if (login === undefined || agent === undefined || account.status !== 'signedIn') return;
     if (account.planType === undefined && account.email === undefined) return;

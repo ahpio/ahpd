@@ -21,7 +21,8 @@ import { acpSession } from './session.js';
 import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
 import { modelsOf } from './models.js';
-import { noteSignIn, readAndNote, rowProgramOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyProgramOf, watchSignIn } from './verification.js';
+import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
+import { readAndKeepAbout, readAndKeepUsage } from './facts.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
 /**
@@ -203,7 +204,8 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
      * catalogue in the protocol. A row whose program lists its models with a
      * command of its own names it, and those are answered; any other answers
      * none, and its models are the session's to report through
-     * `Session.models()`. No ACP server is spawned to answer it.
+     * `Session.models()`. The ACP server is spawned once, for `initialize`
+     * alone, so the agent's view can say what the program is.
      */
     probe: async (): Promise<Offered> => {
       /*
@@ -218,9 +220,23 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
        * none answers no models, which the host keeps out: its models come
        * from a session, as ACP names them on `session/new`.
        */
+      /*
+       * And a row that names a usage read has its windows read for the
+       * agent's view. The probe runs each command once: `agy usage --json`
+       * is both the verification and the usage, so one run serves both.
+       */
+      const program = rowProgramOf(now);
+      const runs = program === undefined ? undefined : runsOf(program, verifyEnvOf(now));
       const [, models] = await Promise.all([
-        now.verify === undefined ? Promise.resolve(undefined) : readAndNote(now),
+        now.verify === undefined || runs === undefined ? Promise.resolve(undefined) : readAndNote(now, runs),
         modelsOf(now),
+        runs === undefined ? Promise.resolve() : readAndKeepUsage(now, runs),
+        /*
+         * And the program is asked what it is: spawned once with the row's
+         * own arguments, asked `initialize` alone, and closed. A record that
+         * runs another command than its row's spawns nothing here.
+         */
+        readAndKeepAbout(now),
       ]);
       return { models, customizations: [], commands: [] };
     },

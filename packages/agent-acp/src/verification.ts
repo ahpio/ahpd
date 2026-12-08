@@ -85,8 +85,70 @@ interface AccountRead {
 /** A read that found nothing either way. */
 const NOTHING: AccountRead = { read: { verified: false }, found: undefined };
 
+/** What one run of a command a row names said: its exit code and both streams, which no caller says anywhere. */
+export interface RowRun {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** One run of a command a row names, by its arguments: a run asked twice with the same arguments is the same run. */
+export type RowRuns = (args: readonly string[]) => Promise<RowRun | undefined>;
+
 /**
- * Run the row's command once and read what it says.
+ * Run one command a row names once, and answer how it exited and what it
+ * wrote, or nothing when it could not start, ran out of time or wrote more
+ * than a read keeps. Never rejects, and never says what it read anywhere.
+ */
+export const runRead = (
+  program: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+  limitMs: number = VERIFY_READ_MS,
+): Promise<RowRun | undefined> => new Promise((resolve) => {
+  try {
+    execFile(program, [...args], {
+      env: env as NodeJS.ProcessEnv,
+      timeout: limitMs,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true,
+    }, (error, stdout, stderr) => {
+      if (error === null) {
+        resolve({ code: 0, stdout: String(stdout), stderr: String(stderr) });
+        return;
+      }
+      // Only an exit has a number for its code: a spawn that failed, a full buffer or the limit's signal has none.
+      // The error's own message quotes stderr, so it is never read or said.
+      resolve(typeof error.code === 'number' ? { code: error.code, stdout: String(stdout), stderr: String(stderr) } : undefined);
+    });
+  } catch {
+    resolve(undefined);
+  }
+});
+
+/**
+ * The runs of one program for one probe: each argument list runs once, so a
+ * verification and a usage read that name the same command share one run.
+ */
+export const runsOf = (
+  program: string,
+  env: Readonly<Record<string, string>>,
+  limitMs: number = VERIFY_READ_MS,
+): RowRuns => {
+  const held = new Map<string, Promise<RowRun | undefined>>();
+  return (args) => {
+    const key = args.join('\0');
+    let run = held.get(key);
+    if (run === undefined) {
+      run = runRead(program, args, env, limitMs);
+      held.set(key, run);
+    }
+    return run;
+  };
+};
+
+/**
+ * What one run of the row's verification command says.
  *
  * An exit 0 is `verified`, and `ready`. Any other exit is read for the row's
  * words and a link at one of its hosts, as the login's link is read: both are
@@ -95,45 +157,27 @@ const NOTHING: AccountRead = { read: { verified: false }, found: undefined };
  * never taken for a verification. Output with the row's `signedOut` words is
  * `required`, and any other exit found no failure of the sign-in, so it is
  * `ready`. A command that could not start, or ran out of time, found nothing.
- * Never rejects, and never says what it read anywhere.
  */
-const readAccount = (
+const accountIn = (shape: AgentVerificationShape, run: RowRun | undefined): AccountRead => {
+  if (run === undefined) return NOTHING;
+  if (run.code === 0) return { read: { verified: true }, found: 'ready' };
+  const text = removeAnsiEscapeCodes(`${run.stdout}\n${run.stderr}`);
+  const folded = text.toLowerCase();
+  if (folded.includes(shape.says.toLowerCase())) {
+    const link = linkAt(text, shape.link.hosts);
+    return link === undefined ? NOTHING : { read: { verified: false, link }, found: 'verify' };
+  }
+  const signedOut = shape.signedOut !== undefined && shape.signedOut !== '' && folded.includes(shape.signedOut.toLowerCase());
+  return { read: { verified: false }, found: signedOut ? 'required' : 'ready' };
+};
+
+/** Run the row's verification command once and read what it says. */
+const readAccount = async (
   program: string,
   shape: AgentVerificationShape,
   env: Readonly<Record<string, string>>,
   limitMs: number,
-): Promise<AccountRead> => new Promise((resolve) => {
-  try {
-    execFile(program, [...shape.args], {
-      env: env as NodeJS.ProcessEnv,
-      timeout: limitMs,
-      maxBuffer: 1024 * 1024,
-      windowsHide: true,
-    }, (error, stdout, stderr) => {
-      if (error === null) {
-        resolve({ read: { verified: true }, found: 'ready' });
-        return;
-      }
-      // Only an exit has a number for its code: a spawn that failed, a full buffer or the limit's signal has none.
-      if (typeof error.code !== 'number') {
-        resolve(NOTHING);
-        return;
-      }
-      // The error's own message quotes stderr, so it is never read or said.
-      const text = removeAnsiEscapeCodes(`${String(stdout)}\n${String(stderr)}`);
-      const folded = text.toLowerCase();
-      if (folded.includes(shape.says.toLowerCase())) {
-        const link = linkAt(text, shape.link.hosts);
-        resolve(link === undefined ? NOTHING : { read: { verified: false, link }, found: 'verify' });
-        return;
-      }
-      const signedOut = shape.signedOut !== undefined && shape.signedOut !== '' && folded.includes(shape.signedOut.toLowerCase());
-      resolve({ read: { verified: false }, found: signedOut ? 'required' : 'ready' });
-    });
-  } catch {
-    resolve(NOTHING);
-  }
-});
+): Promise<AccountRead> => accountIn(shape, await runRead(program, shape.args, env, limitMs));
 
 /** Run the row's command once, and answer what `verify` answers of it. */
 export const readVerification = async (
@@ -163,12 +207,15 @@ export const verifyEnvOf = (options: Pick<AcpOptions, 'childEnv' | 'env'>): Reco
  * Read one record's verification and note where it leaves the sign-in: a
  * link says the account waits, an exit 0 or a read with neither a failure nor
  * a verification says it is ready, the row's `signedOut` words say it is not
- * signed in, and a read that found nothing leaves what was noted.
+ * signed in, and a read that found nothing leaves what was noted. A probe
+ * hands its own runs, so a command it also reads for usage runs once.
  */
-export const readAndNote = async (options: AcpOptions): Promise<AgentVerifyRead> => {
+export const readAndNote = async (options: AcpOptions, runs?: RowRuns): Promise<AgentVerifyRead> => {
   const program = verifyProgramOf(options);
   if (program === undefined || options.verify === undefined) return { verified: false };
-  const { read, found } = await readAccount(program, options.verify, verifyEnvOf(options), VERIFY_READ_MS);
+  const { read, found } = runs === undefined
+    ? await readAccount(program, options.verify, verifyEnvOf(options), VERIFY_READ_MS)
+    : accountIn(options.verify, await runs(options.verify.args));
   if (found !== undefined) noteSignIn(program, found);
   return read;
 };

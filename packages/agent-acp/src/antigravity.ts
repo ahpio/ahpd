@@ -24,7 +24,6 @@
  * no other ACP server is affected.
  */
 
-import { execFile } from 'node:child_process';
 import type { AgentCapabilities } from '@agentclientprotocol/sdk';
 import { bag, isRecord, str } from '@ahpd/sdk';
 import type { Account, QuotaSnapshots } from '@ahpd/sdk';
@@ -146,9 +145,6 @@ export const antigravityExecutorErrorText = (
   };
 };
 
-/** How long `agy usage --json` may run before giving up, matching `agent-claude`'s `USAGE_READ_MS`. */
-export const ANTIGRAVITY_USAGE_READ_MS = 30_000;
-
 /** Map an Antigravity usage bucket id and window into a `QuotaSnapshots` key drawn by `views.ts`. */
 const usageKeyOf = (id: string, window: string): string => {
   const prefix = window === '5h' ? 'session' : window === 'weekly' ? 'weekly' : window;
@@ -192,25 +188,12 @@ export const antigravitySnapshotsOf = (raw: unknown): QuotaSnapshots | undefined
   return Object.keys(out).length === 0 ? undefined : out;
 };
 
-/** Run `agy usage --json` in `env` and return its parsed `QuotaSnapshots`, or nothing on failure. */
-export const readAntigravityUsage = (
-  env: Readonly<Record<string, string>>,
-  command: string = 'agy',
-): Promise<QuotaSnapshots | undefined> => new Promise((resolve) => {
-  execFile(command, ['usage', '--json'], {
-    env: env as NodeJS.ProcessEnv,
-    timeout: ANTIGRAVITY_USAGE_READ_MS,
-    maxBuffer: 1024 * 1024,
-  }, (error, stdout) => {
-    if (error !== null) {
-      resolve(undefined);
-      return;
-    }
-    try {
-      resolve(antigravitySnapshotsOf(JSON.parse(stdout) as unknown));
-    }
-    catch {
-      resolve(undefined);
-    }
-  });
-});
+/** The windows `agy usage --json` writes on stdout, or nothing for output that is not its JSON. Never throws. */
+export const antigravityUsageIn = (stdout: string): QuotaSnapshots | undefined => {
+  try {
+    return antigravitySnapshotsOf(JSON.parse(stdout) as unknown);
+  }
+  catch {
+    return undefined;
+  }
+};
