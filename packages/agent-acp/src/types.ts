@@ -47,7 +47,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, AgentLoginShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -367,6 +367,12 @@ export interface AcpOptions {
    * `loginer` answers; a record's own text never reaches it.
    */
   login?: AgentLoginShape;
+  /**
+   * How the shipped row reads a verification the account waits on, set only
+   * when the record runs that row's own command, as `login` is. A record's
+   * own text never reaches it.
+   */
+  verify?: AgentVerificationShape;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */

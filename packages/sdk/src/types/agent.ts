@@ -1318,6 +1318,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   loginer?(): AgentLogin | undefined;
 
   /**
+   * The verification the program's account waits on, from the shipped row,
+   * while the program is found.
+   *
+   * The agents channel shows a `verify` alert while `pending` names one, and
+   * offers the `verify` operation, for `config:change` alone, which reads the
+   * page again and answers it. A backend whose verification moves calls its
+   * `probeChanged` listeners, which also send the row again. Absent, or
+   * nothing, shows no verification.
+   */
+  verifier?(): AgentVerifier | undefined;
+
+  /**
    * Call `onChange` when what `probe` answers may have changed, such as a file
    * written into a folder the backend reads.
    *
@@ -1580,6 +1592,44 @@ export interface AgentLogin extends AgentLoginShape {
   env?: Readonly<Record<string, string>>;
   /** Values replaced wherever its output is shown, beside the credentials of `env`, such as a record's keys. */
   secrets?: readonly string[];
+}
+
+/**
+ * How a program says the account it signs in as waits on a verification, as a
+ * shipped row names it: the arguments of a short command that prints the
+ * verification page when it is needed and exits 0 when it is not, the hosts
+ * that page may be at, and words its output holds when the page is one.
+ */
+export interface AgentVerificationShape {
+  /** The arguments of a command that only reads, such as `['usage', '--json']`. */
+  args: string[];
+  /** The verification page is an `https:` link at one of these hosts, each a whole host name. */
+  link: { hosts: string[] };
+  /** Words the output holds, case folded, when the link in it is a verification page and not some other page. */
+  says: string;
+}
+
+/** What one read of a verification found. */
+export interface AgentVerifyRead {
+  /** The page to verify the account on, at a host the row names, while the account still waits. */
+  link?: string;
+  /** Whether the command exited 0, which says the account waits on nothing. */
+  verified: boolean;
+}
+
+/**
+ * The verification an agent's program asked for, and a way to ask it again.
+ *
+ * Asked by the agents channel each time it sends the agent's row, which shows
+ * a `verify` alert while `pending` names a sentence. The link is never kept
+ * here and never on the row: `read` asks the program again, and only the
+ * `verify` operation answers what it finds.
+ */
+export interface AgentVerifier {
+  /** The sentence the alert says, while the program last said its account waits on a verification. */
+  pending: string | undefined;
+  /** Run the row's command once more. Never rejects: what could not be read is `{ verified: false }` with no link. */
+  read(): Promise<AgentVerifyRead>;
 }
 
 /** The line an agent's install runs, and the run itself, which nothing calls but a person's request. */

@@ -87,6 +87,10 @@
         "label": "Enviar código",
         "description": "Escribe en el inicio de sesión que iniciaste el código que muestra la página."
       },
+      "verify": {
+        "label": "Abrir página de verificación",
+        "description": "Responde la página donde se verifica la cuenta con la que inicia sesión el programa de este agente, mientras espera una verificación."
+      },
       "remove": {
         "label": "Eliminar",
         "description": "Cierra las sesiones del agente y lo elimina.",

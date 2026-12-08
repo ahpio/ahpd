@@ -16,6 +16,9 @@
  * - Executor and API failures can arrive as a single plain-text
  *   `agent_message_chunk` starting with `⚠ agent executor error:` followed by
  *   `stopReason: "end_turn"` instead of a JSON-RPC error.
+ * - An account Google has not verified answers a turn the same way, with the
+ *   one chunk `"\n⚠ Verification Required\n"`, and no link: the page to open
+ *   is read with the row's `verify` command, in `verification.ts`.
  *
  * Every branch is gated on the handshake advertising `_meta.antigravity`, so
  * no other ACP server is affected.
@@ -99,8 +102,11 @@ export const antigravityAccountOf = (
   };
 };
 
-/** Prefix identifying Antigravity's inline executor error chunk at the start of a turn. */
-const EXECUTOR_ERROR_PREFIX = /^\s*⚠\s*agent executor error:/u;
+/** Prefix identifying Antigravity's inline executor error chunk, or its verification chunk, at the start of a turn. */
+const EXECUTOR_ERROR_PREFIX = /^\s*⚠\s*(?:agent executor error:|Verification Required)/iu;
+
+/** Antigravity's whole answer to a turn of an account Google has not verified. */
+const VERIFICATION_REQUIRED = /^\s*⚠\s*Verification Required\s*$/iu;
 
 /** Pattern extracting the error message from Antigravity's inline executor error text. */
 const EXECUTOR_ERROR = /^\s*⚠\s*agent executor error:\s*([\s\S]+?)\s*$/u;
@@ -111,16 +117,25 @@ const AUTH_ERROR = /\b(?:API_KEY_INVALID|UNAUTHENTICATED|PERMISSION_DENIED)\b|AP
 /** Whether a leading message chunk starts with Antigravity's inline executor error prefix. */
 export const isAntigravityExecutorPrefix = (text: string): boolean => EXECUTOR_ERROR_PREFIX.test(text);
 
+/** A held failure, as a turn ends with it: `verification` when the account waits on Google's verification. */
+export interface HeldFailure {
+  errorType: 'authRequired' | 'sendFailed';
+  message: string;
+  verification?: true;
+}
+
 /**
  * Parse held Antigravity inline `⚠ agent executor error:` text into a structured
  * AHP turn error (`authRequired` for credential/permission refusals, `sendFailed`
- * otherwise).
+ * otherwise), and `⚠ Verification Required` into an `authRequired` one marked
+ * `verification`.
  */
 export const antigravityExecutorErrorText = (
   capabilities: AntigravityCapabilities,
   text: string,
-): { errorType: 'authRequired' | 'sendFailed'; message: string } | undefined => {
+): HeldFailure | undefined => {
   if (!capabilities.advertised) return undefined;
+  if (VERIFICATION_REQUIRED.test(text)) return { errorType: 'authRequired', message: 'Verification Required', verification: true };
   const match = EXECUTOR_ERROR.exec(text);
   if (match === null) return undefined;
   const message = (match[1] ?? '').trim();

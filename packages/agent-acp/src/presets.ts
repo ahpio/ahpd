@@ -22,7 +22,7 @@
  * Only an agent that ships an ACP server is here. Crush has none.
  */
 
-import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
+import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type AgentVerificationShape, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
 import { readAntigravityUsage } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
 import type { AcpMachine } from './types.js';
@@ -62,6 +62,16 @@ export interface AcpPreset {
    * row that runs on no `acp-login` connector reads.
    */
   login?: AgentLoginShape;
+  /**
+   * How the program says the account it signs in as waits on a verification:
+   * a command that only reads, the hosts its page may be at, and the words
+   * its output holds when the page is one.
+   *
+   * Set only for a row whose program's output was read, and the row says
+   * when. The host shows a `verify` alert on the record while the program
+   * says its account waits, and reads the page again for `verify`.
+   */
+  verify?: AgentVerificationShape;
   /**
    * Whether this agent asks before it loads a project's own configuration.
    *
@@ -334,6 +344,14 @@ export const presets: Record<string, AcpPreset> = {
      * https://antigravity.google/docs/ide/extensions/acp/
      */
     login: { args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true },
+    /*
+     * A signed-in account Google has not verified answers every ACP turn with
+     * only "⚠ Verification Required". `agy usage --json` then exits 1 and
+     * writes "Please verify your account in your browser to continue:" and an
+     * `https://accounts.google.com/v3/signin/continue?plt=...` link on stderr,
+     * and exits 0 once the account is verified. Read from a run on 2026-12-08.
+     */
+    verify: { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account' },
     usage: (env) => readAntigravityUsage(env),
   },
 };

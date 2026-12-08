@@ -820,6 +820,12 @@ const scriptFor = (text) => {
     updates.push(charge(0.25), charge(0.5));
   }
 
+  if (text.includes('agyverify')) {
+    // What `agy acp` answered on 2026-12-08 for an account Google has not verified.
+    updates.push({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\n⚠ Verification Required\n' } });
+    return updates;
+  }
+
   if (text.includes('agyautherr')) {
     updates.push({
       sessionUpdate: 'agent_message_chunk',

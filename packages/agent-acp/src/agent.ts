@@ -20,6 +20,7 @@ import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
+import { readAndNote, verificationSentence, verificationWaits, verifyProgramOf, watchVerification } from './verification.js';
 import type { AcpMachine, AcpOptions } from './types.js';
 
 /**
@@ -203,7 +204,40 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
      * for. The method states that emptiness rather than being omitted, and no
      * server is spawned to answer it.
      */
-    probe: async (): Promise<Offered> => ({ models: [], customizations: [], commands: [] }),
+    probe: async (): Promise<Offered> => {
+      /*
+       * A row that names a verification has it read here, so the record's
+       * row shows it at a start, at an edit and after a sign-in, before a
+       * turn meets it. The read's link is not kept.
+       */
+      const now = current();
+      if (now.verify !== undefined) await readAndNote(now);
+      return { models: [], customizations: [], commands: [] };
+    },
+
+    /*
+     * Each time the verification of this agent's program moves, from a turn
+     * of any record that runs it, a read, or a probe, so the host sends the
+     * row again and asks the probe again.
+     */
+    probeChanged: (onChange) => watchVerification((program) => {
+      if (verifyProgramOf(current()) === program) onChange();
+    }),
+
+    /*
+     * The shipped row's verification, while the command is found: the
+     * sentence while the program last said its account waits, and a read of
+     * the page again. Never anything the record writes.
+     */
+    verifier: () => {
+      const now = current();
+      const program = verifyProgramOf(now);
+      if (program === undefined) return undefined;
+      return {
+        pending: verificationWaits(program) ? verificationSentence(displayName) : undefined,
+        read: () => readAndNote(current()),
+      };
+    },
 
     /*
      * The command, where the PATH a session's server is started with does not
