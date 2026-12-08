@@ -13,7 +13,8 @@
  */
 
 import type { QuotaSnapshots } from '@ahpd/sdk';
-import { readInitialize, type AgentAbout } from './initialize.js';
+import { NAME_CHARS, plainText, readInitialize, type AgentAbout } from './initialize.js';
+import { maskedEmail } from './views.js';
 import type { AcpOptions, AcpUsageShape } from './types.js';
 import { rowProgramOf, runRead, verifyEnvOf, type RowRun, type RowRuns } from './verification.js';
 
@@ -23,6 +24,11 @@ export interface ProgramFacts {
   usage?: QuotaSnapshots;
   /** What the program's last `initialize` answer said of itself. */
   about?: AgentAbout;
+  /**
+   * The account the daemon user's own sign-in runs on, as the last session on
+   * it reported: the plan type, and the email masked. Never a connector's.
+   */
+  account?: { email?: string; plan?: string };
 }
 
 /** The facts of each program, by its absolute path. */
@@ -56,6 +62,18 @@ export const noteUsage = (program: string, usage: QuotaSnapshots): void => { kee
 
 /** Keep what a program's `initialize` answer said of itself. */
 export const noteAbout = (program: string, about: AgentAbout): void => { keep(program, 'about', about); };
+
+/**
+ * Keep the account a session on the daemon user's own sign-in reported, with
+ * its email masked before it is kept. An answer with neither keeps nothing.
+ */
+export const noteAccount = (program: string, account: { email?: string | undefined; plan?: string | undefined }): void => {
+  const email = maskedEmail(account.email);
+  const plan = plainText(account.plan, NAME_CHARS);
+  if (email === undefined && plan === undefined) return;
+  const held = facts.get(program)?.account ?? {};
+  keep(program, 'account', { ...held, ...(email === undefined ? {} : { email }), ...(plan === undefined ? {} : { plan }) });
+};
 
 /** Forget every program's facts, for a test. */
 export const forgetFacts = (): void => { facts.clear(); };

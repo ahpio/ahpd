@@ -22,9 +22,12 @@ import type { Engine, AgentView, Plugin, PluginHost, PluginPeer, SecretRef, Seed
 import { bag, fromEnvRef, installLine, isRecord, knownAgents, reason, secretRef } from '@ahpd/sdk';
 import { loginAdapter } from './adapter.js';
 import { acpAgent } from './agent.js';
+import { factsOf, watchFacts } from './facts.js';
 import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
 import { KEY_VARIABLES, presets as shipped, templates } from './presets.js';
 import type { AcpMachine, AcpOptions } from './types.js';
+import { rowProgramOf, signInProgramOf, signInStateOf, watchSignIn } from './verification.js';
+import type { ProgramInput } from './views.js';
 import type { LogLevel } from '@ahpd/sdk';
 
 /** The plugin's id, unique among the plugins one daemon loads. */
@@ -640,8 +643,30 @@ const throughHost = (host: PluginHost): Pick<OpenLogins, 'onFailure' | 'onCall'>
   };
 };
 
+/**
+ * What one record's program is, for its agent's view: the facts the probe
+ * read, its sign-in state, and how its row reads usage and models. Only for a
+ * record that runs its row's own command, so a record's own text is never
+ * named as a read. Reads nothing: it asks what is kept.
+ */
+const programInputOf = (shared: Shared, record: AgentView): ProgramInput | undefined => {
+  const options = optionsOfRecord(shared, record);
+  if (options.rowArgs === undefined) return undefined;
+  const program = rowProgramOf(options);
+  const signInProgram = signInProgramOf(options);
+  const facts = program === undefined ? undefined : factsOf(program);
+  const signIn = signInProgram === undefined ? undefined : signInStateOf(signInProgram);
+  return {
+    ...(facts === undefined ? {} : { facts }),
+    ...(signIn === undefined ? {} : { signIn }),
+    ...(options.usage === undefined ? {} : { usage: [options.command, ...options.usage.args].join(' ') }),
+    ...(options.models === undefined ? {} : { models: [options.command, ...options.models.args].join(' ') }),
+  };
+};
+
 const engineOf = (host: PluginHost, values: Record<string, unknown>, logins: OpenLogins): Engine => {
   const shared = defaultsOf(host, values);
+  logins.programOf = (record) => programInputOf(shared, record);
   return {
     name: 'acp',
     title: 'Agent Client Protocol',
@@ -658,8 +683,8 @@ const engineOf = (host: PluginHost, values: Record<string, unknown>, logins: Ope
     capabilities: [{
       type: 'view',
       name: 'main',
-      title: 'Plan usage',
-      description: 'The plan of each login this agent names, and what is left of each window.',
+      title: 'Agent',
+      description: 'What the agent\'s program is and can do, its sign-in, its account and usage, and the plan of each login this agent names.',
     }],
     open: (record, view) => {
       logins.agentOpened(record, view);
@@ -682,6 +707,12 @@ const engineOf = (host: PluginHost, values: Record<string, unknown>, logins: Ope
 export const apply: Plugin['apply'] = (host, options) => {
   const logins = new OpenLogins();
   Object.assign(logins, throughHost(host));
+  // The agent views draw again when a program's facts or its sign-in move; nothing here reads.
+  logins.watchPrograms = (onChange) => {
+    const facts = watchFacts(onChange);
+    const signIn = watchSignIn(onChange);
+    return () => { facts(); signIn(); };
+  };
   host.registerAdapter(loginAdapter(logins, host.childEnv === undefined ? {} : { childEnv: host.childEnv }));
   host.registerEngine(engineOf(host, options, logins));
 };
