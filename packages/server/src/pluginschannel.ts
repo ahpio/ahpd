@@ -23,7 +23,7 @@ import type { Alert, Bag, Catalogs, Grant, Loaded, PluginMethod, PluginSpec, Plu
 import type { Applied } from './applyplugins.js';
 import { maskOption, withoutSpecSecrets, withoutUserinfoIn } from './commands/config.js';
 import {
-  addPluginGrants, enableNames, installPlugins, isPackageName, NpmFailure, oneAtATime, packageOf, pluginRoot, removePlugins, run as runProgram, setPluginEnabled, setPluginOption,
+  addPluginGrants, enableNames, installedVersion, installPlugins, isPackageName, NpmFailure, oneAtATime, packageOf, pluginRoot, removePlugins, run as runProgram, setPluginEnabled, setPluginOption,
   removePluginGrants, revocationRefusal, specsIn, unheldRefusal, updatePlugins,
 } from './install.js';
 import type { Moved, Runner } from './install.js';
@@ -504,7 +504,7 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
     grant: 'plugin:install' as Grant,
     describe: () => ({
       title: 'Install a plugin',
-      description: 'Takes `source`, a package name, a path, a tarball URL, `github:<owner>/<repo>` or a `git+ssh:` spec, installs it with npm in the plugin root, names it in `plugins` and loads it. Answers `{ id }`, the id of the row it added, and `restart: true` when a plugin with a port or a URI scheme is in the way.',
+      description: 'Takes `source`, a package name, a path, a tarball URL, `github:<owner>/<repo>` or a `git+ssh:` spec, installs it with npm in the plugin root, names it in `plugins` and loads it. A registry name may carry `@<version>`; one whose `@ahpd/sdk` range does not admit this daemon is refused before npm runs. Over a plugin already configured, its entry is kept and a version npm moved is loaded again. Answers `{ id }`, the id of the row, and `restart: true` when a plugin with a port or a URI scheme is in the way.',
     }),
     handle: (params) => {
       const name = `${DOMAIN}/install`;
@@ -519,7 +519,16 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
       // What npm installed, which is the name written into `plugins`; the
       // source may be a URL or a git spec that no row carries.
       let packages: string[] = [];
+      /*
+       * A plugin the file already names, whose version npm moved, is imported
+       * again, as `update` does: its entry does not change, so nothing else
+       * would tell the apply that the code under it did. Its entry is kept as
+       * it was, since the package is already named in `plugins`.
+       */
+      let again: string[] | undefined;
       return changed(async () => {
+        const root = pluginRoot(where.configDir);
+        const before = new Map(specsIn(configFile).map((spec) => [packageOf(sourceOf(spec)), { id: idOf(spec), version: installedVersion(root, packageOf(sourceOf(spec))) }]));
         try {
           packages = await installPlugins([source], {
             configDir: where.configDir,
@@ -536,8 +545,10 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
         catch (error) {
           throw failedWith(error);
         }
+        const had = packages[0] === undefined ? undefined : before.get(packages[0]);
+        if (had !== undefined && installedVersion(root, packages[0] as string) !== had.version) again = [had.id];
         return {};
-      }).then(async (answer) => {
+      }, () => again).then(async (answer) => {
         /*
          * The id is read once the apply has run: a module names itself, so the
          * id the new row is listed under is known only after the daemon has
