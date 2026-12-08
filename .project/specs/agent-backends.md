@@ -446,11 +446,24 @@ The reason: a person signs its program out from the row, and the sign-in is the 
 WHEN a record runs its shipped row's own command, finds it, and the row names a model reader
 THEN the agent's probe runs the reader's command once, for at most 8 seconds, and answers the models it lists
 AND each level the row names is folded off an id and a name, so the ids are the ones a session's `model` option lists
+AND a line with no name is its own name, so `opencode models` and `kilo models` answer the session's ids unchanged
 AND an exit other than 0 answers no models, and the host keeps what it had.
 WHEN the row names no model reader
 THEN the probe answers no models, and the models come from a session.
 The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
 The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
+
+### An ACP agent's row reads its local stats
+
+WHEN a record runs its shipped row's own command, finds it, and the row names a stats reader
+THEN the agent's probe runs the reader's command once, with the usage read's limit and environment, and keeps its lines per program
+AND each line is a label and a value
+AND an exit other than 0, output with no line, or a parse that throws keeps the lines read before.
+WHEN the row names no stats reader
+THEN the probe runs no stats command, and the view draws no Stats line.
+WHEN the agent's page draws a program with lines
+THEN it draws them as a list of label and value lines under a Stats title, and no gauge.
+The reason: `opencode stats` and `kilo stats` report local counts, cost and tokens, not a plan's windows, so a Progress gauge has no maximum to draw.
 
 ### An ACP agent's view says what its program is
 
