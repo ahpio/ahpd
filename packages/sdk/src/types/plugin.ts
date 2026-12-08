@@ -899,6 +899,13 @@ export interface Alert {
   /** What it is about, as `<kind>:<id>`, which two alerts share to replace one another. */
   ref?: string;
   /**
+   * The id of the record's operation that acts on it, which a client draws as
+   * the alert's button, labelled with that operation's `label`. Shown only
+   * while the record's `operations` offers it, and run like any operation, so
+   * its grant is asked when it runs and nothing the button opens is on the row.
+   */
+  operation?: string;
+  /**
    * When it was raised, as an ISO time.
    *
    * The host sets it when an alert arrives without one, so a person can see

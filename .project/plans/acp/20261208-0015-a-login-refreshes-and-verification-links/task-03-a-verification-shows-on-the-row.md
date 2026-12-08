@@ -1,6 +1,6 @@
 ---
 title: A verification shows on the agent's row
-status: todo
+status: done
 depends: [task-01-a-login-reads-the-agent-again.md]
 layer: sdk, agent-acp, server
 refs:
@@ -21,14 +21,14 @@ When agy says its account needs Google's verification, the agent's row shows a `
 
 - `CREATE: packages/sdk/src/agents/links.ts` - `linkAt`, the link rule the login and the verification share.
 - `UPDATE: packages/sdk/src/agents/channel.ts` - `linkIn` goes; the verification alert; `verify` as a command and an operation; the wrapper refreshes the rows.
-- `UPDATE: packages/sdk/src/types/agent.ts` - `AgentVerificationShape`, `AgentVerifier` and `Agent.verifier`.
+- `UPDATE: packages/sdk/src/types/agent.ts` - `AgentVerificationShape`, `AgentVerifyRead`, `AgentVerifier` and `Agent.verifier`.
 - `UPDATE: packages/sdk/src/types/plugin.ts` - `Alert.operation`.
-- `UPDATE: packages/sdk/src/index.ts` - exports `linkAt`.
+- `UPDATE: packages/sdk/src/index.ts` - exports `linkAt` and `removeAnsiEscapeCodes`.
 - `UPDATE: packages/sdk/src/types/index.ts` - exports the new types.
 - `UPDATE: packages/sdk/src/i18n/pt.json` - the words of `verify` in Portuguese.
 - `UPDATE: packages/sdk/src/i18n/es.json` - the words of `verify` in Spanish.
 - `CREATE: packages/agent-acp/src/verification.ts` - the reader, the verification kept per program, and its listeners.
-- `UPDATE: packages/agent-acp/src/antigravity.ts` - the verification chunk is held and parsed.
+- `UPDATE: packages/agent-acp/src/antigravity.ts` - the verification chunk is held and parsed, as a `HeldFailure`.
 - `UPDATE: packages/agent-acp/src/presets.ts` - the `verify` field and the `antigravity` row's value.
 - `UPDATE: packages/agent-acp/src/types.ts` - `AcpOptions.verify`.
 - `UPDATE: packages/agent-acp/src/plugin.ts` - a record gets the row's `verify` only when it runs the row's own command.
@@ -37,7 +37,8 @@ When agy says its account needs Google's verification, the agent's row shows a `
 - `UPDATE: packages/agent-acp/src/session/handlers.ts` - the held failure says it is a verification.
 - `UPDATE: packages/server/src/wire.ts` - the query of a link is replaced.
 - `CREATE: packages/sdk/test/agents-verify.test.ts` - the channel's cases.
-- `CREATE: packages/agent-acp/test/verification.test.ts` - the bridge's cases, with a scripted fake.
+- `CREATE: packages/agent-acp/test/agent-acp-verification.test.ts` - the bridge's cases, with a scripted fake.
+- `UPDATE: packages/agent-acp/test/fixtures/acp-server.mjs` - an `agyverify` prompt answers agy's verification chunk.
 - `UPDATE: packages/sdk/test/agents-channel.test.ts` - the channel lists nine operations.
 - `UPDATE: packages/server/test/wire-writer.test.ts` - the link's query is `<redacted>`.
 
@@ -67,7 +68,7 @@ When agy says its account needs Google's verification, the agent's row shows a `
   - a caller without `config:change` is refused `verify`, and gets no link;
   - a holder of `config:change` gets the link, and a verified read drops the alert and probes the agent again;
   - no problem line holds the link.
-- `packages/agent-acp/test/verification.test.ts` holds these cases:
+- `packages/agent-acp/test/agent-acp-verification.test.ts` holds these cases:
   - the reader takes the link at `accounts.google.com` after the row's `says`;
   - a link over `http:`, at another host, at a host that only ends with an allowed one, with a user name or a port, is never answered;
   - output without `says` answers no link; an exit 0 answers `verified`;
@@ -81,3 +82,13 @@ When agy says its account needs Google's verification, the agent's row shows a `
 
 ## Resume
 
+Done 2026-12-08. Departures and findings:
+
+- The agent-acp cases are in `agent-acp-verification.test.ts`, the package's naming, and the fixture gained an `agyverify` prompt that answers agy's chunk.
+- The fake `agy` uses shell builtins only, since the record's PATH holds its own folder alone.
+- `removeAnsiEscapeCodes` is exported from the sdk, so the reader strips escapes as the channel does.
+- A read runs at most 8 seconds, under the 10 seconds a check gives a probe, which now runs it.
+- The agent's `probeChanged` fires for every record of the same program, so the host probes each of them again; a probe reads the verification once more, and the loop stops once nothing moves.
+- `verify` asks no confirmation, since it only reads; the plan's *Answers* did not say.
+- `PLUGINS.md`'s alert table gained the `login` row that the login plan raised and did not list.
+- Each security case was checked to fail with its rule off: the host, the scheme and the `says` words of the link rule; the row with the link on it; the `config:change` grant on `verify`; the link in the turn's message; a logged link; the row's own-command gate; and the `--wire` rule.

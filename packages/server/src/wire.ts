@@ -89,6 +89,20 @@ const redactedSource = (state: Record<string, unknown>): Record<string, unknown>
   ...(state.url === undefined ? {} : { url: REDACTED_CANVAS_SOURCE }),
 });
 
+/**
+ * A page link as the capture writes it: its origin and path, with the query
+ * and the fragment replaced. A sign-in's or a verification's link holds a
+ * value tied to an account there, and a capture is a log. A value that is
+ * not an address is left as it is.
+ */
+const redactedLink = (value: string): string => {
+  let url: URL;
+  try { url = new URL(value); }
+  catch { return value; }
+  if (url.search === '' && url.hash === '') return value;
+  return `${url.origin}${url.pathname}?${REDACTED}`;
+};
+
 /** VS Code's test for a value the replacer can look into: any object, an array too. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -104,7 +118,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * `loginCode`, the `input` of a
  * `vscode/forwarding/gitCredential` and its and a
  * `vscode/forwarding/gitConfig` result, and a canvas's source URL, in a
- * `canvas/stateChanged` action and in the state of an `ahp-canvas:` resource.
+ * `canvas/stateChanged` action and in the state of an `ahp-canvas:` resource,
+ * and the query of a page link under a `link` or `x-ahpd.link` key, which a
+ * sign-in, a verification and a turn's error carry.
  *
  * VS Code's replacer also writes a URI object back as its string, which an
  * in-process message carries; a line here is parsed from the frame's text,
@@ -115,6 +131,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const redacted = (_key: string, value: unknown): unknown => {
   // Any string field named `password`, wherever in the line it sits.
   if (_key === 'password' && typeof value === 'string') return redactedSecret(value);
+  if ((_key === 'link' || _key === 'x-ahpd.link') && typeof value === 'string') return redactedLink(value);
   if (!isRecord(value)) return value;
   if (typeof value.authorization === 'string') return { ...value, authorization: '<redacted>' };
   if ((value.method === 'channel/frame' || value.method === 'tcp/data' || value.method === 'vscode/forwarding/data')

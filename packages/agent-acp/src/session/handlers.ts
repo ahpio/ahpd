@@ -27,7 +27,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { hostPathOf, str, withSkillArgumentHintMeta } from '@ahpd/sdk';
 import type { Bag, BackgroundTask, OpenTerminal, PendingConfirmation, PermissionKind, Session } from '@ahpd/sdk';
-import { antigravityExecutorErrorText, isAntigravityExecutorPrefix } from '../antigravity.js';
+import { antigravityExecutorErrorText, isAntigravityExecutorPrefix, type HeldFailure } from '../antigravity.js';
 import { callPartOf, confirmationOptions, contentOf, glossOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
 import type { AcpTurn, PermissionAnswer } from '../types.js';
 import { messageIdOf } from '../transcript.js';
@@ -63,7 +63,7 @@ export interface Handlers {
   /** Flush any held Antigravity inline error chunks as normal updates. */
   flushHeldExecutorError(): void;
   /** Consume held Antigravity inline error chunks as a structured error, or flush them if unmatched. */
-  takeHeldExecutorError(): { errorType: 'authRequired' | 'sendFailed'; message: string } | undefined;
+  takeHeldExecutorError(): HeldFailure | undefined;
   confirm: Session['confirm'];
 }
 
@@ -422,7 +422,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
     for (const one of held) deliver(one.update, one.at, current);
   };
 
-  const takeHeldExecutorError = (): { errorType: 'authRequired' | 'sendFailed'; message: string } | undefined => {
+  const takeHeldExecutorError = (): HeldFailure | undefined => {
     if (ctx.heldExecutorChunks.length === 0) return undefined;
     const current = ctx.mapping;
     if (current === undefined || current.parts.length > 0 || current.calls.size > 0) {
