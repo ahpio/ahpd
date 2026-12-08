@@ -114,7 +114,7 @@ a person invokes `logout` on a row
 | --- | --- | --- |
 | [01 - the-initialize-read-gets-its-own-limit](task-01-the-initialize-read-gets-its-own-limit.md) | done | - |
 | [02 - the-agent-signs-its-program-out](task-02-the-agent-signs-its-program-out.md) | done | 01 |
-| [03 - the-row-offers-sign-out](task-03-the-row-offers-sign-out.md) | todo | 02 |
+| [03 - the-row-offers-sign-out](task-03-the-row-offers-sign-out.md) | done | 02 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 02, 03 |
 
 ## Risks and tradeoffs
@@ -127,8 +127,8 @@ a person invokes `logout` on a row
 
 ## Resume state
 
-- **Done so far:** task 01 - the initialize read waits 20 s, runs two at a time, and writes one miss line; task 02 - an agent answers `signOut()` while its facts say `auth.logout`, and a run spawns the row's program and sends ACP `logout`.
-- **Next action:** [task-03-the-row-offers-sign-out.md](task-03-the-row-offers-sign-out.md).
+- **Done so far:** task 01 - the initialize read waits 20 s, runs two at a time, and writes one miss line; task 02 - an agent answers `signOut()` while its facts say `auth.logout`, and a run spawns the row's program and sends ACP `logout`; task 03 - a row offers Sign out for `config:change`, a run moves the sign-in to `required` and checks the agent again, and a failure raises one `logout` alert.
+- **Next action:** [task-04-the-docs-say-it.md](task-04-the-docs-say-it.md).
 - **Open questions:** none.
 - **Watch out for:** never run a real agent, `agy`, `kilo` or `opencode` in a case, and never send ACP `logout` to a real account. The initialize read must still write nothing the program printed. The `logout` offer reads the kept facts, so it is absent until a probe has read them.
 
