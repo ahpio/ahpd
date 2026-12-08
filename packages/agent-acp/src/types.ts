@@ -414,6 +414,13 @@ export interface AcpOptions {
    * read.
    */
   usage?: AcpUsageShape;
+  /**
+   * The shipped row's own arguments, set only when the record runs that
+   * row's own command, as `login` is. The probe's `initialize` read runs the
+   * program with these, never with the record's `args`. Absent, the probe
+   * spawns no ACP server.
+   */
+  rowArgs?: string[];
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */

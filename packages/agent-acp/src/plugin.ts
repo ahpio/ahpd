@@ -582,6 +582,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(rowId === undefined || row?.models === undefined ? {} : { models: structuredClone(row.models) }),
     // And its usage read, under the same rule; its `parse` is the row's own function.
     ...(rowId === undefined || row?.usage === undefined ? {} : { usage: { args: [...row.usage.args], parse: row.usage.parse } }),
+    // And its own arguments, under the same rule, which alone the initialize read runs with.
+    ...(rowId === undefined ? {} : { rowArgs: [...(row?.args ?? [])] }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.
