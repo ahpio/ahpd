@@ -2483,6 +2483,10 @@ export function createHost(options: HostOptions): Host {
       // session woken for them.
       await ctx.runQueues(provider);
     },
+    probeAgain: (provider) => {
+      const agent = agents.get(provider);
+      if (agent !== undefined && !ctx.closed) probeAgent(agent);
+    },
     connections: () => connections.size,
     localeOf: ctx.localeOf,
     close: () => {

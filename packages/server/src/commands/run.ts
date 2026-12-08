@@ -1238,6 +1238,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     turnedOff: (id) => host.agentTurnedOff(id),
     // And an agent on again keeps awake the sessions a disable left to sleep.
     turnedOn: (id) => host.agentTurnedOn(id),
+    // A sign-in or an install that ended well has the served agent asked again, so its models and account show at once.
+    probeAgain: (id) => { host.probeAgain(id); },
     holderOf: agentHolder,
     // What a field marked `x-ahpd-connector` is checked against at a put.
     connectors: () => connectorLists.refs(),
