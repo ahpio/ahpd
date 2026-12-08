@@ -134,8 +134,8 @@ a person invokes `logout` on a row
 
 ## Final verification checklist
 
-- [ ] `pnpm typecheck` passes.
-- [ ] `pnpm boundary` passes.
-- [ ] `node tools/test-run.mjs packages/<pkg>` passes for `sdk`, `server`, `agent-acp`, `computer` and `bot`.
-- [ ] Each case fails with its change turned off: the 20 s limit, the two-at-a-time queue, the miss line, the offer, the grant, the state move and the alert.
-- [ ] `scripts/lint-prose.mjs` passes on this plan's folder, or each finding is kept on purpose.
+- [x] `pnpm typecheck` passes.
+- [x] `pnpm boundary` passes.
+- [x] `node tools/test-run.mjs packages/<pkg>` passes for `sdk`, `server`, `agent-acp`, `computer` and `bot`. The server suite failed one case in the loaded run beside `sdk`; it passed twice alone.
+- [x] Each case fails with its change turned off: the 20 s limit, the two-at-a-time queue, the miss line, the offer, the grant, the state move and the alert.
+- [x] `scripts/lint-prose.mjs` passes on this plan's folder, or each finding is kept on purpose. The findings are the long and passive sentences these plan files already carry.
