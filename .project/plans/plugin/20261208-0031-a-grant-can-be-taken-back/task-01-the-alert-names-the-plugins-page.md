@@ -1,6 +1,6 @@
 ---
 title: The alert names the plugin's page
-status: todo
+status: done
 depends: []
 layer: "server, docs"
 refs:
@@ -34,3 +34,6 @@ The line is the alert on the plugin's row and the daemon log line, as today.
 - `rg -n "does not grant; run" packages docs` finds no copy of the old words.
 
 ## Resume
+
+- **Done 2026-12-08:** the line reads "...which its entry does not grant; allow them on the plugin's page in a client, run ahpd plugin install --grant <source>, or add them to its entry's grants".
+- **Found:** a row needs nothing new to be marked: `ungranted` is on every row whose entry lacks a grant, loaded or not.

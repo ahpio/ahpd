@@ -83,7 +83,7 @@ ahpw Remove -> x-ahpd/plugins/revoke -> removePluginGrants -> apply (unload, loa
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - The alert names the plugin's page](task-01-the-alert-names-the-plugins-page.md) | todo | - |
+| [01 - The alert names the plugin's page](task-01-the-alert-names-the-plugins-page.md) | done | - |
 | [02 - A client revokes a grant](task-02-a-client-revokes-a-grant.md) | todo | - |
 
 ## Risks and tradeoffs
@@ -93,13 +93,13 @@ ahpw Remove -> x-ahpd/plugins/revoke -> removePluginGrants -> apply (unload, loa
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-alert-names-the-plugins-page.md](task-01-the-alert-names-the-plugins-page.md).
+- **Done so far:** task 01, on 2026-12-08.
+- **Next action:** [task-02-a-client-revokes-a-grant.md](task-02-a-client-revokes-a-grant.md).
 - **Watch out for:** `plugin-connect.test.ts` quotes the alert whole; the revoke reads `ungranted` after `changed`, as the reload does.
 
 ## Final verification checklist
 
-- [ ] The alert and the log line name the plugin's page and the command.
+- [x] The alert and the log line name the plugin's page and the command.
 - [ ] A revoke removes the grants named, keeps the rest of the file, and applies the plugin.
 - [ ] A caller without `plugin:install` is refused, and the file is unchanged.
 - [ ] The plugin's connection is refused what it lost, with no restart.

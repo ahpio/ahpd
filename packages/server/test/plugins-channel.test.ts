@@ -1805,7 +1805,7 @@ it('lists what a plugin asks for, and which of it its entry does not grant', asy
   let rows = await ana.rows();
   expect((rows['asks'] as Bag)['manifest']['grants']).toEqual(ASKED);
   expect((rows['asks'] as Bag)['ungranted']).toEqual(ASKED);
-  expect(((rows['asks'] as Bag)['alerts'] as Bag[]).map((one) => one.text).join('\n')).toMatch(/its manifest asks for session:create, session:read, chat:send/);
+  expect(((rows['asks'] as Bag)['alerts'] as Bag[]).map((one) => one.text).join('\n')).toMatch(/its manifest asks for session:create, session:read, chat:send, which its entry does not grant; allow them on the plugin's page in a client, run ahpd plugin install --grant /);
   // A plugin that asks for nothing has nothing ungranted.
   expect((rows['declared'] as Bag)['ungranted']).toBeUndefined();
 
