@@ -120,4 +120,4 @@ ahpw Remove -> x-ahpd/plugins/revoke -> removePluginGrants -> apply (unload, loa
 - [x] A grant the entry does not hold is refused in words.
 - [x] An install of `<package>@<version>` keeps the entry and loads the new version with no restart.
 - [x] A version that does not fit is refused before npm runs.
-- [ ] `pnpm typecheck`, `pnpm boundary`, and the sdk, server and push suites pass.
+- [x] `pnpm typecheck`, `pnpm boundary`, and the sdk, server and push suites pass.
