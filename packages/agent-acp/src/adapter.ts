@@ -12,6 +12,7 @@
 import { childEnvironment, PROBE_TIMEOUT_MS } from '@ahpd/sdk';
 import type { Adapter, CheckResult, Connector, QuotaSnapshots } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
+import { readUsage } from './facts.js';
 import {
   classifyLoginFailure,
   LOGIN_ADAPTER,
@@ -21,6 +22,12 @@ import {
   type OpenLogins,
 } from './logins.js';
 import { presets as shipped, type AcpPreset } from './presets.js';
+
+/**
+ * How long a connector's usage read may run: the row's command, found by name
+ * on the connector's own PATH, as agent-claude's `USAGE_READ_MS` waits.
+ */
+export const CONNECTOR_USAGE_READ_MS = 30_000;
 
 /** What the adapter is built with. */
 export interface AcpLoginAdapterOptions {
@@ -101,7 +108,7 @@ export function loginAdapter(logins: OpenLogins, options: AcpLoginAdapterOptions
     const read = options.usage !== undefined
       ? () => options.usage!(id, login, preset, { ...baseEnv(), ...(preset?.env ?? {}), ...login.env })
       : preset?.usage !== undefined
-        ? () => preset.usage!({ ...baseEnv(), ...(preset.env ?? {}), ...login.env })
+        ? () => readUsage(preset.command, preset.usage!, { ...baseEnv(), ...(preset.env ?? {}), ...login.env }, CONNECTOR_USAGE_READ_MS)
         : undefined;
     if (read === undefined) return;
     const snapshots = await read().catch(() => undefined);

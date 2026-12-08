@@ -22,10 +22,10 @@
  * Only an agent that ships an ACP server is here. Crush has none.
  */
 
-import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type AgentVerificationShape, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
-import { readAntigravityUsage } from './antigravity.js';
+import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type AgentVerificationShape, type Seed } from '@ahpd/sdk';
+import { antigravityUsageIn } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
-import type { AcpMachine, AcpModelsShape } from './types.js';
+import type { AcpMachine, AcpModelsShape, AcpUsageShape } from './types.js';
 
 /** One shipped agent: the fields `AcpOptions` takes, less the id and the sign-in. */
 export interface AcpPreset {
@@ -114,10 +114,16 @@ export interface AcpPreset {
    */
   machine?: AcpMachine;
   /**
-   * Optional out-of-band quota usage reader for `acp-login` connectors naming
-   * this preset, called with the login's merged spawn environment.
+   * How the program reads its usage windows with no session: a command that
+   * only reads them, and how its stdout is read. The agent's probe runs it as
+   * the daemon user, sharing the run with `verify` when both name the same
+   * arguments, and an `acp-login` connector that names this row runs it with
+   * the connector's environment.
+   *
+   * Set only for a row whose program's output was read, and the row says
+   * when. A row with none reads no usage.
    */
-  usage?: (env: Readonly<Record<string, string>>) => Promise<QuotaSnapshots | undefined>;
+  usage?: AcpUsageShape;
   /**
    * Optional vendor-specific failure classifier for login failover, consulted
    * before the generic ACP/HTTP failure matcher.
@@ -371,7 +377,13 @@ export const presets: Record<string, AcpPreset> = {
      * `thought_level` option these four levels. Read from a run on 2026-12-08.
      */
     models: { args: ['models'], levels: ['low', 'medium', 'high', 'xhigh'] },
-    usage: (env) => readAntigravityUsage(env),
+    /*
+     * `agy usage --json` writes `{ status: "SUCCESS", command: { name:
+     * "usage", data: { groups: [{ name, buckets: [{ id, window,
+     * remaining_fraction, reset_time }] }] } } }` on stdout and exits 0, read
+     * on 2026-12-03. It is the command `verify` runs, so one run serves both.
+     */
+    usage: { args: ['usage', '--json'], parse: antigravityUsageIn },
   },
 };
 

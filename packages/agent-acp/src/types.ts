@@ -47,7 +47,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, QuotaSnapshots, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -86,6 +86,22 @@ export interface AcpModelsShape {
   args: string[];
   /** The levels an id may end with as `-<level>`, and a name as ` (<level>)`. */
   levels?: string[];
+}
+
+/**
+ * How a shipped row reads its program's usage windows: a command that only
+ * reads them, and the function that turns what it writes on stdout into the
+ * windows, or nothing for output it cannot read.
+ *
+ * The command runs as the daemon user for an agent's view, and with a
+ * connector's environment for an `acp-login` connector that names the row.
+ * `parse` never throws.
+ */
+export interface AcpUsageShape {
+  /** The arguments of the command, such as `['usage', '--json']`. */
+  args: string[];
+  /** The windows the command's stdout names, or nothing. */
+  parse: (stdout: string) => QuotaSnapshots | undefined;
 }
 
 export interface AcpOptions {
@@ -392,6 +408,12 @@ export interface AcpOptions {
    * models come from a session.
    */
   models?: AcpModelsShape;
+  /**
+   * How the shipped row reads its program's usage windows, set only when the
+   * record runs that row's own command, as `login` is. Absent, no usage is
+   * read.
+   */
+  usage?: AcpUsageShape;
   /** Shipped row's env-driven authenticate rule, consulted when an active login supplies that variable. */
   presetAuthenticate?: { methodId: string; fromEnv: string[] };
   /** Optional vendor-specific login failure classifier from the shipped row. */
