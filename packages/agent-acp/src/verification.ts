@@ -28,7 +28,10 @@ import { linkAt, onPath, removeAnsiEscapeCodes } from '@ahpd/sdk';
 import type { AgentVerificationShape, AgentVerifyRead } from '@ahpd/sdk';
 import type { AcpOptions } from './types.js';
 
-/** How long one read may run. Under the host's 10 seconds for a check's probe, which may run it. */
+/**
+ * How long one read a row names may run, a verification's or a model list's.
+ * Under the host's 10 seconds for a check's probe, which runs them side by side.
+ */
 export const VERIFY_READ_MS = 8_000;
 
 /** The programs whose last word was that their account waits on a verification. */
@@ -99,11 +102,15 @@ export const readVerification = (
   }
 });
 
-/** The program a record's verification runs: its command, found on the PATH its sessions run with. */
-export const verifyProgramOf = (options: Pick<AcpOptions, 'command' | 'env' | 'verify'>): string | undefined =>
-  options.verify === undefined ? undefined : onPath(options.command, options.env?.PATH ?? process.env.PATH ?? '');
+/** The program a read the row names runs: the record's command, found on the PATH its sessions run with. */
+export const rowProgramOf = (options: Pick<AcpOptions, 'command' | 'env'>): string | undefined =>
+  onPath(options.command, options.env?.PATH ?? process.env.PATH ?? '');
 
-/** The environment a verification runs with: a session's, the child allowlist with the record's `env` over it. */
+/** The program a record's verification runs, where its row names one. */
+export const verifyProgramOf = (options: Pick<AcpOptions, 'command' | 'env' | 'verify'>): string | undefined =>
+  options.verify === undefined ? undefined : rowProgramOf(options);
+
+/** The environment a read the row names runs with: a session's, the child allowlist with the record's `env` over it. */
 export const verifyEnvOf = (options: Pick<AcpOptions, 'childEnv' | 'env'>): Record<string, string> =>
   ({ ...(options.childEnv?.() ?? {}), ...options.env });
 

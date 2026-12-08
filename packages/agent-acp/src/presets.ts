@@ -25,7 +25,7 @@
 import { GITHUB_MCP_SERVER_NAME, knownAgents, type AgentLoginShape, type AgentTemplate, type AgentVerificationShape, type QuotaSnapshots, type Seed } from '@ahpd/sdk';
 import { readAntigravityUsage } from './antigravity.js';
 import type { AcpLoginFailure } from './logins.js';
-import type { AcpMachine } from './types.js';
+import type { AcpMachine, AcpModelsShape } from './types.js';
 
 /** One shipped agent: the fields `AcpOptions` takes, less the id and the sign-in. */
 export interface AcpPreset {
@@ -72,6 +72,15 @@ export interface AcpPreset {
    * says its account waits, and reads the page again for `verify`.
    */
   verify?: AgentVerificationShape;
+  /**
+   * How the program lists its models with no session: a command that only
+   * lists them, and the levels it puts in an id. Read like `usage`, by the
+   * agent's probe, at a start, after a sign-in or an install and at an edit.
+   *
+   * Set only for a row whose program's output was read, and the row says
+   * when. A row with none has its models from a session.
+   */
+  models?: AcpModelsShape;
   /**
    * Whether this agent asks before it loads a project's own configuration.
    *
@@ -352,6 +361,13 @@ export const presets: Record<string, AcpPreset> = {
      * and exits 0 once the account is verified. Read from a run on 2026-12-08.
      */
     verify: { args: ['usage', '--json'], link: { hosts: ['accounts.google.com'] }, says: 'verify your account' },
+    /*
+     * `agy models` lists one `<id>\t<name>` per line, such as
+     * `gemini-4-neon-high\tGemini 4 Neon (High)`, and exits 0. A session's
+     * `model` option lists the same ids with the level taken off, and its
+     * `thought_level` option these four levels. Read from a run on 2026-12-08.
+     */
+    models: { args: ['models'], levels: ['low', 'medium', 'high', 'xhigh'] },
     usage: (env) => readAntigravityUsage(env),
   },
 };

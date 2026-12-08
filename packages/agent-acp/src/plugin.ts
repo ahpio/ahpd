@@ -578,6 +578,8 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
     ...(rowId === undefined || row?.login === undefined ? {} : { login: structuredClone(row.login) }),
     // And its verification, under the same rule.
     ...(rowId === undefined || row?.verify === undefined ? {} : { verify: structuredClone(row.verify) }),
+    // And its model reader, under the same rule.
+    ...(rowId === undefined || row?.models === undefined ? {} : { models: structuredClone(row.models) }),
     ...(row?.authenticate === undefined ? {} : { presetAuthenticate: row.authenticate }),
     ...(row?.classifyFailure === undefined ? {} : { classifyLoginFailure: row.classifyFailure }),
     // The row's known modes, copied so each agent holds a list of its own.

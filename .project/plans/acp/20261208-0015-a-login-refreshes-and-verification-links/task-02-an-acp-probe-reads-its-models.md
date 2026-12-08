@@ -1,6 +1,6 @@
 ---
 title: An ACP probe reads its models
-status: doing
+status: done
 depends: [task-01-a-login-reads-the-agent-again.md]
 layer: agent-acp
 refs:
@@ -23,6 +23,10 @@ An ACP agent whose row names a model reader answers its models from its probe, w
 - `UPDATE: packages/agent-acp/src/plugin.ts` - a record gets the row's `models` only when it runs the row's own command.
 - `UPDATE: packages/agent-acp/src/agent.ts` - the probe runs the models read beside the verify read.
 - `CREATE: packages/agent-acp/test/agent-acp-models.test.ts` - the reader and the probe, with a scripted fake.
+- `UPDATE: packages/agent-acp/README.md` - the row's model reader.
+- `UPDATE: docs/plugins/PLUGINS.md` - an ACP probe answers models where its row names a reader.
+- `UPDATE: docs/updates/v0_17.md` - the release note.
+- `UPDATE: .project/specs/agent-backends.md` - the model reader requirement.
 
 ## Steps
 
@@ -49,3 +53,12 @@ An ACP agent whose row names a model reader answers its models from its probe, w
 ## Resume
 
 Unblocked 2026-12-08 by Softov's answer.
+
+Done 2026-12-08. Departures and findings:
+
+- `agy models` lists 20 ids with the thinking level in each, while a session lists the 8 values of agy's `model` option. The reader folds the row's levels off, which gives the session's 8 ids and names in its order; the plan's *Answers* has the row.
+- `rowProgramOf` in `verification.ts` is the program both reads run, and `VERIFY_READ_MS` their shared limit.
+- The probe runs the two reads side by side, so a check stays under its 10 seconds.
+- The models carry no `configSchema` of levels: a session adds it once it opens, as before.
+- The fold and the own-command gate were each checked to fail their case when turned off.
+- The docs were changed in this task, since task 04 had said an ACP probe names no model.
