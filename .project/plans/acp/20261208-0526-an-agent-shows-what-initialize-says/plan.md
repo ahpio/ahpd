@@ -144,7 +144,7 @@ page open -> the last data, no read
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the-row-declares-its-usage-read](task-01-the-row-declares-its-usage-read.md) | todo | - |
+| [01 - the-row-declares-its-usage-read](task-01-the-row-declares-its-usage-read.md) | done | - |
 | [02 - the-probe-reads-initialize](task-02-the-probe-reads-initialize.md) | todo | 01 |
 | [03 - the-agent-view-shows-the-program](task-03-the-agent-view-shows-the-program.md) | todo | 01, 02 |
 | [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 02, 03 |
@@ -158,8 +158,8 @@ page open -> the last data, no read
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-row-declares-its-usage-read.md](task-01-the-row-declares-its-usage-read.md).
+- **Done so far:** task 01, 2026-12-08.
+- **Next action:** [task-02-the-probe-reads-initialize.md](task-02-the-probe-reads-initialize.md).
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake. `watchFacts` must never fire `probeChanged`, or a read starts a probe that reads again.
 
