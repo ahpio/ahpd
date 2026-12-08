@@ -13,13 +13,16 @@
  */
 
 import type { QuotaSnapshots } from '@ahpd/sdk';
+import { readInitialize, type AgentAbout } from './initialize.js';
 import type { AcpOptions, AcpUsageShape } from './types.js';
-import { rowProgramOf, runRead, type RowRun, type RowRuns } from './verification.js';
+import { rowProgramOf, runRead, verifyEnvOf, type RowRun, type RowRuns } from './verification.js';
 
 /** What one program said of itself, each fact once something read it. */
 export interface ProgramFacts {
   /** The usage windows the row's usage command last read. */
   usage?: QuotaSnapshots;
+  /** What the program's last `initialize` answer said of itself. */
+  about?: AgentAbout;
 }
 
 /** The facts of each program, by its absolute path. */
@@ -51,6 +54,9 @@ const keep = <K extends keyof ProgramFacts>(program: string, key: K, value: Prog
 /** Keep the usage windows a program's usage command read. */
 export const noteUsage = (program: string, usage: QuotaSnapshots): void => { keep(program, 'usage', usage); };
 
+/** Keep what a program's `initialize` answer said of itself. */
+export const noteAbout = (program: string, about: AgentAbout): void => { keep(program, 'about', about); };
+
 /** Forget every program's facts, for a test. */
 export const forgetFacts = (): void => { facts.clear(); };
 
@@ -78,4 +84,16 @@ export const readAndKeepUsage = async (options: AcpOptions, runs: RowRuns): Prom
   if (program === undefined || options.usage === undefined) return;
   const usage = usageIn(options.usage, await runs(options.usage.args));
   if (usage !== undefined) noteUsage(program, usage);
+};
+
+/**
+ * Ask one record's program what it is, where the record runs its row's own
+ * command, and keep the answer for the program. A read that found nothing
+ * keeps what was read before.
+ */
+export const readAndKeepAbout = async (options: AcpOptions): Promise<void> => {
+  const program = rowProgramOf(options);
+  if (program === undefined || options.rowArgs === undefined) return;
+  const about = await readInitialize(program, options.rowArgs, verifyEnvOf(options));
+  if (about !== undefined) noteAbout(program, about);
 };

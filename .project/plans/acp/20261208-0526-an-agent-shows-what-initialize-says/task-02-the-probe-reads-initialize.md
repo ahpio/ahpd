@@ -1,6 +1,6 @@
 ---
 title: The probe reads initialize
-status: todo
+status: done
 depends: [task-01-the-row-declares-its-usage-read.md]
 layer: agent-acp
 refs:
@@ -55,3 +55,12 @@ It keeps what the answer says per program, and closes the process.
 
 ## Resume
 
+Done 2026-12-08. Departures and findings:
+
+- `readAndKeepAbout` lives in `facts.ts` beside `readAndKeepUsage`, and the probe calls it with the other reads.
+- `plainText` removes every `Cc`, `Cf`, `Zl` and `Zp` character, bidi overrides among them, and folds runs of white space to one space.
+- A capability counts as advertised when its key holds anything but `null` or `false`, as ACP's `{}` flags say it.
+- `aboutOf` drops a method with no `id` or no `name`, and reads `mcpCapabilities` as `http` and `sse` only.
+- The never-answering case calls `readInitialize` with a 300 ms limit, since the probe's own limit is 8 seconds.
+- The cases for the row's arguments, a terminal method's `args` and `env`, and plain text were each checked to fail with their rule turned off.
+- The stderr case passes because the read hands `connectAcp` no `log`; nothing else would carry the text.
