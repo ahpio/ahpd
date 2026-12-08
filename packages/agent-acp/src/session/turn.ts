@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { ContentBlock, StopReason, Usage } from '@agentclientprotocol/sdk';
 import type { Bag, Chosen, MessageAttachment, MessageFrom, TurnOptions } from '@ahpd/sdk';
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
-import type { AcpConnection, AcpTurn } from '../types.js';
+import type { AcpConnection, AcpOptions, AcpTurn } from '../types.js';
+import type { HeldFailure } from '../antigravity.js';
+import { noteVerification, readAndNote, verificationSentence, verifyProgramOf } from '../verification.js';
 import { bag, messageOf, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
 import { OPENING_QUIET_MS, OWN_TURN_QUIET_MS, PROMPT_QUIET_MS, seconds, STOP_GRACE_MS, StopGraceEnded, TOOL_QUIET_MS, silence, watched } from './quiet.js';
@@ -49,7 +51,41 @@ export interface Turn {
   endOwnTurn(ending: 'complete' | 'cancelled'): boolean;
 }
 
+/** A turn's failure as `chat/error` carries it: `_meta` holds what a client may draw beside the message. */
+type Failure = { errorType: string; message: string; _meta?: Record<string, unknown> };
+
 export function createTurn(ctx: SessionContext): Turn {
+  /** The record's options as they are now, or the ones the session was built with. */
+  const live = (): AcpOptions => {
+    try { return ctx.options.presetOf?.() ?? ctx.options; }
+    catch { return ctx.options; }
+  };
+
+  /** The failure a held chunk ends the turn with, its verification sentence in place of agy's two words. */
+  const plainFailure = (held: HeldFailure): Failure => (held.verification === true
+    ? { errorType: held.errorType, message: verificationSentence(ctx.options.displayName ?? 'ACP') }
+    : { errorType: held.errorType, message: held.message });
+
+  /**
+   * The failure a verification ends the turn with: the sentence, and the page
+   * the row's command reads now in `_meta["x-ahpd.link"]`, where a client
+   * draws it as a link. Never in the message, which the host may log. The
+   * read notes that the program's account waits, which the agent's row shows.
+   */
+  const verificationFailure = async (held: HeldFailure): Promise<Failure> => {
+    const failure = plainFailure(held);
+    const now = live();
+    if (now.verify === undefined) return failure;
+    const read = await readAndNote(now);
+    return read.link === undefined ? failure : { ...failure, _meta: { 'x-ahpd.link': read.link } };
+  };
+
+  /** A turn the server answered says the account waits on nothing now. */
+  const answered = (): void => {
+    const program = verifyProgramOf(live());
+    if (program !== undefined) noteVerification(program, false);
+  };
+
   const { emit, start, inside, turns } = ctx;
 
   /**
@@ -339,7 +375,7 @@ export function createTurn(ctx: SessionContext): Turn {
   const endTurn = (
     turnId: string,
     ending: 'complete' | 'cancelled' | 'error',
-    failure: { errorType: string; message: string } = {
+    failure: Failure = {
       errorType: 'sendFailed',
       message: 'The ACP server did not answer',
     },
@@ -387,7 +423,10 @@ export function createTurn(ctx: SessionContext): Turn {
     ctx.mapping = undefined;
     ctx.heldExecutorChunks.length = 0;
     ctx.cancelRequested = false;
-    if (ending === 'complete') emit('chat', { type: 'chat/turnComplete', turnId, duration });
+    if (ending === 'complete') {
+      answered();
+      emit('chat', { type: 'chat/turnComplete', turnId, duration });
+    }
     else if (ending === 'cancelled') emit('chat', { type: 'chat/turnCancelled', turnId, duration });
     else {
       const message = failure.message === '' ? 'The ACP server did not answer' : failure.message;
@@ -396,7 +435,7 @@ export function createTurn(ctx: SessionContext): Turn {
         type: 'chat/error',
         turnId,
         duration,
-        part: { kind: 'error', error: { errorType: failure.errorType, message } },
+        part: { kind: 'error', error: { errorType: failure.errorType, message, ...(failure._meta === undefined ? {} : { _meta: failure._meta }) } },
       });
     }
     // A turn's end moves the stamp to its start plus its duration, as the
@@ -426,7 +465,7 @@ export function createTurn(ctx: SessionContext): Turn {
     if (reason === 'end_turn') {
       const executorFailure = ctx.takeHeldExecutorError();
       if (executorFailure !== undefined) {
-        endTurn(turnId, 'error', executorFailure);
+        endTurn(turnId, 'error', plainFailure(executorFailure));
         return;
       }
     }
@@ -713,7 +752,7 @@ export function createTurn(ctx: SessionContext): Turn {
             const executorFailure = ctx.takeHeldExecutorError();
             if (executorFailure !== undefined) {
               if (ctx.login !== undefined) throw new Error(executorFailure.message);
-              endTurn(turnId, 'error', executorFailure);
+              endTurn(turnId, 'error', executorFailure.verification === true ? await verificationFailure(executorFailure) : plainFailure(executorFailure));
               return;
             }
           }

@@ -129,6 +129,8 @@ async function served(over: { loginLimitMs?: number; linkWaitMs?: number; termin
   vi.spyOn(process.stdout, 'write').mockImplementation(keep as never);
   vi.spyOn(process.stderr, 'write').mockImplementation(keep as never);
   const opened: OwnedTerminalOptions[] = [];
+  /** The ids the channel asked the host to probe again, in order. */
+  const probedAgain: string[] = [];
   const collection = await memoryRecords().collection('agents', { format: 'json' });
   const engines = { checker: engine() };
   const users = fileUsers({ path: usersFile });
@@ -155,6 +157,7 @@ async function served(over: { loginLimitMs?: number; linkWaitMs?: number; termin
       return new Set(agents.map((one) => one.provider));
     },
     endSessionsOf: async (id) => { await host?.endSessionsOf(id); },
+    probeAgain: (id) => { probedAgain.push(id); host?.probeAgain(id); },
     onProblem: (line) => { logged.push(line); },
     ...(over.terminal === false ? {} : {
       terminal: (asked: OwnedTerminalOptions) => {
@@ -173,7 +176,7 @@ async function served(over: { loginLimitMs?: number; linkWaitMs?: number; termin
   host = createHost(hostOptions([]));
   await lists.openAll();
   return {
-    host, users, lists, opened,
+    host, users, lists, opened, probedAgain,
     close: async () => {
       await host?.close();
       vi.restoreAllMocks();
@@ -367,8 +370,8 @@ describe.skipIf(!posix)('an agent signs in with a link', () => {
     await close();
   });
 
-  it('signs in on a zero exit: the login alert goes, and the agent is checked again', async () => {
-    const { host, users, close } = await served();
+  it('signs in on a zero exit: the login alert goes, the agent is checked again, and the host probes it again', async () => {
+    const { host, users, probedAgain, close } = await served();
     const ad = await as(host, users, 'ad');
     await ad.call('x-ahpd/agents/put', put);
     // A failed sign-in first, which raises the alert.
@@ -376,6 +379,8 @@ describe.skipIf(!posix)('an agent signs in with a link', () => {
     await ad.sendCode('wrong');
     await until(() => endedFor(ad.frames, String(failed['result']['progressToken'])));
     await until(async () => ((await ad.rows())['mine']?.['alerts'] as Bag[] | undefined ?? []).some((one) => one['ref'] === 'login'));
+    // A sign-in that failed has nothing new to show.
+    expect(probedAgain).toEqual([]);
     const before = probes;
 
     const answer = await ad.logIn('command') as Bag;
@@ -388,6 +393,9 @@ describe.skipIf(!posix)('an agent signs in with a link', () => {
     const row = (await ad.rows())['mine'];
     expect((row?.['alerts'] as Bag[] | undefined ?? []).some((one) => one['ref'] === 'login')).toBe(false);
     expect(row?.['operations']).not.toContain('loginCode');
+    // The served agent, not only the one the check built, is asked again.
+    await until(() => probedAgain.length === 1);
+    expect(probedAgain).toEqual(['mine']);
     await close();
   });
 

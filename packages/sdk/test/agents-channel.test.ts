@@ -1705,8 +1705,9 @@ it('lists its operations in the locale the client sent, and in English for one t
 
   // One client id has one locale, so the English client comes after the Portuguese one is read.
   const inPt = await operationsOf(await as(host, users, 'cy', 'pt-BR'));
-  expect(Object.keys(inPt)).toEqual(['enable', 'pause', 'disable', 'check', 'install', 'login', 'loginCode', 'remove']);
+  expect(Object.keys(inPt)).toEqual(['enable', 'pause', 'disable', 'check', 'install', 'login', 'loginCode', 'verify', 'remove']);
   expect(inPt['login']).toMatchObject({ label: 'Entrar' });
+  expect(inPt['verify']).toMatchObject({ label: 'Abrir página de verificação' });
   expect(inPt['install']).toMatchObject({ label: 'Instalar' });
   expect(inPt['disable']).toMatchObject({ label: 'Desativar', description: 'Desativa o agente. Ninguém o usa até ele ser ativado de novo.' });
   expect(inPt['remove']).toMatchObject({ label: 'Remover', confirmation: 'Remover este agente? As sessões dele terminam e ele é excluído.' });
