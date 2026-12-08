@@ -433,6 +433,20 @@ THEN the probe answers no models, and the models come from a session.
 The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
 The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
+### An ACP agent's view says what its program is
+
+WHEN a record runs its shipped row's own command, finds it, and its probe runs
+THEN the probe spawns the program once with the row's own arguments, asks `initialize` and nothing else, and closes it within 8 seconds
+AND it keeps the agent's name, title and version, the protocol version, the capabilities and each sign-in method's id, name, type and description, and no `_meta`, no terminal method's arguments or environment
+AND records that run the same program share one read and its answer.
+WHEN the row names a usage read
+THEN the probe runs its command once, shared with the verification read when both name the same arguments, and keeps the windows of an exit 0.
+WHEN the record runs another command than its row's
+THEN the probe spawns nothing for these reads, and the view shows no line of a row.
+WHEN a client opens the agent's page
+THEN the view shows the last facts read, and nothing is read.
+The reason: a person sees what an ACP agent is, its sign-in and its usage before any session, as plan [an agent shows what initialize says](../plans/acp/20261208-0526-an-agent-shows-what-initialize-says/plan.md) asks.
+
 ### Start carries the host's files, shells and tools
 
 WHEN the host starts a session on a backend
