@@ -1,6 +1,6 @@
 ---
 title: The docs say it
-status: todo
+status: done
 depends: [task-01-a-login-reads-the-agent-again.md, task-03-a-verification-shows-on-the-row.md]
 layer: docs
 refs:
@@ -36,3 +36,4 @@ The docs and the spec say that a good login or install probes the agent. They sa
 
 ## Resume
 
+Done 2026-12-08. The release notes are in `docs/updates/v0_17.md`, since 0.17.0 is still unreleased. `PLUGINS.md` now counts nine operations on `x-ahpd-agents`, lists `x-ahpd/agents/verify`, says what `Alert.operation` is, and lists the `login` and `verify` alerts. The spec gained two requirements, one for each half. The model source waits on task 02, and the docs say an ACP probe names no model yet.

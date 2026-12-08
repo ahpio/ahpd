@@ -2155,7 +2155,7 @@ whose `config.command` equals the record's when the engine has no `templateOf`.
 A record that matches no template carries no `icons` key, and the client draws a
 blank square. `icon` stays on the row, so a client that reads it is not changed.
 
-A row also carries `alerts` when the agent has a problem: a list of `Alert`, each with a `level`, a `text`, a `ref` and the `at` time it was raised.
+A row also carries `alerts` when the agent has a problem: a list of `Alert`, each with a `level`, a `text`, a `ref` and the `at` time it was raised. An alert a person can act on also names `operation`, the id of the row's operation that acts on it: a client draws it as the alert's button, labelled with that operation's `label`, while the row's `operations` holds it.
 
 | `ref` | `level` | What it says |
 | --- | --- | --- |
@@ -2165,8 +2165,10 @@ A row also carries `alerts` when the agent has a problem: a list of `Alert`, eac
 | `probe` | `warning` | The last check was `unreachable`, or the probe threw |
 | `program` | `error` | The agent's program is not installed on this host: `agy is not installed: curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 | `install` | `error` | The last `install` failed, with its exit code and the last line it wrote |
+| `login` | `error` | The last `login` failed, with its exit code and the last line it wrote |
+| `verify` | `warning` | The account the agent's program signs in as waits on a verification: `Antigravity cannot answer until the account it signs in as is verified. Open the verification page, then send the message again.` It names `operation: 'verify'` |
 
-An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, an open that works clears `open` and every `env:` and `secret:` alert, a found program clears `program`, and an install that exits with 0 clears `install`. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
+An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `probe` alert, an open that works clears `open` and every `env:` and `secret:` alert, a found program clears `program`, an install that exits with 0 clears `install`, and a completed turn or a `verify` that reads the account verified clears `verify`. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key.
 
 The program is asked of the agent's `missingProgram` each time its row is sent: on each read, on `check`, after an `install`, and every 30 seconds while any record's program is missing, so a program installed later reads `ready` without a restart. The host looks for the command on the PATH the agent runs with, or at the absolute path it names, whatever the record's `machine` block says. A record that is `unavailable` for its program stays in the root agent list, so a session placed in a machine by its own `computer` setting may still run it there. A session on this host is refused at its start with the alert's sentence.
 
@@ -2179,13 +2181,14 @@ own included, and is refused the subscription. A subscribe also takes
 `?owner=me`, which narrows the listing to the caller's own agents: a `host`
 agent belongs to everyone and to nobody, so it is left out.
 
-The channel lists eight operations for `x-ahpd/invokeOperation`, and each row
+The channel lists nine operations for `x-ahpd/invokeOperation`, and each row
 carries `operations`, the ids it offers now: `enable` on a paused or disabled
 record, `pause` on an enabled one, `disable` on a record that is not disabled,
 `check` on an enabled one, `install` on an enabled one whose program is missing
 and whose agent ships an install line, `login` on an enabled one whose program
 is found and whose row names a sign-in, on a host with terminals, `loginCode`
-while a sign-in of it reads a code, and `remove` on every one. Each runs the
+while a sign-in of it reads a code, `verify` on an enabled one while its
+`verify` alert stands, and `remove` on every one. Each runs the
 same code as its fixed command below.
 
 `install` runs a vendor's script from the internet on the host, such as `curl -fsSL https://antigravity.google/cli/install.sh | bash`, so it needs `config:change` and its confirmation says so. The line is the one the agent ships, from the vendor's own docs, never the record's `install` text, which its owner can edit. A record that runs a command of its own offers none. Nothing runs it but a request: it runs once, with the daemon's child environment allowlist and a limit of 10 minutes, after which its process group is ended. It answers `{ ok, exitCode, output, line, progressToken, terminal, row }`, where `output` is the last 8000 characters it wrote with escape sequences removed and every credential value replaced, and `row` is the record checked again. A second install of one record while one runs is refused.
@@ -2200,6 +2203,10 @@ The sign-in runs in a host terminal named `Log in to <agent name>`, which belong
 
 `loginCode` takes the code as its input, `{ code }`, a field marked `secret` and `writeOnly`, and needs `config:change`. Only the person who started that sign-in may send it, and anybody else, a holder of `*:*` and the root connection included, is refused `-32009`. The code is one line of at most 8192 characters with no control character. The terminal writes `<secret>` wherever its output holds it from then on, in what it keeps and what it sends, and the host types the code and Enter into the program. The code is in no log line, answer, alert or frame, and the `--wire` capture writes it as `<redacted>`. The answer is `{ sent: true }`. A zero exit drops the record's `login` alert and checks the agent again, as `check` does; a failure raises a `login` alert with the last line the program wrote, every secret and the code replaced.
 
+A `login` that exits 0, and an `install` that ends well, also has the host probe the agent it serves again, at once, and send `root/agentsChanged` with what the probe answers: its models, commands, customizations and account. A client's page shows them without a session opening the agent first. An ACP agent's probe names no model yet, since ACP names models only on `session/new`.
+
+A shipped row may name how its program says the account waits on a verification, as `{ args, link: { hosts }, says }`: a command that only reads, the hosts its page may be at, and words its output holds when the page is one. The program is the one the sessions run, found on their PATH, with the row's arguments, never anything the record writes, and a read runs at most 8 seconds. The agent reads it at its probe, and when a turn ends with the program's own word that the account waits. While the account waits, the row carries the `verify` alert with no link: the row goes to every reader of the agent, and the link holds a value tied to the account. `verify` reads the page again and answers it to its caller alone. It needs `config:change`, who may run `login` for the same account, and asks no confirmation. It answers `{ verified: false, link, row }` while the account waits, `{ verified: true, row }` once the command exits 0, and `{ verified: false, row }` when its output holds no link at a host the row names. `link` follows the sign-in link's rule. A verified read drops the alert and has the host probe the agent again. The link is in no log line, alert or problem line, and the `--wire` capture writes its query as `<redacted>`.
+
 Nine commands serve an agent:
 
 | Method | Grant | What it does |
@@ -2213,6 +2220,7 @@ Nine commands serve an agent:
 | `x-ahpd/agents/install` | `config:change` | Runs the install line the agent of `{ id }` ships for its missing program, once, then checks the record again. Refused for a record that is not enabled, whose program is found, or whose agent ships no line |
 | `x-ahpd/agents/login` | `config:change` | Runs the sign-in the shipped row of `{ id }` names, in a terminal the caller owns, and answers the terminal and the sign-in link. Refused for a record that is not enabled, whose program is missing, whose row names no sign-in, on a host with no terminals, or while one runs |
 | `x-ahpd/agents/loginCode` | `config:change` | Types `{ id, code }`'s code and Enter into the sign-in of `{ id }` the caller started, and answers `{ sent: true }`. Refused to anybody else, for a sign-in that reads no code, and for a code that is not one line |
+| `x-ahpd/agents/verify` | `config:change` | Reads the verification the shipped row of `{ id }` names again, and answers `{ verified, link?, row }`. Refused for a record that is not enabled, or whose row names no verification |
 
 The owner narrows the grant, as it does for a connector. A `host` agent needs
 `agent:put` or `agent:remove` and `agent:host` beside either. A `team:<team>`

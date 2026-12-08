@@ -136,7 +136,7 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 | [01 - a-login-reads-the-agent-again](task-01-a-login-reads-the-agent-again.md) | done | - |
 | [02 - an-acp-probe-reads-its-models](task-02-an-acp-probe-reads-its-models.md) | blocked | 01 |
 | [03 - a-verification-shows-on-the-row](task-03-a-verification-shows-on-the-row.md) | done | 01 |
-| [04 - the-docs-say-it](task-04-the-docs-say-it.md) | todo | 01, 03 |
+| [04 - the-docs-say-it](task-04-the-docs-say-it.md) | done | 01, 03 |
 
 ## Risks and tradeoffs
 
@@ -147,8 +147,8 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 
 ## Resume state
 
-- **Done so far:** the plan, and tasks 01 and 03, 2026-12-08.
-- **Next action:** [task-04-the-docs-say-it.md](task-04-the-docs-say-it.md).
+- **Done so far:** the plan, and tasks 01, 03 and 04, 2026-12-08.
+- **Next action:** Softov's answer to the open question, then [task-02-an-acp-probe-reads-its-models.md](task-02-an-acp-probe-reads-its-models.md).
 - **Open questions:**
   1. Where does an ACP agent's probe read its models from, with no session? Options: the row names a model reader, `agy models`, as it names `usage` (no session made; agy-only; its text shape must first be read by running `agy models` once); the probe opens a throwaway ACP session in a scratch folder (every ACP agent; agy advertises no `session/delete`, so each probe leaves a conversation its `session/list` may show); or the bridge keeps the models its last session heard (no spawn; the first login still shows 0). Proposed: `agy models`, because it makes no session and costs one short process.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape in *What agy sends*.
