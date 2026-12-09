@@ -48,7 +48,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, QuotaSnapshots, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, AgentVerificationShape, Bag, Chosen, MessageAttachment, MessageFrom, QuotaSnapshots, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -577,6 +577,18 @@ export interface AcpConnectionOptions {
   toolRequestBounds?: Record<string, number>;
 }
 
+/**
+ * Result of the ACP v1 pre-standard `_session/steering` extension.
+ *
+ * `injected` joined the running turn, `startedNewTurn` started a new turn on
+ * the server when the previous one had already ended, `promptRequired` means
+ * the server is idle and expects a normal `session/prompt`, and `failed`
+ * means the server could not apply the steer.
+ */
+export interface SteerResponse {
+  outcome?: 'injected' | 'startedNewTurn' | 'promptRequired' | 'failed' | (string & {});
+}
+
 /** One open ACP connection over a server's stdio. */
 export interface AcpConnection {
   /**
@@ -663,6 +675,16 @@ export interface AcpConnection {
    * handshake's business rather than this connection's.
    */
   prompt(sessionId: string, prompt: ContentBlock[]): Promise<PromptResponse>;
+  /**
+   * Steer a running turn through the ACP v1 pre-standard `_session/steering`
+   * extension.
+   *
+   * Sent only to a server whose `initialize` handshake advertised
+   * `_meta.steering.supported === true`. Passes `idleBehavior: 'promptRequired'`
+   * so servers that honor it hand back `promptRequired` instead of starting an
+   * untracked turn if the active turn ended first.
+   */
+  steer(sessionId: string, prompt: ContentBlock[]): Promise<SteerResponse>;
   /** The ACP cancel notification, which asks the server to stop a running prompt. */
   cancel(sessionId: string): Promise<void>;
   /**
@@ -873,8 +895,8 @@ export interface WatchedTurn {
   turnId: string;
   /** ISO 8601 timestamp, taken from the action the turn began with. */
   startedAt: string;
-  /** What began the turn, as the transcript reports it, with what was attached to it. */
-  message: { text: string; origin?: MessageFrom['origin']; attachments?: MessageAttachment[] };
+  /** What began the turn, as the transcript reports it, with what was attached to it and its model selection. */
+  message: { text: string; origin?: MessageFrom['origin']; attachments?: MessageAttachment[]; model?: Chosen };
   /** How it ended, once it has. */
   state: 'complete' | 'cancelled' | 'error';
   /**
