@@ -409,6 +409,7 @@ THEN the `verify` alert is dropped
 AND a `verify` that reads it verified has the host probe the agent again.
 WHEN the turn runs on an `acp-login` connector
 THEN it fails over as an executor error does, and reads no verification.
+The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### An agent's row says its sign-in state
 
@@ -455,7 +456,6 @@ AND an exit other than 0 answers no models, and the host keeps what it had.
 WHEN the row names no model reader
 THEN the probe answers no models, and the models come from a session.
 The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
-The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### An ACP agent's row reads its local stats
 

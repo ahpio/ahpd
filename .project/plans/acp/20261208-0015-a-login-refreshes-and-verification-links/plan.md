@@ -1,7 +1,7 @@
 ---
 title: A login reads the agent again, and a verification shows on its row
 domain: acp
-status: active
+status: built
 priority: high
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -167,8 +167,8 @@ agy turn -> held "⚠ Verification Required" chunk -> end_turn -> row's verifica
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-08.
-- **Next action:** Softov's review of the branch; then `implemented.md` and `status: built` by whoever closes the plan. The next acp plan is the agent's `initialize` view, in [deferred.md](deferred.md).
+- **Done so far:** tasks 01 to 04, 2026-12-08. `implemented.md` was written when Softov accepted the plan as built on 2026-12-09.
+- **Next action:** none; the plan is `built`. The agent's `initialize` view went on as [an agent shows what initialize says](../20261208-0526-an-agent-shows-what-initialize-says/plan.md), as [deferred.md](deferred.md) named.
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape in *What agy sends*.
 
