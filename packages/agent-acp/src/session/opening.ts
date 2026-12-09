@@ -842,6 +842,8 @@ export function createOpening(ctx: SessionContext): Opening {
       ctx.loads = agentCapabilities?.loadSession === true;
       ctx.resumes = advertised(agentCapabilities?.sessionCapabilities?.resume);
       ctx.forks = advertised(agentCapabilities?.sessionCapabilities?.fork);
+      ctx.steers = bag(bag(initializeResponse._meta).steering).supported === true
+        || bag(bag(agentCapabilities?._meta).steering).supported === true;
       // And for the agent, which offers a fork only where its server can make one.
       heardCapabilities(options, agentCapabilities);
       ctx.promptCapabilities = agentCapabilities?.promptCapabilities ?? undefined;

@@ -250,6 +250,12 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
    * answer, and what decides whether a turn has a fork point at all.
    */
   forks: boolean;
+  /**
+   * Whether the server's `initialize` response advertised the ACP v1
+   * pre-standard `_session/steering` extension (`_meta.steering.supported`).
+   * `undefined` until the first `initialize` answers.
+   */
+  steers: boolean | undefined;
   /** What the server said it can take in a prompt, once its `initialize` answer has said it. */
   promptCapabilities: PromptCapabilities | undefined;
   /** Vendor-specific `_meta.antigravity` capabilities learned on `initialize`. */
