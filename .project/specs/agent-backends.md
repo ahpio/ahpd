@@ -16,7 +16,7 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
-  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode` and `verify`"
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode`, `verify` and `logout`"
   - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
