@@ -21,6 +21,11 @@ allowBuilds:
 # GHSA-mrhx-c7xc-m3w5, and the runtime's `zod/v3` imports work under it.
 overrides:
   '@ahpio/sandbox-runtime>zod': ^4.6.6
+  # vite has dev server security fixes in 7.3.8 and 6.4.6, and none for 5.x.
+  # vitest takes vite 7; vitepress 1.x asks for vite 5 and builds and serves
+  # the docs under 6.4.6, which its vue plugin also allows.
+  'vite@7': 7.3.8
+  'vite@5': 6.4.6
 
 minimumReleaseAgeExclude:
   - '@microsoft/agent-host-protocol@1.0.0 || 1.1.0'
