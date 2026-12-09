@@ -165,6 +165,7 @@ export function acpSession(
     loads: false,
     resumes: false,
     forks: false,
+    steers: undefined,
     promptCapabilities: undefined,
     antigravity: { ...NO_ANTIGRAVITY },
     heldExecutorChunks: [],
@@ -346,6 +347,8 @@ export function acpSession(
     // An ACP server is asked as the agent it is, so an agent picked is kept by
     // nothing.
     changeAgent: () => {},
+
+    sendSteeringMessage: ctx.sendSteeringMessage,
 
     /**
      * Stop the running turn, and drop the turns handed behind it, as the

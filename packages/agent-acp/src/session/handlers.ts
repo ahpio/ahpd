@@ -815,11 +815,17 @@ export function createHandlers(ctx: SessionContext): Handlers {
      */
     if (shellAsked) call._meta = { ...bag(call._meta), ...shellMeta };
     call.status = 'pending-confirmation';
-    // The running line is the call's short name, as the mapping draws it, and
-    // the question is the whole title, which is what the person allows.
+    /*
+     * The running line is the call's short name, as the mapping draws it, and so
+     * is the question's title: AHP asks for a short title, drawn as Markdown,
+     * and an agent may title a call with a whole shell heredoc, whose `#` lines
+     * and URLs would render as headings and links. The first line is the title
+     * a person is asked about, and the whole command stays in the input the
+     * card shows as its arguments.
+     */
     const title = request.toolCall.title ?? undefined;
     call.invocationMessage = title === undefined ? call.toolName : glossOf(title);
-    call.confirmationTitle = title ?? call.displayName;
+    call.confirmationTitle = title === undefined ? call.displayName : glossOf(title);
     if (offered.length > 0) call.options = offered;
     delete call.confirmed;
     if (existing === undefined && ctx.mapping !== undefined) {
