@@ -799,6 +799,38 @@ it('runs a turn at the level its model selection names, and one that names none 
     permissionMode: 'ask', availableApprovalModes: ['ask', 'code'], model: 'fast', 'acp.thinking': 'off', 'acp.telemetry': false,
   }]);
   expect(session.settings()['acp.thinking']).toBe('off');
+  // The turn and its watched transcript keep the model selection (including effort).
+  expect((session.allTurns()[0]?.message as Bag | undefined)?.model).toEqual({ id: 'fast', config: { thinkingLevel: 'deep' } });
+  const rebuilt = await agent.transcript?.(session.agentId() as string);
+  expect(rebuilt?.[0]?.message.model).toEqual({ id: 'fast', config: { thinkingLevel: 'deep' } });
+});
+
+it('applies model before thought_level and maps thinkingLevel/effortLevel at session creation', async () => {
+  // Raw `<provider>.<id>` passed BEFORE `model`: `model` goes first so `thorough`'s wider levels (`max`) are offered.
+  const first = backend(['--model-levels']);
+  const opened = await start(first.agent, 'ordered-create', { settings: { 'acp.thinking': 'max', model: 'thorough' } });
+  expect(requests(first.log).filter((one) => one.method === 'session/set_config_option').map((one) => [one.params?.configId, one.params?.value]))
+    .toEqual([['model', 'thorough'], ['thinking', 'max']]);
+  expect(opened.session.settings()['acp.thinking']).toBe('max');
+
+  // Generic `thinkingLevel` at session creation maps onto the server's `thought_level` option after switching model.
+  const second = backend(['--model-levels']);
+  const withThinking = await start(second.agent, 'thinking-create', { settings: { thinkingLevel: 'max', model: 'thorough' } });
+  expect(requests(second.log).filter((one) => one.method === 'session/set_config_option').map((one) => [one.params?.configId, one.params?.value]))
+    .toEqual([['model', 'thorough'], ['thinking', 'max']]);
+  expect(withThinking.session.settings()['acp.thinking']).toBe('max');
+  expect(changed(withThinking.watch)).toEqual([{
+    permissionMode: 'ask', availableApprovalModes: ['ask', 'code'], 'acp.thinking': 'max', 'acp.telemetry': false,
+  }]);
+
+  // Generic `effortLevel` also maps onto `thought_level` at creation and via `setConfig`,
+  // and `setConfig` notifies clients of the server control's new value.
+  const third = backend();
+  const withEffort = await start(third.agent, 'effort-create', { settings: { effortLevel: 'deep' } });
+  expect(withEffort.session.settings()['acp.thinking']).toBe('deep');
+  expect(await withEffort.session.setConfig?.('thinkingLevel', 'off')).toBe(true);
+  expect(withEffort.session.settings()['acp.thinking']).toBe('off');
+  expect(changed(withEffort.watch).at(-1)).toEqual({ 'acp.thinking': 'off' });
 });
 
 it('sends the mode again when the server is opened after a death', async () => {
