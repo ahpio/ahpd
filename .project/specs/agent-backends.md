@@ -308,6 +308,17 @@ THEN it says it can read files, write files or open terminals only when it has a
 AND the file and terminal handlers use `Start.resources` and `Start.terminals`.
 The reason: a capability without a handler is a request that nobody answers.
 
+### ACP steering uses `_session/steering` or queues
+
+WHEN an ACP server's `initialize` response sets `_meta.steering.supported` to `true`
+AND a steering message reaches a running turn
+THEN the backend sends `_session/steering` with `idleBehavior: 'promptRequired'`
+AND removes the pending steering message when the server answers `injected` or `startedNewTurn`
+AND hands the message back to run as the next turn when the server answers `promptRequired`.
+WHEN the server did not advertise steering support, or `_session/steering` fails
+THEN the backend moves the steering message into the chat's queue so it runs after the active turn.
+The reason: ACP v1 exposes steering only through the pre-standard `_session/steering` extension, and servers without it still accept queued follow-ups.
+
 ### An ACP server's options
 
 WHEN an ACP server names its session config options
