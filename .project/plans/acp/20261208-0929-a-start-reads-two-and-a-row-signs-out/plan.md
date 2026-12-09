@@ -1,7 +1,7 @@
 ---
 title: A start reads two agents at once, and a row signs out
 domain: acp
-status: active
+status: built
 priority: high
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -128,7 +128,7 @@ a person invokes `logout` on a row
 ## Resume state
 
 - **Done so far:** task 01 - the initialize read waits 20 s, runs two at a time, and writes one miss line; task 02 - an agent answers `signOut()` while its facts say `auth.logout`, and a run spawns the row's program and sends ACP `logout`; task 03 - a row offers Sign out for `config:change`, a run moves the sign-in to `required` and checks the agent again, and a failure raises one `logout` alert; task 04 - `PLUGINS.md`, the agent-acp README, the spec and the release page say all of it.
-- **Next action:** none. The plan stays `active` for the final gates.
+- **Next action:** none; the final gates passed and `implemented.md` was written when Softov accepted the plan as built on 2026-12-09. The plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** never run a real agent, `agy`, `kilo` or `opencode` in a case, and never send ACP `logout` to a real account. The initialize read must still write nothing the program printed. The `logout` offer reads the kept facts, so it is absent until a probe has read them.
 
