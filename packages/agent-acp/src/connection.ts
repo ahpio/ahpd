@@ -43,7 +43,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { bag, isRecord, levelIn, sdkVersion, str } from '@ahpd/sdk';
 import type { Account } from '@ahpd/sdk';
-import type { AcpConnection, AcpConnectionOptions } from './types.js';
+import type { AcpConnection, AcpConnectionOptions, SteerResponse } from './types.js';
 
 /**
  * What this bridge answers a permission request with when nobody can be asked.
@@ -167,6 +167,9 @@ const AUTH_STATUS = 'authStatus';
 
 /** The notification a server that advertises `authStatus` reports its sign-in with. */
 const AUTH_STATUS_UPDATE = '_auth/status_update';
+
+/** Pre-standard ACP v1 extension method for steering a running turn. */
+const SESSION_STEERING = '_session/steering';
 
 /**
  * The sentence for a server that could not be started at all.
@@ -629,6 +632,11 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
       sessionId,
       prompt,
     })),
+    steer: (sessionId: string, prompt: ContentBlock[]): Promise<SteerResponse> => heard(() => connection.agent.request(SESSION_STEERING, {
+      sessionId,
+      prompt,
+      _meta: { steering: { idleBehavior: 'promptRequired' } },
+    }) as Promise<SteerResponse>),
     cancel: (sessionId: string): Promise<void> =>
       heard(() => connection.agent.notify(methods.agent.session.cancel, { sessionId })),
     closeSession: (sessionId: string): Promise<void> =>
