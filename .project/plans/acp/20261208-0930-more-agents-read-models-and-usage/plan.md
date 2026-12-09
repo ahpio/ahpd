@@ -1,7 +1,7 @@
 ---
 title: More agents read their models and usage
 domain: acp
-status: active
+status: built
 priority: medium
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -153,8 +153,8 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 
 ## Resume state
 
-- **Done so far:** the survey and this plan, and tasks 01 to 03, 2026-12-08. `opencode` and `kilo` name a models reader and a stats reader, tested with the captured output, and the docs and the spec say so.
-- **Next action:** none; the plan stays `active` until the other builder's branch merges and the suite runs once more.
+- **Done so far:** the survey and this plan, and tasks 01 to 03, 2026-12-08. `opencode` and `kilo` name a models reader and a stats reader, tested with the captured output, and the docs and the spec say so. #718 and #719 merged, the linux checks ran the suites again on main, and the close wrote `implemented.md` on 2026-12-09.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** the session's ids, not the CLI's list, are the authority for a models reader. Do not add `gemini`. Keep every string a view shows through `plainText`.
 
@@ -163,6 +163,6 @@ record -> optionsOfRecord (the row gate) -> acpAgent probe
 - [x] `opencode` and `kilo` answer their models and stats from a probe, and no other row answers either.
 - [x] The captured models and stats shapes are tested with scripted fakes.
 - [x] A record on its own command reads no row's models or stats, and logs nothing.
-- [ ] The view draws Stats only for a row that names a reader, with `KeyValue` lines under a `Text` title.
-- [ ] `pnpm typecheck`, `pnpm boundary` and the sdk, agent-acp and server suites pass.
-- [ ] The README, `PLUGINS.md`, `docs/updates/v0_17.md` and the spec say what changed.
+- [x] The view draws Stats only for a row that names a reader, with `KeyValue` lines under a `Text` title.
+- [x] `pnpm typecheck`, `pnpm boundary` and the sdk, agent-acp and server suites pass.
+- [x] The README, `PLUGINS.md`, `docs/updates/v0_17.md` and the spec say what changed.
