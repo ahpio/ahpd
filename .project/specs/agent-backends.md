@@ -16,7 +16,7 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
-  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode` and `verify`"
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode`, `verify` and `logout`"
   - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
@@ -420,6 +420,7 @@ THEN the `verify` alert is dropped
 AND a `verify` that reads it verified has the host probe the agent again.
 WHEN the turn runs on an `acp-login` connector
 THEN it fails over as an executor error does, and reads no verification.
+The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### An agent's row says its sign-in state
 
@@ -466,7 +467,6 @@ AND an exit other than 0 answers no models, and the host keeps what it had.
 WHEN the row names no model reader
 THEN the probe answers no models, and the models come from a session.
 The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
-The reason: a person reads "⚠ Verification Required" in a chat and nothing else, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### An ACP agent's row reads its local stats
 
