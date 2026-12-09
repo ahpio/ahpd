@@ -18,9 +18,9 @@ import { isAbsolute } from 'node:path';
 import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, machineFor, stateFile } from './catalog.js';
 import { runInstall } from './install.js';
 import { acpSession } from './session.js';
-import type { Choice } from './session/config.js';
 import { turnsOf } from './transcript.js';
-import { modelsOf } from './models.js';
+import { effortSchemaOf, modelsOf } from './models.js';
+import type { Choice } from './models.js';
 import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
 import { readAndKeepAbout, readAndKeepUsage } from './facts.js';
 import { signOutOf } from './signout.js';
@@ -109,15 +109,17 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
   let lastModes = (options.modes ?? []).map((one) => ({ ...one }));
 
   /**
-   * The thinking levels each model offers, as this agent's sessions heard them.
+   * The thinking levels each model offers, as this agent's probe or sessions
+   * heard them.
    *
-   * A server names the levels of the model it runs on, so a model's are known
-   * once a session has run on it, and kept here, so every session after it
-   * lists that model with them, as the modes this agent lists are refreshed
-   * from the last session's server. Kept in memory: a session's server names
-   * them again as it opens.
+   * A probe seeds the levels folded off a row's model reader before any
+   * session opens, and a live session replaces them with what the server names
+   * on `thought_level` for the model it runs on (`liveLevels` tracks models
+   * already heard from a server so a later probe never overwrites them). Kept
+   * in memory: a probe or session populates them again after a restart.
    */
   const levels = new Map<string, Choice[]>();
+  const liveLevels = new Set<string>();
 
   /**
    * What a session may be told.
@@ -235,7 +237,7 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
       const runs = program === undefined ? undefined : runsOf(program, verifyEnvOf(now));
       const [, models] = await Promise.all([
         now.verify === undefined || runs === undefined ? Promise.resolve(undefined) : readAndNote(now, runs),
-        modelsOf(now),
+        modelsOf(now, (id, choices) => { if (!liveLevels.has(id)) levels.set(id, choices); }),
         runs === undefined ? Promise.resolve() : readAndKeepUsage(now, runs),
         runs === undefined ? Promise.resolve() : readAndKeepStats(now, runs),
         /*
@@ -245,7 +247,13 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
          */
         readAndKeepAbout(now),
       ]);
-      return { models, customizations: [], commands: [] };
+      const resolvedModels = models.map((one) => {
+        if (!liveLevels.has(one.id)) return one;
+        const live = levels.get(one.id);
+        if (live === undefined || live.length === 0) return { id: one.id, name: one.name };
+        return { id: one.id, name: one.name, configSchema: effortSchemaOf(one.id, live, displayName) };
+      });
+      return { models: resolvedModels, customizations: [], commands: [] };
     },
 
     /*
@@ -432,7 +440,7 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
       const kept = Object.entries(start.mcpServers ?? {}).filter(([name]) => !own.includes(name));
       const { mcpServers: _handed, ...rest } = start;
       const given: Start = own.length === 0 ? start : { ...rest, ...(kept.length === 0 ? {} : { mcpServers: Object.fromEntries(kept) }) };
-      return acpSession(options, given, options.modesFrom === 'preset' ? undefined : (heard) => { lastModes = heard; }, levels);
+      return acpSession(options, given, options.modesFrom === 'preset' ? undefined : (heard) => { lastModes = heard; }, levels, liveLevels);
     },
   };
 }

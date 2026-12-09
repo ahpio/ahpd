@@ -48,7 +48,7 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
-import type { Account, AgentLoginShape, AgentVerificationShape, Bag, MessageAttachment, MessageFrom, QuotaSnapshots, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
+import type { Account, AgentLoginShape, AgentVerificationShape, Bag, Chosen, MessageAttachment, MessageFrom, QuotaSnapshots, SecretRef, Seed, ToolsChanged } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 import type { AcpLoginFailure, AgentLogins } from './logins.js';
 
@@ -873,8 +873,8 @@ export interface WatchedTurn {
   turnId: string;
   /** ISO 8601 timestamp, taken from the action the turn began with. */
   startedAt: string;
-  /** What began the turn, as the transcript reports it, with what was attached to it. */
-  message: { text: string; origin?: MessageFrom['origin']; attachments?: MessageAttachment[] };
+  /** What began the turn, as the transcript reports it, with what was attached to it and its model selection. */
+  message: { text: string; origin?: MessageFrom['origin']; attachments?: MessageAttachment[]; model?: Chosen };
   /** How it ended, once it has. */
   state: 'complete' | 'cancelled' | 'error';
   /**
