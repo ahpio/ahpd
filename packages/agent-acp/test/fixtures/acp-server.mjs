@@ -39,6 +39,9 @@
  * - text containing `scriptgate` asks for permission on a command titled with
  *   the whole shell script, as codex-acp titles `exec_command`, after
  *   announcing the call; `bare` asks without announcing it first;
+ * - text containing `heredocgate` asks for permission on a raw multi-line
+ *   command whose title holds comment lines, braces and URLs, as an agent
+ *   titles a shell heredoc, and reports which option came back;
  * - text containing `elicitform` asks the client for a form on a call it is
  *   making, with one field of each shape the protocol names, and says what the
  *   answer carried back as `elicit=<action>|branch=…|force=…|retries=…|mode=…|tags=…`;
@@ -1381,6 +1384,42 @@ const promptScript = async (id, params) => {
     const chosen = answer?.outcome?.outcome === 'selected' ? String(answer.outcome.optionId) : 'cancelled';
     notify({ sessionUpdate: 'tool_call_update', toolCallId: 'call-script', status: 'completed' });
     notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `script=${chosen}` } });
+  }
+
+  if (text.includes('heredocgate')) {
+    /*
+     * A raw command in the title, as Antigravity (`agy acp`) titles a
+     * `run_command`: a shell heredoc whose lines are comments, braces and
+     * URLs, the shape a person was shown as Markdown. The whole command is in
+     * the raw input too, which is where the card's arguments read it.
+     */
+    const command = [
+      "ssh -o BatchMode=yes softov@200.11.121.86 'bash -s' <<'EOF'",
+      'set -euo pipefail',
+      'for i in $(seq 1 20); do',
+      '  if curl -sf http://127.0.0.1:9800/health >/dev/null; then break; fi',
+      '  sleep 0.5',
+      'done',
+      '# On-Demand TLS for registered *.hm.ahpn.net tunnel hostnames',
+      'https:// {',
+      '  tls {',
+      '    on_demand',
+      '  }',
+      '}',
+      'EOF',
+    ].join('\n');
+    const toolCall = {
+      toolCallId: 'call-heredoc',
+      name: 'run_command',
+      title: command,
+      kind: 'execute',
+      status: 'pending',
+      rawInput: { BypassSandbox: true, CommandLine: command },
+    };
+    const answer = await ask('session/request_permission', { sessionId: session, toolCall, options: PERMISSION });
+    const chosen = answer?.outcome?.outcome === 'selected' ? String(answer.outcome.optionId) : 'cancelled';
+    notify({ sessionUpdate: 'tool_call_update', toolCallId: 'call-heredoc', status: 'completed' });
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `heredoc=${chosen}` } });
   }
 
   if (text.includes('execrun')) {
