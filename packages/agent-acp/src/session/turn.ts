@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ContentBlock, StopReason, Usage } from '@agentclientprotocol/sdk';
-import type { Bag, Chosen, MessageAttachment, MessageFrom, TurnOptions } from '@ahpd/sdk';
+import type { Bag, Chosen, MessageAttachment, MessageFrom, SteeringMessage, TurnOptions } from '@ahpd/sdk';
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection, AcpOptions, AcpTurn } from '../types.js';
 import type { HeldFailure } from '../antigravity.js';
@@ -49,6 +49,12 @@ export interface Turn {
   openOwnTurn(): AcpTurn;
   /** End the turn of the agent's own that runs, if one does, and say whether one did. */
   endOwnTurn(ending: 'complete' | 'cancelled'): boolean;
+  /**
+   * Steer the running turn through `_session/steering` when the server
+   * advertised steering support, or move the message into the chat's queue
+   * when it did not.
+   */
+  sendSteeringMessage(message: SteeringMessage): boolean | Promise<boolean>;
 }
 
 /**
@@ -219,8 +225,15 @@ export function createTurn(ctx: SessionContext): Turn {
    * as VS Code reads a message back with its attachments.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/copilot/mapSessionEvents.ts#L858-L859
    */
-  const startTurn = (turnId: string, text: string, from: MessageFrom | undefined, attachments: MessageAttachment[] | undefined): void => {
+  const startTurn = (
+    turnId: string,
+    text: string,
+    from: MessageFrom | undefined,
+    attachments: MessageAttachment[] | undefined,
+    model?: Chosen,
+  ): void => {
     const attached = attachments !== undefined && attachments.length > 0 ? { attachments } : {};
+    const selected = model === undefined ? {} : { model };
     ctx.active = {
       id: turnId,
       startedAt: new Date().toISOString(),
@@ -229,6 +242,7 @@ export function createTurn(ctx: SessionContext): Turn {
         ...(from?.origin !== undefined ? { origin: from.origin } : {}),
         ...(from?._meta !== undefined ? { _meta: from._meta } : {}),
         ...attached,
+        ...selected,
       },
       responseParts: [],
     };
@@ -240,6 +254,7 @@ export function createTurn(ctx: SessionContext): Turn {
         text,
         ...(from?.origin !== undefined ? { origin: from.origin } : {}),
         ...attached,
+        ...selected,
       },
       state: 'complete',
       updates: [],
@@ -352,7 +367,7 @@ export function createTurn(ctx: SessionContext): Turn {
     ctx.cancelRequested = false;
     ctx.error = undefined;
     titled(next.text);
-    startTurn(next.turnId, next.text, next.from, next.attachments);
+    startTurn(next.turnId, next.text, next.from, next.attachments, next.model);
     // What the host has to say on this turn, asked now that the turn exists.
     const instructions = (next.options?.instructions?.() ?? []).filter((one) => one.trim() !== '');
     void send(next.turnId, next.text, next.model, next.attachments, instructions, next.handed);
@@ -613,10 +628,16 @@ export function createTurn(ctx: SessionContext): Turn {
    * `embeddedContext` does. A file the helper could not inline is named by its
    * path in the text, which the agent opens with its own tools if it has them.
    */
-  const blocksFor = async (
+  /** The last turn whose `_session/steering` returned `promptRequired`, so we do not loop while it finishes closing. */
+  let unsteerableTurnId: string | undefined;
+
+  /**
+   * Convert a message's text and attachments into ACP content blocks, obeying
+   * what `initialize` said the server accepts.
+   */
+  const contentBlocksFor = async (
     text: string,
     attachments: MessageAttachment[] | undefined,
-    instructions: string[],
   ): Promise<ContentBlock[]> => {
     const parts = await partsOf(text, attachments, {
       images: ctx.promptCapabilities?.image === true,
@@ -630,14 +651,6 @@ export function createTurn(ctx: SessionContext): Turn {
       },
     });
     const blocks: ContentBlock[] = [];
-    if (!told && !ctx.antigravity.systemPromptAppend && start.instructions !== undefined && start.instructions.length > 0) {
-      if (!loggedInstructions) {
-        loggedInstructions = true;
-        ctx.options.log?.(`${ctx.provider}: ${String(start.instructions.length)} instruction(s) for the model open the first prompt, because an ACP server keeps its own system prompt`);
-      }
-      blocks.push({ type: 'text', text: wrapped(start.instructions) });
-    }
-    if (instructions.length > 0) blocks.push({ type: 'text', text: wrapped(instructions) });
     for (const part of parts) {
       /*
        * An image goes as its bytes and its type, the two fields ACP requires of
@@ -665,6 +678,102 @@ export function createTurn(ctx: SessionContext): Turn {
       blocks.push({ type: 'text', text: part.text });
     }
     return blocks;
+  };
+
+  const blocksFor = async (
+    text: string,
+    attachments: MessageAttachment[] | undefined,
+    instructions: string[],
+  ): Promise<ContentBlock[]> => {
+    const blocks: ContentBlock[] = [];
+    if (!told && !ctx.antigravity.systemPromptAppend && start.instructions !== undefined && start.instructions.length > 0) {
+      if (!loggedInstructions) {
+        loggedInstructions = true;
+        ctx.options.log?.(`${ctx.provider}: ${String(start.instructions.length)} instruction(s) for the model open the first prompt, because an ACP server keeps its own system prompt`);
+      }
+      blocks.push({ type: 'text', text: wrapped(start.instructions) });
+    }
+    if (instructions.length > 0) blocks.push({ type: 'text', text: wrapped(instructions) });
+    blocks.push(...await contentBlocksFor(text, attachments));
+    return blocks;
+  };
+
+  /**
+   * Move a pending steering message into the chat's queue when the server does
+   * not support `_session/steering` or rejects a steer attempt.
+   */
+  const queueSteer = (
+    id: string,
+    text: string,
+    from: MessageFrom | undefined,
+    attachments: MessageAttachment[] | undefined,
+  ): void => {
+    const message: Bag = {
+      text,
+      origin: from?.origin ?? { kind: 'user' },
+      ...(from?._meta === undefined ? {} : { _meta: from._meta }),
+      ...(from?.agent === undefined ? {} : { agent: from.agent }),
+      ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
+    };
+    emit('chat', { type: 'chat/pendingMessageRemoved', kind: 'steering', id });
+    emit('chat', { type: 'chat/pendingMessageSet', kind: 'queued', id, message });
+  };
+
+  /**
+   * Hand a steering message to the running ACP turn through the pre-standard
+   * `_session/steering` extension when the server advertised support, or move
+   * it to the chat's queue when the server does not support steering.
+   */
+  const sendSteeringMessage: Turn['sendSteeringMessage'] = ({ id, text, attachments, from }) => {
+    if (ctx.disposed) return false;
+    // Wait until `initialize` has reported whether this server supports `_session/steering`.
+    if (ctx.steers === undefined) return false;
+    if (!ctx.steers) {
+      if (ctx.active === undefined) return false;
+      queueSteer(id, text, from, attachments);
+      return true;
+    }
+    const turn = ctx.active;
+    const connection = ctx.live;
+    const sessionId = ctx.acpSessionId;
+    if (turn === undefined || ctx.cancelRequested || connection === undefined || sessionId === undefined || ctx.mapping?.prompted !== true) {
+      return false;
+    }
+    const turnId = String(turn.id);
+    if (unsteerableTurnId === turnId) return false;
+    return (async (): Promise<boolean> => {
+      const blocks = await contentBlocksFor(text, attachments);
+      if (ctx.disposed || turn.state === 'cancelled' || ctx.cancelRequested) return true;
+      if (ctx.live !== connection || ctx.acpSessionId !== sessionId || ctx.active !== turn || ctx.mapping?.prompted !== true) {
+        return false;
+      }
+      try {
+        const reply = await connection.steer(sessionId, blocks);
+        const outcome = bag(reply).outcome;
+        if (outcome === 'injected' || outcome === 'startedNewTurn') {
+          if (!ctx.disposed && turn.state !== 'cancelled') {
+            emit('chat', { type: 'chat/pendingMessageRemoved', kind: 'steering', id });
+          }
+          return true;
+        }
+        if (outcome === 'promptRequired') {
+          unsteerableTurnId = turnId;
+          return false;
+        }
+        ctx.options.log?.(`${ctx.provider}: _session/steering for ${id} returned ${JSON.stringify(outcome ?? null)}; queuing instead`, 'warn');
+        if (!ctx.disposed && turn.state !== 'cancelled' && !ctx.cancelRequested) {
+          queueSteer(id, text, from, attachments);
+        }
+        return true;
+      }
+      catch (why: unknown) {
+        ctx.options.log?.(`${ctx.provider}: _session/steering failed for ${id}: ${messageOf(why)}; queuing instead`, 'warn');
+        if (!ctx.disposed && turn.state !== 'cancelled' && !ctx.cancelRequested) {
+          queueSteer(id, text, from, attachments);
+        }
+        return true;
+      }
+    })();
   };
 
   /**
@@ -885,5 +994,5 @@ export function createTurn(ctx: SessionContext): Turn {
     }
   };
 
-  return { sendMessage, endTurn, openOwnTurn, endOwnTurn };
+  return { sendMessage, endTurn, openOwnTurn, endOwnTurn, sendSteeringMessage };
 }

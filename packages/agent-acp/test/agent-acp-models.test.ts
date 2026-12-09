@@ -1,15 +1,21 @@
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentView, Bag, Engine } from '@ahpd/sdk';
+import { hostTools, uriOf } from '@ahpd/sdk';
+import { createHost } from '../../sdk/src/host.js';
+import type { Peer } from '../../sdk/src/types/rpc.js';
 import { loadPlugins } from '../../server/src/plugins.js';
 import { acpAgent } from '../src/index.js';
-import { modelsIn, readModels } from '../src/models.js';
+import { effortSchemaOf, modelsIn, readModels } from '../src/models.js';
 import { presets } from '../src/presets.js';
 import { forgetVerifications } from '../src/verification.js';
 import { clearFolderSoon } from '../../../tools/holders.ts';
 import { posix } from '../../../tools/posix.ts';
+import { WAIT_MS } from '../../../tools/wait.ts';
+import { anyone, signIn } from './people.js';
 
 /*
  * The models a row's program lists with no session.
@@ -19,8 +25,15 @@ import { posix } from '../../../tools/posix.ts';
  * call leaves a file behind, so a case sees whether it ran. No case runs `agy`.
  */
 
+const FIXTURE = fileURLToPath(new URL('./fixtures/acp-server.mjs', import.meta.url));
 const REPO = join(import.meta.dirname, '../../..');
 const SHAPE = { args: ['models'], levels: ['low', 'medium', 'high', 'xhigh'] };
+
+const schemaFor = (id: string, levels: readonly string[], displayName = 'ACP'): Bag => effortSchemaOf(
+  id,
+  levels.map((value) => ({ value, name: value, description: undefined })),
+  displayName,
+);
 
 /** What `agy models` wrote on stdout on 2026-12-08. */
 const AGY_MODELS = [
@@ -47,17 +60,18 @@ const AGY_MODELS = [
   '',
 ].join('\n');
 
-/** The values of the `model` option a session of agy offered on 2026-12-08, in its order. */
-const SESSION_MODELS = [
-  { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-  { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
-  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
+/** The values of the `model` option a session of agy offered on 2026-12-08, in its order, with each model's folded thinking levels. */
+const sessionModels = (displayName = 'ACP') => [
+  { id: 'gemini-4-neon', name: 'Gemini 4 Neon', configSchema: schemaFor('gemini-4-neon', ['low', 'medium', 'high', 'xhigh'], displayName) },
+  { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', configSchema: schemaFor('gemini-4-carbon', ['low', 'medium', 'high'], displayName) },
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', configSchema: schemaFor('gemini-4-hydrogen', ['low', 'medium', 'high', 'xhigh'], displayName) },
   { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
   { id: 'gemini-pro-orchestrator', name: 'Orchestrator (Carbon)' },
   { id: 'gemini-pro-orchestrator-argon', name: 'Orchestrator (Argon)' },
-  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', configSchema: schemaFor('claude-opus-5-5', ['low', 'medium', 'high'], displayName) },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', configSchema: schemaFor('claude-sonnet-5-5', ['low', 'medium', 'high'], displayName) },
 ];
+const SESSION_MODELS = sessionModels();
 
 /** The first lines of what `opencode models` wrote on stdout on 2026-12-08. */
 const OPENCODE_IDS = ['opencode/big-pickle', 'opencode/deepseek-v4.1-flash-free', 'opencode/flint-40b-free'];
@@ -110,7 +124,7 @@ describe('the model list a row reads', () => {
   it('keeps an id whose level the row does not name, and a name whose level is not its id\'s', () => {
     expect(modelsIn('fast-turbo\tFast (Turbo)\nmine-high\tMine (Low)\nbare\n-high\tNothing\nhas space\tNo\n', SHAPE.levels)).toEqual([
       { id: 'fast-turbo', name: 'Fast (Turbo)' },
-      { id: 'mine', name: 'Mine (Low)' },
+      { id: 'mine', name: 'Mine (Low)', configSchema: schemaFor('mine', ['high']) },
       { id: 'bare', name: 'bare' },
       { id: '-high', name: 'Nothing' },
     ]);
@@ -185,7 +199,7 @@ describe('the row that names a model reader', () => {
   it.skipIf(!posix)('reaches a record that runs the row\'s own command, and no other', async () => {
     const engine = await engineOf();
     const agy = fakeAgy(AGY_MODELS);
-    expect((await engine.open(viewOf('antigravity', { env: { PATH: agy.dir } })).probe?.())?.models).toEqual(SESSION_MODELS);
+    expect((await engine.open(viewOf('antigravity', { env: { PATH: agy.dir } })).probe?.())?.models).toEqual(sessionModels('antigravity'));
     // Another program, found on the same PATH, is not the row's, so it lists nothing.
     const other = fakeAgy(AGY_MODELS);
     writeFileSync(join(other.dir, 'ahpd-not-agy'), `#!/bin/sh\nexec '${other.program}' "$@"\n`);
@@ -200,5 +214,168 @@ describe('the row that names a model reader', () => {
     const opencode = fakeProgram('opencode', OPENCODE_MODELS);
     expect((await engine.open(viewOf('mine', { command: 'opencode', env: { PATH: opencode.dir }, models: { args: ['models'] } })).probe?.())?.models).toEqual([]);
     expect(opencode.ran('models')).toBe(false);
+  });
+
+  it.skipIf(!posix)('seeds probed effort levels so create_session accepts reasoningEffort before any session opens', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ahpd-acp-create-effort-'));
+    made.push(dir);
+    const log = join(dir, 'requests.jsonl');
+    // Wrapper named `agy` that prints `fast` and `thorough` with their levels on `models`,
+    // and runs the ACP fixture server (with `--model-levels`) when invoked as an ACP server.
+    const wrapper = join(dir, 'agy');
+    writeFileSync(wrapper, [
+      '#!/bin/sh',
+      'if [ "$1" = models ]; then',
+      '  printf "fast-off\\tFast (Off)\\nfast-deep\\tFast (Deep)\\nthorough-off\\tThorough (Off)\\nthorough-deep\\tThorough (Deep)\\nthorough-max\\tThorough (Max)\\n"',
+      '  exit 0',
+      'fi',
+      `exec '${process.execPath}' '${FIXTURE}' --model-levels --described`,
+      '',
+    ].join('\n'));
+    chmodSync(wrapper, 0o755);
+
+    const agent = acpAgent({
+      command: 'agy',
+      args: ['acp'],
+      provider: 'antigravity',
+      displayName: 'Antigravity',
+      honoursTrust: true,
+      env: { PATH: `${dir}:${process.env.PATH ?? ''}`, ACP_LOG: log },
+      models: { args: ['models'], levels: ['off', 'deep', 'max'] },
+    });
+
+    // Probed models carry thinkingLevel before any session opens.
+    const probed = await agent.probe?.();
+    expect(probed?.models.map((one) => [one.id, ((one.configSchema?.properties as Bag | undefined)?.thinkingLevel as Bag | undefined)?.enum]))
+      .toEqual([['fast', ['off', 'deep']], ['thorough', ['off', 'deep', 'max']]]);
+
+    // Opening a session on `fast` keeps probed levels for `thorough`, while live levels replace `fast`.
+    const session = await agent.create({
+      uri: 'ahp-session:/seeded',
+      chatUri: 'ahp-chat:/seeded',
+      workingDirectory: dir,
+      settings: {},
+      schema: () => ({ type: 'object', properties: {} }),
+      clientToolTimeoutMs: 1_000,
+      emit: () => {},
+    });
+    try {
+      const fastSchema = (session.models().find((one) => one.id === 'fast')?.configSchema?.properties as Bag | undefined)?.thinkingLevel as Bag | undefined;
+      const thoroughSchema = (session.models().find((one) => one.id === 'thorough')?.configSchema?.properties as Bag | undefined)?.thinkingLevel as Bag | undefined;
+      expect(fastSchema?.enumDescriptions).toEqual(['Answers at once', 'Thinks before it answers']);
+      expect(thoroughSchema?.enum).toEqual(['off', 'deep', 'max']);
+
+      // A re-probe after the live session does not clobber the live descriptions learned for `fast`.
+      const reprobed = await agent.probe?.();
+      const fastReprobed = (reprobed?.models.find((one) => one.id === 'fast')?.configSchema?.properties as Bag | undefined)?.thinkingLevel as Bag | undefined;
+      expect(fastReprobed?.enumDescriptions).toEqual(['Answers at once', 'Thinks before it answers']);
+    } finally {
+      await session.close();
+    }
+
+    // End-to-end: create_session with reasoningEffort works on a fresh host before any session has opened.
+    const hostDir = mkdtempSync(join(tmpdir(), 'ahpd-acp-host-effort-'));
+    made.push(hostDir);
+    const hostLog = join(hostDir, 'requests.jsonl');
+    const hostWrapper = join(hostDir, 'agy');
+    writeFileSync(hostWrapper, [
+      '#!/bin/sh',
+      'if [ "$1" = models ]; then',
+      '  printf "fast-low\\tFast (Low)\\nthorough-low\\tThorough (Low)\\nthorough-max\\tThorough (Max)\\n"',
+      '  exit 0',
+      'fi',
+      `exec '${process.execPath}' '${FIXTURE}' --model-levels`,
+      '',
+    ].join('\n'));
+    chmodSync(hostWrapper, 0o755);
+
+    const host = createHost({
+      path: hostDir,
+      agents: [acpAgent({
+        command: 'agy',
+        args: ['acp'],
+        provider: 'antigravity',
+        displayName: 'Antigravity',
+        honoursTrust: true,
+        env: { PATH: `${hostDir}:${process.env.PATH ?? ''}`, ACP_LOG: hostLog },
+        models: { args: ['models'], levels: ['low', 'max'] },
+      })],
+      tools: hostTools(),
+      users: anyone(),
+    });
+    const notes: { method: string; params: unknown }[] = [];
+    const p: Peer = {
+      send: () => {},
+      notify: (method, params) => notes.push({ method, params }),
+      request: async () => ({}),
+      answered: () => {},
+      close: async () => {},
+    };
+    const client = host.accept(p);
+    await client.handle({
+      method: 'initialize',
+      params: { clientId: 'probe', protocolVersions: ['0.9.0'], initialSubscriptions: ['ahp-root://'] },
+    });
+    await signIn(client);
+    await client.handle({
+      method: 'dispatchAction',
+      params: { channel: 'ahp-root://', action: { type: 'root/configChanged', config: { sessionModelOptions: 'tool', workspaceTrust: { enabled: true, trustedUris: [uriOf(hostDir)] } } } },
+    });
+    // Wait for boot probe to publish the agent's models with thinkingLevel.
+    const deadline = Date.now() + WAIT_MS;
+    while (Date.now() < deadline) {
+      const root = (await client.handle({ method: 'subscribe', params: { channel: 'ahp-root://' } })) as {
+        snapshot: { state: { agents?: { provider: string; models?: { id: string }[] }[] } };
+      };
+      if ((root.snapshot.state.agents?.find((one) => one.provider === 'antigravity')?.models?.length ?? 0) > 0) break;
+      await new Promise((r) => { setTimeout(r, 10); });
+    }
+    const createTool = host.sessionlessTools({ root: true }).find((one) => one.definition.name === 'create_session');
+    const created = await createTool?.run?.({
+      relationship: 'independent',
+      title: 'With effort',
+      agent: 'antigravity',
+      model: 'thorough',
+      reasoningEffort: 'max',
+      workspace: hostDir,
+      worktree: false,
+      prompt: 'hi',
+    }) as string;
+    expect(created).toContain('New session created');
+    const listed = (await client.handle({ method: 'listSessions', params: { channel: 'ahp-root://' } })) as { items: { resource: string }[] };
+    const sessionUri = listed.items[0]?.resource;
+    expect(sessionUri).toBeDefined();
+    const sessionSnap = (await client.handle({ method: 'subscribe', params: { channel: sessionUri as string } })) as {
+      snapshot: { state: { defaultChat: string } };
+    };
+    const chatUri = sessionSnap.snapshot.state.defaultChat;
+    try {
+      let seenModel: Bag | undefined;
+      const turnDeadline = Date.now() + WAIT_MS;
+      while (Date.now() < turnDeadline) {
+        const snap = (await client.handle({ method: 'subscribe', params: { channel: chatUri } })) as {
+          snapshot: { state: { turns?: { message?: { model?: Bag } }[] } };
+        };
+        if ((snap.snapshot.state.turns?.length ?? 0) > 0) {
+          seenModel = snap.snapshot.state.turns?.[0]?.message?.model;
+          break;
+        }
+        await new Promise((r) => { setTimeout(r, 10); });
+      }
+      expect(seenModel).toMatchObject({
+        id: 'thorough',
+        config: { thinkingLevel: 'max' },
+      });
+      const sets = readFileSync(hostLog, 'utf8')
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => JSON.parse(line) as { method: string; params?: { configId?: string; value?: string } })
+        .filter((one) => one.method === 'session/set_config_option')
+        .map((one) => [one.params?.configId, one.params?.value]);
+      expect(sets).toEqual([['model', 'thorough'], ['thinking', 'max']]);
+    } finally {
+      await client.handle({ method: 'disposeSession', params: { channel: sessionUri as string } });
+      await host.close();
+    }
   });
 });
