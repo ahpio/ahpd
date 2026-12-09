@@ -86,6 +86,8 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
    * and every session lists them on that model from then on.
    */
   levels: Map<string, Choice[]>;
+  /** Models whose levels have already been heard from a live server, so a later probe does not overwrite them. */
+  liveLevels: Set<string>;
   /** The provider id this session reports, the backend's own or `acp`. */
   provider: string;
   /**

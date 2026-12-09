@@ -219,8 +219,15 @@ export function createTurn(ctx: SessionContext): Turn {
    * as VS Code reads a message back with its attachments.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/copilot/mapSessionEvents.ts#L858-L859
    */
-  const startTurn = (turnId: string, text: string, from: MessageFrom | undefined, attachments: MessageAttachment[] | undefined): void => {
+  const startTurn = (
+    turnId: string,
+    text: string,
+    from: MessageFrom | undefined,
+    attachments: MessageAttachment[] | undefined,
+    model?: Chosen,
+  ): void => {
     const attached = attachments !== undefined && attachments.length > 0 ? { attachments } : {};
+    const selected = model === undefined ? {} : { model };
     ctx.active = {
       id: turnId,
       startedAt: new Date().toISOString(),
@@ -229,6 +236,7 @@ export function createTurn(ctx: SessionContext): Turn {
         ...(from?.origin !== undefined ? { origin: from.origin } : {}),
         ...(from?._meta !== undefined ? { _meta: from._meta } : {}),
         ...attached,
+        ...selected,
       },
       responseParts: [],
     };
@@ -240,6 +248,7 @@ export function createTurn(ctx: SessionContext): Turn {
         text,
         ...(from?.origin !== undefined ? { origin: from.origin } : {}),
         ...attached,
+        ...selected,
       },
       state: 'complete',
       updates: [],
@@ -352,7 +361,7 @@ export function createTurn(ctx: SessionContext): Turn {
     ctx.cancelRequested = false;
     ctx.error = undefined;
     titled(next.text);
-    startTurn(next.turnId, next.text, next.from, next.attachments);
+    startTurn(next.turnId, next.text, next.from, next.attachments, next.model);
     // What the host has to say on this turn, asked now that the turn exists.
     const instructions = (next.options?.instructions?.() ?? []).filter((one) => one.trim() !== '');
     void send(next.turnId, next.text, next.model, next.attachments, instructions, next.handed);

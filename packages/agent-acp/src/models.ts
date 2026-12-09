@@ -30,14 +30,44 @@
  */
 
 import { execFile } from 'node:child_process';
+import { getReasoningEffortDescription, getReasoningEffortLabel, ReasoningEffortConfigKey, resolveDefaultReasoningEffort } from '@ahpd/sdk';
+import type { Bag } from '@ahpd/sdk';
 import type { AcpModelsShape, AcpOptions } from './types.js';
 import { rowProgramOf, VERIFY_READ_MS, verifyEnvOf } from './verification.js';
+
+/** One value a picker draws: the id the server takes, its name, and what the server says of it. */
+export type Choice = { value: string; name: string; description: string | null | undefined };
 
 /** One model as a probe answers it. */
 export interface ListedModel {
   id: string;
   name: string;
+  configSchema?: Bag;
 }
+
+/**
+ * The `configSchema` a model carries for its thinking levels: VS Code's
+ * `thinkingLevel` property ("Effort Level"), with the server's descriptions
+ * where it gave any and VS Code's shared labels and descriptions for the rest.
+ * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/codex/codexAgent.ts#L1924-L1951
+ */
+export const effortSchemaOf = (modelId: string, choices: readonly Choice[], displayName: string): Bag => {
+  const efforts = choices.map((level) => level.value);
+  return {
+    type: 'object',
+    properties: {
+      [ReasoningEffortConfigKey]: {
+        type: 'string',
+        title: 'Effort Level',
+        description: `Controls how much reasoning effort ${displayName} uses.`,
+        default: resolveDefaultReasoningEffort(efforts, undefined, modelId),
+        enum: efforts,
+        enumLabels: efforts.map(getReasoningEffortLabel),
+        enumDescriptions: choices.map((level) => level.description || getReasoningEffortDescription(level.value) || ''),
+      },
+    },
+  };
+};
 
 /**
  * An id and a name with a level the row names taken off, or as they are.
@@ -46,29 +76,54 @@ export interface ListedModel {
  * with the same level, case folded, so a name whose words are not a level,
  * such as "Orchestrator (Carbon)", stays whole.
  */
-const folded = (id: string, name: string, levels: readonly string[]): ListedModel => {
+const folded = (id: string, name: string, levels: readonly string[]): { id: string; name: string; level?: string } => {
   for (const level of levels) {
     const suffix = `-${level}`;
     if (!id.endsWith(suffix) || id.length === suffix.length) continue;
     const words = ` (${level})`;
     const named = name.toLowerCase().endsWith(words.toLowerCase()) ? name.slice(0, -words.length) : name;
-    return { id: id.slice(0, -suffix.length), name: named };
+    return { id: id.slice(0, -suffix.length), name: named, level };
   }
   return { id, name };
 };
 
-/** The models a program's output lists: one `<id>\t<name>` per line, each id once, in the order first seen. */
-export const modelsIn = (stdout: string, levels: readonly string[] = []): ListedModel[] => {
-  const seen = new Map<string, ListedModel>();
+/**
+ * The models a program's output lists: one `<id>\t<name>` per line, each id
+ * once, in the order first seen.
+ *
+ * When `levels` names level suffixes that were folded off a model's lines, the
+ * levels seen for that model are kept in `levels`'s order as its `thinkingLevel`
+ * `configSchema`, so `create_session` and model pickers know each model's
+ * effort levels before a session opens on it.
+ */
+export const modelsIn = (
+  stdout: string,
+  levels: readonly string[] = [],
+  displayName = 'ACP',
+  onLevels?: (modelId: string, choices: Choice[]) => void,
+): ListedModel[] => {
+  const seen = new Map<string, { id: string; name: string; found: Set<string> }>();
   for (const line of stdout.split(/\r?\n/)) {
     const tab = line.indexOf('\t');
     const id = (tab === -1 ? line : line.slice(0, tab)).trim();
     if (id === '' || /\s/.test(id)) continue;
     const name = tab === -1 ? '' : line.slice(tab + 1).trim();
     const one = folded(id, name === '' ? id : name, levels);
-    if (!seen.has(one.id)) seen.set(one.id, one);
+    const held = seen.get(one.id);
+    if (held === undefined) {
+      seen.set(one.id, { id: one.id, name: one.name, found: new Set(one.level === undefined ? [] : [one.level]) });
+    }
+    else if (one.level !== undefined) {
+      held.found.add(one.level);
+    }
   }
-  return [...seen.values()];
+  return [...seen.values()].map((one) => {
+    const ordered = levels.filter((level) => one.found.has(level));
+    if (ordered.length === 0) return { id: one.id, name: one.name };
+    const choices: Choice[] = ordered.map((value) => ({ value, name: getReasoningEffortLabel(value), description: undefined }));
+    onLevels?.(one.id, choices);
+    return { id: one.id, name: one.name, configSchema: effortSchemaOf(one.id, choices, displayName) };
+  });
 };
 
 /**
@@ -80,6 +135,8 @@ export const readModels = (
   shape: AcpModelsShape,
   env: Readonly<Record<string, string>>,
   limitMs: number = VERIFY_READ_MS,
+  displayName = 'ACP',
+  onLevels?: (modelId: string, choices: Choice[]) => void,
 ): Promise<ListedModel[]> => new Promise((resolve) => {
   try {
     execFile(program, [...shape.args], {
@@ -88,7 +145,7 @@ export const readModels = (
       maxBuffer: 1024 * 1024,
       windowsHide: true,
     }, (error, stdout) => {
-      resolve(error === null ? modelsIn(String(stdout), shape.levels ?? []) : []);
+      resolve(error === null ? modelsIn(String(stdout), shape.levels ?? [], displayName, onLevels) : []);
     });
   } catch {
     resolve([]);
@@ -96,9 +153,12 @@ export const readModels = (
 });
 
 /** The models one record's row reads, or none where it names no reader or its program is not found. */
-export const modelsOf = async (options: AcpOptions): Promise<ListedModel[]> => {
+export const modelsOf = async (
+  options: AcpOptions,
+  onLevels?: (modelId: string, choices: Choice[]) => void,
+): Promise<ListedModel[]> => {
   if (options.models === undefined) return [];
   const program = rowProgramOf(options);
   if (program === undefined) return [];
-  return readModels(program, options.models, verifyEnvOf(options));
+  return readModels(program, options.models, verifyEnvOf(options), VERIFY_READ_MS, options.displayName ?? 'ACP', onLevels);
 };

@@ -318,8 +318,11 @@ AND a value that the server moves is said with `session/configChanged`.
 WHEN the server names a `thought_level` option for the model that it runs on
 THEN that model's row has a `configSchema` with those levels as its `thinkingLevel`, in VS Code's property
 AND the agent keeps those levels for its later sessions
-AND a turn whose model selection names one of those levels runs at it
+AND a turn whose model selection names one of those levels runs at it and keeps that selection on its turn record
 AND any other turn runs at the session's value of the control.
+WHEN a session starts with `model` and another option, or with `thinkingLevel` or `effortLevel`
+THEN `model` is sent before other options
+AND `thinkingLevel` or `effortLevel` sets the server's `thought_level` option when the explicit `<provider>.<id>` key is absent.
 The reason: no action changes a schema that a client was served.
 VS Code's Codex agent takes the effort of a turn from its model selection, and then from the setting of its session.
 
@@ -446,6 +449,7 @@ The reason: a person signs its program out from the row, and the sign-in is the 
 WHEN a record runs its shipped row's own command, finds it, and the row names a model reader
 THEN the agent's probe runs the reader's command once, for at most 8 seconds, and answers the models it lists
 AND each level the row names is folded off an id and a name, so the ids are the ones a session's `model` option lists
+AND folded levels are kept as that model's `thinkingLevel` `configSchema` and seed the agent until a live session reports that model's own levels
 AND a line with no name is its own name, so `opencode models` and `kilo models` answer the session's ids unchanged
 AND an exit other than 0 answers no models, and the host keeps what it had.
 WHEN the row names no model reader
