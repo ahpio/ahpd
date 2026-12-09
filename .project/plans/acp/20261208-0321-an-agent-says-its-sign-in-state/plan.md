@@ -1,7 +1,7 @@
 ---
 title: An agent says its sign-in state
 domain: acp
-status: active
+status: built
 priority: high
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -114,8 +114,8 @@ verify read: link -> verify; exit 0 -> ready; "please sign in" -> required
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 03, 2026-12-08.
-- **Next action:** Softov's review of the branch; then `implemented.md` and `status: built` by whoever closes the plan.
+- **Done so far:** tasks 01 to 03, 2026-12-08. `implemented.md` was written when Softov accepted the plan as built on 2026-12-09.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** never run a real `agy` in a test; every case runs a scripted fake that prints agy's shape.
 
