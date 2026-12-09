@@ -1,7 +1,7 @@
 ---
 title: A missing command is not ready
 domain: acp
-status: active
+status: built
 priority: high
 created: 2026-12-06
 revalidated: 2026-12-06
@@ -127,8 +127,8 @@ invokeOperation install -> config:change -> installer.run (allowlist env, timeou
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 05, 2026-12-06.
-- **Next action:** a review of the branch, then `implemented.md` and `status: built` by whoever closes the plan.
+- **Done so far:** tasks 01 to 05, 2026-12-06. `implemented.md` was written when Softov accepted the plan as built on 2026-12-09.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** a record's `machine` block does not place it in a machine; only a session's `computer` setting does.
 
