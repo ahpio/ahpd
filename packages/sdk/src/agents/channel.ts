@@ -799,9 +799,26 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     return templates.find((one) => one.config?.['command'] === command);
   };
 
+  /**
+   * A record's own icon, unless it names a host mark.
+   *
+   * `mark:<name>` is a name the host resolves into a `data:` icon when it loads
+   * a template, so a client reads the resolved icons and never the name. A
+   * record made from a template by a client that copied the template's `icon`
+   * holds the name, which no client can draw: it is read as no icon of its own,
+   * so the record shows its template's icons instead.
+   */
+  const ownIconOf = (record: StoredRecord): Icon | undefined => {
+    if (!isRecord(record.icon)) return undefined;
+    const src = record.icon['src'];
+    if (typeof src === 'string' && /^mark:/i.test(src)) return undefined;
+    return record.icon as unknown as Icon;
+  };
+
   /** The icons a client draws for a record: its own, else its template's. */
   const iconsOf = (record: StoredRecord): Icon[] => {
-    if (isRecord(record.icon)) return [record.icon as unknown as Icon];
+    const own = ownIconOf(record);
+    if (own !== undefined) return [own];
     const engine = engineOf(record);
     if (engine === undefined) return [];
     return templateOf(record, engine)?.icons ?? [];
@@ -815,7 +832,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const icons = iconsOf(record);
     const shows = views.of(record.id);
     const signIn = signInOf(record);
-    return {
+    const out: Record<string, unknown> = {
       ...record,
       state: stateOf(record),
       // Where its sign-in stands, on a record whose row names a login, once anything is known.
@@ -829,6 +846,9 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
     };
+    // The stored `icon` is sent as it is, except a host mark: the name is not an icon a client can draw.
+    if (isRecord(record.icon) && ownIconOf(record) === undefined) delete out['icon'];
+    return out;
   };
 
   /**
@@ -860,7 +880,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     owner,
     name: typeof record.name === 'string' ? record.name : record.id,
     description: typeof record.description === 'string' ? record.description : undefined,
-    icon: isRecord(record.icon) ? record.icon as unknown as Icon : undefined,
+    icon: ownIconOf(record),
     tags: tagsOf(record.tags),
     model: typeof record.model === 'string' ? record.model : undefined,
     mcpServers: serverNamesOf(record),
@@ -880,7 +900,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     view.owner = owner;
     view.name = typeof record.name === 'string' ? record.name : record.id;
     view.description = typeof record.description === 'string' ? record.description : undefined;
-    view.icon = isRecord(record.icon) ? record.icon as unknown as Icon : undefined;
+    view.icon = ownIconOf(record);
     view.tags = tagsOf(record.tags);
     view.model = typeof record.model === 'string' ? record.model : undefined;
     view.mcpServers = serverNamesOf(record);
