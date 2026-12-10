@@ -464,6 +464,38 @@ it("sends a record with no icon its template's icons, matched by command", async
   await close();
 });
 
+it("sends a record whose own icon is a host mark its template's icons, and not the mark", async () => {
+  const { host, users, close } = await served();
+  const fa = await as(host, users, 'fa');
+
+  // A client that made the record from a template copied the template's `mark:` name into it.
+  // The name is the host's to resolve, so no client can draw it; the template's own icons can be.
+  await fa.call('x-ahpd/agents/put', {
+    id: 'theirs', engine: 'checker', owner: 'host', name: 'Theirs', icon: { src: 'mark:beta' },
+    config: { target: 'a', command: 'checker-beta' },
+  });
+
+  const row = (await fa.rows())['theirs'];
+  expect(row?.['icons']).toEqual(BETA_ICONS);
+  expect(row).not.toHaveProperty('icon');
+  await close();
+});
+
+it('sends a record whose own icon is a host mark no icons when no template has its command', async () => {
+  const { host, users, close } = await served();
+  const fa = await as(host, users, 'fa');
+
+  await fa.call('x-ahpd/agents/put', {
+    id: 'theirs', engine: 'checker', owner: 'host', name: 'Theirs', icon: { src: 'mark:beta' },
+    config: { target: 'a', command: 'checker-other' },
+  });
+
+  const row = (await fa.rows())['theirs'];
+  expect(row).not.toHaveProperty('icons');
+  expect(row).not.toHaveProperty('icon');
+  await close();
+});
+
 it("sends a record no icon the template its engine names, whatever its command", async () => {
   const { host, users, close } = await served();
   const fa = await as(host, users, 'fa');
