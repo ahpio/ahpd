@@ -291,6 +291,15 @@ WHEN the host lists a session with no row
 THEN it names it `ahp-session:/<id>`
 AND it stores nothing for it.
 
+WHEN the host lists a session the store holds a title for
+THEN the row's title is that title
+AND its default chat's title is that title
+AND a client that opens the session without a turn reads that title in its state
+
+When the store holds none, the row keeps the title the backend listed.
+The reason: a backend lists its own summary of the conversation, and a rename here is kept by this host alone.
+See [`code://packages/sdk/src/host/catalogue.ts`](../../packages/sdk/src/host/catalogue.ts).
+
 The store keeps the name as `uri`, so a restart publishes the name a session was made with.
 A client reads a session's provider from `SessionSummary.provider`, never from the URI's scheme.
 A session made before this change keeps its `<provider>:/<id>` name.
