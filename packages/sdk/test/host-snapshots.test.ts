@@ -286,6 +286,49 @@ describe('what it says it is doing', () => {
     }
   });
 
+  it('brings a renamed session back under its name after a restart on the same file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ahpd-title-'));
+    try {
+      const dir = join(root, 'sessions');
+      const uri = 'ahp-session:/titled';
+      const first = createHost({
+        path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), sessions: fileSessions({ dir }),
+      });
+      const a = first.accept(peer());
+      await a.handle(hello(['0.9.0'], { initialSubscriptions: ['ahp-root://'] }));
+      await a.handle({ method: 'createSession', params: { channel: uri, provider: 'claude' } });
+      const chatUri = await defaultChatOf(a, uri);
+      a.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/titleChanged', title: 'Renamed' } } });
+      await settle();
+      // The write is coalesced onto the next tick.
+      await new Promise((tick) => { setTimeout(tick, 5); });
+      // The backend's own row, which knows nothing of the rename: a CLI says
+      // the summary it derived from the conversation.
+      sdk.sessions.push({ sessionId: 'titled', summary: 'fix the paging bug', lastModified: Date.now(), cwd: WORK });
+
+      // A second host on the same file, which is what a restart is.
+      const second = createHost({
+        path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), sessions: fileSessions({ dir }),
+      });
+      const b = second.accept(peer());
+      await b.handle(hello(['0.9.0'], { initialSubscriptions: ['ahp-root://'] }));
+      const listed = await b.handle({ method: 'listSessions', params: { channel: 'ahp-root://' } }) as {
+        items: { resource: string; title?: string }[];
+      };
+      expect(listed.items.find((one) => one.resource === uri)?.title).toBe('Renamed');
+      // Browsed without being started, it is the name it was given, and its
+      // default chat carries the same one.
+      const opened = await b.handle({ method: 'subscribe', params: { channel: uri } }) as {
+        snapshot: { state: { title?: string; chats: { resource: string; title?: string }[] } };
+      };
+      expect(opened.snapshot.state.title).toBe('Renamed');
+      expect(opened.snapshot.state.chats.find((one) => one.resource === chatUri)?.title).toBe('Renamed');
+    }
+    finally {
+      clearFolder(root);
+    }
+  });
+
   it('keeps a title written under the session\'s old name once it is held under its provider\'s', async () => {
     const id = '5d0c9e1a-7b2f-4c3d-9e8f-1a2b3c4d5e6f';
     const chatOf = (session: string) => `ahp-chat://default/${Buffer.from(session, 'utf8').toString('base64url')}`;
