@@ -293,10 +293,11 @@ AND it stores nothing for it.
 
 WHEN the host lists a session the store holds a title for
 THEN the row's title is that title
-AND its default chat's title is that title
+AND its default chat's title is the one the store keeps for that chat, or that title where it keeps none
 AND a client that opens the session without a turn reads that title in its state
 
 When the store holds none, the row keeps the title the backend listed.
+A session renamed once it has peer chats leaves its default chat's title as it was, so a listing says the two apart.
 The reason: a backend lists its own summary of the conversation, and a rename here is kept by this host alone.
 See [`code://packages/sdk/src/host/catalogue.ts`](../../packages/sdk/src/host/catalogue.ts).
 

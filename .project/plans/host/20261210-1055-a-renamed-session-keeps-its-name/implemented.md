@@ -28,7 +28,7 @@ The row's title reaches every reader of it: `listSessions`, `titles` in `history
 
 ## Departures from the plan
 
-- None.
+- The default chat in a listed row reads the title the store keeps for that chat first, and the session's only where it keeps none. A session renamed once it had peer chats left its default chat's title as it was, and the row had said the session's new name for both. A case in `host-snapshots.test.ts` covers it.
 
 ## Left for later
 
