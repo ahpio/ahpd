@@ -1,7 +1,7 @@
 ---
 title: A group chat wakes a mentioned bot
 domain: bots
-status: active
+status: built
 priority: medium
 created: 2026-12-04
 revalidated: 2026-12-06
@@ -181,7 +181,8 @@ Ello's Back -> get_session_context on a group -> mayOpen: the private session sp
 - **Built on 2026-12-06:** task 04. `post_message` with `chat` posts into a group the bot is a participant of.
 - **Built on 2026-12-06:** task 05. A bot whose `tools` names `group_create` makes a group chat that acts for its owner.
 - **Built on 2026-12-06:** task 06. The docs, the specs and the domain reference say all of it.
-- **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
+- **Built:** `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Answered on 2026-12-06:** Softov chose "Only its own groups". Task 10's check now shuts every group the participant is not in with `reads` on.
 - **Open questions:** none.
 - **Watch out for:** a group message is text from people the owner may not trust; the mention template says so. A member deletes no session. The person a plugin's session acts for deletes none either, so only an admin removes a group that a bot made.

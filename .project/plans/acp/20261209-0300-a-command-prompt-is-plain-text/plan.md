@@ -1,7 +1,7 @@
 ---
 title: A command prompt is plain text
 domain: acp
-status: active
+status: built
 priority: medium
 created: 2026-12-09
 revalidated: 2026-12-09
@@ -70,8 +70,8 @@ ACP session/request_permission -> handlers.ts requestPermission() -> call.confir
 
 ## Resume state
 
-- **Done so far:** task 01.
-- **Next action:** review the branch.
+- **Done so far:** task 01, 2026-12-09. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** do not escape Markdown tokens in the title, and do not wrap it as `{ markdown }`; `spawn.ts` needs a plain string.
 

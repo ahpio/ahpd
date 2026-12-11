@@ -1,7 +1,7 @@
 ---
 title: A grant can be taken back
 domain: plugin
-status: active
+status: built
 priority: high
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -107,8 +107,8 @@ ahpw Remove -> x-ahpd/plugins/revoke -> removePluginGrants -> apply (unload, loa
 
 ## Resume state
 
-- **Done so far:** tasks 01, 02 and 03, on 2026-12-08.
-- **Next action:** ahpw's screens, as [deferred.md](deferred.md) lists.
+- **Done so far:** tasks 01, 02 and 03, on 2026-12-08. ahpw #183 drew the screens. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Watch out for:** `plugin-connect.test.ts` quotes the alert whole; the revoke reads `ungranted` after `changed`, as the reload does.
 
 ## Final verification checklist

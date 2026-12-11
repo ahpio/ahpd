@@ -1,20 +1,19 @@
 ---
 title: A grant can be taken back - deferred
-date: 2026-12-08
+date: 2026-12-11
 ---
 
-ahpd serves what a client needs, and the screens are ahpw's to draw.
+ahpd serves what a client needs, and ahpw draws the screens.
 
 | What | Why it waits | Where it goes |
 | --- | --- | --- |
-| A notice under the plugin page's head, with *Allow*, when the row has `ungranted` | ahpw draws it | an ahpw plan, after this one |
-| The plugins list marks a row that has `ungranted` as waiting for a grant, not *Ready* | ahpw draws it | the same ahpw plan |
-| *Remove* beside each grant of the entry, with a confirm, sending `x-ahpd/plugins/revoke` | ahpw draws it | the same ahpw plan |
-| *Update* on an installed plugin's page, sending `x-ahpd/plugins/update` | ahpw draws it | the same ahpw plan |
-| *Change version*, the list's versions newest first with `fits`, sending `x-ahpd/plugins/install` | ahpw draws it | the same ahpw plan |
 | *Change version* for a plugin no list has | `available` lists only what a list has | unplanned |
 | *Change version* for a `github:` source | `<source>@<version>` names an npm version only; a `github:` install takes the newest fitting commit | unplanned |
 | `ahpd plugin revoke` at the terminal | Not asked; the answers name a client | unplanned |
+
+## Built since
+
+ahpw #183 draws the screens this plan left to it. They are the notice with *Allow*, the list's *Waiting for a grant* mark, *Remove* on each grant, *Update* and *Change version*.
 
 ## What ahpw reads and sends
 

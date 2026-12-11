@@ -1,7 +1,7 @@
 ---
 title: A bot's private session takes its wakes
 domain: bots
-status: active
+status: built
 priority: medium
 created: 2026-12-04
 revalidated: 2026-12-05
@@ -144,7 +144,8 @@ automation run on bot-chat with a bot -> the agent answers its private session -
 - **Built on 2026-12-05:** task 05. An automation on `bot-chat` with a bot sends each run into that bot's private session.
 - **Built on 2026-12-05:** task 09. A bot names its opt-in tools in `tools`, and names none by default.
 - **Built on 2026-12-05:** task 06. The docs, the spec and the domain reference say all of it.
-- **Next action:** every task is done. The plan stays `active` until Softov reviews it, and then `implemented.md` closes it.
+- **Built:** `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none. `post_message` stays on for every Back (Softov, 2026-12-05).
 - **Watch out for:** read how an `independent` session records its creator before task 04. On a host with no users every talk is kept for `root`, so the private session's row is apart from the `fronts` rows. A post from the private session reaches a person only once the group plan gives `post_message` its `chat`.
 
