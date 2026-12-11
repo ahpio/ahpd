@@ -1734,14 +1734,16 @@ export function createCatalogue(ctx: HostContext): Catalogue {
    * each answer, so an archive or a rename shows on the next listing. A chat
    * with no state is idle with its own bits, read where it has none, as a
    * running session's chat with no state reads. The default chat carries the
-   * session's title, as it does on a running row.
+   * title kept as its own where the store holds one, and else the session's,
+   * as it does on a running row: a session renamed once it has peer chats
+   * leaves its default chat's title as it was, so the two differ there.
    */
   const storedChatsOf = (id: string, title: string): { chats?: SummaryChat[]; defaultChat?: string } => {
     const recorded = recordedChats(id);
     const defaultChat = recorded.find((chat) => chat.default === true)?.uri;
     const chats = toSessionSummaryChats(recorded.map((chat) => ({
       resource: chat.uri,
-      title: chat.uri === defaultChat ? title : chat.title ?? kept.chatTitle(id, chat.uri) ?? '',
+      title: chat.uri === defaultChat ? kept.chatTitle(id, chat.uri) ?? title : chat.title ?? kept.chatTitle(id, chat.uri) ?? '',
       ...(chat.origin !== undefined ? { origin: chat.origin } : {}),
       ...(chat.provider !== undefined ? { provider: chat.provider } : {}),
       status: Status.Idle | (kept.chatFlags(id, chat.uri) || Status.IsRead),
