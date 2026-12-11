@@ -1,7 +1,7 @@
 ---
 title: A Back's permission mode comes from the bot
 domain: bots
-status: active
+status: built
 priority: medium
 created: 2026-10-22
 revalidated: 2026-12-05
@@ -118,7 +118,8 @@ message in the Front -> wake -> backOf -> mode: the bot's, else the plugin optio
 - **Built on 2026-12-05:** task 02, a Back starts in the bot's mode, and a mode edit reaches a running Back.
 - **Built on 2026-12-05:** task 03, the docs, the spec and the release notes.
 - **Changed on 2026-12-05:** Softov replaced the `auto` default for a Back nobody watches; it asks the bot's owner. [The private session plan](../20261205-0226-a-bots-private-session-takes-its-wakes/plan.md) changes the code in its task 08.
-- **Next action:** every task is done; the plan waits for its `implemented.md` and the final checks before it is closed.
+- **Built:** `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** never refuse, restart or hide a Back to keep a setting; the person keeps control of it. A Back of the private session is told apart from a talk's Back by the session, not by the chat. The private session comes with the next plan, so task 02 takes the answer "watched or not" as an input.
 
