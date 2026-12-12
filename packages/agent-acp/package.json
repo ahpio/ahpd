@@ -68,7 +68,7 @@
     "@microsoft/agent-host-protocol": "^1.1.0"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^1.8.0"
+    "@agentclientprotocol/sdk": "^1.9.0"
   },
   "ahpd": {
     "entry": "./dist/index.js",
