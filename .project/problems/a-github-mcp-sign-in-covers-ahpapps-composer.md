@@ -39,3 +39,5 @@ Use the session from VS Code or ahpw, or remove the server from the Claude setti
 - **A.** ahpapp draws a server's sign-in as a line above the composer that leaves it usable, and that a person can close.
 - **B.** ahpapp blocks the composer only for a tool call that waits on the sign-in (`toolAuthentication`), not for the server's state alone.
 - **C.** As VS Code does: ahpapp offers the sign-in on the server's row in its MCP servers list, and never in the composer's place.
+ahpapp built **A** and **C** in its #2, merged as `b794b3d` on 2026-12-08: the sign-in is a line above the composer, and the server's row offers Sign in.
+Softov, 2026-12-11: the file closes once he checks ahpapp main against this session on his daemon. Nothing changes in ahpd.

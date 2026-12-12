@@ -1,7 +1,7 @@
 ---
 title: A GitHub MCP server reaches every agent
 domain: host
-status: active
+status: built
 priority: medium
 created: 2026-12-02
 revalidated: 2026-12-04
@@ -124,8 +124,8 @@ githubMcpServerEnabled -> the GitHub server among the host's servers -> the reco
 
 ## Resume state
 
-- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; tasks 01, 02, 03 and 04; merged as #682. A Claude session drew the server failed on Softov's daemon, and a fix on `host/github-mcp-server-claude-sign-in` draws it as needing a sign-in.
-- **Next action:** Softov's review; then `implemented.md` closes the plan.
+- **Done so far:** the plan, amended for Softov's answers of 2026-12-04; tasks 01, 02, 03 and 04; merged as #682. A Claude session drew the server failed on Softov's daemon, and #685 draws it as needing a sign-in. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** task 04 changes agent-cofold the way `pi/20261202-0142-pi-reaches-the-hosts-mcp-servers` changes agent-pi; copy its shape.
 

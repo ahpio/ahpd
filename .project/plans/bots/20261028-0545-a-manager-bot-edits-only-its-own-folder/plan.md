@@ -1,7 +1,7 @@
 ---
 title: A manager bot edits only its own folder
 domain: bots
-status: active
+status: built
 priority: medium
 created: 2026-10-16
 revalidated: 2026-12-05
@@ -131,8 +131,8 @@ make from a template with folderOnly -> record folderOnly -> talk: placeSession 
 - **Answered on 2026-12-05, later:** Softov chose to wire all four backends into a sandbox. Task 05 is rewritten for it.
 - **Answered on 2026-12-06:** Softov chose how a session offers the sandbox picker on every agent.
 - **Built on 2026-12-06:** task 05, a manager's commands in the sandbox on Claude, pi, cofold, ACP and the host's shell tool.
-- **Built on 2026-12-06, later:** task 06, the docs, the spec and the release notes.
-- **Next action:** write `implemented.md` and close the plan, once Softov has read the build.
+- **Built on 2026-12-06, later:** task 06, the docs, the spec and the release notes. Merged as #699. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** the private session's Back may run in `auto`, as [the Back's permission mode](../20261028-0545-a-bot-session-has-a-front-and-backs/plan.md) builds. The limit must not depend on a question. A session in a machine does not read host/101's rule yet, as its `deferred.md` says; check whether the folder limit reaches one.
 

@@ -134,8 +134,21 @@ AND the poll stops when no client watches the folder.
 WHEN the root key `artifactIntegrations` is on
 THEN ahpd turns no saved Agent Merge choice of a session into an artifact integration rule, as VS Code at `9f04a0193e28` turns none either
 AND the choice stays where Agent Merge keeps it.
-ahpd serves no artifact integration yet: it declares `artifactIntegrations` and reads it nowhere, on Softov's word of 2026-12-03 ("for now it does not").
 See [research/vscode-artifact-integrations.md](../research/vscode-artifact-integrations.md).
+
+### A recorded pull request shows its live status
+
+WHEN a window acquires a session's artifact with `vscode/artifactIntegrations` while the root key `artifactIntegrations` is on
+THEN a recorded entry whose link is a pull request on the GitHub port's host gets a `github.pullRequest` contribution
+AND it shows the pull request's checks, review threads and merge state, and an update goes out only when a value differs
+AND the host polls each fragment only while a subscription or a tool call holds it
+AND it stops once the pull request is closed or merged.
+WHEN the root key is off
+THEN `acquire` fails with "Artifact integrations are disabled."
+The host acts on no pull request: `configure`, `invoke`, `cancel`, `reconcile` and `notice` answer `-32603`.
+A review thread counts while it is unresolved and has a comment from an `OWNER`, `MEMBER` or `COLLABORATOR`, or from Copilot.
+Agent Merge counts feedback by the same rule.
+See [code://packages/sdk/src/host/githubpullrequestartifact.ts](../../packages/sdk/src/host/githubpullrequestartifact.ts).
 
 ### Where worktrees live
 
