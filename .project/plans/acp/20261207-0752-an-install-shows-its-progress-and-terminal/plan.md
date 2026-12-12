@@ -1,7 +1,7 @@
 ---
 title: An install shows its progress and its terminal
 domain: acp
-status: active
+status: built
 priority: high
 created: 2026-12-07
 revalidated: 2026-12-07
@@ -128,8 +128,8 @@ Install (command or invokeOperation, config:change)
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-07.
-- **Next action:** Softov's review of the branch; then `implemented.md` and `status: built` by whoever closes the plan.
+- **Done so far:** tasks 01 to 04, 2026-12-07. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** a host with no users directory has no owner rule; a root connection has no principal and is the host's own.
 

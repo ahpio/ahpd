@@ -1,7 +1,7 @@
 ---
 title: A file on Uncommitted offers one Discard Changes
 domain: host
-status: active
+status: built
 priority: low
 created: 2026-12-08
 revalidated: 2026-12-08
@@ -87,10 +87,10 @@ invokeChangesetOperation -> host checks target.kind against the operation's scop
 
 ## Resume state
 
-- **Done so far:** [task-01-a-file-offers-one-discard.md](task-01-a-file-offers-one-discard.md) is done, 2026-12-08: `discard` is changeset-only, every file case runs `discard-changes`, and the docs, spec and update note say so.
-- **Next action:** none; the plan waits for Softov's review and stays `active`.
+- **Done so far:** [task-01-a-file-offers-one-discard.md](task-01-a-file-offers-one-discard.md) is done, 2026-12-08: `discard` is changeset-only, every file case runs `discard-changes`, and the docs, spec and update note say so. Merged as #716. `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
-- **Watch out for:** the plan stays `active` on Softov's instruction, so no `implemented.md` is written yet.
+- **Watch out for:** a client that sends `discard` with a file target is refused.
 
 ## Final verification checklist
 

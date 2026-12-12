@@ -1,7 +1,7 @@
 ---
 title: A bot changes bots with a tool
 domain: bots
-status: active
+status: built
 priority: medium
 created: 2026-10-18
 revalidated: 2026-12-04
@@ -125,7 +125,8 @@ person -> Front -> wake -> Back chat (bot_create | bot_update offered) -> tool r
 - **Built:** task 02 on 2026-12-05: `bot_create` and `bot_update` in `packages/bot/src/bottools.ts`, named in each new Back's `tools`.
 - **Built:** task 03 on 2026-12-05: each call of either tool writes one `access` line to the host log.
 - **Built:** task 04 on 2026-12-05: `docs/plugins/BOTS.md`, `docs/plugins/PLUGINS.md`, the spec's scenario and two release lines.
-- **Next action:** close the plan: write `implemented.md`, set `built`, and remove the gap from `00-bots.md`.
+- **Built:** `implemented.md` was written when Softov accepted the plan as built on 2026-12-11.
+- **Next action:** none; the plan is `built`.
 - **Open questions:** none.
 - **Watch out for:** a group message can come from people the owner does not trust. A mention must not let them change bots. The owner's reader answers the host for every owner on a host with no users.
 

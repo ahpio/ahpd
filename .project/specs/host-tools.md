@@ -117,6 +117,15 @@ AND the host records a `pullRequest` artifact with the title as its label and th
 AND it promotes the URL in the session's pull request facts in the same write.
 See [Git and changes](git-and-changes.md).
 
+### An agent reads an artifact's status
+
+WHEN root config `artifactIntegrations` is on
+THEN each session is offered `get_artifact_status`, with VS Code's name, description and schema, read-only and asking no approval
+AND with no `artifact` it lists the recorded artifacts with their summaries.
+WHEN an agent records an entry with the add tool, or Create PR records one
+THEN the entry keeps the chat that recorded it in `origin`, and a promoted entry keeps the origin it had.
+See [Git and changes](git-and-changes.md) for what a pull request shows.
+
 ### A tool call carries its times
 
 WHEN a backend reports a tool call

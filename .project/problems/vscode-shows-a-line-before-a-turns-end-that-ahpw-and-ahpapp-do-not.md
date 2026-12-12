@@ -33,3 +33,4 @@ None needed: the session is in the session list.
 ## Fix
 
 Find which part of the wire VS Code draws as that line, then decide whether ahpw and ahpapp draw it too.
+Softov, 2026-12-11: the research waits until after 0.17.0, and the problem does not block it.
