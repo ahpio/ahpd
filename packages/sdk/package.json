@@ -57,6 +57,6 @@
     "@microsoft/agent-host-protocol": "^1.1.0"
   },
   "optionalDependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.2"
   }
 }
