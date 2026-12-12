@@ -210,8 +210,8 @@ importers:
   packages/computer:
     dependencies:
       '@ahpio/sandbox-runtime':
-        specifier: 0.0.83
-        version: 0.0.83
+        specifier: 0.0.83-ahpio.1
+        version: 0.0.83-ahpio.1
       jsonc-parser:
         specifier: 3.3.1
         version: 3.3.1
@@ -372,8 +372,8 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  '@ahpio/sandbox-runtime@0.0.83':
-    resolution: {integrity: sha512-bLuMFy+58cvEHVjxi6juJs5M1jrwXMt9sS9c8q8kVPmVvTaTw3qc7qtLK3zYAUVclFmMkmBrW0NRqh7uFIH5sg==}
+  '@ahpio/sandbox-runtime@0.0.83-ahpio.1':
+    resolution: {integrity: sha512-SmYfCgurRhAZbmY18bU6mvIwwz16bmoaqeC9mTLNOaOXt1H6PQ/KGSkeTLsj4qwNZUgsqmhvmrs7SOLJyJ3Ehg==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -2765,7 +2765,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@ahpio/sandbox-runtime@0.0.83':
+  '@ahpio/sandbox-runtime@0.0.83-ahpio.1':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
