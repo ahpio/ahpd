@@ -2,9 +2,9 @@
 title: A refused socket handshake writes a log line
 created: 2026-12-03
 refs:
-  - git://af6f59fd1dae22a4c8da389148f721394704ba57 - the commit of this repository the facts were checked at
-  - git://b10f73a9935140f9987f677e62b4b962002e9451 - "host: a web page cannot open a socket", which added the origin refusal
-  - git://7bc6235b820c008d22990f8a4c5505c899614063 - "Each access decision is one line", the access line format and `ahpd audit`
+  - git://669c08b1364bffaf7a182d6e35020d3d00cf00ac - the commit of this repository the facts were checked at
+  - git://7a9da9a8530b202b643fe5be7283cb43161e2dba - "host: a web page cannot open a socket", which added the origin refusal
+  - git://2d0d482498369f5206603f6bf3747657cf7d88dd - "Each access decision is one line", the access line format and `ahpd audit`
   - git://999769418e1111bf7a5c12efce408167278ff3fa - beorn's origin refusal on `beorn/fix/39719-ws-origin`, which writes no line either
   - "[code://packages/sdk/src/listen.ts#L295-L306](../../packages/sdk/src/listen.ts#L295-L306) - `foreignOrigin` and `foreignSentence`, the check and the 403 body"
   - "[code://packages/sdk/src/listen.ts#L336-L351](../../packages/sdk/src/listen.ts#L336-L351) - Bun refuses the origin with 403 and the token with 401, and writes nothing"
@@ -24,7 +24,7 @@ refs:
 
 Softov wants the daemon log to say why a client could not open the socket.
 On 2026-12-03 ahpw could not connect to his dev daemon, and the client showed what looked like a token failure.
-The cause was an origin missing from `origins`, refused since `b10f73a99`.
+The cause was an origin missing from `origins`, refused since `7a9da9a85`.
 The daemon log said nothing, even at `--log-level debug`, so the cause took a debug session to find.
 
 ## What others do
@@ -39,7 +39,7 @@ ahpd follows VS Code here: every refusal is a `warning` line.
 - Neither refusal writes a line. The listener has a `log` option, but it reads it only for a client closed for being behind ([`code://packages/sdk/src/types/listen.ts`](../../packages/sdk/src/types/listen.ts#L150-L157)).
 - The daemon passes no `log` to `listen` ([`code://packages/server/src/commands/run.ts`](../../packages/server/src/commands/run.ts#L2346-L2368)).
 - A browser cannot read the 403 or the 401 body. The page sees only a close with code 1006, so the daemon log is the only place the reason can show.
-- Every other access refusal is an `access deny` line at `warn` since `7bc6235b8`, and `ahpd audit` reads those lines back.
+- Every other access refusal is an `access deny` line at `warn` since `2d0d48249`, and `ahpd audit` reads those lines back.
 - The access line format says a line holds no header value ([`code://packages/sdk/src/host/accesslines.ts`](../../packages/sdk/src/host/accesslines.ts#L5-L15)). The origin comes from the `Origin` header.
 
 ## Who writes

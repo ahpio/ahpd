@@ -10,8 +10,8 @@ refs:
   - "[code://packages/activepieces/src/engine.ts#L613](../../packages/activepieces/src/engine.ts#L613) - the engine answers that value with `No piece auth found for auth value`"
   - file:///github/scena/packages/scena/src/ui/forms/SchemaForm.tsx - lines 524-530 show the first option of a required enum that holds no value
   - npm://@cofold/sdk@0.2.0 - `validateSchema` checks only the `allOf` branches of a schema that has one, so the top-level `required` is not checked
-  - git://0e7b0e2f9 - the change that added auth kinds and `schemaOf`
-  - git://be97dc8e3 - main when the problem was read
+  - git://c2a5bee48 - the change that added auth kinds and `schemaOf`
+  - git://af41b1158 - main when the problem was read
 ---
 
 ## Symptom

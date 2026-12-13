@@ -4,8 +4,8 @@ created: 2026-12-01
 replaces:
   - ideas/a-thing-has-an-id-and-a-tree-of-values.md
 refs:
-  - git://3f3f4f80a - main when the facts were checked
-  - git://2b71f5890 - the last commit that holds the idea this brief replaces
+  - git://64721b13f - main when the facts were checked
+  - git://a90172270 - the last commit that holds the idea this brief replaces
   - git://195dd26f8 - beorn/ahpd main, checked for a thing or a device tree
   - "[code://packages/sdk/src/types/plugin.ts#L1715-L1740](../../packages/sdk/src/types/plugin.ts#L1715-L1740) - `registerTunnelKind`, `registerList`, `registerKind` and `registerOperation`"
   - "[code://packages/sdk/src/types/lists.ts#L1-L11](../../packages/sdk/src/types/lists.ts#L1-L11) - a list kind keeps its own rows, and the host keeps none"
