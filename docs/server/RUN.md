@@ -115,7 +115,7 @@ ahpd status
 ahpd on ws://127.0.0.1:8787 (pid 48213), started 2026-10-16T09:12:04.881Z, under systemd
 ```
 
-What it writes is one file that runs the same daemon as `ahpd` with no command, for the configuration file of this install. A service starts in your home folder, so a run with no `paths` serves the home folder, the way a terminal opened there would.
+What it writes is one file that runs the same daemon as `ahpd` with no command, for the configuration file of this install. A service starts in your home folder, so a run with no `paths` serves the home folder, the way a terminal opened there would. Name the folders in `paths` to serve others instead.
 
 | Platform | File |
 | --- | --- |
@@ -160,7 +160,7 @@ Run every command for that daemon with its `XDG_CONFIG_HOME`. Its record names i
 
 ## Served folders
 
-The daemon serves the folders in `paths`. With none, it serves the folder it started in.
+The daemon serves the folders in `paths`. A file with no `paths` serves the folder it started in. An empty list, `"paths": []`, serves none: the daemon refuses to start until a folder is named with `--path` or `ahpd paths add`. `ahpd configure` writes the empty list when every folder is answered No.
 
 ```bash
 ahpd paths list

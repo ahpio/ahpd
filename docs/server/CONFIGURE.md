@@ -25,6 +25,7 @@ Then it asks for the host, port, token and folders. Each question shows the curr
 | An agent that is not on PATH | Its install line or page in the output; no question |
 | Enter at the token | A new token in `connection-token`, mode 0600 |
 | No to a folder | Leaves it out of `paths` |
+| No to every folder | `"paths": []`, which serves no folder: `ahpd start` refuses until one is named |
 | Yes to "Add a person now?" | The person in the users file, with the roles typed, `member` on Enter; `users` set to `users.json` beside `config.json` when it names no file |
 | Yes to "Turn the policy checks on?" | `policies.check: true`, the other `policies` keys kept |
 | Yes to "Allow every person every ...?" | One row per kind in `policies.json`: `everyone-agent`, `everyone-computer` and `everyone-model`, scope `all`, `*` for the kind |
@@ -108,7 +109,7 @@ An unknown key is logged and ignored:
 | --- | --- | --- | --- |
 | `port` | `--port` | `9187` | `0` picks a free port |
 | `host` | `--host` | `127.0.0.1` | `0.0.0.0` needs a token. See [Remote access](REMOTE.md) |
-| `paths` | `--path` | the start folder | Folders to serve. See [Run](RUN.md#served-folders) |
+| `paths` | `--path` | the start folder | Folders to serve. An empty list serves none, and the daemon refuses to start. See [Run](RUN.md#served-folders) |
 | `worktreesRoot` | `--worktrees-root` | `<repo>.worktrees` beside each repo | Where session worktrees go |
 | `connectionTokenFile` | `--connection-token-file` | | See [Remote access](REMOTE.md#the-connection-token) |
 | `sleepAfterMinutes` | `--sleep-after-minutes` | `30` | Unload a quiet session after this |

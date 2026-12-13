@@ -307,6 +307,12 @@ describe('a valid file', () => {
     expect(() => optionsFrom({ configFile: config, noCwd: true })).toThrow(/--no-cwd serves only/u);
   });
 
+  it('refuses a file whose paths is empty, and serves what --path names over it', () => {
+    put({ paths: [] });
+    expect(() => optionsFrom({ configFile: config })).toThrow(/^No folder is served: "paths" in .+ is empty\./u);
+    expect(optionsFrom({ configFile: config, paths: [home] }).paths).toEqual([home]);
+  });
+
   it('names the start folder only when nothing names a folder', () => {
     expect(folded({}).startFolder).toBe(process.cwd());
     expect(folded({ paths: [home] }).startFolder).toBeUndefined();

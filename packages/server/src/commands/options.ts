@@ -1641,6 +1641,15 @@ const noCwd = input['noCwd'] === true;
     if (noCwd) {
       stop('--no-cwd serves only what --path or "paths" names, and neither does. Pass --path, or run ahpd configure.');
     }
+    /*
+     * A file whose `paths` is an empty list was told to serve no folder, as
+     * `ahpd configure` writes it when every folder is answered No. Refused for
+     * the same reason: the start folder is often the home folder a service
+     * starts in, which nobody chose. A file with no `paths` serves it as before.
+     */
+    if (input['paths'] === undefined && Array.isArray(file.paths)) {
+      stop(`No folder is served: "paths" in ${source('paths')} is empty. Pass --path, run ahpd paths add <folder>, or run ahpd configure.`);
+    }
     startFolder = process.cwd();
     paths.push(startFolder);
   }
