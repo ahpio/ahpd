@@ -4,25 +4,28 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.16.0-rc.2` is tagged on `1e7de111f` (#525) on 2026-11-29, and npm serves the 13 packages at `next: 0.16.0-rc.2`. Status at 2026-11-29.
+`v0.16.0` is released, and npm serves the 13 packages at `latest: 0.16.0`. Status at 2026-12-12.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
 
-## Before 0.16.0
+## Before 0.17.0
 
-Softov, 2026-11-29: "rc.3 from main, then 0.16.0". P14, P16, P20, the askpass fix and the Windows test fixes merged after rc.2, so the working day is on rc.3.
+The order: an rc from main, a working day on it with ahpw's rc, then 0.17.0, and ahpw 0.11.0 right after it.
 
-1. Today's PRs merge on green: #526, #528, #530, with #527, #529 and #531 merged.
-2. The notes: the lines the builders put under `## 0.16.0-rc.2` in `docs/updates/v0_16.md` move to a `## 0.16.0-rc.3` section.
-3. The rc.3 bump, as #525 did for rc.2, with a dry run of `release.yml` on its branch. The tag `v0.16.0-rc.3` on Softov's word, then his approval of the 13 packages, then [the ahpd part check](the-ahpd-part-of-a-release.md).
-4. Softov runs his daemon on `0.16.0-rc.3` for a working day. Pass: he says the day covers the release. Fail: a problem he names, which gets a problem file and a fix before the bump.
-5. The bump to `0.16.0`, as `0414968d7` did for 0.15.0: every package, the sdk peer `>=0.16.0 <0.17.0-0`, the compose file and DOCKER.md on `0.16`, the docs index on `0.16.0`, and a dated `## 0.16.0` section in the notes. The local commit `13ede51a7` in `rel016` is on the older main and is made again. A dry run of `release.yml` passes on its branch.
-6. The tag `v0.16.0`, on Softov's word, then his approval of the 13 packages. Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.16.0`.
-7. ahpw moves to the 0.16 sdk in another session.
+1. The rc.1 bump, as `e8e521820` did for 0.16.0-rc.4: every package at `0.17.0-rc.1`, the sdk peer `>=0.17.0-rc.1 <0.18.0-0`, the compose file and DOCKER.md on `0.17.0-rc.1`, and a dated `## 0.17.0-rc.1` section in `docs/updates/v0_17.md`. A dry run of `release.yml` passes `parts`, `release` and `image` on its branch.
+2. The tag `v0.17.0-rc.1` on Softov's word, then his approval of the 13 packages, `sdk` first. Pass: `npm view @ahpd/sdk dist-tags` gives `next: 0.17.0-rc.1`.
+3. [The ahpd part check](the-ahpd-part-of-a-release.md) on rc.1. The part's locks resolve fresh from npm at the release run: [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md).
+4. ahpw on the rc: `@ahpd/sdk` at `0.17.0-rc.1`, its peer `>=0.17.0-rc.1 <0.18.0-0`, and `v0.11.0-rc.1` on Softov's word.
+5. Softov runs his daemon on `0.17.0-rc.1` with ahpw's rc for a working day: VS Code, ahpc, ahpapp, bots, the ACP sign-in and install, and a plugin's grants. Pass: he says the day covers the release. Fail: a problem he names, which gets a problem file and a fix, then rc.2.
+6. ahpapp main is checked on his daemon against the GitHub MCP sign-in, and [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md) closes when it passes.
+7. The bump to `0.17.0`: every package, the sdk peer `>=0.17.0 <0.18.0-0`, the compose file and DOCKER.md on `0.17`, the page's `date`, and a dated `## 0.17.0` section in the notes. A dry run of `release.yml` passes on its branch.
+8. The tag `v0.17.0`, on Softov's word, then his approval of the 13 packages. Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.17.0`.
+9. ahpw `0.11.0` right after: ahpw 0.10.0's peer stops below 0.17, and the image installs `@ahpd/web` by default.
 
-## Done for 0.16
+## Done for 0.17
 
-- **0.16.0-rc.2.** #525 merged on 2026-11-29; dry run 46233549655 passed `parts`, `release` and `image`. Release run 46236471479 passed the same three, and Softov approved the 13 packages. [The ahpd part check](the-ahpd-part-of-a-release.md) passed all three steps on rc.2.
+- **The notes and the built plans.** #726 merged on 2026-12-12: the notes for the PRs that had none, 15 plans closed as built, and Softov's answers on three problems.
+- **Dependencies.** #727 merged on 2026-12-12: the agent packages, the security floors, the parts, Node 24.24.0, and `@ahpio/sandbox-runtime` `0.0.83-ahpio.1`. `pnpm audit` finds nothing.
 
 ## Done
 
