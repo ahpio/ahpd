@@ -20,7 +20,9 @@ Current progress and pending items only, as of 2026-12-13. *Outside this reposit
 - Commit author emails were rewritten to drop a former employer address, and every branch was force-pushed. Every commit id before 2026-12-13 changed, tags included. An old `git://` ref in `.project/` may name an id main no longer has. Of those, #731 and #732 fixed the ones they touched, and the rest are not checked. Match an old id by its date and patch id.
 - Commit only as `Softov <lfs@softov.dev>`, with no Claude co-author trailer.
 - 468 merged or obsolete branches are deleted from GitHub. Left on origin: `main`, and the parked `container/20261121-2250-a-chat-sandbox-trusts-a-host-ca`. The deleted branch heads are listed in [deleted-2026-12-13.txt](file:///home/softov/ahpd-branch-backup/deleted-2026-12-13.txt), outside the repository.
-- #731 brought notes from the old machine: the briefs [a-refused-socket-handshake-writes-a-log-line.md](../briefs/a-refused-socket-handshake-writes-a-log-line.md) and [a-thing-has-an-id-and-a-tree-of-values.md](../briefs/a-thing-has-an-id-and-a-tree-of-values.md), and the problem [a-claude-session-on-deepseek-fails-every-turn-after-its-tools-change.md](../problems/a-claude-session-on-deepseek-fails-every-turn-after-its-tools-change.md). That problem is being looked into today.
+- #731 brought notes from the old machine: the briefs [a-refused-socket-handshake-writes-a-log-line.md](../briefs/a-refused-socket-handshake-writes-a-log-line.md) and [a-thing-has-an-id-and-a-tree-of-values.md](../briefs/a-thing-has-an-id-and-a-tree-of-values.md), and the DeepSeek problem below.
+- The problem of a DeepSeek session whose tools change is gone. #727 brought the Claude Agent SDK 0.3.346, whose CLI is 2.1.346. Two sessions on `claude-deepseek` were checked on 2026-12-13: two client tools set between turns, and a ToolSearch that loads one. The CLI now announces added tools as text, and ToolSearch answers with `tool_reference`, which DeepSeek takes. Every turn ended. The problem file is deleted.
+- The agents `claude-deepseek` and `claude-deepseek-build` are on Softov's daemon, copied from the old machine. Each reads its key from the vault as `host:deepseek`, which Softov set. The build agent's allow list no longer names `/home/softov/tmp/ahpd-test`. Found while putting them: [a-null-env-variable-is-refused-for-a-key-variable.md](../problems/a-null-env-variable-is-refused-for-a-key-variable.md).
 - #732: the [host CA plan](../plans/container/20261121-2250-a-chat-sandbox-trusts-a-host-ca/plan.md)'s Resume state says tasks 01 to 03 are built on the parked branch, not on main. It stays parked until a feature turns TLS termination on, likely [a-machine-never-holds-the-git-token.md](../briefs/a-machine-never-holds-the-git-token.md).
 - #733 and #734 merged, green.
 
@@ -53,13 +55,12 @@ Current progress and pending items only, as of 2026-12-13. *Outside this reposit
 
 ## Open problems
 
-47 problem files are `open`, and one is `mitigated`. Three are major:
+47 problem files are `open`, and one is `mitigated`. Two are major:
 
 - [a-running-claude-turn-is-lost-while-the-cli-keeps-working.md](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md)
 - [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md)
-- [a-claude-session-on-deepseek-fails-every-turn-after-its-tools-change.md](../problems/a-claude-session-on-deepseek-fails-every-turn-after-its-tools-change.md). The builder session `444f5c0f` stays as its reference, on Softov's word.
 
-The other 44 are minor, most of them test cases that fail at random on Windows.
+The other 45 are minor, most of them test cases that fail at random on Windows.
 
 ## The dev daemon
 
@@ -86,7 +87,7 @@ The other 44 are minor, most of them test cases that fail at random on Windows.
 ## Builders
 
 - Builders run as ahpd sessions over the MCP tools, each in a worktree. Since 2026-12-05 they run on the `claude` agent with `opus`, `worktree: false`, and `config: { "permissionMode": "dontAsk", "permissions": { "allow": ["Read", "Edit", "Write", "Bash", "Grep", "Glob"], "deny": [] } }`. Without `dontAsk` a session stops on permission prompts. A builder commits each task and stops on any fork its answers do not decide.
-- A builder on DeepSeek whose tools change between turns fails every later turn: the major problem above. Send a follow-up to a new builder in the same worktree, spelled out in full. DeepSeek's `402 Insufficient Balance` stops a builder, which goes on after a top-up with `continue`.
+- A builder on DeepSeek no longer fails when its tools change between turns, since CLI 2.1.346. DeepSeek's `402 Insufficient Balance` stops a builder, which goes on after a top-up with `continue`.
 - A builder's notice of a finished background command can be lost. Builders run the final suites in the foreground.
 - A turn that a background notice started once failed to ask a question with `No turn is running to ask in`. Park the question and ask at Softov's next message.
 - `list_agents` drops an agent that failed to open, with no reason. `get_session_context` once answered an empty transcript for a finished turn; the CLI transcript on disk had it.
