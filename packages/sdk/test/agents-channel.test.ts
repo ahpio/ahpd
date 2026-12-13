@@ -637,6 +637,34 @@ it('keeps a key out of every row, answer and log, and puts it in the vault', asy
   await close();
 });
 
+it('keeps a key variable sent as null, which unsets it, and takes the key it held out of the vault', async () => {
+  const { host, users, collection, vault, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/agents/put', {
+    id: 'mine', engine: 'checker', owner: 'user:cy', name: 'Mine', config: { target: 'a', env: { API_KEY: 'sk-env-2' } },
+  });
+  expect(vault.held.get('user:cy/agent/mine/env.API_KEY')).toBe('sk-env-2');
+
+  const put = await cy.call('x-ahpd/agents/put', {
+    id: 'mine', engine: 'checker', owner: 'user:cy', name: 'Mine', config: { target: 'a', env: { API_KEY: null } },
+  });
+  expect(put).toHaveProperty('result');
+  expect((await collection.get('mine'))?.config).toEqual({ target: 'a', env: { API_KEY: null } });
+  expect(vault.held.has('user:cy/agent/mine/env.API_KEY')).toBe(false);
+  await close();
+});
+
+it('refuses null for a secret whose schema takes only a string', async () => {
+  const { host, users, collection, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const put = await cy.call('x-ahpd/agents/put', {
+    id: 'mine', engine: 'checker', owner: 'user:cy', name: 'Mine', config: { target: 'a', secret: null },
+  });
+  expect(put).toMatchObject({ code: -32602 });
+  expect(await collection.get('mine')).toBeUndefined();
+  await close();
+});
+
 it('keeps a secret a client sent empty, and never asks it to send one back', async () => {
   const { host, users, vault, close } = await served();
   const cy = await as(host, users, 'cy');

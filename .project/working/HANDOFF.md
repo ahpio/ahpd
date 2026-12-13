@@ -22,7 +22,7 @@ Current progress and pending items only, as of 2026-12-13. *Outside this reposit
 - 468 merged or obsolete branches are deleted from GitHub. Left on origin: `main`, and the parked `container/20261121-2250-a-chat-sandbox-trusts-a-host-ca`. The deleted branch heads are listed in [deleted-2026-12-13.txt](file:///home/softov/ahpd-branch-backup/deleted-2026-12-13.txt), outside the repository.
 - #731 brought notes from the old machine: the briefs [a-refused-socket-handshake-writes-a-log-line.md](../briefs/a-refused-socket-handshake-writes-a-log-line.md) and [a-thing-has-an-id-and-a-tree-of-values.md](../briefs/a-thing-has-an-id-and-a-tree-of-values.md), and the DeepSeek problem below.
 - The problem of a DeepSeek session whose tools change is gone. #727 brought the Claude Agent SDK 0.3.346, whose CLI is 2.1.346. Two sessions on `claude-deepseek` were checked on 2026-12-13: two client tools set between turns, and a ToolSearch that loads one. The CLI now announces added tools as text, and ToolSearch answers with `tool_reference`, which DeepSeek takes. Every turn ended. The problem file is deleted.
-- The agents `claude-deepseek` and `claude-deepseek-build` are on Softov's daemon, copied from the old machine. Each reads its key from the vault as `host:deepseek`, which Softov set. The build agent's allow list no longer names `/home/softov/tmp/ahpd-test`. Found while putting them: [a-null-env-variable-is-refused-for-a-key-variable.md](../problems/a-null-env-variable-is-refused-for-a-key-variable.md).
+- The agents `claude-deepseek` and `claude-deepseek-build` are on Softov's daemon, copied from the old machine. Each reads its key from the vault as `host:deepseek`, which Softov set. The build agent's allow list no longer names `/home/softov/tmp/ahpd-test`. Each leaves `ANTHROPIC_AUTH_TOKEN` out, since rc.1 refuses `null` for a key variable. #737 fixes that for rc.2. The daemon holds no such variable to pass on.
 - #732: the [host CA plan](../plans/container/20261121-2250-a-chat-sandbox-trusts-a-host-ca/plan.md)'s Resume state says tasks 01 to 03 are built on the parked branch, not on main. It stays parked until a feature turns TLS termination on, likely [a-machine-never-holds-the-git-token.md](../briefs/a-machine-never-holds-the-git-token.md).
 - #733 and #734 merged, green.
 
@@ -55,12 +55,12 @@ Current progress and pending items only, as of 2026-12-13. *Outside this reposit
 
 ## Open problems
 
-47 problem files are `open`, and one is `mitigated`. Two are major:
+46 problem files are `open`, and one is `mitigated`. Two are major:
 
 - [a-running-claude-turn-is-lost-while-the-cli-keeps-working.md](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md)
 - [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md)
 
-The other 45 are minor, most of them test cases that fail at random on Windows.
+The other 44 are minor, most of them test cases that fail at random on Windows.
 
 ## The dev daemon
 
