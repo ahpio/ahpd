@@ -89,8 +89,8 @@ export interface DoctorFacts {
   pluginFailures?(): PluginFailures | undefined;
   /** This ahpd's name and version. Defaults to `manifest`. */
   self?(): { name: string; version: string };
-  /** Whether a shell gets a pseudoterminal here. Defaults to whether `pty` finds a binding. */
-  pty?(): Promise<boolean>;
+  /** What gives a shell its pseudoterminal here, or nothing for pipes. Defaults to what `pty` finds. */
+  pty?(): Promise<'node-pty' | 'bun' | 'script' | undefined>;
 }
 
 /** The part of the WebSocket API the daemon check uses. */
@@ -166,11 +166,13 @@ const configOf = (facts: DoctorFacts): LoadedConfig => (facts.config ?? loadConf
  * Without one, terminals run on pipes: the shell prints no prompt and does no
  * line editing, so a backspace reaches the command as a byte. `node-pty` is an
  * optional dependency, which npm leaves out without a word when its build
- * fails, as it does on a Linux with no compiler.
+ * fails, as it does on a Linux with no compiler. On Linux, util-linux `script`
+ * then gives the shell its pseudoterminal, which is enough to work with.
  */
 export const terminalCheck = async (facts: DoctorFacts): Promise<Check> => {
-  const has = await (facts.pty ?? (async () => (await pty(facts.platform ?? process.platform)).pty !== undefined))();
-  if (has) return { name: 'Terminals', result: 'ok', line: 'a shell runs under a pseudoterminal' };
+  const via = await (facts.pty ?? (async () => (await pty(facts.platform ?? process.platform)).via))();
+  if (via === 'script') return { name: 'Terminals', result: 'ok', line: 'a shell runs under a pseudoterminal from script, because node-pty does not load' };
+  if (via !== undefined) return { name: 'Terminals', result: 'ok', line: 'a shell runs under a pseudoterminal' };
   return {
     name: 'Terminals',
     result: 'warn',

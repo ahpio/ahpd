@@ -1323,6 +1323,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const terminalBinding = await pty();
   // Said once, because pipes look like a broken terminal: no prompt, and a
   // backspace that reaches the command as a byte.
+  if (terminalBinding.via === 'script') stamp('terminals run under script, because node-pty does not load');
   if (terminalBinding.pty === undefined) {
     stamp(`terminals run on pipes, with no prompt and no line editing, because node-pty does not load. Fix: ${pipesFix(process.platform, manifest())}`, 'warn');
   }
@@ -1450,7 +1451,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * `shellEnv` is how the operator says which of it an agent's shells get.
      */
     terminals: shellTerminals({
-      ...terminalBinding,
+      ...(terminalBinding.pty === undefined ? {} : { pty: terminalBinding.pty }),
       ...(options.shellEnv === undefined ? {} : { shellEnv: options.shellEnv }),
       // The base a shell starts from: the allowlist and the operator's pass entries.
       childEnv: childEnvironment(process.env, options.childEnvPass).env,
