@@ -174,6 +174,21 @@ const makesTerminal = (Bun: BunRuntime): boolean => {
 };
 
 /**
+ * What brings `node-pty` back where it did not load, in one line.
+ *
+ * It is an optional dependency that builds from source on Linux, so npm leaves
+ * it out when the machine has no compiler; installing the package again after
+ * the compiler builds it. Bun brings its own terminal from 1.3.5, so a Bun
+ * without one is upgraded rather than given `node-pty`.
+ */
+export const pipesFix = (platform: string, self: { name: string; version: string }): string => {
+  const again = `npm i -g ${self.name}@${self.version}`;
+  if (platform === 'linux') return `install make and g++ (on Debian or Ubuntu: sudo apt install build-essential), then ${again}, then ahpd restart`;
+  if (platform === 'darwin') return `install the command line tools (xcode-select --install), then ${again}, then ahpd restart`;
+  return `${again}, then ahpd restart`;
+};
+
+/**
  * The binding, if this machine has one that runs.
  *
  * With it, shells run under a real terminal and the shell's own OSC 133 marks

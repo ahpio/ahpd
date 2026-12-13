@@ -104,7 +104,7 @@ import { fileRootConfigStore } from '../rootconfigstore.js';
 import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
 import { fileGroups } from '../groupstore.js';
-import { pty } from '../pty.js';
+import { pipesFix, pty } from '../pty.js';
 import { shellIntegrationOf } from '../shellintegration.js';
 import { screen } from '../screen.js';
 import { realManager } from '../service.js';
@@ -1321,6 +1321,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   stamp('start: terminals');
   const terminalBinding = await pty();
+  // Said once, because pipes look like a broken terminal: no prompt, and a
+  // backspace that reaches the command as a byte.
+  if (terminalBinding.pty === undefined) {
+    stamp(`terminals run on pipes, with no prompt and no line editing, because node-pty does not load. Fix: ${pipesFix(process.platform, manifest())}`, 'warn');
+  }
 
   /*
    * The reader `commandParser` names, if the deployment named one.

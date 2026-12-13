@@ -30,6 +30,7 @@ import { configuredAgents, findAgents, findRuntimes, nodeRuns } from './found.js
 import { run as runProgram } from './install.js';
 import type { Runner } from './install.js';
 import { describePlugin } from './plugins.js';
+import { pipesFix, pty } from './pty.js';
 import type { PluginRow } from './plugins.js';
 import { pluginFailuresPath, readPluginFailures } from './pluginfailures.js';
 import type { PluginFailures } from './pluginfailures.js';
@@ -42,7 +43,7 @@ import { manifest } from './version.js';
 export const CHECK_TIMEOUT_MS = 5000;
 
 /** The checks, in the order `checks` runs them. */
-const ORDER = ['Runtime', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Update'] as const;
+const ORDER = ['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Update'] as const;
 
 /** The name of one check. */
 export type CheckName = (typeof ORDER)[number];
@@ -88,6 +89,8 @@ export interface DoctorFacts {
   pluginFailures?(): PluginFailures | undefined;
   /** This ahpd's name and version. Defaults to `manifest`. */
   self?(): { name: string; version: string };
+  /** Whether a shell gets a pseudoterminal here. Defaults to whether `pty` finds a binding. */
+  pty?(): Promise<boolean>;
 }
 
 /** The part of the WebSocket API the daemon check uses. */
@@ -156,6 +159,25 @@ const until = async (work: Promise<void>, limitMs: number, what: string): Promis
 
 /** The configuration, read the way the daemon reads it. */
 const configOf = (facts: DoctorFacts): LoadedConfig => (facts.config ?? loadConfig)();
+
+/**
+ * Whether a shell the host opens gets a pseudoterminal.
+ *
+ * Without one, terminals run on pipes: the shell prints no prompt and does no
+ * line editing, so a backspace reaches the command as a byte. `node-pty` is an
+ * optional dependency, which npm leaves out without a word when its build
+ * fails, as it does on a Linux with no compiler.
+ */
+export const terminalCheck = async (facts: DoctorFacts): Promise<Check> => {
+  const has = await (facts.pty ?? (async () => (await pty(facts.platform ?? process.platform)).pty !== undefined))();
+  if (has) return { name: 'Terminals', result: 'ok', line: 'a shell runs under a pseudoterminal' };
+  return {
+    name: 'Terminals',
+    result: 'warn',
+    line: 'terminals run on pipes, with no prompt and no line editing, because node-pty does not load',
+    fix: pipesFix(facts.platform ?? process.platform, (facts.self ?? manifest)()),
+  };
+};
 
 /** The runtime ahpd runs on, and the other runtimes on PATH. */
 export const runtimeCheck = async (facts: DoctorFacts): Promise<Check> => {
@@ -491,6 +513,7 @@ const timed = async (name: CheckName, work: Promise<Check | undefined>): Promise
 export const checks = async (facts: DoctorFacts = realFacts()): Promise<Check[]> => {
   const work: readonly (readonly [CheckName, () => Promise<Check | undefined>])[] = [
     ['Runtime', () => runtimeCheck(facts)],
+    ['Terminals', () => terminalCheck(facts)],
     ['Config', () => Promise.resolve(configCheck(facts))],
     ['Daemon', () => daemonCheck(facts)],
     ['Service', () => Promise.resolve(serviceCheck(facts))],

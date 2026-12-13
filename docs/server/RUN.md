@@ -72,6 +72,7 @@ The checks, in this order:
 | Check | Says |
 | --- | --- |
 | Runtime | The Node version that runs ahpd, and the other runtimes on `PATH` |
+| Terminals | Whether a shell gets a pseudoterminal. Without `node-pty`, terminals run on pipes: no prompt, and a backspace reaches the command as a byte. On Linux, `node-pty` builds from source, so npm leaves it out on a machine with no `make` and `g++` |
 | Config | Each configuration file that is read, and whether it parses |
 | Daemon | The record, then whether the daemon answers on its address within 5 s |
 | Service | The service file, on a system with a service manager |
