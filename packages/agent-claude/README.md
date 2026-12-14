@@ -286,9 +286,10 @@ A turn uses the logins as the [model gateway](https://github.com/ahpio/ahpd/blob
 - A failure after the turn showed something ends the turn with it, and nothing runs again. So does a failure after a turn read back from a transcript, which has no end to cut back to.
 - A refused credential, a 401 or a 403, ends the turn with `Claude refused login <id> (<kind>)`, and no other login is tried. The CLI says it as `authentication_failed`, `oauth_org_not_allowed` or `verification_required`. A person signs the login in again.
 - A failure that names a retry time keeps that login out of every session until then, as a client backs off by a `retry-after`. A `rejected` `rate_limit_event` names it, and the CLI's own words end with `resets <time>`. A put of the login brings it back at once.
-- Nothing else is kept between turns: a login that failed with no retry time is tried again at the next turn.
+- A `billing_error`, a 402, says the login has spent its credit. The turn goes to the next login as it does for a 429, and the spent login rests for 15 minutes when the failure names no retry time, since its credit does not come back within a turn.
+- Nothing else is kept between turns: any other login that failed with no retry time is tried again at the next turn.
 - When no login is left to try, the turn ends with the last failure and the first login back, with when. A turn that starts with every open login resting ends at once the same way.
-- Any other error ends the turn as it always did, with the CLI's words. So do `billing_error`, a 402, and `account_on_hold`, which is no single status. The [API's errors](https://docs.claude.com/en/api/errors) give each status.
+- Any other error ends the turn as it always did, with the CLI's words. So does `account_on_hold`, which is no single status. The [API's errors](https://docs.claude.com/en/api/errors) give each status.
 
 Each failure of a login goes to the daemon's log with the CLI's words, and each call of a login, failed or not, is noted on its connector, as the model gateway notes an attempt: a failure raises the row's `call` alert, and a call that works clears it. The plugin notes as a client of its own host. On a host with a users directory, its configuration entry needs the grants `connector:put` and `connector:host` to note the host's logins. A person's login is never the plugin's to note. A login's check, which counts one prompt's tokens with its token and costs nothing, runs where the host runs a connector's check: at a put, at start and at a client's command.
 
