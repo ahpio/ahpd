@@ -113,7 +113,16 @@ export const isClaudeAccountSetUp = (account: unknown): boolean => {
  * with no answer may have run at the provider and moves to no other login.
  * https://docs.claude.com/en/api/errors
  */
-export const FAILOVER: ReadonlySet<string> = new Set(['rate_limit', 'server_error', 'overloaded']);
+export const FAILOVER: ReadonlySet<string> = new Set(['rate_limit', 'server_error', 'overloaded', 'billing_error']);
+
+/**
+ * How long a login whose account has no credit left rests, since a
+ * `billing_error` names no time it is back: the model gateway's
+ * `SPENT_REST_MS`, in `packages/server/src/proxy/listener.ts`, for a key that
+ * spent its credit. A `billing_error` is a 402, which the gateway sends to the
+ * next entry, so a turn moves to the next login on it as on a 429.
+ */
+export const SPENT_REST_MS = 15 * 60 * 1000;
 
 /**
  * The SDK's kinds of a refused credential: a 401 or a 403, which the proxy
@@ -125,8 +134,8 @@ export const FAILOVER: ReadonlySet<string> = new Set(['rate_limit', 'server_erro
  * `authentication_failed`, as the SDK's retry frames name a 401 or a 403 too.
  * A 401 or 403 saying the organization may not use OAuth is
  * `oauth_org_not_allowed`, and a 403 asking for verification is
- * `verification_required`. A `billing_error` is a 402, and an
- * `account_on_hold` can come from a 400 of the token endpoint, or from no
+ * `verification_required`. A `billing_error` is a 402, which `FAILOVER`
+ * moves on, and an `account_on_hold` can come from a 400 of the token endpoint, or from no
  * answer at all, so each ends a turn as any other error does.
  * https://docs.claude.com/en/api/errors
  */

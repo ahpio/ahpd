@@ -131,7 +131,7 @@ WHEN the record names no login, or a client pushed a key
 THEN the session runs on the agent's own credential, or on that key.
 WHEN the record names logins and none of them is open
 THEN the turn is refused, and the refusal names each one.
-WHEN a request fails with `rate_limit`, `server_error` or `overloaded` before the turn showed anything
+WHEN a request fails with `rate_limit`, `server_error`, `overloaded` or `billing_error` before the turn showed anything
 THEN the turn runs again on the next login it has not tried, with its prompt sent once more
 AND a new CLI resumes the conversation at the end of the turn before it
 AND with no turn before it, the conversation starts over under its id.
@@ -143,10 +143,12 @@ WHEN a request fails with `authentication_failed`, `oauth_org_not_allowed` or `v
 THEN the turn ends with `Claude refused login <id> (<kind>)`, and no other login is tried.
 WHEN a `rejected` `rate_limit_event` names a reset before the failure
 THEN the login rests for every session until then, and a put of the login ends the rest.
+WHEN a `billing_error` names no reset
+THEN the login rests for 15 minutes, since its credit will not come back within one turn.
 WHEN no login is left to try
 THEN the turn ends with the last failure and the first login back, with when
 AND a turn that starts with every open login resting ends at once the same way.
-WHEN a request fails with any other error, `billing_error` and `account_on_hold` among them
+WHEN a request fails with any other error, `account_on_hold` among them
 THEN the turn ends as it did before.
 WHEN a login fails
 THEN the plugin logs the CLI's words and asks the host to check that connector.

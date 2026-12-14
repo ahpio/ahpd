@@ -1,7 +1,7 @@
 import { reason } from '@ahpd/sdk';
 import type { Bag } from '@ahpd/sdk';
 import { forgetSession } from '../catalog.js';
-import { BEFORE_TOKEN, FAILOVER, loginsOf, REFUSED } from '../logins.js';
+import { BEFORE_TOKEN, FAILOVER, loginsOf, REFUSED, SPENT_REST_MS } from '../logins.js';
 import type { Login } from '../logins.js';
 import { closeCli } from './clis.js';
 import { bag, list, str } from './common.js';
@@ -226,7 +226,7 @@ export function createLogins(ctx: SessionContext): Logins {
   const refused = (message: Bag): boolean => {
     const error = str(message.error);
     if (error === undefined) return false;
-    const until = retryOf(rejected);
+    let until = retryOf(rejected);
     rejected = undefined;
     const status = errorStatus;
     errorStatus = undefined;
@@ -237,6 +237,8 @@ export function createLogins(ctx: SessionContext): Logins {
     if (str(message.parent_tool_use_id) !== undefined && str(message.parent_tool_use_id) !== '') return false;
     if (!FAILOVER.has(error) && !REFUSED.has(error)) return false;
     const said = list(bag(message.message).content).map((block) => str(bag(block).text) ?? '').join('');
+    // An account with no credit names no time it is back, so it rests for the gateway's own rest.
+    if (until === undefined && error === 'billing_error') until = agent.open.rests.now() + SPENT_REST_MS;
     if (until !== undefined) agent.open.rest(login.id, login.token, until);
     // The proxy's log takes the provider's words with the key cut out.
     const why = `${error}: ${said.split(login.token).join('<token>')}`;
