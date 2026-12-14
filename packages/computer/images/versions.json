@@ -20,7 +20,7 @@
     "id": "ahpd",
     "name": "ahpd",
     "kind": "ahpd",
-    "version": "0.16.0",
+    "version": "0.17.0-rc.2",
     "requires": ["node"],
     "plugins": ["@ahpd/agent-cofold", "@ahpd/agent-pi"],
     "bin": ["ahpd"]
@@ -41,7 +41,7 @@
     "id": "codex",
     "name": "Codex",
     "kind": "npm",
-    "version": "2.14.0",
+    "version": "2.15.0",
     "requires": ["node"],
     "packages": ["@agentclientprotocol/codex-acp"],
     "bin": ["codex-acp"]
@@ -59,7 +59,7 @@
     "id": "copilot",
     "name": "Copilot",
     "kind": "npm",
-    "version": "1.0.125",
+    "version": "1.0.126",
     "requires": ["node"],
     "packages": ["@github/copilot"],
     "updates": { "COPILOT_AUTO_UPDATE": "false" },
@@ -125,7 +125,7 @@
     "id": "dsh",
     "name": "dsh",
     "kind": "npm",
-    "version": "0.2.2-rc.5",
+    "version": "0.3.0-rc.2",
     "requires": ["node"],
     "packages": ["@deepseek-ai/dsh"],
     "bin": ["dsh"]
@@ -199,7 +199,7 @@
     "id": "qwen",
     "name": "Qwen Code",
     "kind": "npm",
-    "version": "0.29.9",
+    "version": "0.30.0",
     "requires": ["node"],
     "packages": ["@qwen-code/qwen-code"],
     "bin": ["qwen"]
