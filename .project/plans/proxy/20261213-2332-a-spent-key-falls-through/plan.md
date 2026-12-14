@@ -73,8 +73,8 @@ The files read are the `refs` in the frontmatter, each with its note.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 03, 2026-12-13, in one PR for 0.17.0-rc.2.
-- **Next action:** review and merge the PR, then write `implemented.md`.
+- **Done so far:** tasks 01 to 03, 2026-12-13, merged in #741 on 2026-12-14 for 0.17.0-rc.2.
+- **Next action:** none, the plan is built.
 - **Open questions:** none.
 - **Departures:** none.
 
