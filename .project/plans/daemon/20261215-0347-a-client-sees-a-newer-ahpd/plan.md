@@ -54,6 +54,6 @@ ahpw shows it on the host page in its own plan, `hosts/20261215-0350-a-host-says
 
 ## Resume state
 
-- **Done so far:** task 01, 2026-12-15, in one PR for 0.17.0-rc.3.
-- **Next action:** review and merge the PR, then write `implemented.md`.
+- **Done so far:** task 01, 2026-12-15, merged in #745 for 0.17.0-rc.3.
+- **Next action:** none, the plan is built.
 - **Open questions:** none.
