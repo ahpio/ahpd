@@ -179,10 +179,19 @@ THEN it reads only the file and adds `update: <name> <latest> is on npm, this is
 The comparison is written by hand, because one comparison does not earn a dependency.
 A prerelease is older than its own release, and a version that does not parse is never behind.
 
+### A client sees a newer version
+
+WHEN any connection sends `x-ahpd/version`
+THEN the daemon answers its running version, and the `latest` and `checkedAt` that `update.json` holds for this package
+AND `newer` says whether `latest` is ahead, and `mayUpdate` whether this connection may send `x-ahpd/update`.
+It reads only the file, so a client may ask each time it shows a host.
+Only the host's own connection may update, so a client tells a person to run `ahpd update` on the host instead.
+
 ### The update check is off
 
+
 WHEN a person passes `--no-update-check`, writes `"updateCheck": false`, or sets `NO_UPDATE_NOTIFIER` or `CI`
-THEN the daemon does not ask npm and prints no update line.
+THEN the daemon does not ask npm, prints no update line, and `x-ahpd/version` names no `latest`.
 
 ### The traffic log
 
