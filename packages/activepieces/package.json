@@ -95,6 +95,7 @@
       "properties": {
         "pieces": {
           "type": "array",
+          "default": [],
           "items": {
             "type": "string",
             "pattern": "^@activepieces/piece-[a-z0-9][a-z0-9-]*(?:@[^@\\s]+)?$"
@@ -131,8 +132,7 @@
           "default": 10000,
           "description": "How long the whole read of one piece's logo may take, redirects included. Default 10000, VS Code's for an image read; 0 waits for ever."
         }
-      },
-      "required": ["pieces"]
+      }
     }
   }
 }
