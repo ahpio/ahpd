@@ -85,7 +85,7 @@ import { API_PREFIX, PROXY_PREFIX, apiHandler, isUnder, json, listenApi, plainRe
 import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
 import { servedRegistry, type ServedFacts } from './served.js';
-import { updateMethod } from './update.js';
+import { updateMethod, versionMethod } from './update.js';
 import { writeRefusalsTo } from './scopes.js';
 import { connectorModels, proxyHandler, type ProxyOptions } from '../proxy/listener.js';
 import { modelCatalog } from '../proxy/catalog.js';
@@ -1892,6 +1892,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * this daemon so the restart is its own and waits for the answer to go.
      */
     'x-ahpd/update': { by: 'ahpd', name: 'x-ahpd/update', method: updateMethod(facts) },
+    /*
+     * Whether npm has a newer ahpd, for every connection: read from the file
+     * the background check keeps, so a client shows it without a network call.
+     */
+    'x-ahpd/version': { by: 'ahpd', name: 'x-ahpd/version', method: versionMethod({ checking: checkingUpdates(options.updateCheck) }) },
     /*
      * The restart a client asks for over AHP: the command's own checks, served
      * by this daemon so the restart is its own and waits for the answer to go.
