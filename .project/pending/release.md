@@ -4,7 +4,7 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.16.0` is released, and npm serves the 13 packages at `latest: 0.16.0`, and `next: 0.17.0-rc.2`. Status at 2026-12-15.
+`v0.16.0` is released, and npm serves the 13 packages at `latest: 0.16.0`, and `next: 0.17.0-rc.3`. Status at 2026-12-16.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
 
@@ -27,6 +27,9 @@ The order: an rc from main, a working day on it with ahpw's rc, then 0.17.0, and
 ## Done for 0.17
 
 - **rc.1 and ahpw's rc.1.** #729 merged on 2026-12-12, and `v0.17.0-rc.1` was pushed on Softov's word. Softov approved the 13 packages, and npm serves them under `next`. ahpw #194 merged, and `@ahpd/web 0.11.0-rc.1` is on npm under `next`.
+- **rc.3 and ahpw's rc.3.** #746 merged on 2026-12-15, and Softov approved `v0.17.0-rc.3`. ahpw #198 merged, and `@ahpd/web 0.11.0-rc.3` is on npm under `next`.
+- **The notes for 0.17.0.** #747 folds the rc sections into one 0.17.0 section, with the good stuff and Upgrading.
+- **Softov's call on 2026-12-16.** He asked for 0.17.0 after rc.3: "lets publish 0.17". Steps 7 and 8 and the part check's steps 2 and 3 were not run on a 0.17 rc.
 - **rc.2 and ahpw's rc.2.** #742 merged and `v0.17.0-rc.2` was pushed on 2026-12-14. Softov approved the 13 packages. ahpw #196 merged, and `@ahpd/web 0.11.0-rc.2` is on npm under `next`.
 - **After rc.1.** #730 to #741 merged on 2026-12-13 and 2026-12-14. The rc.2 notes hold each one a person would see. #741 fixes #740: a spent key falls through to the next connector.
 - **The notes and the built plans.** #726 merged on 2026-12-12: the notes for the PRs that had none, 15 plans closed as built, and Softov's answers on three problems.
