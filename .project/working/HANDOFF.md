@@ -4,16 +4,34 @@ title: "Handoff: where ahpd stands, and what is pending"
 
 # Handoff: where `ahpd` stands, and what is pending
 
-Current progress and pending items only, as of 2026-12-13. *Outside this repository* was last checked on 2026-11-04.
+Current progress and pending items only, as of 2026-12-16. *Outside this repository* was last checked on 2026-11-04.
 `node .agents/skills/do-spec/scripts/plans.mjs` lists the backlog, and each plan's Resume state is its detail. What merged is in `git log`, and what was released is in [docs/updates/](../../docs/updates/).
 
 ## The release
 
-- 0.16.0 is released, from the tag `v0.16.0`. npm serves the 13 packages at `0.16.0` under `latest`, with `@ahpd/web` at `0.10.0`. Its notes are [v0_16.md](../../docs/updates/v0_16.md).
-- `v0.17.0-rc.1` is tagged on 2026-12-12 (#729). Release run 49051480235 passed. npm serves the 13 packages at `0.17.0-rc.1` under `next`, and `@ahpd/web` at `0.11.0-rc.1` under `next`.
-- Main holds the unreleased rc.2 section of [v0_17.md](../../docs/updates/v0_17.md). It holds #733 (No to every folder), #730 (the install PATH line) and #734 (a connector's first auth kind). CI on main is green at #733.
-- rc.2 is not tagged. Tagging it is Softov's call.
-- What 0.17.0 still needs is in [pending/release.md](../pending/release.md#before-0170). Open there: the [ahpd part check](../pending/the-ahpd-part-of-a-release.md) on rc.1, which has no rc.1 result yet. Softov's working day on rc.1 with ahpw's rc. The ahpapp check against the GitHub MCP sign-in. Then the bump to 0.17.0 and ahpw 0.11.0.
+- 0.17.0 is released, from the tag `v0.17.0` on 2026-12-16. npm serves the 13 packages at `0.17.0` under `latest`, and `@ahpd/web` at `0.11.0`. Its notes are [v0_17.md](../../docs/updates/v0_17.md), with the good stuff and *Upgrading* at the top.
+- Three rcs came before it: rc.1 on 2026-12-12, rc.2 on 2026-12-14 and rc.3 on 2026-12-15, each with an ahpw rc.
+- Softov tagged 0.17.0 after rc.3 without the working day, the ahpapp check or the part check's steps 2 and 3. The first 0.18 rc runs them: [pending/release.md](../pending/release.md#before-0180).
+- The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says. Softov kept it for 0.17 to see its effect.
+
+## Next: VS Code after 0.17
+
+The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`, from 2026-11-30. It gave the 35 briefs of `ab6a7eda9` and the 60 plans of `8f2d14ff2`, which 0.17 shipped.
+
+- VS Code main was at `dcaeb1065f91` on 2026-12-16. 274 commits under `src/vs/platform/agentHost` landed after `9f04a0193e28`. The newest are perf work on Copilot sessions and transcripts.
+- The next comparison reads those commits from `9f04a0193e28` to main. It looks at `node/agentService`, `node/protocolServerHandler`, `common/agentHostExtensionProtocol.ts`, `node/claude/` and `node/chatContributions/`, as the last one did.
+- It writes one brief per change ahpd should follow, as `ab6a7eda9` did, and lists what it leaves out and why. Softov answers the briefs before any plan.
+- [briefs/vscode-methods-ahpd-does-not-serve.md](../briefs/vscode-methods-ahpd-does-not-serve.md) counts the `vscode/*` methods at `ddbdd50a9ed1`. The comparison counts them again at main.
+- [problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) waits for research after 0.17.0, and fits this comparison.
+
+## 2026-12-14 to 2026-12-16
+
+- #741 fixed #740: a key that spent its credit sends a gateway call to the next connector, and the spent connector rests. The Claude logins pool moves on at `billing_error`.
+- #745 added `x-ahpd/version`, which any connection may ask. ahpw #197 shows a newer ahpd on connect and on the host page. Update is offered to the host's own connection, and everyone else is shown `ahpd update`.
+- #743, the Activepieces plugin with no pieces, merged on 2026-12-15.
+- #744, the bot's parts bump, was closed on Softov's word. It dropped the Copilot lock's `libc` fields, so `npm ci` would install both 250 MB binaries. The next bump keeps them.
+- #627 and #728 got comments from Softov that 0.17.0 ships their fixes. #627 is to be closed, and #728 waits for its reporter's rerun.
+- A session worked in the shared checkout `/github/ahpd` on 2026-12-13 to 2026-12-15. It switched its branches, and one commit took two briefs Softov had not committed. They were taken out of #745 before it merged. They are kept on the local branch `wip/briefs-from-working-tree`, and a copy of the patch is at `~/briefs-wip-20261215.patch`. The files are `a-rule-runs-operations-on-things.md` and `a-thing-has-an-id-and-a-tree-of-values.md`. Work in a worktree, and add files by name.
 
 ## 2026-12-13
 
@@ -28,11 +46,12 @@ Current progress and pending items only, as of 2026-12-13. *Outside this reposit
 
 ## Waiting for Softov
 
-- The 0.17 steps above: the rc.2 tag, the working day, and the 0.17.0 tag. Each tag and each npm approval is his.
+- Each tag and each npm approval is his. The 0.17 checks that were skipped wait for the first 0.18 rc.
+- His two brief edits on `wip/briefs-from-working-tree`, above, wait for him.
 - His answers of 2026-12-11 on three problems (#726):
   - [The lost Claude turn](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md) stays open and does not block 0.17.0.
-  - [The GitHub MCP sign-in over ahpapp's composer](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md) closes once ahpapp `b794b3d` is checked on his daemon.
-  - [VS Code's line before a turn's end](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) is researched after 0.17.0.
+  - [The GitHub MCP sign-in over ahpapp's composer](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md) closes once ahpapp `b794b3d` is checked on his daemon. 0.17.0 went out without that check.
+  - [VS Code's line before a turn's end](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) is researched after 0.17.0, with the comparison above.
 - `@agentclientprotocol/sdk` stays on `^1.9.0`. 2.x is a major version with a new peer, and needs a migration plan (#727).
 - Plans that wait on him:
   - [host/20261202-0142-a-host-tool-words-its-own-question](../plans/host/20261202-0142-a-host-tool-words-its-own-question/plan.md): task 03 waits for his recording of what Claude Code's ACP adapter and Codex send for a host tool call.
