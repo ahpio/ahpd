@@ -135,12 +135,21 @@ const notFound = async (): Promise<Response> => new Response(null, { status: 404
  * The origins of the windows this host's own desktop clients run under, on
  * every deployment.
  *
- * VS Code's desktop window, and ahp-desk on each scheme it uses. These are not
- * names this daemon answers to - two of their schemes are not `http` - so they
+ * VS Code's desktop window, and ahp-desk on each scheme it uses: `ahpw` for
+ * its ahpw windows, and `ahpio` for its own pages, the host list among them,
+ * which opens a socket to each host for its status. Each scheme also comes as
+ * `http://<scheme>.localhost`, as WebView2 serves it on Windows. These are not
+ * names this daemon answers to - most of their schemes are not `http` - so they
  * are origins alone, never authorities. They are admitted so a client pointed
  * at whatever host it was can reach its socket.
  */
-const clientOrigins = ['vscode-file://vscode-app', 'ahpw://localhost', 'http://ahpw.localhost'] as const;
+const clientOrigins = [
+  'vscode-file://vscode-app',
+  'ahpw://localhost',
+  'http://ahpw.localhost',
+  'ahpio://localhost',
+  'http://ahpio.localhost',
+] as const;
 
 /**
  * The names the API answers to.
