@@ -4,24 +4,32 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.17.0` is released, and npm serves the 13 packages at `latest: 0.17.0`, with `@ahpd/web` at `latest: 0.11.0`. Status at 2026-12-16.
+`v0.16.0` is released, and npm serves the 13 packages at `latest: 0.16.0`, and `next: 0.17.0-rc.3`. Status at 2026-12-16.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
 
-## Before 0.18.0
+## Before 0.17.0
 
-Nothing is planned for 0.18 yet. Two checks of 0.17 were not run, and the first 0.18 rc runs them:
+The order: an rc from main, a working day on it with ahpw's rc, then 0.17.0, and ahpw 0.11.0 right after it.
 
-1. [The ahpd part check](the-ahpd-part-of-a-release.md), steps 2 and 3, on the rc. Step 1 passed for `0.17.0-rc.3`.
-2. Softov's working day on the rc with ahpw, and the ahpapp check of [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md).
+1. The rc.1 bump, as `e8e521820` did for 0.16.0-rc.4: every package at `0.17.0-rc.1`, the sdk peer `>=0.17.0-rc.1 <0.18.0-0`, the compose file and DOCKER.md on `0.17.0-rc.1`, and a dated `## 0.17.0-rc.1` section in `docs/updates/v0_17.md`. A dry run of `release.yml` passes `parts`, `release` and `image` on its branch.
+2. The tag `v0.17.0-rc.1` on Softov's word, then his approval of the 13 packages, `sdk` first. Pass: `npm view @ahpd/sdk dist-tags` gives `next: 0.17.0-rc.1`.
+3. [The ahpd part check](the-ahpd-part-of-a-release.md) on rc.1. The part's locks resolve fresh from npm at the release run: [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md).
+4. ahpw on the rc: `@ahpd/sdk` at `0.17.0-rc.1`, its peer `>=0.17.0-rc.1 <0.18.0-0`, and `v0.11.0-rc.1` on Softov's word.
+5. The rc.2 bump, as the rc.1 bump did, with the notes for #730 to #741. A dry run of `release.yml` passes on its branch. The tag `v0.17.0-rc.2` goes on Softov's word, then his approval of the 13 packages. Pass: `npm view @ahpd/sdk dist-tags` gives `next: 0.17.0-rc.2`. ahpw's rc.1 peer `>=0.17.0-rc.1 <0.18.0-0` takes rc.2, so ahpw needs no rc of its own.
+6. The rc.3 bump, with #743 and #745: a client sees a newer ahpd, which ahpw 0.11 shows with Update. A dry run passes on its branch. The tag `v0.17.0-rc.3` goes on Softov's word, then his approval of the 13 packages. ahpw `0.11.0-rc.3` follows, built against sdk rc.3.
+7. Softov runs his daemon on `0.17.0-rc.3` with ahpw's rc for a working day: VS Code, ahpc, ahpapp, bots, the ACP sign-in and install, and a plugin's grants. Pass: he says the day covers the release. Fail: a problem he names, which gets a problem file and a fix, then rc.4.
+8. ahpapp main is checked on his daemon against the GitHub MCP sign-in, and [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md) closes when it passes.
+9. The bump to `0.17.0`: every package, the sdk peer `>=0.17.0 <0.18.0-0`, the compose file and DOCKER.md on `0.17`, the page's `date`, and a dated `## 0.17.0` section in the notes. A dry run of `release.yml` passes on its branch.
+10. The tag `v0.17.0`, on Softov's word, then his approval of the 13 packages. Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.17.0`.
+11. ahpw `0.11.0` right after: ahpw 0.10.0's peer stops below 0.17, and the image installs `@ahpd/web` by default.
 
 ## Done for 0.17
 
-- **0.17.0 and ahpw 0.11.0.** #748 merged, and `v0.17.0` was pushed on 2026-12-16 on Softov's word: "lets publish 0.17". Release run 49748625709 passed `parts`, `release` and `image`, and Softov approved the 13 packages. `npm i @ahpd/server@latest` in an empty folder says `0.17.0`. ahpw #199 merged, `v0.11.0` was pushed, release run 49755582654 passed, and Softov approved `@ahpd/web 0.11.0`. It installs beside sdk 0.17.0 with no peer warning.
-- **What 0.17.0 went out without.** Softov skipped three checks after rc.3: the working day, the ahpapp check, and part check steps 2 and 3.
 - **rc.1 and ahpw's rc.1.** #729 merged on 2026-12-12, and `v0.17.0-rc.1` was pushed on Softov's word. Softov approved the 13 packages, and npm serves them under `next`. ahpw #194 merged, and `@ahpd/web 0.11.0-rc.1` is on npm under `next`.
 - **rc.3 and ahpw's rc.3.** #746 merged on 2026-12-15, and Softov approved `v0.17.0-rc.3`. ahpw #198 merged, and `@ahpd/web 0.11.0-rc.3` is on npm under `next`.
 - **The notes for 0.17.0.** #747 folds the rc sections into one 0.17.0 section, with the good stuff and Upgrading.
+- **Softov's call on 2026-12-16.** He asked for 0.17.0 after rc.3: "lets publish 0.17". Steps 7 and 8 and the part check's steps 2 and 3 were not run on a 0.17 rc.
 - **rc.2 and ahpw's rc.2.** #742 merged and `v0.17.0-rc.2` was pushed on 2026-12-14. Softov approved the 13 packages. ahpw #196 merged, and `@ahpd/web 0.11.0-rc.2` is on npm under `next`.
 - **After rc.1.** #730 to #741 merged on 2026-12-13 and 2026-12-14. The rc.2 notes hold each one a person would see. #741 fixes #740: a spent key falls through to the next connector.
 - **The notes and the built plans.** #726 merged on 2026-12-12: the notes for the PRs that had none, 15 plans closed as built, and Softov's answers on three problems.

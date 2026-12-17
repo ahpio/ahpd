@@ -11,7 +11,10 @@ Current progress and pending items only, as of 2026-12-16. *Outside this reposit
 
 - 0.17.0 is released, from the tag `v0.17.0` on 2026-12-16. npm serves the 13 packages at `0.17.0` under `latest`, and `@ahpd/web` at `0.11.0`. Its notes are [v0_17.md](../../docs/updates/v0_17.md), with the good stuff and *Upgrading* at the top.
 - Three rcs came before it: rc.1 on 2026-12-12, rc.2 on 2026-12-14 and rc.3 on 2026-12-15, each with an ahpw rc.
-- Softov tagged 0.17.0 after rc.3 without the working day, the ahpapp check or the part check's steps 2 and 3. The first 0.18 rc runs them: [pending/release.md](../pending/release.md#before-0180).
+- Softov tagged 0.17.0 after rc.3 without the working day, the ahpapp check or the part check's steps 2 and 3. The first 0.18 rc runs them.
+- Release runs: 49748625709 for `v0.17.0`, and 49755582654 for ahpw's `v0.11.0`. Softov approved both on npm on 2026-12-16.
+- 0.17.1 is in progress on 2026-12-17: #749 admits ahp-desk's own origin, which 0.17.0's origin rule refused, and #750 is the bump on top of it. Its steps are in [pending/release.md](../pending/release.md). ahp-desk 0.4.0 follows it.
+- [pending/release.md](../pending/release.md) still lists the 0.17.0 steps as open. After 0.17.1, move them to *Done* and write *Before 0.18.0* with the two skipped checks.
 - The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says. Softov kept it for 0.17 to see its effect.
 
 ## Next: VS Code after 0.17
