@@ -8,6 +8,18 @@ title: What a release needs before its tag
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
 
+## 0.17.1
+
+ahp-desk's host list was refused by 0.17.0's origin rule, so the desk showed every host as unreachable.
+
+1. #749: `clientOrigins` admits `ahpio://localhost` and `http://ahpio.localhost`, the origin of ahp-desk's own pages from 0.4.0.
+2. The bump to `0.17.1`: every package, the sdk peer `>=0.17.1 <0.18.0-0`, the compose file's and DOCKER.md's tag URLs on `v0.17.1`, and a dated `## 0.17.1` section in the notes.
+   The compose default stays `0.17`.
+   A dry run of `release.yml` passes on its branch.
+3. The tag `v0.17.1` on main after both merge, on Softov's word, then his approval of the 13 packages.
+   Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.17.1`.
+4. ahp-desk 0.4.0 right after, with ahpw 0.11.0 and its pages on `ahpio`.
+
 ## Before 0.17.0
 
 The order: an rc from main, a working day on it with ahpw's rc, then 0.17.0, and ahpw 0.11.0 right after it.
