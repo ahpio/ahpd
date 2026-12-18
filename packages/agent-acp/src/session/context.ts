@@ -368,6 +368,14 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
     entry?: Bag;
     settle(answer: CreateElicitationResponse): void;
   }>;
+  /** The last context-window report heard from `usage_update`, mirrored into `sessionState._meta['ahpd.context']`. */
+  context: Bag | undefined;
+  /** The last model reported via `PromptResponse._meta.quota.model_usage`, used when the server exposes no model config. */
+  reportedModel: string | undefined;
+  /** Record a new `ahpd.context` figure on the session and emit `session/metaChanged` if it moved. */
+  noteContext: (context: Bag) => void;
+  /** The active model id of this session (configured model, or last model reported by `_meta.quota`). */
+  activeModel: () => string | undefined;
   /** The quota snapshots currently known for this session's account, or nothing. */
   planSnapshots: () => QuotaSnapshots | undefined;
   /** The account metadata currently known for this session's account, or nothing. */

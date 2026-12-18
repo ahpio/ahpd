@@ -4,6 +4,7 @@ import type { Bag, Chosen, MessageAttachment, MessageFrom, SteeringMessage, Turn
 import { endedParts, partsOf, titleFrom } from '@ahpd/sdk';
 import type { AcpConnection, AcpOptions, AcpTurn } from '../types.js';
 import type { HeldFailure } from '../antigravity.js';
+import { quotaModelOf } from '../mapping.js';
 import { noteSignIn, noteVerification, readAndNote, signInProgramOf, verificationSentence, verifyProgramOf } from '../verification.js';
 import { bag, messageOf, SignInRefused, UNTITLED } from './common.js';
 import type { SessionContext } from './context.js';
@@ -545,10 +546,15 @@ export function createTurn(ctx: SessionContext): Turn {
    * own, and one that reported neither says nothing, because what the updates
    * already sent stands.
    */
-  const saidUsage = (usage: Usage | null | undefined): void => {
+  const saidUsage = (usage: Usage | null | undefined, meta?: Record<string, unknown> | null): void => {
     const turn = ctx.active;
     const held = ctx.mapping;
     if (turn === undefined || held === undefined) return;
+    const reportedModel = quotaModelOf(meta);
+    if (reportedModel !== undefined && reportedModel !== ctx.reportedModel) {
+      ctx.reportedModel = reportedModel;
+      ctx.sayMeta();
+    }
     const num = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
     const wrote = num(usage?.cachedWriteTokens);
     const thought = num(usage?.thoughtTokens);
@@ -557,6 +563,8 @@ export function createTurn(ctx: SessionContext): Turn {
       : { amount: held.cost.amount - (held.costAtStart ?? 0), currency: held.cost.currency };
     const filled = bag(bag(held.usage)._meta)['ahpd.context'];
     const plans = ctx.planSnapshots();
+    const login = ctx.login?.id;
+    const model = reportedModel ?? ctx.activeModel();
     const hasUsage = num(usage?.inputTokens) !== undefined
       || num(usage?.outputTokens) !== undefined
       || num(usage?.cachedReadTokens) !== undefined
@@ -565,29 +573,28 @@ export function createTurn(ctx: SessionContext): Turn {
       || price !== undefined
       || filled !== undefined;
     if (!hasUsage) return;
+    const metaBag: Bag = {
+      ...(wrote !== undefined ? { 'ahpd.cacheWriteTokens': wrote } : {}),
+      ...(thought !== undefined ? { 'ahpd.reasoningTokens': thought } : {}),
+      ...(price !== undefined ? { 'ahpd.cost': price } : {}),
+      ...(filled === undefined ? {} : { 'ahpd.context': filled }),
+      ...(plans === undefined ? {} : { quotaSnapshots: structuredClone(plans) }),
+      ...(login === undefined ? {} : { 'ahpd.connectors': [login] }),
+    };
     const said: Bag = {
       ...(num(usage?.inputTokens) !== undefined ? { inputTokens: num(usage?.inputTokens) } : {}),
       ...(num(usage?.outputTokens) !== undefined ? { outputTokens: num(usage?.outputTokens) } : {}),
       ...(num(usage?.cachedReadTokens) !== undefined ? { cacheReadTokens: num(usage?.cachedReadTokens) } : {}),
+      ...(model === undefined ? {} : { model }),
       /*
-       * Cache writes, thinking, the context window and the account's plan
-       * windows ride `_meta`, which is where the protocol carries measurements
-       * it names no field for, and where the other backends already put them.
-       * The context is the one the updates already reported and this response
-       * knows nothing about, so it is kept rather than dropped at the turn's
-       * last word.
+       * Cache writes, thinking, the context window, the login connector and the
+       * account's plan windows ride `_meta`, which is where the protocol carries
+       * measurements it names no field for, and where the other backends already
+       * put them. The context is the one the updates already reported and this
+       * response knows nothing about, so it is kept rather than dropped at the
+       * turn's last word.
        */
-      ...(wrote !== undefined || thought !== undefined || price !== undefined || filled !== undefined || plans !== undefined
-        ? {
-            _meta: {
-              ...(wrote !== undefined ? { 'ahpd.cacheWriteTokens': wrote } : {}),
-              ...(thought !== undefined ? { 'ahpd.reasoningTokens': thought } : {}),
-              ...(price !== undefined ? { 'ahpd.cost': price } : {}),
-              ...(filled === undefined ? {} : { 'ahpd.context': filled }),
-              ...(plans === undefined ? {} : { quotaSnapshots: structuredClone(plans) }),
-            },
-          }
-        : {}),
+      ...(Object.keys(metaBag).length > 0 ? { _meta: metaBag } : {}),
     };
     if (Object.keys(said).length === 0) return;
     turn.usage = said;
@@ -916,7 +923,7 @@ export function createTurn(ctx: SessionContext): Turn {
           }
           const used = ctx.login;
           told = true;
-          saidUsage(response.usage);
+          saidUsage(response.usage, response._meta);
           stopReasonFor(turnId, response.stopReason);
           if (turn.state === 'complete') ctx.answeredLogin(used);
           return;

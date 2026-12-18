@@ -1,7 +1,7 @@
 ---
 title: An ACP session shows its account plan
 domain: acp
-status: active
+status: built
 priority: medium
 created: 2026-12-17
 revalidated: 2026-12-17
@@ -71,6 +71,9 @@ one plan for the account -> the login's view and the agent's view
 | Research which other usage keys the ACP agents report, and fill the ones they offer | Softov, 2026-12-17: "Also research more keys" | 03 |
 | The name `usageReadMinutes`, the same as the Claude agent's | `(defaulted: one word for one thing across the backends)` | 02 |
 | Attach `quotaSnapshots` to `turn.usage._meta` only when the turn reports usage, matching Claude | Softov, 2026-12-18: "yes" | 01 |
+| Fill session `ahpd.context` with `free`, `ahpd.model`, `turn.usage.model` from `_meta.quota.model_usage` or active model, and `ahpd.connectors` from the login | Softov, 2026-12-18: "Fill all three" | 03 |
+| Defer Codex, Goose and omp vendor extensions to follow-up plans in `deferred.md` | Softov, 2026-12-18: "Defer Codex/Goose/omp vendor extensions to follow-up plans" | 03 |
+| Skip discovered facts with no direct Claude usage key | Softov, 2026-12-18: "Skip facts with no Claude key" | 03 |
 
 ## Proposed architecture
 
@@ -86,7 +89,7 @@ one plan for the account -> the login's view and the agent's view
 | --- | --- | --- |
 | [01 - a session reads its account plan](task-01-a-session-reads-its-account-plan.md) | done | - |
 | [02 - a watched session reads its plan](task-02-a-watched-session-reads-its-plan.md) | done | 01 |
-| [03 - more usage keys from ACP agents](task-03-more-usage-keys-from-acp-agents.md) | todo | 01 |
+| [03 - more usage keys from ACP agents](task-03-more-usage-keys-from-acp-agents.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -95,8 +98,8 @@ one plan for the account -> the login's view and the agent's view
 
 ## Resume state
 
-- **Done so far:** [task-01-a-session-reads-its-account-plan.md](task-01-a-session-reads-its-account-plan.md) and [task-02-a-watched-session-reads-its-plan.md](task-02-a-watched-session-reads-its-plan.md) are done (`git://1d13e3786`).
-- **Next action:** [task-03-more-usage-keys-from-acp-agents.md](task-03-more-usage-keys-from-acp-agents.md) in a follow-up PR.
+- **Done so far:** All tasks (`01`, `02`, `03`) are done; see [implemented.md](implemented.md) and [deferred.md](deferred.md).
+- **Next action:** None; plan is built.
 - **Open questions:** none.
 - **Watch out for:** `readAndKeepUsage` runs in the probe with the row's own env. A session on a login reads with the login's env.
 
@@ -106,5 +109,5 @@ one plan for the account -> the login's view and the agent's view
 - [x] A read by one session reaches the other watched sessions of the account, the login's view and the agent's view.
 - [x] Opening a session reads the plan once, and not again within a minute.
 - [x] With `usageReadMinutes` at 0, no read runs between turns.
-- [ ] The research note lists what each ACP agent reports, and the keys it found are filled.
+- [x] The research note lists what each ACP agent reports, and the keys it found are filled.
 - [x] `pnpm typecheck` and `node tools/test-run.mjs packages/agent-acp` pass.

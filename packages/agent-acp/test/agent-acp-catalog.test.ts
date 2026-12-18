@@ -1314,18 +1314,20 @@ it('reads back each turn with the usage it last reported', async () => {
     inputTokens: 1000,
     outputTokens: 400,
     cacheReadTokens: 40,
+    model: 'fast',
     _meta: {
       'ahpd.cacheWriteTokens': 10,
       'ahpd.reasoningTokens': 80,
       'ahpd.cost': { amount: 1.75, currency: 'USD' },
-      'ahpd.context': { used: 4200, size: 200000 },
+      'ahpd.context': { used: 4200, size: 200000, free: 195800 },
     },
   });
   // And the second turn holds what it spent rather than the session's books
   // again, which is a number the replay cannot arrive at from the session's
   // first update: nothing of the first turn's cost is charged to it.
   expect(turns?.[1]?.usage).toEqual({
-    _meta: { 'ahpd.cost': { amount: 0.75, currency: 'USD' }, 'ahpd.context': { used: 4200, size: 200000 } },
+    model: 'fast',
+    _meta: { 'ahpd.cost': { amount: 0.75, currency: 'USD' }, 'ahpd.context': { used: 4200, size: 200000, free: 195800 } },
   });
 
   // The same usage the chat was sent, turn for turn.

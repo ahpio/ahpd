@@ -5,6 +5,7 @@ import { withViewData } from '@ahpd/sdk';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { acpAgent, OpenLogins } from '../src/index.js';
 import { forgetFacts, noteAccount, noteUsage } from '../src/facts.js';
+import { contextOf, quotaModelOf } from '../src/mapping.js';
 import type { AcpOptions, AcpUsageShape } from '../src/types.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
 
@@ -256,4 +257,82 @@ it('shares one plan between acp-login view and watched sessions on that login', 
   });
   expect(metaChanges(s.sessionActions)).toHaveLength(2);
   stop();
+});
+
+it('fills ahpd.context (with free) and ahpd.model in sessionState._meta and notifies on updates', async () => {
+  const s = await openSession('context-and-model');
+  // Initial open sets ahpd.model without emitting a premature session/metaChanged.
+  expect(metaOf(s.session)['ahpd.model']).toBe('fast');
+  expect(metaOf(s.session)['ahpd.context']).toBeUndefined();
+  expect(metaChanges(s.sessionActions)).toHaveLength(0);
+
+  // A turn with usage_update mirrors ahpd.context (including free) onto sessionState._meta and notifies.
+  await s.session.sendMessage('t1', 'window');
+  await until(() => s.chatActions.some((one) => one.type === 'chat/turnComplete' && one.turnId === 't1'));
+  expect(metaOf(s.session)['ahpd.context']).toEqual({ used: 4200, size: 200000, free: 195800 });
+  expect(metaChanges(s.sessionActions)).toHaveLength(1);
+
+  // Changing the model updates ahpd.model in sessionState._meta and notifies.
+  const changed = await s.session.setConfig?.('model', 'thorough');
+  expect(changed).toBe(true);
+  expect(metaOf(s.session)['ahpd.model']).toBe('thorough');
+  expect(metaChanges(s.sessionActions)).toHaveLength(2);
+});
+
+it('fills turn.usage.model from PromptResponse._meta.quota.model_usage and ahpd.connectors from the login', async () => {
+  const logins = new OpenLogins();
+  const loginView = viewOf();
+  const connector: Connector = {
+    id: 'agy-primary',
+    adapter: 'acp-login',
+    owner: 'host',
+    config: { env: { HOME: '/tmp/fake-agy-primary' }, preset: 'antigravity' },
+  };
+  const stop = logins.opened(connector, loginView.view);
+
+  const s = await openSession('quota-model-and-login', {
+    logins: ['agy-primary'],
+    agentLogins: { open: logins, owner: () => 'host' },
+  });
+
+  // Single-model _meta.quota.model_usage overrides the configured model for that turn.
+  await s.session.sendMessage('t1', 'spend and count tokens quota-model');
+  await until(() => s.chatActions.some((one) => one.type === 'chat/turnComplete' && one.turnId === 't1'));
+  const t1 = s.session.allTurns().find((one) => one.id === 't1');
+  expect(t1?.usage).toMatchObject({
+    model: 'gemini-2.5-pro',
+    inputTokens: 1000,
+    outputTokens: 400,
+    _meta: {
+      'ahpd.context': { used: 4200, size: 200000, free: 195800 },
+      'ahpd.connectors': ['agy-primary'],
+    },
+  });
+
+  // Multi-model _meta.quota.model_usage selects the primary model (largest token count).
+  await s.session.sendMessage('t2', 'spend and count tokens multi-model');
+  await until(() => s.chatActions.some((one) => one.type === 'chat/turnComplete' && one.turnId === 't2'));
+  const t2 = s.session.allTurns().find((one) => one.id === 't2');
+  expect(t2?.usage).toMatchObject({
+    model: 'gemini-2.5-pro',
+    _meta: {
+      'ahpd.connectors': ['agy-primary'],
+    },
+  });
+
+  stop();
+});
+
+it('clamps free context at zero and extracts primary model from _meta.quota shapes', () => {
+  expect(contextOf(210000, 200000)).toEqual({ used: 210000, size: 200000, free: 0 });
+  expect(quotaModelOf(undefined)).toBeUndefined();
+  expect(quotaModelOf({ quota: { model_usage: [{ model: 'unknown', token_count: { totalTokens: 50 } }] } })).toBeUndefined();
+  expect(quotaModelOf({
+    quota: {
+      model_usage: [
+        { model: 'gpt-5-mini', token_count: { totalTokens: 200 } },
+        { model: 'gpt-5.4', token_count: { totalTokens: 9000 } },
+      ],
+    },
+  })).toBe('gpt-5.4');
 });
