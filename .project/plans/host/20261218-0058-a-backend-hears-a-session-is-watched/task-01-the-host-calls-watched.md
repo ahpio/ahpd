@@ -1,6 +1,6 @@
 ---
 title: The host calls watched on a session's first watcher and its last
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:

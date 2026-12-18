@@ -1,7 +1,7 @@
 ---
 title: A backend hears that a session is watched
 domain: host
-status: planned
+status: built
 priority: medium
 created: 2026-12-17
 revalidated: 2026-12-17
@@ -63,7 +63,7 @@ client unsubscribe | connection close | reconnect drops a channel -> sessionUnwa
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the host calls watched](task-01-the-host-calls-watched.md) | todo | - |
+| [01 - the host calls watched](task-01-the-host-calls-watched.md) | done | - |
 
 ## Risks and tradeoffs
 
@@ -72,14 +72,14 @@ client unsubscribe | connection close | reconnect drops a channel -> sessionUnwa
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-host-calls-watched.md](task-01-the-host-calls-watched.md).
+- **Done so far:** [task-01-the-host-calls-watched.md](task-01-the-host-calls-watched.md) is done; see [implemented.md](implemented.md).
+- **Next action:** none.
 - **Open questions:** none.
 - **Watch out for:** `sessionWatched` runs inside `snapshotOf`, before or after the channel is in `activeSubscriptions` depending on the path. Test each path with `hasSessionSubscribers`, not with the order of calls.
 
 ## Final verification checklist
 
-- [ ] A first subscribe calls `watched(true)` once, and a second subscribe calls nothing.
-- [ ] An unsubscribe of the last watcher, a closed connection and a reconnect that drops the channel each call `watched(false)` once.
-- [ ] A session with no `watched` method works as before.
-- [ ] `pnpm typecheck` and `pnpm test packages/sdk` pass.
+- [x] A first subscribe calls `watched(true)` once, and a second subscribe calls nothing.
+- [x] An unsubscribe of the last watcher, a closed connection and a reconnect that drops the channel each call `watched(false)` once.
+- [x] A session with no `watched` method works as before.
+- [x] `pnpm typecheck` and `pnpm test packages/sdk` pass.

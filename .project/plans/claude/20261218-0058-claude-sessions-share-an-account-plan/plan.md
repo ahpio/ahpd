@@ -1,7 +1,7 @@
 ---
 title: Claude sessions of one account share one plan
 domain: claude
-status: planned
+status: built
 priority: medium
 created: 2026-12-17
 revalidated: 2026-12-17
@@ -72,6 +72,8 @@ one plan for the account -> the login's view and the agent's view
 | A read on the CLI's own sign-in runs the one-shot read with that config folder and no token | `(defaulted: the same account the sessions sign in to)` | 02 |
 | The name `usageReadMinutes` | `(defaulted: names the unit, as the record settings do)` | 02 |
 | The agent's view and an opened view do not start a read; a plugin is not told when a view is read | Softov, 2026-12-17, chose "Session open" over "Session + view open" | - |
+| Claude's agent view shows the CLI's own sign-in plan when no logins are configured on the record | Softov, 2026-12-18: "claude - cli own when no login is set" | 01 |
+| Skip the one-shot `/usage` read when a login has no profile scopes or the account is known planless or uses API-key or cloud env | Softov, 2026-12-18: "yes" | 02 |
 
 ## Proposed architecture
 
@@ -85,8 +87,8 @@ one plan for the account -> the login's view and the agent's view
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - one plan for each account](task-01-one-plan-for-each-account.md) | todo | - |
-| [02 - a watched session reads its plan](task-02-a-watched-session-reads-its-plan.md) | todo | 01 |
+| [01 - one plan for each account](task-01-one-plan-for-each-account.md) | done | - |
+| [02 - a watched session reads its plan](task-02-a-watched-session-reads-its-plan.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -96,16 +98,16 @@ one plan for the account -> the login's view and the agent's view
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** build [the host plan](../../host/20261218-0058-a-backend-hears-a-session-is-watched/plan.md) first, then [task-01-one-plan-for-each-account.md](task-01-one-plan-for-each-account.md).
+- **Done so far:** both tasks are done; see [implemented.md](implemented.md).
+- **Next action:** none.
 - **Open questions:** none.
 - **Watch out for:** a session's `ctx.login` changes when a turn fails over to another login. The session moves to the other key's sets at that moment.
 
 ## Final verification checklist
 
-- [ ] Two sessions on the CLI's own sign-in show the same windows after either one reads.
-- [ ] A plan read by one session sends `session/metaChanged` to the other session only while it is watched.
-- [ ] The login's view shows the same windows as its sessions.
-- [ ] Opening a session reads the plan once, and not again within a minute.
-- [ ] With `usageReadMinutes` at 0, no read runs between turns; at 5, one read runs every 5 minutes while a session is watched.
-- [ ] `pnpm typecheck` and `node tools/test-run.mjs packages/agent-claude` pass.
+- [x] Two sessions on the CLI's own sign-in show the same windows after either one reads.
+- [x] A plan read by one session sends `session/metaChanged` to the other session only while it is watched.
+- [x] The login's view shows the same windows as its sessions.
+- [x] Opening a session reads the plan once, and not again within a minute.
+- [x] With `usageReadMinutes` at 0, no read runs between turns; at 5, one read runs every 5 minutes while a session is watched.
+- [x] `pnpm typecheck` and `node tools/test-run.mjs packages/agent-claude` pass.

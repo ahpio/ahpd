@@ -1,7 +1,7 @@
 ---
 title: An ACP session shows its account plan
 domain: acp
-status: planned
+status: active
 priority: medium
 created: 2026-12-17
 revalidated: 2026-12-17
@@ -70,6 +70,7 @@ one plan for the account -> the login's view and the agent's view
 | A record setting `usageReadMinutes` reads the plan every N minutes while a session of the account is watched; `0` is off and the default | Softov, 2026-12-17: "configurable onto the agent, disabled by default could the read timer in minutes, 0 disabled, 5 minutes, etc." | 02 |
 | Research which other usage keys the ACP agents report, and fill the ones they offer | Softov, 2026-12-17: "Also research more keys" | 03 |
 | The name `usageReadMinutes`, the same as the Claude agent's | `(defaulted: one word for one thing across the backends)` | 02 |
+| Attach `quotaSnapshots` to `turn.usage._meta` only when the turn reports usage, matching Claude | Softov, 2026-12-18: "yes" | 01 |
 
 ## Proposed architecture
 
@@ -83,8 +84,8 @@ one plan for the account -> the login's view and the agent's view
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a session reads its account plan](task-01-a-session-reads-its-account-plan.md) | todo | - |
-| [02 - a watched session reads its plan](task-02-a-watched-session-reads-its-plan.md) | todo | 01 |
+| [01 - a session reads its account plan](task-01-a-session-reads-its-account-plan.md) | done | - |
+| [02 - a watched session reads its plan](task-02-a-watched-session-reads-its-plan.md) | done | 01 |
 | [03 - more usage keys from ACP agents](task-03-more-usage-keys-from-acp-agents.md) | todo | 01 |
 
 ## Risks and tradeoffs
@@ -94,16 +95,16 @@ one plan for the account -> the login's view and the agent's view
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** build [the host plan](../../host/20261218-0058-a-backend-hears-a-session-is-watched/plan.md) first, then [task-01-a-session-reads-its-account-plan.md](task-01-a-session-reads-its-account-plan.md).
+- **Done so far:** [task-01-a-session-reads-its-account-plan.md](task-01-a-session-reads-its-account-plan.md) and [task-02-a-watched-session-reads-its-plan.md](task-02-a-watched-session-reads-its-plan.md) are done (`git://1d13e3786`).
+- **Next action:** [task-03-more-usage-keys-from-acp-agents.md](task-03-more-usage-keys-from-acp-agents.md) in a follow-up PR.
 - **Open questions:** none.
 - **Watch out for:** `readAndKeepUsage` runs in the probe with the row's own env. A session on a login reads with the login's env.
 
 ## Final verification checklist
 
-- [ ] An Antigravity session's state carries `quotaSnapshots` and `ahpd.account`, and ahpw's Usage view shows the windows.
-- [ ] A read by one session reaches the other watched sessions of the account, the login's view and the agent's view.
-- [ ] Opening a session reads the plan once, and not again within a minute.
-- [ ] With `usageReadMinutes` at 0, no read runs between turns.
+- [x] An Antigravity session's state carries `quotaSnapshots` and `ahpd.account`, and ahpw's Usage view shows the windows.
+- [x] A read by one session reaches the other watched sessions of the account, the login's view and the agent's view.
+- [x] Opening a session reads the plan once, and not again within a minute.
+- [x] With `usageReadMinutes` at 0, no read runs between turns.
 - [ ] The research note lists what each ACP agent reports, and the keys it found are filled.
-- [ ] `pnpm typecheck` and `node tools/test-run.mjs packages/agent-acp` pass.
+- [x] `pnpm typecheck` and `node tools/test-run.mjs packages/agent-acp` pass.
