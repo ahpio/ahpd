@@ -117,3 +117,27 @@ it('probes on the first open login the record names, so the models are the ones 
     else process.env.ANTHROPIC_API_KEY = key;
   }
 });
+
+it('reads a model source with the record\'s own key on its endpoint, the token before the API key', async () => {
+  const seen: (string | undefined)[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init?: { headers?: Record<string, string> }) => {
+    seen.push(init?.headers?.authorization);
+    return new Response(JSON.stringify({ data: [{ id: 'deepseek-flash' }] }));
+  });
+  sdk.account = NOBODY;
+  const listed = async (env: Bag): Promise<string[]> => ((await claude({
+    paths: [home],
+    modelSources: [{ fetch: 'https://api.deepseek.com/models' }],
+    presetOf: () => ({ env }),
+  }).probe?.())?.models ?? []).map((one) => one.id);
+  try {
+    expect(await listed({ ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_API_KEY: 'sk-api' })).toEqual(['deepseek-flash']);
+    await listed({ ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_API_KEY: 'sk-api', ANTHROPIC_AUTH_TOKEN: 'sk-token' });
+    // A record on another endpoint keeps its key there.
+    await listed({ ANTHROPIC_BASE_URL: 'https://openrouter.ai/api', ANTHROPIC_AUTH_TOKEN: 'sk-token' });
+  }
+  finally {
+    vi.unstubAllGlobals();
+  }
+  expect(seen).toEqual(['Bearer sk-api', 'Bearer sk-token', undefined]);
+});

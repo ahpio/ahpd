@@ -11,7 +11,7 @@ import { catalogue, findSession, forgetSession, transcriptOf } from './catalog.j
 import { BEFORE_TOKEN, loginEnvOf, loginsOf } from './logins.js';
 import type { AgentLogins } from './logins.js';
 import { ownEnvOf, ownSandboxOn } from './options.js';
-import { offeredModels, ownModels, type ModelEntry, type ModelSource, type OfferedModel } from './models.js';
+import { offeredModels, ownModels, type ModelEntry, type ModelSource, type OfferedModel, type OwnKey } from './models.js';
 import { limitOf, onLimitLearned } from './session/parts.js';
 import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -60,6 +60,18 @@ const baseUrlOf = (preset: Bag | undefined): string | undefined => {
   const named = fromEnvRef(said);
   const url = named === undefined ? said : process.env[named];
   return typeof url === 'string' && url !== '' ? url : undefined;
+};
+
+/**
+ * The key and endpoint a variant's own `env` names, which a model source with
+ * no key of its own is sent on that endpoint. `ANTHROPIC_AUTH_TOKEN` first,
+ * because it is the one Claude Code sends as a bearer token, as a model list is.
+ */
+const ownKeyOf = (preset: Bag): OwnKey => {
+  const own = ownEnvOf(preset);
+  const token = [own['ANTHROPIC_AUTH_TOKEN'], own['ANTHROPIC_API_KEY']].find((one): one is string => typeof one === 'string' && one !== '');
+  const baseUrl = baseUrlOf(preset);
+  return { ...(baseUrl === undefined ? {} : { baseUrl }), ...(token === undefined ? {} : { token }) };
 };
 
 /**
@@ -260,7 +272,7 @@ export function claude(options: ClaudeOptions): Agent<Session> {
   /** A list the CLI reported, as this harness offers it. */
   const offer = async <T extends OfferedModel>(cli: T[]): Promise<(T | OfferedModel)[]> => {
     if (options.models === undefined && options.modelSources === undefined) return cli;
-    named ??= ownModels(options.models, options.modelSources, options.log);
+    named ??= ownModels(options.models, options.modelSources, options.log, fetch, ownKeyOf(options.presetOf?.() ?? options.preset ?? {}));
     return offeredModels(cli, await named, options.keepCliModels);
   };
 
