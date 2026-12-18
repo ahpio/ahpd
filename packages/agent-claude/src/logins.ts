@@ -79,6 +79,24 @@ export const BEFORE_TOKEN = [
 ] as const;
 
 /**
+ * The environment a CLI signs in to one login with: `base`, the login's token
+ * as `CLAUDE_CODE_OAUTH_TOKEN`, its scopes where they are known, and none of
+ * the credentials the CLI would take before the token.
+ * https://code.claude.com/docs/en/authentication#authentication-precedence
+ */
+export const loginEnvOf = (
+  base: Readonly<Record<string, string>>,
+  token: string,
+  scopes?: string,
+): Record<string, string> => {
+  const env: Record<string, string> = { ...base, CLAUDE_CODE_OAUTH_TOKEN: token };
+  for (const name of BEFORE_TOKEN) delete env[name];
+  delete env['CLAUDE_CODE_OAUTH_SCOPES'];
+  if (scopes !== undefined) env['CLAUDE_CODE_OAUTH_SCOPES'] = scopes;
+  return env;
+};
+
+/**
  * Whether a CLI's own account is set up, VS Code's test of the account the
  * SDK reports: a provider other than Anthropic's, whose auth is external, or
  * a token or a key the CLI found: a credential configured, which no request
