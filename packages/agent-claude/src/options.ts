@@ -359,6 +359,19 @@ export const cliStart: Declaration = {
 };
 
 /**
+ * How often, in minutes, to read account plan usage while a session of this
+ * account is watched. 0 turns the timer off, which is the default.
+ */
+export const usageReadMinutes: Declaration = {
+  schema: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How often, in minutes, to read account plan usage while a session of this account is watched. 0 turns the timer off. 0 by default.',
+  },
+  default: 0,
+};
+
+/**
  * What a stop ends.
  *
  * `turn`, the default, interrupts the turn through the SDK's `interrupt()`
@@ -531,7 +544,7 @@ export const extraArgs: Declaration = {
 
 /** Every declared option, by the name a record gives it. */
 export const DECLARED: Record<string, Declaration> = {
-  sandbox, thinking, hostTasks, hostTools, enableTasks, cliStart, stopEnds, dontAsk, portFailures, subagentsFrom,
+  sandbox, thinking, hostTasks, hostTools, enableTasks, cliStart, usageReadMinutes, stopEnds, dontAsk, portFailures, subagentsFrom,
   taskOutputFirstWaitMs, taskOutputLongestWaitMs, taskOutputQuietReads, subagentTitleMax, subagentStartTimeoutMs,
   maxShellInitScript, maxTerminalOutputBytes, keepFramed, watchWaitMs, fileMostBytes, ruleDepth, ruleMost,
   outputStyle, env, logins, extraArgs, autoAllowBashIfSandboxed,
@@ -625,7 +638,7 @@ const FORM_ORDER: readonly string[] = [
   'hostTools', 'hostTasks', 'enableTasks',
   'env', 'logins', 'extraArgs', 'sandbox', 'autoAllowBashIfSandboxed',
   'computerConfigDir',
-  'cliStart', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',
+  'cliStart', 'usageReadMinutes', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',
   'taskOutputFirstWaitMs', 'taskOutputLongestWaitMs', 'taskOutputQuietReads', 'subagentTitleMax', 'subagentStartTimeoutMs',
   'maxShellInitScript', 'maxTerminalOutputBytes', 'keepFramed', 'watchWaitMs', 'fileMostBytes', 'ruleDepth', 'ruleMost',
 ];

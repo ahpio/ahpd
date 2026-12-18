@@ -10,6 +10,7 @@ import { createClientTools } from './session/clienttools.js';
 import { forgetCli, stopCli } from './session/clis.js';
 import { createConfig, listsOf } from './session/config.js';
 import type { ClaudeSessionOptions, PendingSdkMessage, SessionContext } from './session/context.js';
+import { registerSession, setSessionWatched, unregisterSession } from './session/limits.js';
 import { createLogins } from './session/logins.js';
 import { createParts } from './session/parts.js';
 import { createQuery } from './session/query.js';
@@ -207,6 +208,7 @@ export function createSession(options: ClaudeSessionOptions): Session {
    */
   ctx.customizations = ctx.provisionalCustomizations();
   ctx.login = ctx.loginFor(ctx.values);
+  registerSession(ctx);
   /*
    * Or the CLI now, where the record's `cliStart` is `open`: the session says
    * its account, its context and its plan limits before any turn. A record
@@ -341,6 +343,8 @@ export function createSession(options: ClaudeSessionOptions): Session {
      * host's job is to make it true rather than to decide whether it may.
      */
 
+    watched: (on) => { setSessionWatched(ctx, on); },
+
     close: (reason) => {
       /*
        * Stopped to be started again, the session ends what its clients hold of
@@ -377,6 +381,7 @@ export function createSession(options: ClaudeSessionOptions): Session {
         }
       }
       ctx.disposed = true;
+      unregisterSession(ctx);
       servers.unwatch();
       ctx.completed.clear();
       ctx.pastLines.clear();

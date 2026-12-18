@@ -13,8 +13,10 @@
  * thing kept between turns.
  */
 
+import { resolve } from 'node:path';
 import type { AgentView, Bag, CallOutcome, Connector, ConnectorAccount, ConnectorOwner, QuotaSnapshots, ViewHandle } from '@ahpd/sdk';
 import { isRecord, sameOwnerOrHost, str } from '@ahpd/sdk';
+import { configDirOf } from './session/disk.js';
 import { maskedEmail } from './session/limits.js';
 import { AGENT_VIEW, agentDataOf, LOGIN_VIEW, loginDataOf } from './views.js';
 
@@ -227,6 +229,9 @@ export class OpenLogins {
   /** The last plan answer of each login, by connector id, with the token it was for, as its view and its agents show it. */
   private readonly saids = new Map<string, { token: string; said: PlanNote }>();
 
+  /** The last plan answer of each CLI config folder's own sign-in, by resolved path, for agents that name no logins. */
+  private readonly ownSaids = new Map<string, PlanNote>();
+
   /**
    * What each login's profile said, masked, by connector id, with the token it
    * was for. A token whose profile answered reads it, so its sessions are told
@@ -300,7 +305,8 @@ export class OpenLogins {
   agentOpened(record: AgentView, view: ViewHandle | undefined): void {
     if (view === undefined) return;
     this.agents.set(record.id, { view, record });
-    view.showView({ ...AGENT_VIEW, dataModel: agentDataOf(this.agentLogins(record)) });
+    const own = this.ownNoteFor(record);
+    view.showView({ ...AGENT_VIEW, dataModel: agentDataOf(this.agentLogins(record), this.rests.now(), own) });
   }
 
   /** Set one open agent's logins to what its record names now. */
@@ -308,6 +314,31 @@ export class OpenLogins {
     const agent = this.agents.get(id);
     if (agent === undefined) return;
     agent.view.setViewData('/logins', agentDataOf(this.agentLogins(agent.record)).logins);
+  }
+
+  /** Whether a record names any `claude-login` connector. */
+  private hasConfiguredLogins(record: AgentView): boolean {
+    const values = record.config['logins'];
+    return Array.isArray(values) && values.some((one) => typeof one === 'string' && one !== '');
+  }
+
+  /** The resolved CLI config folder one record runs on when it uses the CLI's own sign-in. */
+  private ownConfigDirOf(record: AgentView): string {
+    const raw = record.config['env'];
+    const env = isRecord(raw) ? raw : undefined;
+    const val = env?.['CLAUDE_CONFIG_DIR'];
+    const dir = typeof val === 'string'
+      ? val
+      : isRecord(val) && typeof val['fromEnv'] === 'string'
+        ? process.env[val['fromEnv']]
+        : undefined;
+    return resolve(configDirOf(dir === undefined ? undefined : { CLAUDE_CONFIG_DIR: dir }));
+  }
+
+  /** The CLI own-sign-in plan note for an agent that names no logins. */
+  private ownNoteFor(record: AgentView): PlanNote | undefined {
+    if (this.hasConfiguredLogins(record)) return undefined;
+    return this.ownSaids.get(this.ownConfigDirOf(record));
   }
 
   /** The logins one agent record names now, each with what its account last said. */
@@ -380,6 +411,21 @@ export class OpenLogins {
     if (this.open.get(id)?.token !== token) return;
     this.saids.set(id, { token, said });
     this.shown(id);
+  }
+
+  /**
+   * Say what the CLI's own sign-in at `configDir` reported of its plan, which
+   * updates the view of each open agent using that config folder with no logins.
+   */
+  notedOwn(configDir: string, said: PlanNote): void {
+    const key = resolve(configDir);
+    this.ownSaids.set(key, said);
+    const now = this.rests.now();
+    for (const agent of this.agents.values()) {
+      if (this.hasConfiguredLogins(agent.record)) continue;
+      if (this.ownConfigDirOf(agent.record) !== key) continue;
+      agent.view.setViewData('/', agentDataOf([], now, said));
+    }
   }
 
   /**

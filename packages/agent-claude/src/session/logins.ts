@@ -6,6 +6,7 @@ import type { Login } from '../logins.js';
 import { closeCli } from './clis.js';
 import { bag, list, str } from './common.js';
 import type { SessionContext } from './context.js';
+import { syncSessionKey } from './limits.js';
 
 /** What this area offers the rest of the session. */
 export interface Logins {
@@ -323,6 +324,7 @@ export function createLogins(ctx: SessionContext): Logins {
       try { if (was !== undefined) closeCli(was); }
       catch { /* A CLI already gone is the same ending. */ }
       ctx.login = login;
+      syncSessionKey(ctx);
       if (cut.over === true) {
         // Stopped before the delete, so nothing writes the conversation back.
         await (was as unknown as { [Symbol.asyncDispose]?: () => Promise<void> } | undefined)?.[Symbol.asyncDispose]?.();

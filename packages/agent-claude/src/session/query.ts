@@ -14,7 +14,7 @@ import { ownSpawn, withStderr } from './ownspawn.js';
 import type { SpawnedProcess } from '../spawn.js';
 import type { OwnCli, SpawnAsked } from './ownspawn.js';
 import type { ContextFigure } from './contextusage.js';
-import { accountOf, limitsOf, noteAccount, noteLimit, refreshLimits } from './limits.js';
+import { accountOf, limitsOf, noteAccount, noteLimit, refreshLimits, syncSessionKey } from './limits.js';
 import { learnLimits, limitOf } from './parts.js';
 import { BEFORE_TOKEN } from '../logins.js';
 import { claudeManagedSettingsOf } from '../managed.js';
@@ -1776,6 +1776,7 @@ export function createQuery(ctx: SessionContext): Query {
     }
     ctx.values = now;
     ctx.login = login;
+    syncSessionKey(ctx);
     if (was === undefined) return undefined;
     // A CLI that does not start is the turn's refusal, in the SDK's words; the
     // CLI it replaced is held for the next send to start again.
