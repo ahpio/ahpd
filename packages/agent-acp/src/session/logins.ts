@@ -1,6 +1,6 @@
 import { machineAsked } from '@ahpd/sdk';
-import type { Account } from '@ahpd/sdk';
-import { noteAccount } from '../facts.js';
+import type { Account, QuotaSnapshots } from '@ahpd/sdk';
+import { noteAccount, noteLoginMeasured, noteUsage } from '../facts.js';
 import { rowProgramOf } from '../verification.js';
 import {
   classifyLoginFailure,
@@ -46,6 +46,8 @@ export interface SessionLogins {
   authenticateForLogin: (login: Login | undefined, placed: boolean) => { methodId: string; _meta?: Record<string, unknown> } | undefined;
   /** Forward an account update heard from the ACP server to the active login's plan view, or to the program's view on the daemon user's sign-in. */
   noteLoginAccount: (account: Account) => void;
+  /** Keep the quota windows heard from the ACP server on the active login's plan, or on the program's on the daemon user's sign-in. */
+  noteLoginSnapshots: (snapshots: QuotaSnapshots) => void;
 }
 
 export function createLogins(ctx: SessionContext): SessionLogins {
@@ -207,6 +209,21 @@ export function createLogins(ctx: SessionContext): SessionLogins {
     });
   };
 
+  const noteLoginSnapshots = (snapshots: QuotaSnapshots): void => {
+    const login = ctx.login;
+    if (login !== undefined) {
+      const agent = ctx.options.agentLogins;
+      if (agent !== undefined) agent.open.measured(login.id, login.fingerprint, snapshots);
+      else noteLoginMeasured(login.id, login.fingerprint, snapshots);
+      return;
+    }
+    // The same sessions as an account: the daemon user's own sign-in, on this
+    // host, of a record that runs its row's own command.
+    if ((ctx.options.rowArgs === undefined && ctx.options.usage === undefined) || machineAsked(ctx.start) !== undefined) return;
+    const program = rowProgramOf(ctx.options);
+    if (program !== undefined) noteUsage(program, snapshots, Date.now());
+  };
+
   return {
     login: undefined,
     usesLogins,
@@ -217,5 +234,6 @@ export function createLogins(ctx: SessionContext): SessionLogins {
     envForLogin,
     authenticateForLogin,
     noteLoginAccount,
+    noteLoginSnapshots,
   };
 }

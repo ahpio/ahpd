@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Bag, Connector, PluginView, QuotaSnapshots, Session, Start, ViewHandle } from '@ahpd/sdk';
@@ -335,4 +338,83 @@ it('clamps free context at zero and extracts primary model from _meta.quota shap
       ],
     },
   })).toBe('gpt-5.4');
+});
+
+/*
+ * A current Codex reports its account's quota over ACP: `quota/status` once
+ * the handshake advertises `quota`, then `quota/status_update` with the whole
+ * snapshot when a window moves.
+ * https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/docs/account-quota.md
+ */
+const CODEX_PLUS: QuotaSnapshots = {
+  session: { remainingPercentage: 58, resetDate: '2026-12-18T18:00:00.000Z' },
+  weekly: { remainingPercentage: 90, resetDate: '2026-12-24T00:00:00.000Z' },
+  'weekly:GPT-5.3-Codex-Spark': { remainingPercentage: 0 },
+  credits: { overage: 12.5, overageEntitlement: 50, resetDate: '2027-01-01T00:00:00.000Z' },
+};
+
+/** A session of the fixture as a row on the daemon user's own sign-in, started with `flags`. */
+const codexSession = (name: string, flags: string[], options: Partial<AcpOptions> = {}) =>
+  openSession(name, { args: [FIXTURE, ...flags], rowArgs: [], ...options });
+
+it('fills quotaSnapshots from the quota/status a server answers', async () => {
+  const { session } = await codexSession('codex-quota', ['--codex-quota=plus']);
+  await until(() => metaOf(session).quotaSnapshots !== undefined);
+
+  expect(metaOf(session).quotaSnapshots).toEqual(CODEX_PLUS);
+});
+
+it('replaces the windows with a quota/status_update', async () => {
+  const { session } = await codexSession('codex-quota-update', ['--codex-quota=plus', '--codex-quota-update=later']);
+  await until(() => JSON.stringify(metaOf(session).quotaSnapshots) === JSON.stringify({ session: { remainingPercentage: 20 } }));
+});
+
+it('clears the windows when an update has no pools', async () => {
+  const { session } = await codexSession('codex-quota-empty', ['--codex-quota=plus', '--codex-quota-update=empty']);
+  await until(() => JSON.stringify(metaOf(session).quotaSnapshots) === '{}');
+});
+
+it('keeps the windows it had when quota/status fails', async () => {
+  const earlier: QuotaSnapshots = { weekly: { remainingPercentage: 70 } };
+  noteUsage(process.execPath, earlier);
+  const { session, chatActions } = await codexSession('codex-quota-fails', ['--codex-quota=plus', '--codex-quota-fails']);
+  session.sendMessage('t1', 'hi');
+  await until(() => chatActions.some((one) => one.type === 'chat/turnComplete'));
+
+  expect(metaOf(session).quotaSnapshots).toEqual(earlier);
+});
+
+it('never asks quota/status of a server that does not advertise it', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'acp-quota-')), 'log');
+  const { session, chatActions } = await codexSession('codex-quota-none', [], { env: { ACP_LOG: log } });
+  session.sendMessage('t1', 'hi');
+  await until(() => chatActions.some((one) => one.type === 'chat/turnComplete'));
+
+  const asked = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Bag);
+  expect(asked.some((one) => one.method === 'quota/status')).toBe(false);
+  expect(metaOf(session).quotaSnapshots).toBeUndefined();
+});
+
+it('puts the quota of a session on a login on that login\'s plan', async () => {
+  const logins = new OpenLogins();
+  const loginView = viewOf();
+  const connector: Connector = {
+    id: 'codex-work',
+    adapter: 'acp-login',
+    owner: 'host',
+    config: { env: { HOME: '/tmp/fake-codex-home' }, preset: 'codex' },
+  };
+  const stop = logins.opened(connector, loginView.view);
+  const { session } = await openSession('codex-quota-login', {
+    args: [FIXTURE, '--codex-quota=plus'],
+    logins: ['codex-work'],
+    agentLogins: { open: logins, owner: () => 'host' },
+  });
+  await until(() => metaOf(session).quotaSnapshots !== undefined);
+
+  expect(metaOf(session).quotaSnapshots).toEqual(CODEX_PLUS);
+  expect(loginView.data()).toMatchObject({
+    windows: expect.arrayContaining([expect.objectContaining({ name: 'Session', left: 58 })]),
+  });
+  stop();
 });

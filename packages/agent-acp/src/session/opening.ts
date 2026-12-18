@@ -1,7 +1,7 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
 import { bag, childEnvironment, idOf, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource, withMcpServerLogs } from '@ahpd/sdk';
-import type { Bag, ProxyEndpoint, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
+import type { Bag, ProxyEndpoint, QuotaSnapshots, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
 import { antigravityAccountOf, antigravityCapabilitiesOf, antigravityOpeningMeta } from '../antigravity.js';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
@@ -790,6 +790,11 @@ export function createOpening(ctx: SessionContext): Opening {
                   ctx.noteLoginAccount(account);
                 },
               }),
+          // Where a server's quota windows go: the open login's plan, or the
+          // program's on the daemon user's own sign-in of its row.
+          ...(ctx.login === undefined && options.rowArgs === undefined && options.usage === undefined
+            ? {}
+            : { quota: (snapshots: QuotaSnapshots) => { ctx.noteLoginSnapshots(snapshots); } }),
           // Each half only where the session has what it needs: an
           // unadvertised capability is a request a conformant server never
           // makes, and one with nothing behind it would throw.
