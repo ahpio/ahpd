@@ -13,7 +13,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUsageReport } from '@anthropic-ai/claude-agent-sdk';
 import { childEnvironment } from '@ahpd/sdk';
 import type { QuotaSnapshot, QuotaSnapshots } from '@ahpd/sdk';
-import { BEFORE_TOKEN } from './logins.js';
+import { loginEnvOf } from './logins.js';
 
 /** How long one read may take before it is given up: a CLI start and one usage request. */
 export const USAGE_READ_MS = 30_000;
@@ -36,8 +36,7 @@ export const usageOf = async (
   run: UsageQuery = query as unknown as UsageQuery,
   base: Readonly<Record<string, string>> = childEnvironment(process.env).env,
 ): Promise<SDKUsageReport | undefined> => {
-  const env: Record<string, string | undefined> = { ...base, CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_OAUTH_SCOPES: scopes };
-  for (const name of BEFORE_TOKEN) delete env[name];
+  const env = loginEnvOf(base, token, scopes);
   const abortController = new AbortController();
   const timer = setTimeout(() => { abortController.abort(); }, USAGE_READ_MS);
   const handle = run({

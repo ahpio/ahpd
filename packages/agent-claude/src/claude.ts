@@ -8,7 +8,7 @@ import { createClaudeCustomizationWatcher } from './session/watch.js';
 import { turnsOf, subagentsBySdk, subagentsOf, writeImportedHistory } from './transcript.js';
 import { UUID } from './session/common.js';
 import { catalogue, findSession, forgetSession, transcriptOf } from './catalog.js';
-import { BEFORE_TOKEN, loginsOf } from './logins.js';
+import { BEFORE_TOKEN, loginEnvOf, loginsOf } from './logins.js';
 import type { AgentLogins } from './logins.js';
 import { ownEnvOf, ownSandboxOn } from './options.js';
 import { offeredModels, ownModels, type ModelEntry, type ModelSource, type OfferedModel } from './models.js';
@@ -17,7 +17,7 @@ import { realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { fromEnvRef, idOf, machineAsked, refuseComputer, SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '@ahpd/sdk';
+import { childEnvironment, fromEnvRef, idOf, machineAsked, refuseComputer, SANDBOX_ENABLED_KEY, SANDBOX_ENABLED_PROPERTY } from '@ahpd/sdk';
 import { spawnInside } from './spawn.js';
 import type { Clis } from './session/clis.js';
 import type { Asked, SpawnedProcess } from './spawn.js';
@@ -635,10 +635,18 @@ export function claude(options: ClaudeOptions): Agent<Session> {
     // credential is set up: neither the CLI's own account nor one of this
     // variant's. The probe is counted from before its CLI starts to the turn
     // after its CLI's exit, by when every change that CLI made has been told.
+    //
+    // The CLI is signed in to the first open login the record names, the one
+    // a session starts on: a CLI on the host's own account lists that
+    // account's models, and the session's handshake would then publish
+    // another list over this one.
     probe: async () => {
       probing += 1;
+      const values = options.presetOf?.() ?? options.preset ?? {};
+      const [login] = loginsOf(values, options.logins);
+      const env = login === undefined ? undefined : loginEnvOf(childEnvironment(process.env).env, login.token, login.scopes);
       let probed: Awaited<ReturnType<typeof probe>>;
-      try { probed = await probe(dir, options.parseYaml, diskBoundsOf(options.presetOf?.() ?? options.preset ?? {})); }
+      try { probed = await probe(dir, options.parseYaml, diskBoundsOf(values), env); }
       finally { setImmediate(() => { probing -= 1; }); }
       const { setUp, ...offered } = probed;
       const models = setUp || credentialed() ? (await offer(offered.models)).map(withLearned) : [];
