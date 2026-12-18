@@ -287,7 +287,7 @@ it('propagates the login adapter measure read to watched sessions and shows own 
       expect.objectContaining({ name: 'Weekly', left: 85, used: 15 }),
     ],
   });
-  stop();
+  if (typeof stop === 'function') await stop();
   await watched2.session.close();
 
   // Agent view for an agent with no logins shows the CLI's own sign-in plan.
