@@ -1012,6 +1012,20 @@ export interface Session {
   ended?(): string | undefined;
 
   /**
+   * Whether at least one client is watching this session or any channel of it.
+   *
+   * Called with `true` when the first watcher arrives, and with `false` when
+   * the last watcher leaves — whether by unsubscribing, closing its
+   * connection, or reconnecting without the channel. A session spawned to
+   * replace one that is already watched (for instance on a restart) is told
+   * `true` on the new object. A disposed or removed session is not told
+   * `false`.
+   *
+   * Optional. A throw is caught and logged at `warn`, and the watch goes on.
+   */
+  watched?(on: boolean): void;
+
+  /**
    * End the session and stop its agent.
    *
    * `reason` says why it ends, and defaults to `dispose`. `dispose` is a

@@ -1,6 +1,6 @@
 ---
 title: A watched session reads its plan on open and on a timer
-status: todo
+status: done
 depends: [task-01-one-plan-for-each-account.md]
 layer: "agent-claude"
 refs:

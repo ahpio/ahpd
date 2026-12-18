@@ -885,6 +885,7 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
         holdWindow(window);
         conn.windows.set(meant, window);
         connection.activeSubscriptions.add(meant);
+        ctx.sessionWatched(meant);
         ctx.clearBaselineDebt(connection.clientId, meant);
         openedBy(meant, connection.clientId, ownerFor(connection));
         ctx.touch(meant);
@@ -917,12 +918,14 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
       // snapshot, and nothing of it is held to replay.
       if (snapshot === undefined) {
         connection.activeSubscriptions.add(meant);
+        ctx.sessionWatched(meant);
         return {};
       }
       // Answered to this connection after the snapshot is taken: a session's
       // chats the ones it may see.
       projectSnapshot(connection, channel, snapshot);
       connection.activeSubscriptions.add(meant);
+      ctx.sessionWatched(meant);
       // Given a baseline, so it owes this client none.
       ctx.clearBaselineDebt(connection.clientId, meant);
       // A client is now in this session, which is the moment a plugin that

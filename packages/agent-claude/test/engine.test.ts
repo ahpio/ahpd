@@ -179,7 +179,7 @@ it('registers the claude engine, its template and host-only field', async () => 
     'autoAllowBashIfSandboxed', 'cliStart', 'computerConfigDir', 'dontAsk', 'enableTasks', 'env', 'extraArgs', 'fileMostBytes', 'hostTasks', 'hostTools', 'keepCliModels', 'keepFramed', 'logins', 'maxShellInitScript',
     'maxTerminalOutputBytes', 'modelSources', 'models', 'outputStyle', 'portFailures', 'ruleDepth', 'ruleMost', 'sandbox', 'stopEnds',
     'subagentStartTimeoutMs', 'subagentTitleMax', 'subagentsFrom', 'taskOutputFirstWaitMs', 'taskOutputLongestWaitMs', 'taskOutputQuietReads',
-    'thinking', 'watchWaitMs',
+    'thinking', 'usageReadMinutes', 'watchWaitMs',
   ]);
   for (const owned of ['name', 'description', 'icon', 'model']) expect(fields).not.toContain(owned);
 

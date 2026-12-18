@@ -22,7 +22,7 @@ import type { Engine, AgentView, Plugin, PluginHost, PluginPeer, SecretRef, Seed
 import { bag, fromEnvRef, installLine, isRecord, knownAgents, reason, secretRef } from '@ahpd/sdk';
 import { loginAdapter } from './adapter.js';
 import { acpAgent } from './agent.js';
-import { factsOf, watchFacts } from './facts.js';
+import { factsOf, reconcilePlanTimers, watchFacts } from './facts.js';
 import { LOGIN_ADAPTER, OpenLogins } from './logins.js';
 import { KEY_VARIABLES, presets as shipped, templates } from './presets.js';
 import { statsOf, watchStats } from './stats.js';
@@ -142,6 +142,11 @@ const RECORD_FIELDS: Record<string, Record<string, unknown>> = {
     type: 'array',
     items: { type: 'string', minLength: 1, 'x-ahpd-connector': { adapter: LOGIN_ADAPTER } },
     description: 'The acp-login connectors this agent runs on, by connector id, in the order a turn tries them. Absent, the agent runs on its own environment and sign-in.',
+  },
+  usageReadMinutes: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How often, in minutes, to read account plan usage while a session of this account is watched. 0 turns the timer off. 0 by default.',
   },
   honoursTrust: { type: 'boolean', description: "Whether this agent asks before it loads a project's own settings and hooks. Absent, a session of it in a folder the host did not vouch for is refused rather than started, because ACP carries no trust field." },
   // Read by `machineOf` as well as described here, so a wrongly written block
@@ -527,7 +532,7 @@ const optionsOfRecord = (shared: Shared, record: AgentView): AcpOptions => {
   const unreportedClientCalls = unreported === 'row' || unreported === 'error' ? unreported : undefined;
   // The record's bounds, each a whole number at or above its field's minimum.
   const bounds: Partial<Record<'findFreshMs' | 'listingIdleMs' | 'sessionListMaxPages' | 'exitGraceMs' | 'stderrBytes' | 'killGraceMs' | 'closeGraceMs' | 'openingQuietMs' | 'promptQuietMs' | 'turnLimitMs' | 'toolQuietMs' | 'stopGraceMs' | 'ownTurnQuietMs' | 'toolRequestBoundMs', number>> =
-    Object.fromEntries((['findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'turnLimitMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs', 'toolRequestBoundMs'] as const)
+    Object.fromEntries((['usageReadMinutes', 'findFreshMs', 'listingIdleMs', 'sessionListMaxPages', 'exitGraceMs', 'stderrBytes', 'killGraceMs', 'closeGraceMs', 'openingQuietMs', 'promptQuietMs', 'turnLimitMs', 'toolQuietMs', 'stopGraceMs', 'ownTurnQuietMs', 'toolRequestBoundMs'] as const)
       .flatMap((key) => {
         const value = config[key];
         return typeof value === 'number' && Number.isInteger(value) && value >= Number(RECORD_FIELDS[key]?.['minimum'] ?? 0) ? [[key, value]] : [];
@@ -694,6 +699,7 @@ const engineOf = (host: PluginHost, values: Record<string, unknown>, logins: Ope
     }],
     open: (record, view) => {
       logins.agentOpened(record, view);
+      reconcilePlanTimers();
       return acpAgent({
         ...optionsOfRecord(shared, record),
         presetOf: () => optionsOfRecord(shared, record),

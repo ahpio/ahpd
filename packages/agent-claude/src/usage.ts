@@ -22,21 +22,26 @@ export const USAGE_READ_MS = 30_000;
 export type UsageQuery = (params: { prompt: string; options: Record<string, unknown> }) => AsyncIterable<unknown> & { close?: () => void };
 
 /**
- * The usage report of one token, or nothing when the CLI gave none.
+ * The usage report of one account, or nothing when the CLI gave none.
  *
- * The CLI runs on the token and the scopes alone, from the host's base: the
- * keys and cloud switches the base holds are taken out, as a session on a login takes them out, and no
- * settings file is read. It keeps no transcript, so no session is left behind.
- * A report is there only for a token whose profile answers, which the scopes
- * say. A CLI that fails, or takes longer than `USAGE_READ_MS`, gives nothing.
+ * With a token and profile scopes, the CLI runs on that token from the host's
+ * base: the keys and cloud switches the base holds are taken out, as a session
+ * on a login takes them out. Without a token, it runs on the CLI's own sign-in
+ * in `configDir`. No settings file is read and no transcript is kept, so no
+ * session is left behind. A CLI that fails, or takes longer than
+ * `USAGE_READ_MS`, gives nothing.
  */
 export const usageOf = async (
-  token: string,
-  scopes: string,
+  token: string | undefined,
+  scopes: string | undefined,
   run: UsageQuery = query as unknown as UsageQuery,
   base: Readonly<Record<string, string>> = childEnvironment(process.env).env,
+  configDir?: string,
 ): Promise<SDKUsageReport | undefined> => {
-  const env = loginEnvOf(base, token, scopes);
+  if (token !== undefined && scopes === undefined) return undefined;
+  const env = token !== undefined && scopes !== undefined
+    ? loginEnvOf(base, token, scopes)
+    : { ...base, ...(configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir }) };
   const abortController = new AbortController();
   const timer = setTimeout(() => { abortController.abort(); }, USAGE_READ_MS);
   const handle = run({

@@ -2,6 +2,7 @@ import type { query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { BackgroundTasks, Bag, MovableCalls, BoundTool, LogLevel, McpTrafficLine, OutputTerminals, Session, SessionOptions, ShellEnv, Start, SubagentChat, SubagentRequest, TerminalOutputs } from '@ahpd/sdk';
 import type { AgentLogins } from '../logins.js';
 import type { OfferedModel } from '../models.js';
+import type { UsageQuery } from '../usage.js';
 import type { Asked, SpawnedProcess } from '../spawn.js';
 import type { Asking } from './asking.js';
 import type { ClientTools } from './clienttools.js';
@@ -158,6 +159,8 @@ export interface ClaudeSessionOptions extends SessionOptions {
    * `claude-login` adapter: the session runs as the CLI signs in.
    */
   logins?: AgentLogins;
+  /** Override for the one-shot `/usage` read when the CLI is down, for tests. */
+  usageQuery?: UsageQuery;
   /**
    * Whether one folder is one the host vouched for, carried from `Start`.
    *

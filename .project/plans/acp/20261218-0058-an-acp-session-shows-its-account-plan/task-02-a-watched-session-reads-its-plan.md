@@ -1,6 +1,6 @@
 ---
 title: A watched ACP session reads its plan on open, at turn end and on a timer
-status: todo
+status: done
 depends: [task-01-a-session-reads-its-account-plan.md]
 layer: "agent-acp"
 refs:

@@ -69,6 +69,7 @@ it('lists its options and a record\'s fields by purpose', async () => {
     'cwd',
     'authenticate',
     'logins',
+    'usageReadMinutes',
     'honoursTrust',
     'machine',
     'portFailures',

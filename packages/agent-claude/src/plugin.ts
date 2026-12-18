@@ -26,6 +26,7 @@ import type { ClaudeOptions } from './claude.js';
 import { sharedCatalogue as oneListing } from './catalog.js';
 import { OpenLogins } from './logins.js';
 import { kindSchema } from './options.js';
+import { reconcileTimers } from './session/limits.js';
 import type { LogLevel } from '@ahpd/sdk';
 
 /** The plugin's id, unique among the plugins one daemon loads. */
@@ -141,6 +142,7 @@ const engineOf = (paths: string[], shared: Shared, hostTools: boolean | undefine
   }],
   open: (record, view) => {
     logins.agentOpened(record, view);
+    reconcileTimers();
     return claude({
       ...shared,
       paths,

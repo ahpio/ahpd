@@ -1,5 +1,5 @@
 import type { CreateElicitationResponse, PromptCapabilities, SessionModeState, SessionUpdate } from '@agentclientprotocol/sdk';
-import type { Bag, BoundTool, Chosen, Emit, MessageAttachment, MessageFrom, OpenedTerminal, ProxyEndpoint, Start, TurnOptions } from '@ahpd/sdk';
+import type { Bag, BoundTool, Chosen, ConnectorAccount, Emit, MessageAttachment, MessageFrom, OpenedTerminal, ProxyEndpoint, QuotaSnapshots, Start, TurnOptions } from '@ahpd/sdk';
 import type { AntigravityCapabilities } from '../antigravity.js';
 import type { TypedAnswer } from '../mapping.js';
 import type { AcpConnection, AcpOptions, AcpTurn, ConfirmationOption, PermissionAnswer, WatchedSession, WatchedTurn } from '../types.js';
@@ -358,6 +358,7 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
    * answered from here. What is a person's here is the form's own fields, so
    * only the answers they name are handed back as content.
    */
+  /** The questions the server is waiting on a person for, by the request id. */
   elicitations: Map<string, {
     /** The fields the server asked for, so an answer carries nothing else. */
     fields: Set<string>;
@@ -367,4 +368,14 @@ export interface SessionContext extends Config, Handlers, Opening, Turn, ClientC
     entry?: Bag;
     settle(answer: CreateElicitationResponse): void;
   }>;
+  /** The quota snapshots currently known for this session's account, or nothing. */
+  planSnapshots: () => QuotaSnapshots | undefined;
+  /** The account metadata currently known for this session's account, or nothing. */
+  planAccount: () => ConnectorAccount | undefined;
+  /** Emit `session/metaChanged` if this session's plan/account metadata moved. */
+  sayMeta: () => void;
+  /** Keep this session's watched registration aligned when `ctx.login` changes. */
+  syncPlanKey: () => void;
+  /** Read this session's account plan through the row's usage command, at most once a minute per account. */
+  readAccountPlan: () => Promise<void>;
 }

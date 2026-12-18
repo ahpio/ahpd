@@ -1,6 +1,6 @@
 ---
 title: One plan for each account, told to each watched session
-status: todo
+status: done
 depends: []
 layer: "agent-claude"
 refs:

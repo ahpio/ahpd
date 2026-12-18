@@ -1,6 +1,6 @@
 ---
 title: An ACP session reads the plan of its account
-status: todo
+status: done
 depends: []
 layer: "agent-acp"
 refs:

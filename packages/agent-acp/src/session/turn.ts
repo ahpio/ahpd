@@ -490,6 +490,8 @@ export function createTurn(ctx: SessionContext): Turn {
     // A turn's end moves the stamp to its start plus its duration, as the
     // reducer's does; a turn a later one took the place of ends in no state.
     if (!gone) ctx.setModifiedAt(new Date(Date.parse(String(turn.startedAt)) + duration).toISOString());
+    // Refresh the account plan asynchronously after turn end, at most once a minute per account.
+    if (!ctx.disposed) void ctx.readAccountPlan().catch(() => {});
     // The turn handed behind this one runs whatever the ending: each send is its own.
     sendNext();
   };
@@ -554,24 +556,35 @@ export function createTurn(ctx: SessionContext): Turn {
       ? undefined
       : { amount: held.cost.amount - (held.costAtStart ?? 0), currency: held.cost.currency };
     const filled = bag(bag(held.usage)._meta)['ahpd.context'];
+    const plans = ctx.planSnapshots();
+    const hasUsage = num(usage?.inputTokens) !== undefined
+      || num(usage?.outputTokens) !== undefined
+      || num(usage?.cachedReadTokens) !== undefined
+      || wrote !== undefined
+      || thought !== undefined
+      || price !== undefined
+      || filled !== undefined;
+    if (!hasUsage) return;
     const said: Bag = {
       ...(num(usage?.inputTokens) !== undefined ? { inputTokens: num(usage?.inputTokens) } : {}),
       ...(num(usage?.outputTokens) !== undefined ? { outputTokens: num(usage?.outputTokens) } : {}),
       ...(num(usage?.cachedReadTokens) !== undefined ? { cacheReadTokens: num(usage?.cachedReadTokens) } : {}),
       /*
-       * Cache writes, thinking and the context window ride `_meta`, which is
-       * where the protocol carries a measurement it names no field for, and
-       * where the other backends already put them. The context is the one the
-       * updates already reported and this response knows nothing about, so it
-       * is kept rather than dropped at the turn's last word.
+       * Cache writes, thinking, the context window and the account's plan
+       * windows ride `_meta`, which is where the protocol carries measurements
+       * it names no field for, and where the other backends already put them.
+       * The context is the one the updates already reported and this response
+       * knows nothing about, so it is kept rather than dropped at the turn's
+       * last word.
        */
-      ...(wrote !== undefined || thought !== undefined || price !== undefined || filled !== undefined
+      ...(wrote !== undefined || thought !== undefined || price !== undefined || filled !== undefined || plans !== undefined
         ? {
             _meta: {
               ...(wrote !== undefined ? { 'ahpd.cacheWriteTokens': wrote } : {}),
               ...(thought !== undefined ? { 'ahpd.reasoningTokens': thought } : {}),
               ...(price !== undefined ? { 'ahpd.cost': price } : {}),
               ...(filled === undefined ? {} : { 'ahpd.context': filled }),
+              ...(plans === undefined ? {} : { quotaSnapshots: structuredClone(plans) }),
             },
           }
         : {}),
@@ -833,12 +846,14 @@ export function createTurn(ctx: SessionContext): Turn {
           void was.close().catch(() => {});
         }
         ctx.login = desired;
+        ctx.syncPlanKey();
       }
       else if (ctx.login !== undefined) {
         const was = ctx.live;
         ctx.live = undefined;
         ctx.opening = undefined;
         ctx.login = undefined;
+        ctx.syncPlanKey();
         void was?.close().catch(() => {});
       }
 
@@ -929,6 +944,7 @@ export function createTurn(ctx: SessionContext): Turn {
           if (decision?.action === 'failover') {
             ctx.mapping = undefined;
             ctx.login = decision.next;
+            ctx.syncPlanKey();
             ctx.switchingLogin = true;
             if (ctx.disposed || ctx.cancelRequested) {
               endTurn(turnId, 'cancelled');
