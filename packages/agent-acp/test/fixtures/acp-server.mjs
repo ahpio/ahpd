@@ -226,6 +226,19 @@
  * `--auth-silent` server sends the same update and advertises nothing, which is
  * a server that reports a sign-in it never said it would.
  *
+ * `--codex-auth=<state>` makes it a server that reports its sign-in the way a
+ * current `@agentclientprotocol/codex-acp` does: the handshake carries
+ * `agentCapabilities.auth.status`, and `auth/status` answers the snapshot of
+ * that state. `--codex-auth-update=<state>` sends `auth/status_update` with a
+ * second snapshot once the answer is out, and `--codex-auth-fails` answers
+ * `auth/status` with an error.
+ *
+ * `--codex-quota=<name>` makes it a server that reports its account's quota the
+ * way a current Codex does: the handshake carries `agentCapabilities.quota`,
+ * and `quota/status` answers that snapshot. `--codex-quota-update=<name>`
+ * sends `quota/status_update` with a second one once the answer is out, and
+ * `--codex-quota-fails` answers `quota/status` with an error.
+ *
  * `--grandchild=<file>` starts a process of this server's own at startup and
  * writes its pid into that file, which is how a test reads what a close left
  * running.
@@ -297,6 +310,61 @@ const authStatus = process.argv.find((one) => one.startsWith('--auth-status='));
  * one that reports a sign-in it never said it would.
  */
 const announcesAuth = authStatus !== undefined && !process.argv.includes('--auth-silent');
+
+/**
+ * What a current Codex answers `auth/status` with, by the state it was started with.
+ * https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/docs/auth-status.md
+ */
+const CODEX_AUTH = {
+  authenticated: { state: 'authenticated', accounts: [{ label: 'ChatGPT Plus', active: true, email: 'ana@example.test', organization: 'Personal' }] },
+  team: { state: 'authenticated', accounts: [{ label: 'ChatGPT Plus', active: false, email: 'ana@example.test' }, { label: 'ChatGPT Team', active: true, email: 'ana@work.test' }] },
+  key: { state: 'authenticated', accounts: [{ label: 'OpenAI API key', active: true }] },
+  unauthenticated: { state: 'unauthenticated', accounts: [] },
+  not_required: { state: 'not_required', accounts: [] },
+  unknown: { state: 'unknown', accounts: [] },
+};
+
+/** The state a current Codex was started to report, or nothing when it reports none. */
+const codexAuth = process.argv.find((one) => one.startsWith('--codex-auth='))?.slice('--codex-auth='.length);
+
+/** The state of the update sent after `auth/status` is answered, when there is one. */
+const codexAuthUpdate = process.argv.find((one) => one.startsWith('--codex-auth-update='))?.slice('--codex-auth-update='.length);
+
+/**
+ * What a current Codex answers `quota/status` with, by name.
+ * https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/src/AccountQuota.ts
+ */
+const CODEX_QUOTA = {
+  plus: {
+    pools: [
+      {
+        poolId: 'codex',
+        meters: [
+          { meterId: 'primary', label: '5h limit', usedPercent: 42, window: 'PT5H', resetsAt: '2026-12-18T18:00:00Z' },
+          { meterId: 'secondary', label: 'Weekly limit', usedPercent: 10.4, window: 'P7D', resetsAt: '2026-12-24T00:00:00Z' },
+        ],
+      },
+      { poolId: 'codex_bengalfox', label: 'GPT-5.3-Codex-Spark', meters: [{ meterId: 'primary', usedPercent: 105, window: 'P7D' }] },
+      {
+        poolId: 'credits',
+        label: 'Credits',
+        state: 'available',
+        meters: [
+          { meterId: 'balance', unit: 'credits', remaining: 120 },
+          { meterId: 'spend_cap', label: 'Monthly spend limit', window: 'P1M', unit: 'USD', used: 12.5, limit: 50, resetsAt: '2027-01-01T00:00:00Z' },
+        ],
+      },
+    ],
+  },
+  later: { pools: [{ poolId: 'codex', meters: [{ meterId: 'primary', usedPercent: 80, window: 'PT5H' }] }] },
+  empty: { pools: [] },
+};
+
+/** The snapshot a current Codex was started to report, or nothing when it reports none. */
+const codexQuota = process.argv.find((one) => one.startsWith('--codex-quota='))?.slice('--codex-quota='.length);
+
+/** The snapshot of the update sent after `quota/status` is answered, when there is one. */
+const codexQuotaUpdate = process.argv.find((one) => one.startsWith('--codex-quota-update='))?.slice('--codex-quota-update='.length);
 
 /** The session id this server names; one process serves one conversation. */
 let session = 'acp-session-1';
@@ -2243,6 +2311,8 @@ const onLine = (line) => {
           // Presence alone is what a server promises with: the key is there and
           // what it holds is nothing.
           ...(Object.keys(capMeta).length > 0 ? { _meta: capMeta } : {}),
+          ...(codexAuth === undefined ? {} : { auth: { status: {} } }),
+          ...(codexQuota === undefined ? {} : { quota: {} }),
           ...(process.argv.includes('--no-load') ? {} : { loadSession: true }),
           mcpCapabilities: { http: !process.argv.includes('--no-http-mcp') },
           ...(process.argv.includes('--prompt-caps')
@@ -2270,6 +2340,24 @@ const onLine = (line) => {
       }
       return;
     }
+
+    case 'auth/status':
+      if (process.argv.includes('--codex-auth-fails')) {
+        write({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'auth status failed' } });
+        return;
+      }
+      respond(message.id, CODEX_AUTH[codexAuth] ?? CODEX_AUTH.unknown);
+      if (codexAuthUpdate !== undefined) write({ jsonrpc: '2.0', method: 'auth/status_update', params: CODEX_AUTH[codexAuthUpdate] });
+      return;
+
+    case 'quota/status':
+      if (process.argv.includes('--codex-quota-fails')) {
+        write({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'quota read failed' } });
+        return;
+      }
+      respond(message.id, CODEX_QUOTA[codexQuota] ?? CODEX_QUOTA.empty);
+      if (codexQuotaUpdate !== undefined) write({ jsonrpc: '2.0', method: 'quota/status_update', params: CODEX_QUOTA[codexQuotaUpdate] });
+      return;
 
     case 'authenticate':
       // The protocol's own `auth_required`, by the code the SDK's

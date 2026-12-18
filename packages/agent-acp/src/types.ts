@@ -560,6 +560,15 @@ export interface AcpHandlers {
    * update is read and dropped, because there is nowhere for an account to go.
    */
   account?(account: Account): void;
+  /**
+   * The account's quota windows the server reports.
+   *
+   * A server that advertises `quota` in its handshake answers `quota/status`
+   * and sends `quota/status_update` when a window moves, each with the whole
+   * snapshot - which is how Codex says what is left of its rate limits.
+   * Absent, neither is asked for.
+   */
+  quota?(snapshots: QuotaSnapshots): void;
 }
 
 /** How a connection spawns a server and where its updates go. */
