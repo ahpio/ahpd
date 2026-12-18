@@ -519,13 +519,13 @@ export const readPlan = async (ctx: SessionContext, now: number = Date.now()): P
   const key = syncSessionKey(ctx);
   const held = plans.get(key);
   if (held !== undefined && now - held.askedAt < USAGE_MS) return;
-  const handle = ctx.query as unknown as {
-    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: (opts: { skipBehaviors?: boolean }) => Promise<unknown>;
-  } | undefined;
-  if (typeof handle?.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET === 'function') {
+  if (ctx.query !== undefined) {
     await refreshLimits(ctx, now);
     return;
   }
+  // A session whose CLI is already starting (`cliStart: 'open'`) reads its
+  // plan in `introduce()` once the CLI answers, so no one-shot CLI is spawned.
+  if (ctx.opening !== undefined) return;
   if (held?.planless === true || ctx.options?.spawn !== undefined) return;
   const login = ctx.login;
   let report;

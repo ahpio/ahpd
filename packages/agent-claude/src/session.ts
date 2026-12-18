@@ -220,7 +220,7 @@ export function createSession(options: ClaudeSessionOptions): Session {
       const unready = await ctx.rebindForSyncedState();
       if (unready !== undefined || ctx.disposed || ctx.query !== undefined) return;
       await ctx.startQuery(ctx.appliedAgent, true);
-    })().catch(() => {});
+    })().catch(() => {}).finally(() => { ctx.opening = undefined; });
   }
 
   /*

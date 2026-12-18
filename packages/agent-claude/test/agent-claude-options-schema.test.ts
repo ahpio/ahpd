@@ -107,7 +107,7 @@ it('lists its options and a record\'s fields by purpose', async () => {
     'hostTools', 'hostTasks', 'enableTasks',
     'env', 'logins', 'extraArgs', 'sandbox', 'autoAllowBashIfSandboxed',
     'computerConfigDir',
-    'cliStart', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',
+    'cliStart', 'usageReadMinutes', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',
     'taskOutputFirstWaitMs', 'taskOutputLongestWaitMs', 'taskOutputQuietReads', 'subagentTitleMax', 'subagentStartTimeoutMs',
     'maxShellInitScript', 'maxTerminalOutputBytes', 'keepFramed', 'watchWaitMs', 'fileMostBytes', 'ruleDepth', 'ruleMost',
   ]);
