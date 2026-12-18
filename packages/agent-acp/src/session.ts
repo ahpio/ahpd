@@ -169,6 +169,8 @@ export function acpSession(
     answering: 0,
     keptCount: 0,
     cumulative: undefined,
+    context: undefined,
+    reportedModel: undefined,
     live: undefined,
     acpSessionId: undefined,
     openedMeta: undefined,
@@ -228,14 +230,22 @@ export function acpSession(
 
   /** The last plan/account `_meta` text sent by this session, so unchanged plans say nothing. */
   let usageSaid: string | undefined;
+  /** Whether `create()` has finished its initial open and returned the session to callers. */
+  let ready = false;
   /** The account key this session last registered as watched under. */
   let heldPlanKey: string | undefined;
+
+  const activeModel = (): string | undefined =>
+    (typeof values.model === 'string' && values.model !== '' ? values.model : ctx.reportedModel);
 
   const usageMeta = (): Bag => {
     const key = currentPlanKey();
     const plans = planSnapshotsOf(key);
     const account = planAccountOf(key);
+    const model = activeModel();
     return {
+      ...(model === undefined ? {} : { 'ahpd.model': model }),
+      ...(ctx.context === undefined ? {} : { 'ahpd.context': ctx.context }),
       ...(plans === undefined ? {} : { quotaSnapshots: plans }),
       ...(account === undefined ? {} : { 'ahpd.account': account }),
     };
@@ -244,6 +254,10 @@ export function acpSession(
   const sayMeta = (): void => {
     if (ctx.disposed) return;
     const text = JSON.stringify(usageMeta());
+    if (!ready) {
+      usageSaid = text;
+      return;
+    }
     if (text === (usageSaid ?? '{}')) return;
     usageSaid = text;
     const meta = bag(session.sessionState())._meta;
@@ -293,6 +307,11 @@ export function acpSession(
     },
   };
 
+  ctx.noteContext = (context) => {
+    ctx.context = context;
+    sayMeta();
+  };
+  ctx.activeModel = activeModel;
   ctx.planSnapshots = () => planSnapshotsOf(currentPlanKey());
   ctx.planAccount = () => planAccountOf(currentPlanKey());
   ctx.sayMeta = sayMeta;
@@ -404,14 +423,11 @@ export function acpSession(
        * either answer. Left out whole while there is nothing to say, as
        * `inputNeeded` is.
        */
-      const plans = ctx.planSnapshots();
-      const account = ctx.planAccount();
       const meta: Record<string, unknown> = {
         ...ctx.openedMeta,
         ...(ctx.hostTools === undefined ? {} : { 'ahpd.hostTools': ctx.hostTools }),
         ...(ctx.droppedUpdates > 0 ? { 'ahpd.droppedUpdates': ctx.droppedUpdates } : {}),
-        ...(plans === undefined ? {} : { quotaSnapshots: plans }),
-        ...(account === undefined ? {} : { 'ahpd.account': account }),
+        ...usageMeta(),
       };
       return {
         // No `resource`: it is declared on `SessionSummary` and not on
@@ -648,11 +664,16 @@ export function acpSession(
    * failure it meets.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentHostStateManager.ts#L2476-L2493
    */
-  if (ctx.refreshOptions() !== undefined) return Promise.resolve(session);
+  const finish = (): Session => {
+    ready = true;
+    usageSaid = JSON.stringify(usageMeta());
+    return session;
+  };
+  if (ctx.refreshOptions() !== undefined) return Promise.resolve(finish());
   if (ctx.usesLogins()) {
     const initial = ctx.loginFor();
-    if (initial === undefined) return Promise.resolve(session);
+    if (initial === undefined) return Promise.resolve(finish());
     ctx.login = initial;
   }
-  return ctx.open().then(() => session, () => session);
+  return ctx.open().then(finish, finish);
 }

@@ -28,7 +28,7 @@ import type {
 import { hostPathOf, str, withSkillArgumentHintMeta } from '@ahpd/sdk';
 import type { Bag, BackgroundTask, OpenTerminal, PendingConfirmation, PermissionKind, Session } from '@ahpd/sdk';
 import { antigravityExecutorErrorText, isAntigravityExecutorPrefix, type HeldFailure } from '../antigravity.js';
-import { callPartOf, confirmationOptions, contentOf, glossOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
+import { callPartOf, confirmationOptions, contentOf, contextOf, glossOf, mapUpdate, questionsFor, typedOf } from '../mapping.js';
 import type { AcpTurn, PermissionAnswer } from '../types.js';
 import { messageIdOf } from '../transcript.js';
 import { bag } from './common.js';
@@ -295,6 +295,7 @@ export function createHandlers(ctx: SessionContext): Handlers {
         ctx.cumulative = update.cost.amount;
         if (current !== undefined) current.costAtStart = ctx.cumulative;
       }
+      ctx.noteContext(contextOf(update.used, update.size));
       return;
     }
     /*
@@ -406,7 +407,21 @@ export function createHandlers(ctx: SessionContext): Handlers {
      * last carried.
      */
     for (const action of mapUpdate(current, update, at, start.planUpdate)) {
-      if (action.type === 'chat/usage' && ctx.active !== undefined) ctx.active.usage = bag(action.usage);
+      if (action.type === 'chat/usage') {
+        const usage = bag(action.usage);
+        const model = ctx.activeModel();
+        const login = ctx.login?.id;
+        const enriched: Bag = {
+          ...usage,
+          ...(model === undefined ? {} : { model }),
+          ...(login === undefined ? {} : { _meta: { ...bag(usage._meta), 'ahpd.connectors': [login] } }),
+        };
+        current.usage = enriched;
+        if (ctx.active !== undefined) ctx.active.usage = enriched;
+        if (update.sessionUpdate === 'usage_update') ctx.noteContext(contextOf(update.used, update.size));
+        emit('chat', { ...action, usage: enriched });
+        continue;
+      }
       // Before it goes out: a call that ends with a terminal still running is
       // the moment the host is told the shell is background work.
       noteCall(bag(action));

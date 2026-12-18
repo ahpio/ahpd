@@ -665,18 +665,48 @@ const charge = (amount) => {
  * Marked unstable in the protocol and optional in practice, so a test has to be
  * able to have a response without them as well as one with.
  */
-const countedFor = (text) => (text.includes('tokens')
-  ? {
-      usage: {
-        totalTokens: 1530,
-        inputTokens: 1000,
-        outputTokens: 400,
-        thoughtTokens: 80,
-        cachedReadTokens: 40,
-        cachedWriteTokens: 10,
+const countedFor = (text) => {
+  const usage = text.includes('tokens')
+    ? {
+        usage: {
+          totalTokens: 1530,
+          inputTokens: 1000,
+          outputTokens: 400,
+          thoughtTokens: 80,
+          cachedReadTokens: 40,
+          cachedWriteTokens: 10,
+        },
+      }
+    : {};
+  if (text.includes('multi-model')) {
+    return {
+      ...usage,
+      _meta: {
+        quota: {
+          token_count: { input_tokens: 5100, output_tokens: 420 },
+          model_usage: [
+            { model: 'gemini-2.5-flash', token_count: { input_tokens: 100, output_tokens: 20 } },
+            { model: 'gemini-2.5-pro', token_count: { input_tokens: 5000, output_tokens: 400 } },
+          ],
+        },
       },
-    }
-  : {});
+    };
+  }
+  if (text.includes('quota-model')) {
+    return {
+      ...usage,
+      _meta: {
+        quota: {
+          token_count: { input_tokens: 1000, output_tokens: 400 },
+          model_usage: [
+            { model: 'gemini-2.5-pro', token_count: { input_tokens: 1000, output_tokens: 400 } },
+          ],
+        },
+      },
+    };
+  }
+  return usage;
+};
 
 /**
  * The stop reason a prompt asks this server to end it with.

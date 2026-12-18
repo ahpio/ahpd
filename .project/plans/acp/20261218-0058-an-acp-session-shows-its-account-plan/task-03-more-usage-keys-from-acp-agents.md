@@ -1,6 +1,6 @@
 ---
 title: ACP sessions fill the usage keys their agents report
-status: todo
+status: done
 depends: [task-01-a-session-reads-its-account-plan.md]
 layer: "agent-acp"
 refs:

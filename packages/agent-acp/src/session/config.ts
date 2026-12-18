@@ -223,7 +223,10 @@ export function createConfig(ctx: SessionContext): Config {
   const configChanged = (key: string, value: unknown): void => {
     if (isDeepStrictEqual(values[key], value)) return;
     values[key] = value;
-    if (!ctx.loading) emit('session', { type: 'session/configChanged', config: { [key]: value } });
+    if (!ctx.loading) {
+      emit('session', { type: 'session/configChanged', config: { [key]: value } });
+      if (key === 'model') ctx.sayMeta();
+    }
   };
 
   /**
@@ -279,6 +282,7 @@ export function createConfig(ctx: SessionContext): Config {
     const moved = Object.fromEntries(Object.entries(values)
       .filter(([key, value]) => !isDeepStrictEqual(held[key], value) && !setting.includes(key)));
     if (Object.keys(moved).length > 0) emit('session', { type: 'session/configChanged', config: moved });
+    if ('model' in moved) ctx.sayMeta();
   };
 
   /**
@@ -549,6 +553,7 @@ export function createConfig(ctx: SessionContext): Config {
         await atBound('session/set_mode', held.connection.setSessionMode({ sessionId: held.sessionId, modeId: String(value) }), held.connection);
         if (ctx.modes !== undefined) ctx.modes = { ...ctx.modes, currentModeId: String(value) };
       }
+      if (key === 'model') ctx.sayMeta();
       return true;
     }
     catch (why: unknown) {
@@ -572,6 +577,7 @@ export function createConfig(ctx: SessionContext): Config {
       const refused = refusalOf(key, value);
       if (refused !== undefined) return refused;
       values[key] = value;
+      if (key === 'model') ctx.sayMeta();
       return true;
     }
     setting.push(key);

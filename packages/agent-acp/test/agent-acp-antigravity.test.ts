@@ -150,8 +150,9 @@ it('reports _meta.antigravity.tier as the signed-in account plan only when adver
   expect(accounts[0]).toMatchObject({ status: 'signedIn', planType: 'Google AI Ultra' });
   expect(typeof accounts[0]?.observedAt).toBe('number');
   // The raw opening _meta stays intact on sessionState().
-  expect((session.sessionState() as Bag)['_meta']).toEqual({
+  expect((session.sessionState() as Bag)['_meta']).toMatchObject({
     antigravity: { tier: { name: 'Google AI Ultra', id: 'g1-ultra-lite-tier' } },
+    'ahpd.model': 'fast',
   });
 
   // Without `tier: true` on initialize, opening `_meta.antigravity.tier` is ignored for onAccount.
