@@ -194,7 +194,7 @@ export function createLogins(ctx: SessionContext): SessionLogins {
      * that runs its row's own command, reports the account the agent's view
      * shows for the program.
      */
-    if (login === undefined && account.status === 'signedIn' && ctx.options.rowArgs !== undefined && machineAsked(ctx.start) === undefined) {
+    if (login === undefined && account.status === 'signedIn' && (ctx.options.rowArgs !== undefined || ctx.options.usage !== undefined) && machineAsked(ctx.start) === undefined) {
       const program = rowProgramOf(ctx.options);
       if (program !== undefined) noteAccount(program, { email: account.email, plan: account.planType });
     }

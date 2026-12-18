@@ -441,6 +441,18 @@ export interface AcpOptions {
    */
   usage?: AcpUsageShape;
   /**
+   * How often, in minutes, to read account plan usage while a session of this
+   * account is watched. 0 turns the timer off, which is the default.
+   */
+  usageReadMinutes?: number;
+  /** Override for running the row's usage command, for tests. */
+  readUsage?: (
+    program: string,
+    shape: AcpUsageShape,
+    env: Readonly<Record<string, string>>,
+    limitMs?: number,
+  ) => Promise<import('@ahpd/sdk').QuotaSnapshots | undefined>;
+  /**
    * How the shipped row reads its program's local stats, set only when the
    * record runs that row's own command, as `login` is. Absent, no stats are
    * read.

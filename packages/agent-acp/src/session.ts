@@ -24,9 +24,22 @@
  */
 
 import { resolve, sep } from 'node:path';
-import { ensureWorkspacelessScratchDir, statusOf, uriOf } from '@ahpd/sdk';
+import { childEnvironment, ensureWorkspacelessScratchDir, machineAsked, statusOf, uriOf } from '@ahpd/sdk';
 import type { Bag, Chosen, Session, Start } from '@ahpd/sdk';
 import { NO_ANTIGRAVITY } from './antigravity.js';
+import {
+  accountKeyOf,
+  moveWatchedPlanSession,
+  noteLoginMeasured,
+  noteUsage,
+  planAccountOf,
+  planSnapshotsOf,
+  readPlan,
+  setWatchedPlanSession,
+  type WatchedPlanSession,
+} from './facts.js';
+import { presets as shipped } from './presets.js';
+import { rowProgramOf, verifyEnvOf } from './verification.js';
 import { bag, UNTITLED } from './session/common.js';
 import { createClientCalls } from './session/clientcalls.js';
 import { createConfig } from './session/config.js';
@@ -197,6 +210,100 @@ export function acpSession(
   Object.assign(ctx, createTurn(ctx));
   Object.assign(ctx, createClientCalls(ctx));
 
+  /** Current options from a live record, or the ones this session opened with. */
+  const liveOptions = (): AcpOptions => {
+    try { return ctx.options.presetOf?.() ?? ctx.options; }
+    catch { return ctx.options; }
+  };
+
+  /**
+   * Account key for this session's shared plan: its active login, or its
+   * resolved program on the host. A non-login session inside a container has
+   * no host program key so it never polls the host's own sign-in.
+   */
+  const currentPlanKey = (): string | undefined => {
+    if (ctx.login === undefined && machineAsked(start) !== undefined) return undefined;
+    return accountKeyOf(liveOptions(), ctx.login);
+  };
+
+  /** The last plan/account `_meta` text sent by this session, so unchanged plans say nothing. */
+  let usageSaid: string | undefined;
+  /** The account key this session last registered as watched under. */
+  let heldPlanKey: string | undefined;
+
+  const usageMeta = (): Bag => {
+    const key = currentPlanKey();
+    const plans = planSnapshotsOf(key);
+    const account = planAccountOf(key);
+    return {
+      ...(plans === undefined ? {} : { quotaSnapshots: plans }),
+      ...(account === undefined ? {} : { 'ahpd.account': account }),
+    };
+  };
+
+  const sayMeta = (): void => {
+    if (ctx.disposed) return;
+    const text = JSON.stringify(usageMeta());
+    if (text === (usageSaid ?? '{}')) return;
+    usageSaid = text;
+    const meta = bag(session.sessionState())._meta;
+    emit('session', { type: 'session/metaChanged', ...(meta === undefined ? {} : { _meta: meta }) });
+  };
+
+  const planWatcher: WatchedPlanSession = {
+    sayMeta,
+    isDisposed: () => ctx.disposed,
+    readMinutes: () => {
+      const value = liveOptions().usageReadMinutes;
+      return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
+    },
+    readSpec: () => {
+      const now = liveOptions();
+      const login = ctx.login;
+      if (login !== undefined) {
+        const preset = login.preset === undefined ? undefined : shipped[login.preset];
+        const shape = now.usage ?? preset?.usage;
+        if (shape === undefined) return undefined;
+        const program = rowProgramOf(now) ?? (preset === undefined ? undefined : rowProgramOf({ command: preset.command, ...(now.env === undefined ? {} : { env: now.env }) }));
+        if (program === undefined) return undefined;
+        const baseEnv = now.childEnv?.() ?? childEnvironment(process.env).env;
+        const env: Record<string, string> = { ...baseEnv, ...(preset?.env ?? {}), ...(now.env ?? {}), ...login.env };
+        return {
+          program,
+          shape,
+          env,
+          ...(now.readUsage === undefined ? {} : { readUsage: now.readUsage }),
+          onSnapshots: (snapshots) => {
+            if (now.agentLogins !== undefined) now.agentLogins.open.measured(login.id, login.fingerprint, snapshots);
+            else noteLoginMeasured(login.id, login.fingerprint, snapshots);
+          },
+        };
+      }
+      if (machineAsked(start) !== undefined) return undefined;
+      if (now.usage === undefined) return undefined;
+      const program = rowProgramOf(now);
+      if (program === undefined) return undefined;
+      return {
+        program,
+        shape: now.usage,
+        env: verifyEnvOf(now),
+        ...(now.readUsage === undefined ? {} : { readUsage: now.readUsage }),
+        onSnapshots: (snapshots) => { noteUsage(program, snapshots, Date.now()); },
+      };
+    },
+  };
+
+  ctx.planSnapshots = () => planSnapshotsOf(currentPlanKey());
+  ctx.planAccount = () => planAccountOf(currentPlanKey());
+  ctx.sayMeta = sayMeta;
+  ctx.syncPlanKey = () => {
+    const next = currentPlanKey();
+    const prev = heldPlanKey;
+    heldPlanKey = next;
+    moveWatchedPlanSession(prev, next, planWatcher);
+  };
+  ctx.readAccountPlan = () => readPlan(currentPlanKey(), planWatcher);
+
   /** The model a client picked, taken by the next send: the server keeps a model it took. */
   let chosen: Chosen | undefined;
 
@@ -297,10 +404,14 @@ export function acpSession(
        * either answer. Left out whole while there is nothing to say, as
        * `inputNeeded` is.
        */
+      const plans = ctx.planSnapshots();
+      const account = ctx.planAccount();
       const meta: Record<string, unknown> = {
         ...ctx.openedMeta,
         ...(ctx.hostTools === undefined ? {} : { 'ahpd.hostTools': ctx.hostTools }),
         ...(ctx.droppedUpdates > 0 ? { 'ahpd.droppedUpdates': ctx.droppedUpdates } : {}),
+        ...(plans === undefined ? {} : { quotaSnapshots: plans }),
+        ...(account === undefined ? {} : { 'ahpd.account': account }),
       };
       return {
         // No `resource`: it is declared on `SessionSummary` and not on
@@ -465,8 +576,17 @@ export function acpSession(
 
     settings: () => ({ ...values }),
 
+    watched: (on) => {
+      if (ctx.disposed) return;
+      const key = currentPlanKey();
+      heldPlanKey = key;
+      setWatchedPlanSession(key, planWatcher, on);
+    },
+
     close: async (): Promise<void> => {
       ctx.disposed = true;
+      setWatchedPlanSession(heldPlanKey, planWatcher, false);
+      heldPlanKey = undefined;
       /*
        * Everything anybody is still waiting on is let go first.
        *

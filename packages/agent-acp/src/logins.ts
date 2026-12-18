@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentView, CallOutcome, Connector, ConnectorAccount, ConnectorOwner, QuotaSnapshots, ViewHandle } from '@ahpd/sdk';
 import { isRecord, sameOwnerOrHost, str } from '@ahpd/sdk';
+import { noteLoginMeasured, noteLoginPlan } from './facts.js';
 import { KEY_VARIABLES, presets as shipped } from './presets.js';
 import { AGENT_VIEW, agentDataOf, LOGIN_VIEW, loginDataOf, maskedEmail, type AgentData, type ProgramInput } from './views.js';
 
@@ -486,14 +487,13 @@ export class OpenLogins {
     const email = said.email === undefined ? prev.email : (maskedEmail(said.email) ?? said.email);
     const account = said.account === undefined ? prev.account : { ...prev.account, ...said.account };
     const quotaSnapshots = said.quotaSnapshots ?? prev.quotaSnapshots;
-    this.saids.set(id, {
-      fingerprint,
-      said: {
-        ...(quotaSnapshots === undefined ? {} : { quotaSnapshots }),
-        ...(account === undefined ? {} : { account }),
-        ...(email === undefined ? {} : { email }),
-      },
-    });
+    const next: PlanNote = {
+      ...(quotaSnapshots === undefined ? {} : { quotaSnapshots }),
+      ...(account === undefined ? {} : { account }),
+      ...(email === undefined ? {} : { email }),
+    };
+    this.saids.set(id, { fingerprint, said: next });
+    noteLoginPlan(id, fingerprint, next);
     this.shown(id);
   }
 
@@ -503,6 +503,7 @@ export class OpenLogins {
     const kept = this.saids.get(id);
     const prev = kept !== undefined && kept.fingerprint === fingerprint ? kept.said : {};
     this.saids.set(id, { fingerprint, said: { ...prev, quotaSnapshots: snapshots } });
+    noteLoginMeasured(id, fingerprint, snapshots, this.rests.now());
     this.shown(id);
   }
 
