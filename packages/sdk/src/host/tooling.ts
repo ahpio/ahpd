@@ -3167,8 +3167,14 @@ export function createTooling(ctx: HostContext): Tooling {
       return bodyText({ data, encoding: held.encoding === 'base64' ? 'base64' : 'utf-8' });
     },
     // The person is asked in the chat the call came from, and in the turn it
-    // is running in, so the end of that turn is what ends the wait.
-    ask: (questions) => ctx.asks.ask(chatUri, activeTurnOf(chatUri), questions),
+    // is running in, so the end of that turn - or the caller giving up on the
+    // call - is what ends the wait.
+    ask: (questions) => ctx.asks.ask(
+      chatUri,
+      activeTurnOf(chatUri),
+      questions,
+      call?.signal === undefined ? undefined : { signal: call.signal },
+    ),
     // Agent Merge's four tools, bound to the chat and to the person the turn
     // making the call was sent by, which is who a write is attributed to.
     artifactStatus: () => ({

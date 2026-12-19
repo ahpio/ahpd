@@ -79,6 +79,21 @@ export const antigravityOpeningMeta = (
 };
 
 /**
+ * The host tools Antigravity is offered on the `host` MCP server.
+ *
+ * Antigravity has its own built-in `ask_question` tool over ACP
+ * `elicitation/create` (which carries no timeout), while its Go MCP client
+ * enforces a hardcoded 3-minute deadline on blocking MCP `tools/call`
+ * requests. Leaving out the host's `ask_user` keeps the model on the native
+ * tool instead of hitting the 3-minute MCP ceiling, just as Claude drops
+ * `ask_user` for `AskUserQuestion`.
+ */
+export const antigravityToolsOf = <T extends { definition: { name: string } }>(
+  capabilities: AntigravityCapabilities,
+  tools: readonly T[],
+): T[] => (capabilities.advertised ? tools.filter((one) => one.definition.name !== 'ask_user') : [...tools]);
+
+/**
  * The signed-in account plan an opening answer's `_meta.antigravity.tier`
  * names, when the handshake advertised `tier: true`.
  */

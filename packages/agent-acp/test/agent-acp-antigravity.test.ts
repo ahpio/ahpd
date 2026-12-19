@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
-import type { Account, Bag, Emit, Session, Start } from '@ahpd/sdk';
+import type { Account, Bag, BoundTool, Emit, Session, Start } from '@ahpd/sdk';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../../sdk/src/tools/clientcalls.js';
 import { acpAgent } from '../src/index.js';
 import type { AcpOptions } from '../src/types.js';
@@ -231,4 +231,39 @@ it('does not misclassify quoted error text or non-Antigravity servers as executo
   const plain = await openSession([]);
   const plainEnd = await runTurn(plain.session, plain.actions, 't1', 'agyautherr');
   expect(plainEnd.type).toBe('chat/turnComplete');
+});
+
+it('drops the host ask_user tool for Antigravity on open and on setTools, and keeps it for other ACP servers', async () => {
+  const askUser: BoundTool = { definition: { name: 'ask_user', description: 'ask', inputSchema: { type: 'object', properties: {} } }, run: async () => '' };
+  const other: BoundTool = { definition: { name: 'list_sessions', description: 'list', inputSchema: { type: 'object', properties: {} } }, run: async () => '' };
+  const initial: BoundTool[] = [askUser, other];
+
+  const served = (flags: string[]) => {
+    let current: BoundTool[] = [...initial];
+    return {
+      tools: initial,
+      toolsServer: () => ({
+        url: 'http://127.0.0.1:4242/ahp-mcp/test',
+        token: 'tok',
+        setTools: (next: BoundTool[]) => { current = [...next]; },
+        close: () => {},
+      }),
+      names: () => current.map((one) => one.definition.name),
+      flags,
+    };
+  };
+
+  const agyTools = served(['--antigravity', '--mcp-http']);
+  const agy = await openSession(agyTools.flags, { tools: agyTools.tools, toolsServer: agyTools.toolsServer });
+  await runTurn(agy.session, agy.actions, 't1', 'hello');
+  expect(agyTools.names()).toEqual(['list_sessions']);
+  await agy.session.setTools?.([askUser, other]);
+  expect(agyTools.names()).toEqual(['list_sessions']);
+
+  const plainTools = served(['--mcp-http']);
+  const plain = await openSession(plainTools.flags, { tools: plainTools.tools, toolsServer: plainTools.toolsServer });
+  await runTurn(plain.session, plain.actions, 't1', 'hello');
+  expect(plainTools.names()).toEqual(['ask_user', 'list_sessions']);
+  await plain.session.setTools?.([askUser, other]);
+  expect(plainTools.names()).toEqual(['ask_user', 'list_sessions']);
 });
