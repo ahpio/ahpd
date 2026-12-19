@@ -7,6 +7,9 @@ import { accepts } from '../utils/configvalues.js';
 import { readJsonObject } from '../utils/jsonfile.js';
 import { partsOf, rulesOf } from '../plugins/pluginparts.js';
 import { bodyText } from '../resources/records.js';
+import { notServed } from '../resources/resources.js';
+import { TOOL_RESULT_RESOURCE_SCHEME } from '../resources/toolresults.js';
+import { RpcError } from '../rpc.js';
 import { BINDINGS_KEY } from '../connectors/bindings.js';
 import { actionTools } from '../connectors/actions.js';
 import { CREATED_BY_META, SEND_REMOTE_MESSAGE } from '../sessions/remotesession.js';
@@ -28,7 +31,7 @@ import { withCustomizationSourceUri } from '../vscode/customizationsourceuri.js'
 import { filterChatConfigValues } from './chatconfig.js';
 import type { ConfigSchema } from './chatconfig.js';
 import { AGENT_CLIENT_SCHEME } from './clienturi.js';
-import { agentRefusal, mapAtMost, need, noProvider, pathKey } from './common.js';
+import { agentRefusal, mapAtMost, need, noProvider, pathKey, served as servedResource } from './common.js';
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
 import { asksForTool } from './permissions.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
@@ -3116,13 +3119,47 @@ export function createTooling(ctx: HostContext): Tooling {
       };
     },
     read: async (asked) => {
-      // A client's resource from the client the client scheme names, about
-      // the URI as it knows it, as VS Code's host reads one through its client
-      // filesystem, and this host's own store otherwise.
+      // A client's resource from the client the client scheme names, a tool
+      // result from the host's own provider, a plugin's scheme from
+      // `resourceProviders` under the caller's grants, and `file:` from this
+      // host's file store, mirroring `resourceRead`.
       // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentService.ts#L13851-L13867
-      const answer = schemeOf(asked) === AGENT_CLIENT_SCHEME
-        ? await clientResources.read(asked)
-        : await need(options.resources, 'resourceRead').read(asked);
+      const scheme = schemeOf(asked);
+      let answer: unknown;
+      if (scheme === AGENT_CLIENT_SCHEME) {
+        answer = await clientResources.read(asked);
+      }
+      else if (scheme === '' || scheme === 'file') {
+        answer = await need(options.resources, 'resourceRead').read(asked);
+      }
+      else if (scheme === TOOL_RESULT_RESOURCE_SCHEME) {
+        answer = await ctx.toolResults.provider.read(asked);
+      }
+      else {
+        const provider = options.resourceProviders?.[scheme];
+        if (provider === undefined) throw notServed(asked);
+        const grant = `${scheme}:get` as Grant;
+        const who = personOf(chatUri);
+        let reader: Principal | undefined;
+        if (who === 'nobody') {
+          throw new RpcError(-32009, refusalOf(chatUri, grant));
+        }
+        else if (who !== undefined) {
+          reader = who;
+          const ownUser = (): boolean => {
+            if (scheme !== 'user') return false;
+            const at = /^user:\/\/([^/]+)$/.exec(asked);
+            if (at === null) return false;
+            try { return decodeURIComponent(at[1] as string) === who.id; }
+            catch { return false; }
+          };
+          const allowed = who.can(grant)
+            || ownUser()
+            || (provider.authorize !== undefined && await provider.authorize(asked, who) === true);
+          if (!allowed) throw new RpcError(-32009, refusalReason(who.id, grant));
+        }
+        answer = await servedResource(need(provider, 'resourceRead').read, 'read', asked)(asked, undefined, reader);
+      }
       const held = (typeof answer === 'object' && answer !== null ? answer : {}) as {
         data?: unknown; encoding?: unknown;
       };
