@@ -78,6 +78,7 @@ The checks, in this order:
 | Service | The service file, on a system with a service manager |
 | Plugins | Whether each plugin in the configuration resolves, and has a whole manifest |
 | Agents | The agent commands in the configuration, against the ones on `PATH` |
+| Ripgrep | The `rg` that `@` lists files with, on `PATH` or named by `ripgrepPath`. Missing is a warning: `@` then lists files only in git folders |
 | Update | Whether a newer ahpd is on record |
 
 `ok` is a state that needs nothing, `warn` is a state a person may want to change, and `fail` is a fault. Every `warn` and `fail` names its fix on the next line.

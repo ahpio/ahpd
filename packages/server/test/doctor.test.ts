@@ -19,6 +19,7 @@ import {
   configCheck,
   daemonCheck,
   pluginCheck,
+  ripgrepCheck,
   runtimeCheck,
   serviceCheck,
   undeclaredOptions,
@@ -375,6 +376,38 @@ describe('the Agents check', () => {
   });
 });
 
+describe('the Ripgrep check', () => {
+  it('says ok when rg is on PATH', () => {
+    stub('rg');
+    const one = ripgrepCheck(facts({ platform: 'linux' }));
+    expect(one.result).toBe('ok');
+    expect(one.line).toContain(join(bin, 'rg'));
+  });
+
+  it('warns, not fails, when rg is missing, and says what it means and the fix', () => {
+    const one = ripgrepCheck(facts({ platform: 'linux' }));
+    expect(one.result).toBe('warn');
+    expect(one.line).toContain('@ lists files only in git folders');
+    expect(one.fix).toContain('sudo apt install ripgrep');
+    expect(one.fix).toContain('brew install ripgrep');
+    expect(one.fix).toContain('winget install BurntSushi.ripgrep.MSVC');
+    expect(one.fix).toContain('ripgrepPath');
+  });
+
+  it('looks for the program ripgrepPath names', () => {
+    const named = join(bin, 'my-rg');
+    writeFileSync(named, '#!/bin/sh\n');
+    chmodSync(named, 0o755);
+    put({ ripgrepPath: named });
+    expect(ripgrepCheck(facts({ platform: 'linux' })).result).toBe('ok');
+    put({ ripgrepPath: join(bin, 'gone') });
+    stub('rg');
+    const one = ripgrepCheck(facts({ platform: 'linux' }));
+    expect(one.result).toBe('warn');
+    expect(one.line).toContain('ripgrepPath names');
+  });
+});
+
 describe('the Update check', () => {
   it('says ok when no newer release is on record', () => {
     const one = updateCheck(facts());
@@ -421,7 +454,7 @@ describe('the terminals', () => {
 describe('the report', () => {
   it('runs the checks in the plan order', async () => {
     const said = await checks(facts({ platform: 'linux' }));
-    expect(said.map((check) => check.name)).toEqual(['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Update']);
+    expect(said.map((check) => check.name)).toEqual(['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Ripgrep', 'Update']);
   });
 
   it('holds no token in any field of any check', async () => {

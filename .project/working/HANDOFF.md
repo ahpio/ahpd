@@ -120,7 +120,7 @@ The other 44 are minor, most of them test cases that fail at random on Windows.
 - A restored ACP session shows the host's added first-prompt text as the person's own words, in Codex and Gemini.
 - `/mcp` keeps no session, so an MCP client is not a row in `x-ahpd-clients`. Softov likes an `Mcp-Session-Id` for it.
 - The policy form saves a row that can do nothing: a `deny` with limits, or an empty `match`. A row's `pool` and a limit's `pool` are two things under one word.
-- `@` lists nothing on a daemon whose PATH has no `rg`: [briefs/at-lists-files-without-rg-on-the-path.md](../briefs/at-lists-files-without-rg-on-the-path.md).
+- `@` lists files in a git folder, and nothing elsewhere, on a daemon whose PATH has no `rg`. A bundled `rg` and a notice to the client are open: [briefs/at-lists-files-without-rg-on-the-path.md](../briefs/at-lists-files-without-rg-on-the-path.md).
 - An ACP server's stderr line with no level, such as gemini's, is logged at info.
 - A Copy button beside a view's link needs a client-side copy action across ahpd's view checker, ahpw and ahpc.
 - Two comments in `packages/sdk/src/host/tooling.ts` still name `heldAs`, which #191 removed.

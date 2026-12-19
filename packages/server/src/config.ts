@@ -538,6 +538,14 @@ export interface Config {
    */
   onPath?: 'runnable' | 'findExecutable';
   /**
+   * The ripgrep program `@` lists files with: a path, or a name looked up on
+   * PATH.
+   *
+   * Unset is `rg`. Where it is not found, `@` lists the files of a git folder
+   * with `git ls-files` and those of no other folder.
+   */
+  ripgrepPath?: string;
+  /**
    * How long a call a client runs may wait before it is failed.
    *
    * Unset is ten minutes; zero waits for ever, for a deployment whose clients
