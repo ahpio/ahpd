@@ -377,15 +377,25 @@ describe('the Agents check', () => {
 });
 
 describe('the Ripgrep check', () => {
-  it('says ok when rg is on PATH', () => {
-    stub('rg');
-    const one = ripgrepCheck(facts({ platform: 'linux' }));
+  // The cases name `rg` through ripgrepPath, so none depends on one being installed here.
+  it('says ok when the program ripgrepPath names is there', () => {
+    put({ ripgrepPath: process.execPath });
+    const one = ripgrepCheck(facts({ platform: process.platform }));
     expect(one.result).toBe('ok');
-    expect(one.line).toContain(join(bin, 'rg'));
+    expect(one.line).toContain(process.execPath);
+  });
+
+  it('says ok when rg is on PATH', () => {
+    const name = process.platform === 'win32' ? 'rg.cmd' : 'rg';
+    writeFileSync(join(bin, name), '#!/bin/sh\n');
+    chmodSync(join(bin, name), 0o755);
+    const one = ripgrepCheck(facts({ platform: process.platform }));
+    expect(one.result).toBe('ok');
+    expect(one.line).toContain(join(bin, name));
   });
 
   it('warns, not fails, when rg is missing, and says what it means and the fix', () => {
-    const one = ripgrepCheck(facts({ platform: 'linux' }));
+    const one = ripgrepCheck(facts({ platform: process.platform }));
     expect(one.result).toBe('warn');
     expect(one.line).toContain('@ lists files only in git folders');
     expect(one.fix).toContain('sudo apt install ripgrep');
@@ -394,15 +404,9 @@ describe('the Ripgrep check', () => {
     expect(one.fix).toContain('ripgrepPath');
   });
 
-  it('looks for the program ripgrepPath names', () => {
-    const named = join(bin, 'my-rg');
-    writeFileSync(named, '#!/bin/sh\n');
-    chmodSync(named, 0o755);
-    put({ ripgrepPath: named });
-    expect(ripgrepCheck(facts({ platform: 'linux' })).result).toBe('ok');
+  it('warns when ripgrepPath names a program that is not there', () => {
     put({ ripgrepPath: join(bin, 'gone') });
-    stub('rg');
-    const one = ripgrepCheck(facts({ platform: 'linux' }));
+    const one = ripgrepCheck(facts({ platform: process.platform }));
     expect(one.result).toBe('warn');
     expect(one.line).toContain('ripgrepPath names');
   });

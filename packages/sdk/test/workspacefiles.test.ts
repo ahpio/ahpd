@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ripgrepFiles } from '../src/resources/workspacefiles.js';
 import { fileCompletions } from '../src/host/filecompletions.js';
+import { gitSync } from '../../../tools/git.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -89,7 +89,7 @@ it('fails a listing where the binary is not there, and tries again at the next c
 
 describe('without rg on the path', () => {
   const git = (cwd: string, ...args: string[]): void => {
-    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'ignore' });
+    gitSync(['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd });
   };
 
   it('lists the tracked and untracked files of a git folder and skips the ignored', async () => {

@@ -96,8 +96,9 @@ warn Service: no systemd file is at /home/you/.config/systemd/user/ahpd.service
   fix: ahpd service install
 ok Plugins: 2 plugins load
 ok Agents: every agent command on PATH is configured
+ok Ripgrep: @ lists files with /usr/bin/rg
 ok Update: no newer @ahpd/server is on record
-5 ok, 2 warn, 0 fail
+6 ok, 2 warn, 0 fail
 ```
 
 `ahpd doctor --json` gives the same checks as an array, and is the output for a support ticket. It holds no token.

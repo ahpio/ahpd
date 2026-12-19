@@ -98,6 +98,10 @@ const terminalLines = (): string[] => [`${terminals.result} Terminals: ${termina
 const counted = (ok: number, warn: number, fail: number): string =>
   `${String(ok + (terminals.result === 'ok' ? 1 : 0))} ok, ${String(warn + (terminals.result === 'warn' ? 1 : 0))} warn, ${String(fail)} fail`;
 
+/** The Ripgrep check as every case here prints it: the `PATH` is an empty folder, so `rg` is never found, and a warn leaves the exit code 0. */
+const RIPGREP_WARN = { name: 'Ripgrep', result: 'warn', line: 'rg is not on PATH, so @ lists files only in git folders', fix: 'sudo apt install ripgrep, brew install ripgrep, or winget install BurntSushi.ripgrep.MSVC; or set ripgrepPath to the rg program' };
+const ripgrepLines = [`warn Ripgrep: ${RIPGREP_WARN.line}`, `  fix: ${RIPGREP_WARN.fix}`];
+
 /** Every check but the daemon's, which a case states for itself. */
 const OTHERS = (): unknown[] => [
   { name: 'Runtime', result: 'ok', line: `Node ${process.version} runs ahpd` },
@@ -106,6 +110,7 @@ const OTHERS = (): unknown[] => [
   { name: 'Service', result: 'ok', line: `the systemd file is at ${unitFile()}` },
   { name: 'Plugins', result: 'ok', line: 'no plugin is configured' },
   { name: 'Agents', result: 'ok', line: 'no agent command was found on PATH' },
+  RIPGREP_WARN,
   { name: 'Update', result: 'ok', line: 'no newer @ahpd/server is on record' },
 ];
 
@@ -123,8 +128,9 @@ describe.skipIf(process.platform !== 'linux')('ahpd doctor', () => {
         `ok Service: the systemd file is at ${unitFile()}`,
         'ok Plugins: no plugin is configured',
         'ok Agents: no agent command was found on PATH',
+        ...ripgrepLines,
         'ok Update: no newer @ahpd/server is on record',
-        counted(7, 0, 0),
+        counted(7, 1, 0),
         '',
       ].join('\n'),
       stderr: '',
@@ -144,8 +150,9 @@ describe.skipIf(process.platform !== 'linux')('ahpd doctor', () => {
         `ok Service: the systemd file is at ${unitFile()}`,
         'ok Plugins: no plugin is configured',
         'ok Agents: no agent command was found on PATH',
+        ...ripgrepLines,
         'ok Update: no newer @ahpd/server is on record',
-        counted(6, 1, 0),
+        counted(6, 2, 0),
         '',
       ].join('\n'),
       stderr: '',
@@ -183,8 +190,9 @@ describe.skipIf(process.platform !== 'linux')('ahpd doctor', () => {
     expect(lines[5 + shift]).toBe('  fix: install the plugin the line names, or remove it from the configuration');
     expect(lines.slice(6 + shift)).toEqual([
       'ok Agents: no agent command was found on PATH',
+      ...ripgrepLines,
       'ok Update: no newer @ahpd/server is on record',
-      counted(6, 0, 1),
+      counted(6, 1, 1),
       '',
     ]);
   });
@@ -197,7 +205,7 @@ describe.skipIf(process.platform !== 'linux')('ahpd doctor', () => {
     expect(JSON.parse(did.stderr)).toEqual({ message: '1 check failed.', kind: 'conflict', exitCode: 1 });
     const checks = JSON.parse(did.stdout) as { name: string; result: string; line: string; fix?: string }[];
     expect(checks.map((check) => `${check.name} ${check.result}`)).toEqual([
-      'Runtime ok', `Terminals ${terminals.result}`, 'Config ok', 'Daemon ok', 'Service ok', 'Plugins fail', 'Agents ok', 'Update ok',
+      'Runtime ok', `Terminals ${terminals.result}`, 'Config ok', 'Daemon ok', 'Service ok', 'Plugins fail', 'Agents ok', 'Ripgrep warn', 'Update ok',
     ]);
     expect(checks[5]?.line).toMatch(/^@ahpd\/not-here: .+$/u);
     expect(checks[5]?.fix).toBe('install the plugin the line names, or remove it from the configuration');
