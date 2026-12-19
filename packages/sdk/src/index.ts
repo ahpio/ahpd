@@ -134,7 +134,7 @@ export { checkParticipants, peopleOf, PARTICIPANT_META, PARTICIPANTS_KEY, REPLY_
 export { SPEAKING } from './types/groups.js';
 export type { Group, GroupHead, GroupStore, Participant, Speaks } from './types/groups.js';
 export type { FileSessionOptions } from './sessions/sessions.js';
-export { fileUsage, usageMethods, usageProvider } from './usage/usage.js';
+export { fileUsage, meteredUsage, usageMethods, usageProvider } from './usage/usage.js';
 export type { FileUsageOptions, UsageAnswers, UsageNamedGroup, UsagePeriods, UsagePool, UsageProvider, UsageProviderOptions } from './usage/usage.js';
 export { absent, accessLine, actorFields, actorOf, actorOfConnection, formatAccessLine, formatTurnLine, parseAccessLine, proofText, spellValue } from './host/accesslines.js';
 export type { AccessDecision, AccessLineRead, AccessRecord, ActorKind, ActorRecord, Provenance } from './host/accesslines.js';

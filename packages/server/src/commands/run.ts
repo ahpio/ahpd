@@ -38,6 +38,7 @@ import {
   ripgrepFiles,
   fileSessions,
   fileUsage,
+  meteredUsage,
   filePolicies,
   policyChannels,
   fileUsers,
@@ -2127,7 +2128,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * records open: a record's key is read from the vault the fold holds, and a
    * record's agent is folded in before the host is built.
    */
-  if (folded.usage !== undefined) metered = folded.usage;
+  if (folded.usage !== undefined) metered = meteredUsage(folded.usage, meter);
   if (folded.vault !== undefined) held = folded.vault;
   // The daemon's own store that could not read its state file, when no plugin
   // brought one: the host has none, and `ahpd automation` says why.
