@@ -575,7 +575,7 @@ const MODEL_SOURCE: Bag = {
       secret: true,
       secretAtUse: true,
       oneOf: [{ type: 'string' }, REFERENCE('fromEnv'), REFERENCE('$secret')],
-      description: 'The bearer token sent with the request, as the token\'s text, which the host keeps in its vault. A host record may instead name a host secret already in the vault, { "$secret": "host:NAME" }, or the daemon\'s variable, { fromEnv: NAME }.',
+      description: 'The bearer token sent with the request, as the token\'s text, which the host keeps in its vault. A host record may instead name a host secret already in the vault, { "$secret": "host:NAME" }, or the daemon\'s variable, { fromEnv: NAME }. Absent, a fetch on the origin of the record\'s env ANTHROPIC_BASE_URL is sent the record\'s ANTHROPIC_AUTH_TOKEN, else its ANTHROPIC_API_KEY.',
     },
   },
   required: ['fetch'],
