@@ -2256,8 +2256,8 @@ export function createSpawn(ctx: HostContext): Spawn {
             void (action.type === 'chat/turnCancelled' ? Promise.resolve() : checkpointOf(dir, uri, turn))
               .then(() => refreshSessionChangesSummary(uri))
               .then(() => {
-                if (enteredIn.get(uri) === undefined) refreshFacts(dir);
-                else void bringBackOf(uri).then(() => { refreshFacts(dir); });
+                if (enteredIn.get(uri) === undefined) refreshFacts(dir, uri, 'turn');
+                else void bringBackOf(uri).then(() => { refreshFacts(dir, uri, 'turn'); });
               });
           }
         }
@@ -2562,7 +2562,7 @@ export function createSpawn(ctx: HostContext): Spawn {
        * brought back from a machine first: the session has not worked yet.
        */
       const folder = held.workingDirectory;
-      void written.then(() => { refreshFacts(folder); });
+      void written.then(() => { refreshFacts(folder, uri, 'start'); });
     }
     /*
      * The name it had before, when it is being created again.
