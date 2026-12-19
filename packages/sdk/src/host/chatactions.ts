@@ -2045,7 +2045,7 @@ export function chatAction(
         no('Cannot resume while a turn is active.');
         break;
       }
-      if ((kept.flags(idOf(session.uri)) & Status.IsArchived) !== 0 || chatHeld.interactivity === 'readOnly') {
+      if ((kept.flags(idOf(session.uri)) & Status.IsArchived) !== 0 || chatHeld.interactivity === 'read-only') {
         no('Cannot resume a read-only or archived chat.');
         break;
       }
