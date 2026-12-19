@@ -163,7 +163,7 @@ Every verb and every flag is one declaration under [`src/commands`](https://gith
 | `--version`, `-v` | What version this is |
 | `--help`, `-h` | Every command, then the foreground run's flags |
 
-Every flag is also a key in `config.json` under `$XDG_CONFIG_HOME/ahpd`, spelled the same way without the dashes, except `--stdio`, `--config-file`, `--no-plugins`, `--no-cwd` and `--plugin-option`, which mean something only when typed. A flag beats the file. These keys are set in the file alone and have no flag: `httpApi`, `modelApi`, `mcpTools`, `routes`, `usage`, `modelGateway`, `policies`, `service`, `mcpServers`, `shellEnv`, `commandParser`, `tunnelHosts`, `onPath`, `daemonRecord` and `stopWaitMs`. Run `ahpd config` to see the path and the current values.
+Every flag is also a key in `config.json` under `$XDG_CONFIG_HOME/ahpd`, spelled the same way without the dashes, except `--stdio`, `--config-file`, `--no-plugins`, `--no-cwd` and `--plugin-option`, which mean something only when typed. A flag beats the file. These keys are set in the file alone and have no flag: `httpApi`, `modelApi`, `mcpTools`, `routes`, `usage`, `modelGateway`, `policies`, `service`, `mcpServers`, `shellEnv`, `commandParser`, `tunnelHosts`, `onPath`, `ripgrepPath`, `daemonRecord` and `stopWaitMs`. Run `ahpd config` to see the path and the current values.
 
 ## Directories
 

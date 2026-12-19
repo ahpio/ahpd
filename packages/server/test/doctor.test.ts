@@ -19,6 +19,7 @@ import {
   configCheck,
   daemonCheck,
   pluginCheck,
+  ripgrepCheck,
   runtimeCheck,
   serviceCheck,
   undeclaredOptions,
@@ -375,6 +376,42 @@ describe('the Agents check', () => {
   });
 });
 
+describe('the Ripgrep check', () => {
+  // The cases name `rg` through ripgrepPath, so none depends on one being installed here.
+  it('says ok when the program ripgrepPath names is there', () => {
+    put({ ripgrepPath: process.execPath });
+    const one = ripgrepCheck(facts({ platform: process.platform }));
+    expect(one.result).toBe('ok');
+    expect(one.line).toContain(process.execPath);
+  });
+
+  it('says ok when rg is on PATH', () => {
+    const name = process.platform === 'win32' ? 'rg.cmd' : 'rg';
+    writeFileSync(join(bin, name), '#!/bin/sh\n');
+    chmodSync(join(bin, name), 0o755);
+    const one = ripgrepCheck(facts({ platform: process.platform }));
+    expect(one.result).toBe('ok');
+    expect(one.line).toContain(join(bin, name));
+  });
+
+  it('warns, not fails, when rg is missing, and says what it means and the fix', () => {
+    const one = ripgrepCheck(facts({ platform: process.platform }));
+    expect(one.result).toBe('warn');
+    expect(one.line).toContain('@ lists files only in git folders');
+    expect(one.fix).toContain('sudo apt install ripgrep');
+    expect(one.fix).toContain('brew install ripgrep');
+    expect(one.fix).toContain('winget install BurntSushi.ripgrep.MSVC');
+    expect(one.fix).toContain('ripgrepPath');
+  });
+
+  it('warns when ripgrepPath names a program that is not there', () => {
+    put({ ripgrepPath: join(bin, 'gone') });
+    const one = ripgrepCheck(facts({ platform: process.platform }));
+    expect(one.result).toBe('warn');
+    expect(one.line).toContain('ripgrepPath names');
+  });
+});
+
 describe('the Update check', () => {
   it('says ok when no newer release is on record', () => {
     const one = updateCheck(facts());
@@ -421,7 +458,7 @@ describe('the terminals', () => {
 describe('the report', () => {
   it('runs the checks in the plan order', async () => {
     const said = await checks(facts({ platform: 'linux' }));
-    expect(said.map((check) => check.name)).toEqual(['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Update']);
+    expect(said.map((check) => check.name)).toEqual(['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Ripgrep', 'Update']);
   });
 
   it('holds no token in any field of any check', async () => {

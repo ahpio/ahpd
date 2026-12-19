@@ -186,6 +186,13 @@ describe('a wrong value on a known key', () => {
     expect(refusal({ iconLimitBytes: -1 })).toContain('iconLimitBytes');
   });
 
+  it('takes ripgrepPath into the options a run lists files with, and refuses a number', () => {
+    expect(folded({ ripgrepPath: '/opt/bin/rg' }).ripgrepPath).toBe('/opt/bin/rg');
+    expect(folded({}).ripgrepPath).toBeUndefined();
+    expect(Object.keys(flagFields)).not.toContain('ripgrepPath');
+    expect(refusal({ ripgrepPath: 5 })).toContain('ripgrepPath');
+  });
+
   it('takes onPath as runnable or findExecutable, and refuses another lookup', () => {
     expect(folded({ onPath: 'findExecutable' }).warnings).toEqual([]);
     expect(folded({ onPath: 'runnable' }).warnings).toEqual([]);

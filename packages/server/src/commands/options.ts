@@ -165,6 +165,8 @@ export interface Options {
   mcpStreamMaxMs?: number;
   /** How long a gone client keeps its place and its calls, absent when the deployment said nothing. */
   clientToolCallDisconnectTimeoutMs?: number;
+  /** The `rg` program `@` lists files with, absent when `rg` on the PATH is the one. */
+  ripgrepPath?: string;
   /** The environment every shell this host starts is given, absent when the deployment named none. */
   shellEnv?: ShellEnv;
   /** What is added to and removed from the names an agent program inherits, absent when the deployment named none. */
@@ -945,6 +947,11 @@ export const serverFields = {
     enum: ['runnable', 'findExecutable'],
     description: 'How ahpd configure and ahpd doctor find a command on PATH: runnable, the default, takes a regular file with an execute bit and skips an empty entry; findExecutable is VS Code\'s lookup, any file that is not a folder, with an entry that is not absolute read against the working directory. Set in the configuration file only.',
   },
+  ripgrepPath: {
+    type: 'string',
+    minLength: 1,
+    description: 'The ripgrep program that @ lists files with: a path, or a name looked up on PATH. Default rg. Without rg, @ lists files in a git folder through git and in no other. Set in the configuration file only.',
+  },
   clientToolTimeoutMs: {
     type: 'integer',
     minimum: 0,
@@ -1195,7 +1202,7 @@ export const serverFields = {
 } satisfies Record<string, Field>;
 
 /** The fields only the configuration file sets, which have no flag. */
-const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs'] as const;
+const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'ripgrepPath'] as const;
 
 /** The flags that mean something only when typed, which the file does not set. */
 const TYPED_ONLY = ['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
@@ -1679,6 +1686,7 @@ const noCwd = input['noCwd'] === true;
   const clientToolTimeoutMs = given('clientToolTimeoutMs');
   const mcpStreamMaxMs = given('mcpStreamMaxMs');
   const clientToolCallDisconnectTimeoutMs = given('clientToolCallDisconnectTimeoutMs');
+  const ripgrepPath = given('ripgrepPath');
   const shellEnv = given('shellEnv');
   const childEnvPass = given('childEnvPass');
   const managedSettingsPermissions = given('managedSettingsPermissions');
@@ -1754,6 +1762,7 @@ const noCwd = input['noCwd'] === true;
     ...(clientToolTimeoutMs === undefined ? {} : { clientToolTimeoutMs }),
     ...(mcpStreamMaxMs === undefined ? {} : { mcpStreamMaxMs }),
     ...(clientToolCallDisconnectTimeoutMs === undefined ? {} : { clientToolCallDisconnectTimeoutMs }),
+    ...(ripgrepPath === undefined ? {} : { ripgrepPath }),
     ...(shellEnv === undefined ? {} : { shellEnv }),
     ...(childEnvPass === undefined ? {} : { childEnvPass }),
     terminalAutoApproveDefaults: given('terminalAutoApproveDefaults') ?? 'vscode',

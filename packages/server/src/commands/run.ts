@@ -1479,8 +1479,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       screen,
     }),
     directories: gitBranches(),
-    // The files `@` completes, listed by `rg` on the path as `git` is run.
-    workspaceFiles: ripgrepFiles(),
+    // The files `@` completes, listed by `rg` as `git` is run: the one `ripgrepPath` names, else on the path.
+    workspaceFiles: ripgrepFiles(options.ripgrepPath),
     changes: gitChanges(),
     worktrees: gitWorktrees({ log: stamp }),
     /*

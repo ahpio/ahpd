@@ -3,8 +3,8 @@
  * fix it.
  *
  * Each check reads one part of what a start needs - the runtime, the
- * configuration, the daemon, the service, the plugins, the agents and the
- * update - and gives one result: `ok`, `warn` or `fail`, one line, and the fix
+ * configuration, the daemon, the service, the plugins, the agents, `rg` and
+ * the update - and gives one result: `ok`, `warn` or `fail`, one line, and the fix
  * for a warn or a fail. Every check is a lookup this repository already has:
  * `found.ts` for the runtimes and the agents, `loadConfig` for the files,
  * `running` for the record, `service.ts` for the unit, `describePlugin` for a
@@ -19,7 +19,7 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { installLine, reason } from '@ahpd/sdk';
+import { installLine, onPath, reason } from '@ahpd/sdk';
 import type { OnPathLookup, PluginSpec, StoredRecord } from '@ahpd/sdk';
 import { withoutUserinfoIn } from './commands/config.js';
 import { asSpec, configDir, loadConfig } from './config.js';
@@ -43,7 +43,7 @@ import { manifest } from './version.js';
 export const CHECK_TIMEOUT_MS = 5000;
 
 /** The checks, in the order `checks` runs them. */
-const ORDER = ['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Update'] as const;
+const ORDER = ['Runtime', 'Terminals', 'Config', 'Daemon', 'Service', 'Plugins', 'Agents', 'Ripgrep', 'Update'] as const;
 
 /** The name of one check. */
 export type CheckName = (typeof ORDER)[number];
@@ -470,6 +470,37 @@ export const agentCheck = async (facts: DoctorFacts): Promise<Check> => {
   };
 };
 
+/**
+ * The `rg` that `@` lists files with, on PATH or where `ripgrepPath` says.
+ *
+ * Without it `@` still works in a git folder, which is listed through `git`,
+ * so a missing `rg` is a warning and never a failure.
+ */
+export const ripgrepCheck = (facts: DoctorFacts): Check => {
+  let command = 'rg';
+  let lookup: OnPathLookup | undefined;
+  let named = false;
+  try {
+    const values = configOf(facts).values;
+    if (values.ripgrepPath !== undefined && values.ripgrepPath !== '') {
+      command = values.ripgrepPath;
+      named = true;
+    }
+    lookup = values.onPath;
+  }
+  catch {
+    // A configuration that does not load is the Config check's line, and `rg` is looked up on PATH meanwhile.
+  }
+  const found = onPath(command, facts.path, facts.platform ?? process.platform, process.env, lookup);
+  if (found !== undefined) return { name: 'Ripgrep', result: 'ok', line: `@ lists files with ${found}` };
+  return {
+    name: 'Ripgrep',
+    result: 'warn',
+    line: `${named ? `ripgrepPath names ${command}, which is not there` : 'rg is not on PATH'}, so @ lists files only in git folders`,
+    fix: 'sudo apt install ripgrep, brew install ripgrep, or winget install BurntSushi.ripgrep.MSVC; or set ripgrepPath to the rg program',
+  };
+};
+
 /** The newer release the update file records, if there is one. */
 export const updateCheck = (facts: DoctorFacts): Check => {
   const self = (facts.self ?? manifest)();
@@ -521,6 +552,7 @@ export const checks = async (facts: DoctorFacts = realFacts()): Promise<Check[]>
     ['Service', () => Promise.resolve(serviceCheck(facts))],
     ['Plugins', () => pluginCheck(facts)],
     ['Agents', () => agentCheck(facts)],
+    ['Ripgrep', () => Promise.resolve(ripgrepCheck(facts))],
     ['Update', () => Promise.resolve(updateCheck(facts))],
   ];
   const said: Check[] = [];
