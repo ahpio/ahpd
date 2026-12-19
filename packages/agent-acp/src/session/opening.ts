@@ -2,7 +2,7 @@ import { RequestError } from '@agentclientprotocol/sdk';
 import type { AgentCapabilities, McpServer as AcpMcpServer } from '@agentclientprotocol/sdk';
 import { bag, childEnvironment, idOf, machineAsked, machineBase, machinePathOf, mcpServerCustomization, protectedResource, withMcpServerLogs } from '@ahpd/sdk';
 import type { Bag, ProxyEndpoint, QuotaSnapshots, Spawn, Start, ToolsEndpoint, UpstreamRefusal } from '@ahpd/sdk';
-import { antigravityAccountOf, antigravityCapabilitiesOf, antigravityOpeningMeta } from '../antigravity.js';
+import { antigravityAccountOf, antigravityCapabilitiesOf, antigravityOpeningMeta, antigravityToolsOf } from '../antigravity.js';
 import { heardCapabilities, watchSession } from '../catalog.js';
 import { connectAcp } from '../connection.js';
 import { callPartOf, HOST_TOOLS, ready } from '../mapping.js';
@@ -570,6 +570,9 @@ export function createOpening(ctx: SessionContext): Opening {
         // client subscribes to when it opens that server's output channel.
         name: HOST_TOOLS,
       });
+      if (endpoint !== undefined && ctx.antigravity.advertised && ctx.offering.some((one) => one.definition.name === 'ask_user')) {
+        endpoint.setTools(antigravityToolsOf(ctx.antigravity, ctx.offering));
+      }
       asked = true;
     }
     return endpoint;

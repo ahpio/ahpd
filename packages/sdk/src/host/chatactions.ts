@@ -2660,10 +2660,9 @@ export function chatAction(
        * the helper without an answer.
        */
       if (ctx.shellAuth.completed(requestId)) break;
-      if (ctx.asks.settle(requestId, kind ?? (accepted ? 'accept' : 'decline'), {
-        ...(request?.answers ?? {}) as Bag, ...sent,
-      })) break;
-      session.answer(requestId, accepted, sent, kind);
+      const merged = { ...(request?.answers ?? {}) as Bag, ...sent };
+      if (ctx.asks.settle(requestId, kind ?? (accepted ? 'accept' : 'decline'), merged)) break;
+      session.answer(requestId, accepted, merged, kind);
       break;
     }
     /*

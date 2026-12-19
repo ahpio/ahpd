@@ -948,7 +948,8 @@ export const serverFields = {
   clientToolTimeoutMs: {
     type: 'integer',
     minimum: 0,
-    description: 'How long a call a client runs may wait. Default ten minutes; 0 waits for ever.',
+    title: 'Client tool timeout',
+    description: 'How long a call a client runs may wait, in milliseconds. Default 0, disabled (no limit).',
     cli: { value: 'MS' },
   },
   mcpStreamMaxMs: {

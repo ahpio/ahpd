@@ -140,6 +140,11 @@ export interface ToolCallFacts {
    * so a client watches the output arrive rather than waiting for the end.
    */
   opened?: (terminal: CommandTerminal) => void;
+  /**
+   * Aborted when the caller is no longer waiting for this call - an HTTP MCP
+   * client that timed out or disconnected, or the host's own tool timeout.
+   */
+  signal?: AbortSignal;
 }
 
 /**

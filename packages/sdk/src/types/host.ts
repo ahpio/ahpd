@@ -1127,12 +1127,10 @@ export interface HostOptions {
   /**
    * How long a call a client runs may wait before the host calls it failed.
    *
-   * A client's tool call blocks the turn that made it, and a client that has
-   * gone quiet without going away would block it for ever, so there is a limit
-   * and this is where a deployment sets it. Unset is ten minutes; zero is no
-   * limit at all, for a deployment that would rather wait than cut a slow
-   * client off. Handed to each backend on `Start`, because the backend is what
-   * holds the call.
+   * A client's tool call blocks the turn that made it; a deployment that wants
+   * a limit sets it here in milliseconds. Unset is zero (no limit at all).
+   * Handed to each backend on `Start`, because the backend is what holds the
+   * call.
    */
   clientToolTimeoutMs?: number;
   /**
