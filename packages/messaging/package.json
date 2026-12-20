@@ -70,6 +70,7 @@
       "lists": ["contact", "conversation"],
       "kinds": ["contact", "bridged"],
       "channels": ["x-ahpd-messages"],
+      "resourceProviders": ["messaging-media"],
       "methods": [
         "x-ahpd/messaging/take",
         "x-ahpd/messaging/release",
@@ -77,6 +78,8 @@
         "x-ahpd/messaging/close",
         "x-ahpd/messaging/read",
         "x-ahpd/messaging/messageAction",
+        "x-ahpd/messaging/media",
+        "x-ahpd/messaging/sendMedia",
         "x-ahpd/messaging/link",
         "x-ahpd/messaging/send-template",
         "x-ahpd/messaging/conversations"

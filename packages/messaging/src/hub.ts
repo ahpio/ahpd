@@ -1,11 +1,15 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
+import type { MessageAttachment } from '@microsoft/agent-host-protocol';
 import { ACTS_FOR_META, CONVERSATION_PROVIDER, reason } from '@ahpd/sdk';
 import type { ConnectorOwner, ConversationBridge, Participant, PluginHost } from '@ahpd/sdk';
 import { MESSAGING_PLATFORM_SLOT } from './contract.js';
 import type { InboundEvent, MessagingPlatform, OutboundMessage, PlatformAddress } from './contract.js';
+import { createMediaStore, extensionForMime, mediaUriOf } from './media.js';
+import type { MediaStore, StoredMediaMeta } from './media.js';
 import type { MessagingStore } from './store.js';
-import type { ContactRecord, ConversationMode, ConversationRecord, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink } from './types.js';
+import type { ContactRecord, ConversationMode, ConversationRecord, MessageMedia, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink } from './types.js';
 
 export const MESSAGING_META_KEY = 'ahpd.messaging';
 
@@ -22,6 +26,21 @@ export const responderParticipantOf = (responder: string | undefined): { partici
     return slug === '' ? undefined : { participantId: `bot:${slug}`, mode: 'bot' };
   }
   return undefined;
+};
+
+/** Build a standard AHP session attachment pointing at `messaging-media://<id>/<filename>`. */
+const toSessionAttachment = (media: MessageMedia): MessageAttachment => {
+  const uri = media.uri ?? mediaUriOf(media.id, media.mime, media.filename);
+  const label = media.filename && media.filename.trim() !== ''
+    ? media.filename.trim()
+    : `${media.type}.${extensionForMime(media.mime)}`;
+  return {
+    type: 'resource',
+    uri,
+    label,
+    contentType: media.mime,
+    displayKind: media.type === 'image' || media.type === 'sticker' ? 'image' : 'document',
+  } as MessageAttachment;
 };
 
 /** Whether a participant id is an automated responder (`flow:*` or `bot:*`). */
@@ -66,6 +85,18 @@ export interface MessagingHub {
     actor: string;
     input?: Record<string, unknown>;
   }): Promise<MessageRecord>;
+  sendMediaToConversation(params: {
+    conversation: string;
+    sender: string;
+    senderName?: string;
+    type: 'image' | 'audio' | 'video' | 'document';
+    mime: string;
+    filename?: string;
+    caption?: string;
+    bytes: Uint8Array;
+    replyTo?: string;
+  }): Promise<MessageRecord>;
+  readMedia(id: string): Promise<{ meta: StoredMediaMeta; bytes: Uint8Array } | undefined>;
   take(sessionUri: string, assignee: string): Promise<ConversationRecord>;
   release(sessionUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string): Promise<ConversationRecord>;
   assign(sessionUri: string, assignee: string): Promise<ConversationRecord>;
@@ -84,6 +115,7 @@ export function createMessagingHub(
   store: MessagingStore,
   options: MessagingOptions,
   events: MessagingHubEvents,
+  mediaStore: MediaStore = createMediaStore(join(host.configDir, 'messaging-media')),
 ): MessagingHub {
   const platforms = new Map<string, MessagingPlatform>();
   const startedPlatforms = new Set<string>();
@@ -157,26 +189,86 @@ export function createMessagingHub(
           replyToExternal = msgs.find((one) => one.turnId === msg.replyTo)?.externalId;
         }
 
-        // Dispatch outbound message via platform driver (preserving structured choices from `@ahpd/flow` when present).
-        const flowMeta = typeof msg.meta?.['ahpd.flow'] === 'object' && msg.meta['ahpd.flow'] !== null
-          ? msg.meta['ahpd.flow'] as Record<string, unknown>
+        // Dispatch outbound message via platform driver (preserving embedded media attachments or `@ahpd/flow` choices).
+        const firstEmbedded = Array.isArray(msg.attachments)
+          ? msg.attachments.find((one): one is Record<string, unknown> =>
+            typeof one === 'object' && one !== null
+            && (one as Record<string, unknown>)['type'] === 'embeddedResource'
+            && typeof (one as Record<string, unknown>)['data'] === 'string')
           : undefined;
-        const outbound: OutboundMessage = Array.isArray(flowMeta?.['choices']) && flowMeta['choices'].length > 0
-          ? {
-            kind: 'choices',
-            text: typeof flowMeta['text'] === 'string' ? flowMeta['text'] : msg.text,
-            options: flowMeta['choices'] as { key: string; label: string; description?: string }[],
-            ...(typeof flowMeta['button'] === 'string' ? { button: flowMeta['button'] } : {}),
-            ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
+
+        let outbound: OutboundMessage;
+        let outboundMedia: MessageMedia | undefined;
+        let outboundType = 'text';
+
+        if (firstEmbedded !== undefined) {
+          const mime = typeof firstEmbedded['contentType'] === 'string' && firstEmbedded['contentType'] !== ''
+            ? firstEmbedded['contentType']
+            : 'application/octet-stream';
+          const filename = typeof firstEmbedded['label'] === 'string' && firstEmbedded['label'] !== ''
+            ? firstEmbedded['label']
+            : undefined;
+          const mediaType: 'image' | 'audio' | 'video' | 'document' = mime.startsWith('image/')
+            ? 'image'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : mime.startsWith('video/')
+                ? 'video'
+                : 'document';
+          const bytes = new Uint8Array(Buffer.from(String(firstEmbedded['data']), 'base64'));
+          const saved = await mediaStore.save({
+            bytes,
+            mime,
+            ...(filename === undefined ? {} : { filename }),
+            conversationId: conv.id,
+          });
+          let mediaId: string | undefined;
+          if (driver.uploadMedia !== undefined) {
+            const uploaded = await driver.uploadMedia(conv.connectorId, bytes, mime, filename);
+            mediaId = uploaded.id;
           }
-          : {
-            kind: 'text',
-            text: msg.text,
+          outboundType = mediaType;
+          outboundMedia = {
+            id: saved.id,
+            uri: mediaUriOf(saved.id, saved.mime, saved.filename),
+            type: mediaType,
+            mime: saved.mime,
+            ...(saved.filename === undefined ? {} : { filename: saved.filename }),
+            ...(msg.text.trim() === '' ? {} : { caption: msg.text }),
+            size: saved.size,
+          };
+          outbound = {
+            kind: 'media',
+            media: mediaType,
+            uri: mediaId ?? saved.id,
+            mime,
+            ...(filename === undefined ? {} : { filename }),
+            ...(msg.text.trim() === '' ? {} : { caption: msg.text }),
             ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
           };
+        }
+        else {
+          const flowMeta = typeof msg.meta?.['ahpd.flow'] === 'object' && msg.meta['ahpd.flow'] !== null
+            ? msg.meta['ahpd.flow'] as Record<string, unknown>
+            : undefined;
+          outbound = Array.isArray(flowMeta?.['choices']) && flowMeta['choices'].length > 0
+            ? {
+              kind: 'choices',
+              text: typeof flowMeta['text'] === 'string' ? flowMeta['text'] : msg.text,
+              options: flowMeta['choices'] as { key: string; label: string; description?: string }[],
+              ...(typeof flowMeta['button'] === 'string' ? { button: flowMeta['button'] } : {}),
+              ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
+            }
+            : {
+              kind: 'text',
+              text: msg.text,
+              ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
+            };
+        }
         const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
 
         const now = new Date().toISOString();
+        const sender = msg.participant ?? 'user:unknown';
         const record: MessageRecord = {
           id: `m-${randomUUID().slice(0, 12)}`,
           conversationId: conv.id,
@@ -185,9 +277,12 @@ export function createMessagingHub(
           externalId: sent.externalId,
           turnId: msg.turn,
           direction: 'outbound',
-          sender: msg.participant ?? 'user:unknown',
+          sender,
+          senderName: sender.replace(/^(user:|flow:|bot:)/, ''),
+          ...(msg.replyTo === undefined ? {} : { replyTo: msg.replyTo }),
           text: msg.text,
-          messageType: 'text',
+          messageType: outboundType,
+          ...(outboundMedia === undefined ? {} : { media: outboundMedia }),
           status: 'sent',
           reactions: {},
           timestamp: now,
@@ -240,6 +335,16 @@ export function createMessagingHub(
       next.push({ id: ensureParticipantId, speaks });
     }
     await host.conversationSetParticipants(sessionUri, next);
+  };
+
+  /** Ensure a participant id (such as `user:root` or `contact:<id>`) is listed on the conversation before posting. */
+  const ensureParticipant = async (sessionUri: string, id: string, name?: string): Promise<void> => {
+    const current = await host.conversationParticipants(sessionUri);
+    if (current === undefined || current.some((one) => one.id === id)) return;
+    await host.conversationSetParticipants(sessionUri, [
+      ...current,
+      { id, ...(name !== undefined && name !== '' ? { name } : {}) },
+    ]);
   };
 
   const claimConversation = async (conv: ConversationRecord, assignee: string): Promise<ConversationRecord> => {
@@ -660,8 +765,70 @@ export function createMessagingHub(
       },
     };
 
-    const turnId = await host.conversationPost(conv.sessionUri, `contact:${contact.id}`, event.text, {
+    // Download & persist inbound media when present so UI clients can render images/audio/video/docs
+    let storedMedia: MessageMedia | undefined;
+    if (event.media !== undefined) {
+      const m = event.media;
+      const mediaKind: MessageMedia['type'] =
+        event.messageType === 'image' || event.messageType === 'audio' || event.messageType === 'video' || event.messageType === 'sticker'
+          ? event.messageType
+          : 'document';
+      if (m.id !== undefined && driver?.downloadMedia !== undefined) {
+        try {
+          const downloaded = await driver.downloadMedia(event.connectorId, m.id);
+          const saved = await mediaStore.save({
+            bytes: downloaded.bytes,
+            mime: downloaded.mime || m.mime || 'application/octet-stream',
+            ...(m.filename === undefined ? {} : { filename: m.filename }),
+            conversationId: conv.id,
+          });
+          storedMedia = {
+            id: saved.id,
+            uri: mediaUriOf(saved.id, saved.mime, saved.filename),
+            type: mediaKind,
+            mime: saved.mime,
+            ...(saved.filename === undefined ? {} : { filename: saved.filename }),
+            ...(m.caption === undefined ? {} : { caption: m.caption }),
+            size: saved.size,
+          };
+        }
+        catch (error) {
+          host.log.warn(`messaging: failed to download inbound media ${m.id}: ${reason(error)}`);
+        }
+      }
+      if (storedMedia === undefined && m.url !== undefined) {
+        storedMedia = {
+          id: m.id ?? `ext-${randomUUID().slice(0, 10)}`,
+          type: mediaKind,
+          mime: m.mime ?? 'application/octet-stream',
+          ...(m.filename === undefined ? {} : { filename: m.filename }),
+          ...(m.caption === undefined ? {} : { caption: m.caption }),
+          url: m.url,
+        };
+      }
+    }
+
+    const mediaPreviewLabel = (type: MessageMedia['type']): string =>
+      type === 'image' ? '📷 Image' : type === 'audio' ? '🎵 Audio' : type === 'video' ? '🎬 Video' : type === 'sticker' ? '🏷 Sticker' : '📄 Document';
+    const isMediaPlaceholder = storedMedia !== undefined && /^\[(image|audio|video|document|sticker)\]$/i.test(event.text.trim());
+    const cleanText = isMediaPlaceholder ? (storedMedia?.caption ?? '') : event.text;
+
+    if (storedMedia !== undefined) {
+      const preview = cleanText !== '' ? cleanText : (storedMedia.filename ?? mediaPreviewLabel(storedMedia.type));
+      conv = { ...conv, lastMessageText: preview.slice(0, 200), lastMessageAt: event.timestamp, updatedAt: event.timestamp };
+      await store.saveConversation(conv);
+      cacheConversation(conv);
+    }
+
+    const turnText = cleanText !== ''
+      ? cleanText
+      : storedMedia !== undefined
+        ? (storedMedia.filename ?? mediaPreviewLabel(storedMedia.type))
+        : event.text;
+
+    const turnId = await host.conversationPost(conv.sessionUri, `contact:${contact.id}`, turnText, {
       ...(replyToTurn === undefined ? {} : { replyTo: replyToTurn }),
+      ...(storedMedia === undefined ? {} : { attachments: [toSessionAttachment(storedMedia)] }),
       meta: turnMeta,
       skipBridge: true,
     });
@@ -675,8 +842,11 @@ export function createMessagingHub(
       turnId,
       direction: 'inbound',
       sender: `contact:${contact.id}`,
-      text: event.text,
+      senderName: contact.name,
+      ...(replyToTurn === undefined ? {} : { replyTo: replyToTurn }),
+      text: cleanText,
       messageType: event.messageType,
+      ...(storedMedia === undefined ? {} : { media: storedMedia }),
       status: 'delivered',
       reactions: {},
       timestamp: event.timestamp,
@@ -1078,6 +1248,116 @@ export function createMessagingHub(
 
       throw new Error(`Unsupported message action: ${action}`);
     },
+
+    sendMediaToConversation: async ({ conversation, sender, senderName, type, mime, filename, caption, bytes, replyTo }) => {
+      const conv = await store.getConversation(conversation) ?? await store.findConversationBySession(conversation);
+      if (conv === undefined) throw new Error(`Conversation ${conversation} not found`);
+      const driver = platforms.get(conv.platform);
+      if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
+
+      const supported = driver.capabilities.media ?? [];
+      if (supported.length > 0 && !supported.includes(type)) {
+        throw new Error(`${conv.platform} does not support ${type} attachments.`);
+      }
+
+      const blocked = windowError(conv, driver);
+      if (blocked !== undefined) throw new Error(blocked);
+
+      if ((sender.startsWith('user:') || sender.startsWith('root:')) && (conv.mode !== 'person' || conv.assignee !== sender)) {
+        await claimConversation(conv, sender);
+      }
+
+      let replyToExternal: string | undefined;
+      if (replyTo !== undefined) {
+        const msgs = await store.listMessages(conv.id, 200);
+        replyToExternal = msgs.find((one) => one.turnId === replyTo || one.id === replyTo)?.externalId;
+      }
+
+      const saved = await mediaStore.save({
+        bytes,
+        mime,
+        ...(filename === undefined ? {} : { filename }),
+        conversationId: conv.id,
+      });
+
+      let mediaId: string | undefined;
+      if (driver.uploadMedia !== undefined) {
+        const uploaded = await driver.uploadMedia(conv.connectorId, bytes, mime, filename);
+        mediaId = uploaded.id;
+      }
+
+      const outbound: OutboundMessage = {
+        kind: 'media',
+        media: type,
+        uri: mediaId ?? saved.id,
+        mime,
+        ...(filename === undefined ? {} : { filename }),
+        ...(caption === undefined || caption === '' ? {} : { caption }),
+        ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
+      };
+      const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
+
+      const label = caption && caption.trim() !== ''
+        ? caption.trim()
+        : filename || (type === 'image' ? '📷 Image' : type === 'audio' ? '🎵 Audio' : type === 'video' ? '🎬 Video' : '📄 Document');
+
+      const storedMedia: MessageMedia = {
+        id: saved.id,
+        uri: mediaUriOf(saved.id, saved.mime, saved.filename),
+        type,
+        mime: saved.mime,
+        ...(saved.filename === undefined ? {} : { filename: saved.filename }),
+        ...(caption === undefined || caption === '' ? {} : { caption }),
+        size: saved.size,
+      };
+      attachBridge(conv.sessionUri);
+      await ensureParticipant(conv.sessionUri, sender, senderName);
+      let turnId: string | undefined;
+      try {
+        turnId = await host.conversationPost(conv.sessionUri, sender, label, {
+          ...(replyTo === undefined ? {} : { replyTo }),
+          attachments: [toSessionAttachment(storedMedia)],
+          skipBridge: true,
+        });
+      }
+      catch (error) {
+        host.log.warn(`messaging: failed to mirror outbound media turn to ${conv.sessionUri}: ${reason(error)}`);
+      }
+
+      const now = new Date().toISOString();
+      const record: MessageRecord = {
+        id: `m-${randomUUID().slice(0, 12)}`,
+        conversationId: conv.id,
+        connectorId: conv.connectorId,
+        platform: conv.platform,
+        externalId: sent.externalId,
+        ...(turnId === undefined ? {} : { turnId }),
+        direction: 'outbound',
+        sender,
+        senderName: senderName ?? sender.replace(/^(user:|flow:|bot:)/, ''),
+        ...(replyTo === undefined ? {} : { replyTo }),
+        text: caption ?? '',
+        messageType: type,
+        media: storedMedia,
+        status: 'sent',
+        reactions: {},
+        timestamp: now,
+      };
+      await store.saveMessage(record);
+      events.onMessageChanged(record);
+
+      const updated: ConversationRecord = {
+        ...conv,
+        lastMessageText: label.slice(0, 200),
+        lastMessageAt: now,
+        updatedAt: now,
+      };
+      await store.saveConversation(updated);
+      cacheConversation(updated);
+      return record;
+    },
+
+    readMedia: async (id) => await mediaStore.read(id),
 
     resolveSessionMeta: (sessionUri) => {
       const conv = sessionMetaCache.get(sessionUri);

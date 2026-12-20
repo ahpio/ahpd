@@ -119,7 +119,10 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     }
 
     const parsed = parseMetaWebhook(body, findByPhoneId);
-    for (const p of parsed.problems) host.log.warn(`whatsapp webhook: ${p}`);
+    for (const p of parsed.problems) {
+      const configured = [...connectors.values()].map((one) => `${one.id}=${one.phoneNumberId}`).join(', ');
+      host.log.warn(`whatsapp webhook: ${p}${configured ? ` (configured connectors: ${configured})` : ''}`);
+    }
 
     // Persist & ingest events; return 200 to Meta cleanly
     for (const ev of parsed.events) {
@@ -148,6 +151,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       delete: false,
       reactions: true,
       typing: true,
+      media: ['image', 'audio', 'video', 'document'] as const,
     },
     start: (runtime: MessagingRuntime) => {
       messagingRuntime = runtime;
@@ -185,6 +189,11 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       const cfg = connectors.get(connectorId);
       if (cfg === undefined) throw new Error(`WhatsApp connector ${connectorId} is not open`);
       return await graph.downloadMedia(cfg, mediaId);
+    },
+    uploadMedia: async (connectorId: string, bytes: Uint8Array, mime: string, filename?: string) => {
+      const cfg = connectors.get(connectorId);
+      if (cfg === undefined) throw new Error(`WhatsApp connector ${connectorId} is not open`);
+      return await graph.uploadMedia(cfg, bytes, mime, filename);
     },
     stop: () => {
       messagingRuntime = undefined;

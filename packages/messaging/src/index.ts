@@ -17,5 +17,5 @@ export type { MessagingStore } from './store.js';
 export { messagingTools } from './tools.js';
 export type {
   ContactRecord, ConversationMode, ConversationRecord,
-  MessageActionDeclaration, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink,
+  MessageActionDeclaration, MessageMedia, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink,
 } from './types.js';

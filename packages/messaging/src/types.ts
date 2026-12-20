@@ -58,7 +58,20 @@ export interface ConversationRecord {
   updatedAt: string;
 }
 
-/** One message record tracked for receipts, reactions, favorites, pins, and idempotency. */
+/** Stored media attachment on a bridged message (flat on `MessageRecord`). */
+export interface MessageMedia {
+  id: string;
+  /** Canonical AHP resource URI (`messaging-media://<id>/<filename>`) readable via `resourceRead`. */
+  uri?: string;
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  mime: string;
+  filename?: string;
+  caption?: string;
+  size?: number;
+  url?: string;
+}
+
+/** One message record tracked for receipts, reactions, favorites, pins, media, and idempotency. */
 export interface MessageRecord {
   id: string;
   conversationId: string;
@@ -73,6 +86,7 @@ export interface MessageRecord {
   replyTo?: string;
   text: string;
   messageType: string;
+  media?: MessageMedia;
   status: DeliveryStatus;
   error?: string;
   reactions: Record<string, string>;

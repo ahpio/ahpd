@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { reason } from '@ahpd/sdk';
 import type { ChannelHandle, PluginHost } from '@ahpd/sdk';
 import {
@@ -7,6 +8,7 @@ import {
 import { contactKind, contactListDeclaration } from './contacts.js';
 import { bridgedConversationKind, conversationListDeclaration } from './conversations-list.js';
 import { createMessagingHub, MESSAGING_META_KEY } from './hub.js';
+import { createMediaStore, MEDIA_SCHEME, mediaResourceProvider } from './media.js';
 import { createMessagingStore } from './store.js';
 import { messagingTools } from './tools.js';
 import type { MessagingOptions } from './types.js';
@@ -40,6 +42,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     links: host.records('messaging-links'),
   });
 
+  const mediaStore = createMediaStore(join(host.configDir, 'messaging-media'));
+  host.registerResourceProvider(MEDIA_SCHEME, mediaResourceProvider(mediaStore));
+
   let threadChannelHandle: ChannelHandle | undefined;
   let contactHandle: ReturnType<PluginHost['registerKind']> | undefined;
   let conversationHandle: ReturnType<PluginHost['registerKind']> | undefined;
@@ -57,7 +62,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     onContactChanged: (contactId) => {
       contactHandle?.changed(undefined, contactId);
     },
-  });
+  }, mediaStore);
 
   // Contacts list + kind (`x-ahpd-contacts://`)
   host.registerList(contactListDeclaration());

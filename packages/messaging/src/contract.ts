@@ -25,6 +25,8 @@ export interface PlatformCapabilities {
   delete: boolean;
   reactions: boolean;
   typing: boolean;
+  /** Supported media attachment types (e.g. `['image', 'audio', 'video', 'document']`); empty/absent means text-only. */
+  media?: ('image' | 'audio' | 'video' | 'document')[];
 }
 
 /** Where to deliver an outbound message on a platform. */
@@ -137,6 +139,8 @@ export interface MessagingPlatform {
   markRead?(connectorId: string, externalId: string, typing?: boolean): Promise<void>;
   /** Optional media download for inbound attachments. */
   downloadMedia?(connectorId: string, mediaId: string): Promise<{ bytes: Uint8Array; mime: string }>;
+  /** Optional media upload for outbound attachments. */
+  uploadMedia?(connectorId: string, bytes: Uint8Array, mime: string, filename?: string): Promise<{ id: string }>;
   /** Optional shutdown hook. */
   stop?(): void | Promise<void>;
 }

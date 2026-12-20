@@ -88,6 +88,7 @@ export function conversationToFlatRecord(conv: ConversationRecord, hub: Messagin
       edit: caps?.edit ?? false,
       delete: caps?.delete ?? false,
       typing: caps?.typing ?? false,
+      media: caps?.media ?? [],
       choices: caps?.choices ?? { buttons: 0 },
     },
     updatedAt: conv.updatedAt,
