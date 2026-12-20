@@ -36,4 +36,4 @@ An agent now lists, reads, makes, starts, stops and removes computers on a host,
 
 ## Left for later
 
-- 0.18 drops the `advancedTools` alias and the `--advanced-tools` flag, as Softov answered on 2026-12-03.
+- 0.19 drops the `advancedTools` alias and the `--advanced-tools` flag. Softov answered 0.18 on 2026-12-03 and moved it to 0.19 on 2026-12-19, so the alias lasts two releases.
