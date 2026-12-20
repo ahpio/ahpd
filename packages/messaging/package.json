@@ -74,6 +74,7 @@
       "methods": [
         "x-ahpd/messaging/take",
         "x-ahpd/messaging/release",
+        "x-ahpd/messaging/contactSet",
         "x-ahpd/messaging/assign",
         "x-ahpd/messaging/close",
         "x-ahpd/messaging/read",

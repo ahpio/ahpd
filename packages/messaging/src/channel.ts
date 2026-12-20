@@ -180,8 +180,34 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
         const rawTarget = String(params['target'] ?? 'waiting');
         const target = rawTarget === 'flow' || rawTarget === 'bot' ? rawTarget : 'waiting';
         const responder = typeof params['responder'] === 'string' ? params['responder'] : undefined;
-        const conversation = await hub.release(sessionUri, target, responder);
+        const team = typeof params['team'] === 'string' ? params['team'] : undefined;
+        const conversation = await hub.release(sessionUri, target, responder, team);
         return { conversation };
+      },
+    },
+    'x-ahpd/messaging/contactSet': {
+      grant: 'messaging:manage',
+      authorize: async (_params, reader) => reader.can('session:write') === true,
+      handle: async (params) => {
+        let contactId = typeof params['contactId'] === 'string' && params['contactId'].trim() !== ''
+          ? params['contactId'].trim()
+          : undefined;
+        if (contactId === undefined) {
+          const sessionUri = await resolveSessionUri(params);
+          const conv = await store.findConversationBySession(sessionUri);
+          contactId = conv?.contactId;
+        }
+        if (contactId === undefined) throw new Error('No contact associated with this conversation.');
+        const contact = await hub.updateContact(contactId, {
+          ...(typeof params['vars'] === 'object' && params['vars'] !== null && !Array.isArray(params['vars'])
+            ? { vars: params['vars'] as Record<string, unknown> }
+            : {}),
+          ...(Array.isArray(params['tags']) ? { tags: params['tags'].map(String) } : {}),
+          ...(typeof params['verified'] === 'boolean' ? { verified: params['verified'] } : {}),
+          ...(typeof params['optedOut'] === 'boolean' ? { optedOut: params['optedOut'] } : {}),
+          ...(typeof params['client'] === 'string' ? { client: params['client'] } : {}),
+        });
+        return { contact };
       },
     },
     'x-ahpd/messaging/assign': {

@@ -49,6 +49,8 @@ export interface ConversationRecord {
   assignee?: string;
   /** Team queue when waiting (e.g. `team:support`). */
   waitingTeam?: string;
+  /** Last time the active mode or responder changed (used to reset stale paused flows on re-entry). */
+  responderChangedAt?: string;
   /** End of free-form messaging window (ISO timestamp), when the platform enforces one. */
   windowUntil?: string;
   unreadCount: number;

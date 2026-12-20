@@ -511,3 +511,165 @@ it('preserves AHP session turn order when a slow inbound media download races wi
   anaConn.close();
   await host.close();
 });
+
+it('persists contact.* vars captured in a WhatsApp flow onto the Contact record and restarts cleanly on flow re-entry after handoff', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-flow-reentry-e2e-'));
+  const flowsDir = join(dir, 'flows');
+  mkdirSync(flowsDir, { recursive: true });
+  writeFileSync(join(flowsDir, 'lead.json'), JSON.stringify({
+    id: 'lead',
+    title: 'Lead intake',
+    entry: 'ask_email',
+    nodes: {
+      ask_email: {
+        type: 'ask',
+        text: 'Qual seu email?',
+        capture: { match: 'email', var: 'contact.email' },
+        next: 'ask_topic',
+      },
+      ask_topic: {
+        type: 'ask',
+        text: 'Email {{contact.email}} salvo! Escolha um assunto:',
+        options: [{ key: 'sales', label: 'Vendas', next: 'done' }],
+      },
+      done: { type: 'say', text: 'Obrigado!', next: 'end' },
+      end: { type: 'end' },
+    },
+  }));
+
+  const outboundTexts: string[] = [];
+  const fakeFetch: typeof fetch = async (url, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (String(url).endsWith('/messages') && body['status'] !== 'read') {
+      const text = typeof (body['text'] as { body?: string } | undefined)?.body === 'string'
+        ? (body['text'] as { body: string }).body
+        : typeof ((body['interactive'] as { body?: { text?: string } } | undefined)?.body?.text) === 'string'
+          ? (body['interactive'] as { body: { text: string } }).body.text
+          : '';
+      if (text !== '') outboundTexts.push(text);
+    }
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.out.${outboundTexts.length}` }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const records = memoryRecords();
+  const conversations = memoryConversations();
+  const sessions = memorySessions();
+  const users = testUsers();
+  const ctxFor = (): LoaderContext => ({
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'softov.dev',
+    configDir: dir,
+    log: loggerOf(() => {}),
+    say: () => {},
+    parseYaml: (s) => JSON.parse(s),
+    stringifyYaml: (v) => JSON.stringify(v, null, 2),
+  });
+  const msgPlugin = pluginHost('messaging', ctxFor(), {
+    grants: ['session:create', 'session:read', 'session:write', 'session:state', 'chat:create', 'chat:turns', 'chat:send'],
+    records: async () => records,
+  });
+  const waPlugin = pluginHost('whatsapp', ctxFor(), { records: async () => records });
+  const flowPlugin = pluginHost('flow', ctxFor(), {
+    grants: ['session:create', 'session:read', 'session:write', 'chat:send'],
+    records: async () => records,
+  });
+  applyMessaging(msgPlugin.host, { defaultResponder: 'flow://lead' });
+  applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+  applyFlow(flowPlugin.host, {});
+
+  const { options, routes, problems } = foldHostOptions(
+    { path: dir, agents: [], records, conversations, sessions, users },
+    [msgPlugin.contribution, waPlugin.contribution, flowPlugin.contribution],
+  );
+  expect(problems).toEqual([]);
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => undefined,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...options, connectors });
+  msgPlugin.contribution.connects.host = host;
+  waPlugin.contribution.connects.host = host;
+  flowPlugin.contribution.connects.host = host;
+
+  await connectors.methods['x-ahpd/connectors/put']!.handle({
+    id: 'wa-lead',
+    adapter: 'whatsapp',
+    owner: 'team:support',
+    config: {
+      phoneNumberId: '3003003',
+      wabaId: '9009009',
+      token: 'tok',
+      appSecret: 'sec',
+      verifyToken: 'vt',
+      responder: 'flow://lead',
+      simulate: false,
+    },
+  }, undefined, 'test');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const waRoute = routes['whatsapp']!;
+  expect(waRoute).toBeDefined();
+  const ana = await signInClient(host, 'ana');
+
+  const sendInbound = async (id: string, text: string): Promise<void> => {
+    const body = JSON.stringify({
+      entry: [{
+        changes: [{
+          field: 'messages',
+          value: {
+            metadata: { phone_number_id: '3003003' },
+            contacts: [{ wa_id: '5511777777777', profile: { name: 'Carlos' } }],
+            messages: [{ id, from: '5511777777777', timestamp: '1700000300', type: 'text', text: { body: text } }],
+          },
+        }],
+      }],
+    });
+    const res = await waRoute!(new Request('https://host/plugins/whatsapp', {
+      method: 'POST',
+      headers: { 'x-hub-signature-256': sign(body, 'sec'), 'content-type': 'application/json' },
+      body,
+    }));
+    expect(res.status).toBe(200);
+  };
+
+  // 1. First inbound message starts flow -> asks for email
+  await sendInbound('wamid.l1', 'Oi');
+  await until(() => outboundTexts.length >= 1);
+  expect(outboundTexts[0]).toBe('Qual seu email?');
+
+  // 2. Contact replies with email -> flow persists contact.email onto Contact record and advances to ask_topic
+  await sendInbound('wamid.l2', 'Carlos@Example.com');
+  await until(() => outboundTexts.length >= 2);
+  expect(outboundTexts[1]).toContain('carlos@example.com');
+
+  const contactsCol = await records.collection('messaging-contacts');
+  const storedContacts = await contactsCol.list();
+  expect(storedContacts).toHaveLength(1);
+  expect((storedContacts[0]!['data'] as { vars: Record<string, unknown> }).vars).toMatchObject({ email: 'carlos@example.com' });
+
+  // 3. Human takes over mid-flow (while flow is paused on ask_topic), then releases back to flow://lead
+  const convSnap = await ana.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
+    snapshot?: { state: { records: Array<{ id: string; record: { sessionUri: string } }> } };
+  };
+  const sessionUri = convSnap.snapshot!.state.records[0]!.record.sessionUri;
+  await ana.handle({ method: 'x-ahpd/messaging/take', params: { session: sessionUri } });
+  // Small tick so responderChangedAt is strictly newer than the paused run's updatedAt
+  await new Promise((r) => setTimeout(r, 15));
+  await ana.handle({ method: 'x-ahpd/messaging/release', params: { session: sessionUri, target: 'flow', responder: 'flow://lead' } });
+
+  // 4. Contact speaks again -> flow MUST restart cleanly at entry (`ask_email`), NOT stay stuck on stale `ask_topic`!
+  await sendInbound('wamid.l3', 'Voltei');
+  await until(() => outboundTexts.length >= 3);
+  expect(outboundTexts[2]).toBe('Qual seu email?');
+
+  ana.close();
+  await host.close();
+});

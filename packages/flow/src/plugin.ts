@@ -254,8 +254,13 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       if (participants === undefined) return;
       for (const p of participants) {
         if (!p.id.startsWith('flow:')) continue;
+        const runId = `${event.session}::${p.id}`;
         const speaks = p.speaks ?? 'always';
-        if (speaks === 'observe') continue;
+        if (speaks === 'observe') {
+          // Clear any paused ask/wait state or pending timer once this flow is observing (handed off).
+          await engine.reset(runId);
+          continue;
+        }
         const flowId = p.id.slice('flow:'.length);
         if (speaks === 'mention' && !event.text.includes(`@${flowId}`)) continue;
         if (speaks === 'reply' && event.replyTo === undefined) continue;
@@ -263,6 +268,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
         const choiceKey = typeof msgMeta?.['choiceKey'] === 'string' ? msgMeta['choiceKey'] : undefined;
         const choiceLabel = typeof msgMeta?.['choiceLabel'] === 'string' ? msgMeta['choiceLabel'] : undefined;
+        const responderChangedAt = typeof msgMeta?.['responderChangedAt'] === 'string' ? msgMeta['responderChangedAt'] : undefined;
         const contactVars = typeof msgMeta?.['contactVars'] === 'object' && msgMeta['contactVars'] !== null
           ? { ...(msgMeta['contactVars'] as Record<string, unknown>) }
           : {};
@@ -270,7 +276,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         const isBridged = msgMeta !== undefined;
 
         const ctx: FlowExecutionContext = {
-          runId: `${event.session}::${p.id}`,
+          runId,
           tools: [],
           say: async (payload) => {
             if (isBridged && payload.template !== undefined) {
@@ -324,6 +330,20 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
               await host.conversationSetParticipant(event.session, p.id, { speaks: 'observe' });
             }
           },
+          ...(isBridged ? {
+            setContactVars: async (vars: Record<string, unknown>) => {
+              const client = await conn();
+              await client.request('x-ahpd/messaging/contactSet', {
+                session: event.session,
+                vars,
+              });
+            },
+          } : {}),
+          isActive: async () => {
+            const latest = await host.conversationParticipants(event.session);
+            const me = latest?.find((one) => one.id === p.id);
+            return me !== undefined && (me.speaks ?? 'always') !== 'observe';
+          },
           schedule: scheduleTimer,
         };
 
@@ -335,6 +355,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
             ...(choiceLabel === undefined ? {} : { choiceLabel }),
           },
           contactVars,
+          ...(responderChangedAt === undefined ? {} : { resetIfBefore: responderChangedAt }),
           ctx,
         });
       }

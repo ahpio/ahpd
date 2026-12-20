@@ -208,3 +208,66 @@ it('walks a multi-turn chatbot flow: router -> ask (choices + retries) -> captur
   expect(sent[3]).toEqual({ text: 'Invoice INV-5299 ready for Maria!' });
   expect(sent[4]).toEqual({ text: 'Algo mais? Encerrando.' });
 });
+
+it('resets a stale paused ask run when resetIfBefore is newer than the run, and skips timers when isActive returns false', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-flow-reentry-'));
+  const store = createFlowStore(minimalHost(), dir);
+  await store.save({
+    id: 'intake',
+    entry: 'step1',
+    nodes: {
+      step1: {
+        type: 'ask',
+        text: 'Step 1: what is your email?',
+        capture: { match: 'email', var: 'contact.email' },
+        timeout: { after: '1s', next: 'timed_out' },
+        next: 'step2',
+      },
+      step2: {
+        type: 'ask',
+        text: 'Step 2: choose one',
+        options: [{ key: 'a', label: 'A', next: 'done' }],
+      },
+      timed_out: { type: 'say', text: 'Timed out!', next: 'done' },
+      done: { type: 'end' },
+    },
+  });
+
+  const runs = await memoryRecords().collection('flow-runs');
+  const engine = createFlowEngine(store, runs);
+  const sent: unknown[] = [];
+  let active = true;
+  let scheduledCallback: (() => Promise<void>) | undefined;
+  const ctx = {
+    runId: 'conv-reentry',
+    tools: [],
+    say: async (p: unknown) => { sent.push(p); },
+    handoff: async () => {},
+    isActive: async () => active,
+    schedule: (_ms: number, onDue: () => Promise<void>) => {
+      scheduledCallback = onDue;
+      return () => { scheduledCallback = undefined; };
+    },
+  };
+
+  // Start flow -> pauses on step1, advance to step2
+  await engine.step({ flowId: 'intake', input: { text: 'hi' }, ctx });
+  expect(sent[0]).toEqual({ text: 'Step 1: what is your email?' });
+  const r2 = await engine.step({ flowId: 'intake', input: { text: 'ana@example.com' }, ctx });
+  expect(r2.state.currentNode).toBe('step2');
+  expect(sent[1]).toMatchObject({ text: 'Step 2: choose one' });
+
+  // Simulate handoff to another responder at a timestamp AFTER r2.state.updatedAt:
+  // a delayed timer firing while inactive must NOT post anything.
+  active = false;
+  if (scheduledCallback !== undefined) await scheduledCallback();
+  expect(sent).toHaveLength(2);
+
+  // Now re-enter the same flow with resetIfBefore newer than r2.state.updatedAt -> restarts cleanly from step1!
+  active = true;
+  const future = new Date(Date.parse(r2.state.updatedAt) + 1000).toISOString();
+  const r3 = await engine.step({ flowId: 'intake', input: { text: 'back again' }, resetIfBefore: future, ctx });
+  expect(r3.state.currentNode).toBe('step1');
+  expect(sent[2]).toEqual({ text: 'Step 1: what is your email?' });
+  engine.close();
+});

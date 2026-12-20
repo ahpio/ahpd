@@ -173,3 +173,9 @@ THEN the session gives the host tools to the server as the MCP server `ahp`.
 The Claude, cofold and pi backends call the tools in their own process.
 The Claude backend gives them to the CLI as an in-process `ahp` server.
 See [Agent backends](agent-backends.md).
+
+### A host tool that needs no confirmation
+
+WHEN a bound host tool sets `confirm: false`
+THEN `toolReady` in [`code://packages/sdk/src/host/spawn.ts`](../../packages/sdk/src/host/spawn.ts) approves the call automatically across every backend, including MCP-prefixed names and `call_mcp_tool` wrappers for `ServerName: "host"`
+AND an explicit deny rule, managed ask rule, or `eligibleForAutoApproval: false` still refuses or asks as usual.

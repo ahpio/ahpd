@@ -30,6 +30,8 @@ export interface FlowExecutionContext {
   setContactVars?(vars: Record<string, unknown>): Promise<void>;
   /** Optional schedule hook for `ask.timeout` and `wait` nodes. */
   schedule?(delayMs: number, onDue: () => Promise<void>): () => void;
+  /** Optional liveness check run before a delayed timer resumes (returns false if handed off). */
+  isActive?(): Promise<boolean>;
   /** Optional trace callback (for chat transcript execution logs). */
   onStep?(trace: FlowStepTrace): void;
 }
@@ -41,6 +43,8 @@ export interface FlowEngine {
     input?: { text: string; choiceKey?: string; choiceLabel?: string };
     event?: Record<string, unknown>;
     contactVars?: Record<string, unknown>;
+    /** If a saved paused run's `updatedAt` is older than this ISO timestamp, reset and start from `entry`. */
+    resetIfBefore?: string;
     ctx: FlowExecutionContext;
   }): Promise<{ state: FlowRunState; traces: FlowStepTrace[] }>;
   /** Clear saved state for a run id (e.g. when a conversation closes). */
@@ -85,10 +89,11 @@ export function createFlowEngine(
   const runSlug = (runId: string): string =>
     `run-${createHash('sha256').update(runId, 'utf8').digest('hex').slice(0, 24)}`;
 
-  const loadState = async (runId: string, flowId: string): Promise<FlowRunState> => {
+  const loadState = async (runId: string, flowId: string, resetIfBefore?: string): Promise<FlowRunState> => {
     const row = await runs.get(runSlug(runId));
     const parsed = (row as StoredRecord | undefined)?.['data'] as FlowRunState | undefined;
-    if (parsed !== undefined && !parsed.done) return parsed;
+    const stale = parsed !== undefined && resetIfBefore !== undefined && parsed.updatedAt < resetIfBefore;
+    if (parsed !== undefined && !parsed.done && !stale) return parsed;
     return {
       id: runId,
       flowId,
@@ -293,6 +298,7 @@ export function createFlowEngine(
           const delayMs = parseDurationMs(node.timeout.after, 1_800_000);
           const cancel = ctx.schedule(delayMs, async () => {
             await runSerialized(state.id, async () => {
+              if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
               const latest = await loadState(state.id, flow.id);
               if (latest.done || latest.waiting !== 'ask' || latest.currentNode !== nodeId) return;
               latest.waiting = undefined;
@@ -435,6 +441,7 @@ export function createFlowEngine(
         if (ctx.schedule !== undefined) {
           const cancel = ctx.schedule(delayMs, async () => {
             await runSerialized(state.id, async () => {
+              if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
               const latest = await loadState(state.id, flow.id);
               if (latest.done || latest.waiting !== 'wait' || latest.currentNode !== nodeId) return;
               latest.waiting = undefined;
@@ -488,10 +495,10 @@ export function createFlowEngine(
   };
 
   return {
-    step: ({ flowId, input, event, contactVars, ctx }) => runSerialized(ctx.runId, async () => {
+    step: ({ flowId, input, event, contactVars, resetIfBefore, ctx }) => runSerialized(ctx.runId, async () => {
       const flow = await store.get(flowId);
       if (flow === undefined) throw new Error(`Flow ${flowId} not found`);
-      const state = await loadState(ctx.runId, flow.id);
+      const state = await loadState(ctx.runId, flow.id, resetIfBefore);
       if (contactVars !== undefined) {
         state.contactVars = { ...state.contactVars, ...contactVars };
       }

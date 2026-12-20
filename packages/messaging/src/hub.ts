@@ -106,7 +106,7 @@ export interface MessagingHub {
   }): Promise<MessageRecord>;
   readMedia(id: string): Promise<{ meta: StoredMediaMeta; bytes: Uint8Array } | undefined>;
   take(sessionUri: string, assignee: string): Promise<ConversationRecord>;
-  release(sessionUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string): Promise<ConversationRecord>;
+  release(sessionUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string, team?: string): Promise<ConversationRecord>;
   assign(sessionUri: string, assignee: string): Promise<ConversationRecord>;
   closeConversation(sessionUri: string): Promise<ConversationRecord>;
   updateConversation(id: string, patch: { title?: string; mode?: ConversationMode; responder?: string; assignee?: string; waitingTeam?: string }): Promise<ConversationRecord>;
@@ -383,6 +383,7 @@ export function createMessagingHub(
       mode: 'person',
       assignee,
       unreadCount: 0,
+      responderChangedAt: now,
       updatedAt: now,
     };
     await store.saveConversation(updated);
@@ -799,6 +800,7 @@ export function createMessagingHub(
         ...(event.location === undefined ? {} : { location: event.location }),
         ...(event.media === undefined ? {} : { media: event.media }),
         ...(conv.windowUntil === undefined ? {} : { windowUntil: conv.windowUntil }),
+        ...(conv.responderChangedAt === undefined ? {} : { responderChangedAt: conv.responderChangedAt }),
         contactVars: contact.vars,
         contactTags: contact.tags,
         contactName: contact.name,
@@ -1063,7 +1065,7 @@ export function createMessagingHub(
       return await claimConversation(conv, assignee);
     },
 
-    release: async (sessionUri, target, responder) => {
+    release: async (sessionUri, target, responder, team) => {
       const conv = await store.findConversationBySession(sessionUri);
       if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
       attachBridge(conv.sessionUri);
@@ -1071,11 +1073,16 @@ export function createMessagingHub(
       if (target === 'waiting') {
         await setResponderSpeaking(conv.sessionUri, 'observe');
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-        const waitingTeam = conv.owner?.startsWith('team:') ? conv.owner : conv.waitingTeam;
+        const rawTeam = team?.trim();
+        const explicitTeam = rawTeam !== undefined && rawTeam !== ''
+          ? (rawTeam.includes(':') ? rawTeam : `team:${rawTeam}`)
+          : undefined;
+        const waitingTeam = explicitTeam ?? (conv.owner?.startsWith('team:') ? conv.owner : conv.waitingTeam);
         const updated: ConversationRecord = {
           ...rest,
           mode: 'waiting',
           ...(waitingTeam === undefined ? {} : { waitingTeam }),
+          responderChangedAt: now,
           updatedAt: now,
         };
         await store.saveConversation(updated);
@@ -1092,6 +1099,7 @@ export function createMessagingHub(
         ...rest2,
         mode: parsed.mode,
         ...(nextResponder === undefined ? {} : { responder: nextResponder }),
+        responderChangedAt: now,
         updatedAt: now,
       };
       await store.saveConversation(updated);
@@ -1105,11 +1113,13 @@ export function createMessagingHub(
       attachBridge(conv.sessionUri);
       await setResponderSpeaking(conv.sessionUri, 'observe');
       const { assignee: _a, waitingTeam: _w, ...rest } = conv;
+      const now = new Date().toISOString();
       const updated: ConversationRecord = {
         ...rest,
         mode: 'closed',
         unreadCount: 0,
-        updatedAt: new Date().toISOString(),
+        responderChangedAt: now,
+        updatedAt: now,
       };
       await store.saveConversation(updated);
       cacheConversation(updated);
@@ -1164,6 +1174,7 @@ export function createMessagingHub(
       const { responder: _r, assignee: _a, waitingTeam: _w, ...base } = existing;
       const finalAssignee = nextMode === 'person' ? (rawAssignee || existing.assignee || 'user:root') : undefined;
       const finalWaitingTeam = nextMode === 'waiting' ? (rawWaitingTeam || existing.waitingTeam) : undefined;
+      const responderChanged = nextMode !== existing.mode || normalizedResponder !== existing.responder;
 
       const updated: ConversationRecord = {
         ...base,
@@ -1173,6 +1184,7 @@ export function createMessagingHub(
         ...(finalAssignee === undefined ? {} : { assignee: finalAssignee }),
         ...(finalWaitingTeam === undefined ? {} : { waitingTeam: finalWaitingTeam }),
         ...(nextMode === 'closed' ? { unreadCount: 0 } : {}),
+        ...(responderChanged ? { responderChangedAt: now } : {}),
         updatedAt: now,
       };
       await store.saveConversation(updated);
@@ -1196,7 +1208,7 @@ export function createMessagingHub(
         const parsed = responderParticipantOf(uri)!;
         await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-        const updated: ConversationRecord = { ...rest, mode: 'bot', responder: uri, updatedAt: now };
+        const updated: ConversationRecord = { ...rest, mode: 'bot', responder: uri, responderChangedAt: now, updatedAt: now };
         await store.saveConversation(updated);
         cacheConversation(updated);
         return updated;
@@ -1207,7 +1219,7 @@ export function createMessagingHub(
         const parsed = responderParticipantOf(uri)!;
         await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-        const updated: ConversationRecord = { ...rest, mode: 'flow', responder: uri, updatedAt: now };
+        const updated: ConversationRecord = { ...rest, mode: 'flow', responder: uri, responderChangedAt: now, updatedAt: now };
         await store.saveConversation(updated);
         cacheConversation(updated);
         return updated;
@@ -1223,6 +1235,7 @@ export function createMessagingHub(
         ...rest,
         mode: 'waiting',
         ...(waitingTeam === undefined ? {} : { waitingTeam }),
+        responderChangedAt: now,
         updatedAt: now,
       };
       await store.saveConversation(updated);
