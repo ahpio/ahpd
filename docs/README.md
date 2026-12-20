@@ -78,6 +78,7 @@ What changed in each release: one page for each minor release, with its patch re
 | File | What it covers |
 | --- | --- |
 | [archive.md](updates/archive.md) | Every release, by year |
+| [v0_18.md](updates/v0_18.md) | 0.18.0-rc.1 |
 | [v0_17.md](updates/v0_17.md) | 0.17.0 |
 | [v0_16.md](updates/v0_16.md) | 0.16.0 |
 | [v0_15.md](updates/v0_15.md) | 0.15.0 |

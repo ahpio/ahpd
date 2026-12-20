@@ -783,7 +783,7 @@ export const serverFields = {
   advancedTools: {
     type: 'boolean',
     title: 'Advanced tools',
-    description: "Deprecated, dropped in 0.18: turns on the computer plugin's tools. Set the option tools of @ahpd/computer instead.",
+    description: "Deprecated, dropped in 0.19: turns on the computer plugin's tools. Set the option tools of @ahpd/computer instead.",
   },
   sessionTools: {
     type: 'boolean',

@@ -51,7 +51,7 @@ WHEN the computer plugin's option `tools` is not true
 THEN the plugin registers no tool, so none is in a session, in `serverTools` or in a bound list.
 WHEN `tools` is true
 THEN the plugin registers them, and the sessionless ones are served to a caller with no session.
-In 0.17 the daemon's `advancedTools: true` sets `tools` for a computer plugin entry that sets none, and 0.18 drops the key.
+In 0.17 the daemon's `advancedTools: true` sets `tools` for a computer plugin entry that sets none, and 0.19 drops the key.
 WHEN root config `artifactTools` is not `true`
 THEN no session is offered the three artifact tools.
 `artifactTools` is false by default, as in VS Code's host, and is read when a chat's tools are bound.

@@ -2097,8 +2097,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const aliased = advancedToolsAlias(planned.plugins, options.advancedTools);
   if (options.advancedTools) {
     stamp(aliased.moved
-      ? 'advancedTools is renamed: the computer tools are on through it for this release. Move to "plugins": [{ "name": "@ahpd/computer", "options": { "tools": true } }]; 0.18 drops advancedTools.'
-      : 'advancedTools is dropped in 0.18 and has no plugin to turn on here. The computer tools are the plugin option "tools" of @ahpd/computer.');
+      ? 'advancedTools is renamed: the computer tools are on through it for this release. Move to "plugins": [{ "name": "@ahpd/computer", "options": { "tools": true } }]; 0.19 drops advancedTools.'
+      : 'advancedTools is dropped in 0.19 and has no plugin to turn on here. The computer tools are the plugin option "tools" of @ahpd/computer.');
   }
   const { options: folded, contributions, problems, loaded: didLoad, routes: registered, alerts: didAlert } = await loadPlugins(aliased.specs, { ...holding, set: pluginHoldings });
   // The channel built above starts answering manifests from here.

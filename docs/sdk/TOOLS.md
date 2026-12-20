@@ -140,7 +140,7 @@ While root config's `githubMcpServerEnabled` is not `false`, which is the defaul
 
 A tool that does more than a session's ordinary work is offered by the plugin that owns it, and only when that plugin's own option turns it on. The computer plugin's tools are behind its option `tools`, off by default. See [Computers](../plugins/COMPUTERS.md#the-computer-tools).
 
-The daemon key `advancedTools` and the tool field `advancedPermission` are gone. In 0.17 `advancedTools: true` still sets the computer plugin's `tools`, and 0.18 drops it. A plugin that set `advancedPermission` on its own tool keeps the tool out of sessions itself, by not registering it.
+The daemon key `advancedTools` and the tool field `advancedPermission` are gone. In 0.17 `advancedTools: true` still sets the computer plugin's `tools`, and 0.19 drops it. A plugin that set `advancedPermission` on its own tool keeps the tool out of sessions itself, by not registering it.
 
 `effects` is a different claim and is not a permission. `reads`, `writes`, `network` and `destructive` say what running the tool does, and a backend's policy reads them to decide what to ask a person about. The computer's tools declare `effects` for the policy.
 
