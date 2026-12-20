@@ -223,7 +223,7 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
         id: 'close',
         label: 'Close',
         description: 'Mark this conversation closed.',
-        icon: 'check',
+        icon: 'close',
         confirmation: 'Close this conversation?',
         offered: (record) => record['mode'] !== 'closed',
       },
