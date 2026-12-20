@@ -176,8 +176,9 @@ export function createFlowEngine(
         state.waiting = undefined;
         let resolvedNext: string | undefined;
 
-        if (askNode.options && askNode.options.length > 0) {
-          const picked = matchAskOption(askNode.options, input);
+        const askOptions = askNode.options ?? askNode.choices;
+        if (askOptions && askOptions.length > 0) {
+          const picked = matchAskOption(askOptions, input);
           if (picked !== undefined) {
             state.attempts = 0;
             resolvedNext = picked.next;
@@ -272,10 +273,11 @@ export function createFlowEngine(
       if (node.type === 'ask') {
         trace(nodeId, 'ask');
         const text = String(renderTemplate(node.text, scope));
+        const askOptions = node.options ?? node.choices;
         await ctx.say({
           text,
-          ...(node.options && node.options.length > 0 ? {
-            choices: node.options.map((o) => ({
+          ...(askOptions && askOptions.length > 0 ? {
+            choices: askOptions.map((o) => ({
               key: o.key,
               label: String(renderTemplate(o.label, scope)),
               ...(o.description === undefined ? {} : { description: String(renderTemplate(o.description, scope)) }),

@@ -305,14 +305,19 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
                 await client.request('x-ahpd/messaging/assign', { session: event.session, assignee: target.person });
               }
               else if (target.bot !== undefined) {
+                const slug = target.bot.replace(/^bot:\/\/|^bot:/, '').trim();
                 await client.request('x-ahpd/messaging/release', {
                   session: event.session,
                   target: 'bot',
-                  responder: target.bot.startsWith('bot://') ? target.bot : `bot://${target.bot}`,
+                  responder: `bot://${slug}`,
                 });
               }
               else {
-                await client.request('x-ahpd/messaging/release', { session: event.session, target: 'waiting' });
+                await client.request('x-ahpd/messaging/release', {
+                  session: event.session,
+                  target: 'waiting',
+                  ...(target.team === undefined ? {} : { team: target.team }),
+                });
               }
             }
             else {

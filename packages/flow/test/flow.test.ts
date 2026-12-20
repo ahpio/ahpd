@@ -46,6 +46,51 @@ it('validates flow graphs and reports offending nodes', () => {
   expect(bad.ok).toBe(false);
   expect(bad.errors[0]).toContain('Node start');
   expect(bad.errors[0]).toContain('ghost');
+
+  const emptyAsk = validateFlow({
+    id: 'empty-ask',
+    entry: 'menu',
+    nodes: {
+      menu: { type: 'ask', text: 'Pick one' },
+    },
+  });
+  expect(emptyAsk.ok).toBe(false);
+  expect(emptyAsk.errors[0]).toContain('options/choices or a next node');
+});
+
+it('accepts choices as an alias for options on ask nodes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-flow-choices-'));
+  const store = createFlowStore(minimalHost(), dir);
+  await store.save({
+    id: 'welcome-choices',
+    entry: 'menu',
+    nodes: {
+      menu: {
+        type: 'ask',
+        text: 'Oi {{contact.name}}!',
+        choices: [
+          { key: 'human', label: 'Atendente', next: 'done' },
+        ],
+      },
+      done: { type: 'say', text: 'Transferindo...', next: 'end' },
+      end: { type: 'end' },
+    },
+  });
+  const runs = await memoryRecords().collection('flow-runs');
+  const engine = createFlowEngine(store, runs);
+  const sent: unknown[] = [];
+  const ctx = {
+    runId: 'chat://choices-1',
+    tools: [],
+    say: async (payload: unknown) => { sent.push(payload); },
+    handoff: async () => {},
+  };
+  await engine.step({ flowId: 'welcome-choices', input: { text: 'oi' }, contactVars: { name: 'Ana' }, ctx });
+  expect(sent[0]).toMatchObject({ text: 'Oi Ana!', choices: [{ key: 'human', label: 'Atendente' }] });
+  const r2 = await engine.step({ flowId: 'welcome-choices', input: { text: 'Atendente' }, contactVars: { name: 'Ana' }, ctx });
+  expect(r2.state.done).toBe(true);
+  expect(sent[1]).toMatchObject({ text: 'Transferindo...' });
+  engine.close();
 });
 
 it('walks a multi-turn chatbot flow: router -> ask (choices + retries) -> capture CPF -> tool call -> subflow -> handoff', async () => {

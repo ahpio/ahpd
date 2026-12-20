@@ -53,7 +53,11 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
       if (typeof node.text !== 'string' || node.text === '') {
         errors.push(`Node ${id}: ask node requires text`);
       }
-      for (const opt of node.options ?? []) {
+      const options = node.options ?? node.choices;
+      if ((options === undefined || options.length === 0) && node.next === undefined) {
+        errors.push(`Node ${id}: ask node requires options/choices or a next node`);
+      }
+      for (const opt of options ?? []) {
         if (!opt.key || !opt.label) errors.push(`Node ${id}: ask option requires key and label`);
         checkTarget(id, `options[${opt.key}].next`, opt.next);
       }

@@ -1185,11 +1185,14 @@ export function createMessagingHub(
       if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
       attachBridge(conv.sessionUri);
       const now = new Date().toISOString();
-      if (target.person !== undefined) {
-        return await claimConversation(conv, target.person);
+      if (target.person !== undefined && target.person.trim() !== '') {
+        const raw = target.person.trim();
+        const assignee = raw.includes(':') ? raw : `user:${raw}`;
+        return await claimConversation(conv, assignee);
       }
-      if (target.bot !== undefined) {
-        const uri = target.bot.startsWith('bot://') ? target.bot : `bot://${target.bot}`;
+      if (target.bot !== undefined && target.bot.trim() !== '') {
+        const slug = target.bot.trim().replace(/^bot:\/\/|^bot:/, '');
+        const uri = `bot://${slug}`;
         const parsed = responderParticipantOf(uri)!;
         await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
@@ -1198,8 +1201,9 @@ export function createMessagingHub(
         cacheConversation(updated);
         return updated;
       }
-      if (target.flow !== undefined) {
-        const uri = target.flow.startsWith('flow://') ? target.flow : `flow://${target.flow}`;
+      if (target.flow !== undefined && target.flow.trim() !== '') {
+        const id = target.flow.trim().replace(/^flow:\/\/|^flow:/, '');
+        const uri = `flow://${id}`;
         const parsed = responderParticipantOf(uri)!;
         await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
@@ -1211,7 +1215,10 @@ export function createMessagingHub(
       // Team handoff -> waiting queue
       await setResponderSpeaking(conv.sessionUri, 'observe');
       const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-      const waitingTeam = target.team ?? (conv.owner?.startsWith('team:') ? conv.owner : undefined);
+      const rawTeam = target.team?.trim();
+      const waitingTeam = rawTeam !== undefined && rawTeam !== ''
+        ? (rawTeam.includes(':') ? rawTeam : `team:${rawTeam}`)
+        : (conv.owner?.startsWith('team:') ? conv.owner : undefined);
       const updated: ConversationRecord = {
         ...rest,
         mode: 'waiting',

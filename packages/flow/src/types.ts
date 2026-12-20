@@ -45,6 +45,8 @@ export type FlowNode =
     text: string;
     button?: string;
     options?: AskOption[];
+    /** Alias for `options` (matches messaging/WhatsApp `choices` vocabulary). */
+    choices?: AskOption[];
     capture?: AskCapture;
     attempts?: number;
     on_invalid?: { text?: string; next?: string };

@@ -71,7 +71,6 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       },
       annotations: { title: 'Message Reply', readOnlyHint: false, destructiveHint: false },
     },
-    optIn: true,
     confirm: false,
     run: async (input, at) => {
       const sessionUri = await resolveTargetSession(input, at.session, store);
@@ -149,7 +148,6 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       },
       annotations: { title: 'Send Template Message', readOnlyHint: false, destructiveHint: false },
     },
-    optIn: true,
     sessionless: true,
     run: async (input, at) => {
       let sessionUri: string;
@@ -193,7 +191,6 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       },
       annotations: { title: 'React to Message', readOnlyHint: false, destructiveHint: false },
     },
-    optIn: true,
     confirm: false,
     run: async (input, at) => {
       const sessionUri = await resolveTargetSession(input, at.session, store);
@@ -220,8 +217,8 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       },
       annotations: { title: 'Handoff Conversation', readOnlyHint: false, destructiveHint: false },
     },
-    optIn: true,
     confirm: false,
+    instruction: 'To transfer a bridged messaging conversation (e.g. WhatsApp) to another responder or mode, call `conversation_handoff` with `conversation` set to the conversation session URI (such as `ahp-session:/...`) and one target: `team` (human waiting queue, e.g. `team:support`), `person` (specific human, e.g. `user:root`), `flow` (deterministic flow, e.g. `flow://welcome`), or `bot` (another bot, e.g. `bot://sales`). Leave all targets empty to return to the general waiting queue.',
     run: async (input, at) => {
       const sessionUri = await resolveTargetSession(input, at.session, store);
       const updated = await hub.handoff(sessionUri, {
@@ -254,7 +251,6 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       },
       annotations: { title: 'Update Contact', readOnlyHint: false, destructiveHint: false },
     },
-    optIn: true,
     confirm: false,
     run: async (input, at) => {
       let contactId = typeof input['contactId'] === 'string' && input['contactId'].trim() !== '' ? input['contactId'].trim() : undefined;
