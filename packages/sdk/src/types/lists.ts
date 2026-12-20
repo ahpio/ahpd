@@ -33,10 +33,21 @@ export interface ListFilter {
   channel?: string;
 }
 
+/**
+ * Where a client's navigation places a list's shortcut by default when it has no
+ * dedicated built-in slot:
+ * - `'primary'`: top/main activity bar alongside everyday workspaces (e.g. Contacts, Inbox).
+ * - `'secondary'`: bottom/secondary activity bar alongside builders & resources (default, e.g. Flows).
+ * - `'manage'`: inside the settings / Manage menu alongside host admin lists (Tunnels, Clients, Users, Teams).
+ */
+export type ListPlacement = 'primary' | 'secondary' | 'manage';
+
 /** How a client maps row fields into list-item slots when drawing a list generically. */
 export interface ListDisplay {
   /** Optional layout hint, such as `'list'` (default) or `'inbox'`. */
   layout?: string;
+  /** Optional default navigation placement hint (`'primary'`, `'secondary'`, or `'manage'`). */
+  placement?: ListPlacement;
   /** Field name for the row's primary title. */
   title?: string;
   /** Field name for the row's secondary preview / subtitle. */

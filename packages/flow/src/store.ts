@@ -99,6 +99,7 @@ export const flowListDeclaration = (): ListDeclaration => ({
   defaultSort: 'id',
   display: {
     layout: 'list',
+    placement: 'secondary',
     title: 'title',
     subtitle: 'description',
     meta: ['entry', 'nodeCount'],

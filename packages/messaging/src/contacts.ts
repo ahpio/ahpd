@@ -25,6 +25,7 @@ export const contactListDeclaration = (): ListDeclaration => ({
   defaultSort: '-lastSpoke',
   display: {
     layout: 'list',
+    placement: 'primary',
     title: 'name',
     subtitle: 'phone',
     timestamp: 'lastSpoke',

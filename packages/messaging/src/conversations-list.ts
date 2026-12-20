@@ -37,6 +37,7 @@ export const conversationListDeclaration = (): ListDeclaration => ({
   defaultSort: '-lastMessageAt',
   display: {
     layout: 'inbox',
+    placement: 'primary',
     title: 'title',
     subtitle: 'lastMessageText',
     timestamp: 'lastMessageAt',

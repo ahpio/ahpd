@@ -1257,6 +1257,9 @@ export const checkList = (value: unknown, by: string): string => {
         throw new Error(miss(by, method, `display.${member}`, 'a string, or nothing'));
       }
     }
+    if (display.placement !== undefined && display.placement !== 'primary' && display.placement !== 'secondary' && display.placement !== 'manage') {
+      throw new Error(miss(by, method, 'display.placement', 'primary, secondary or manage'));
+    }
     if (display.meta !== undefined && (!Array.isArray(display.meta) || display.meta.some((one) => typeof one !== 'string'))) {
       throw new Error(miss(by, method, 'display.meta', 'a list of field names, or nothing'));
     }
