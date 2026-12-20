@@ -4,7 +4,7 @@ title: "Handoff: where ahpd stands, and what is pending"
 
 # Handoff: where `ahpd` stands, and what is pending
 
-Current progress and pending items only, as of 2026-12-16. *Outside this repository* was last checked on 2026-11-04.
+Current progress and pending items only, as of 2026-12-20. *Outside this repository* was last checked on 2026-11-04.
 `node .agents/skills/do-spec/scripts/plans.mjs` lists the backlog, and each plan's Resume state is its detail. What merged is in `git log`, and what was released is in [docs/updates/](../../docs/updates/).
 
 ## The release
@@ -13,8 +13,12 @@ Current progress and pending items only, as of 2026-12-16. *Outside this reposit
 - Three rcs came before it: rc.1 on 2026-12-12, rc.2 on 2026-12-14 and rc.3 on 2026-12-15, each with an ahpw rc.
 - Softov tagged 0.17.0 after rc.3 without the working day, the ahpapp check or the part check's steps 2 and 3. The first 0.18 rc runs them.
 - Release runs: 49748625709 for `v0.17.0`, and 49755582654 for ahpw's `v0.11.0`. Softov approved both on npm on 2026-12-16.
-- 0.17.1 is in progress on 2026-12-17: #749 admits ahp-desk's own origin, which 0.17.0's origin rule refused, and #750 is the bump on top of it. Its steps are in [pending/release.md](../pending/release.md). ahp-desk 0.4.0 follows it.
-- [pending/release.md](../pending/release.md) still lists the 0.17.0 steps as open. After 0.17.1, move them to *Done* and write *Before 0.18.0* with the two skipped checks.
+- 0.17.1 is released, from the tag `v0.17.1` on 2026-12-17 (run 50042264990). npm serves it at `latest`. #749 admitted ahp-desk's own origin, which 0.17.0's origin rule had refused. Whether ahp-desk 0.4.0 followed is not recorded here.
+- **0.18.0-rc.1 is on npm under `next`**, from the tag `v0.18.0-rc.1` on 2026-12-20 at `84a5a0d78` (run 50570987189, all jobs green). Softov approved the 13 packages. `latest` stays `0.17.1`. The bump was #775, with its dry run 50566016820. Its notes are [v0_18.md](../../docs/updates/v0_18.md): account plan usage, the ACP usage keys and Codex quota, DeepSeek and OpenRouter templates for Claude, a pull request for each session, `@` without ripgrep in git folders with `ripgrepPath` and a doctor check, and the Windows update's plugin root.
+- **ahpw `0.12.0-rc.1` is on npm under `next`**, from the tag `v0.12.0-rc.1` on 2026-12-20 (run 50582854713), built against `@ahpd/sdk 0.18.0-rc.1`. Its peer range is `>=0.16.0 <0.19.0-0`. The notes are in ahpw's `CHANGELOG.md` (#207), and the bump was #208.
+- **Next: the working day on the rc, then 0.18.0 and ahpw 0.12.0.** The rc is not installed on Softov's daemon yet (`npm i -g @ahpd/server@next`). The rc day also runs the two checks 0.17.0 skipped: ahpapp `b794b3d` against the GitHub MCP sign-in, and the part check's steps 2 and 3. The stable steps are in [pending/release.md](../pending/release.md): the bump to `0.18.0`, the compose default on `0.18`, the rc sections folded into one, a dry run, the tag on his word, his approval, and ahpw right after.
+- Softov moved the drop of `advancedTools` and `--advanced-tools` from 0.18 to 0.19 on 2026-12-20 (#776). Both still work in 0.18. The messages, docs, spec and the 0.18 notes say 0.19. The released 0.17 notes still say 0.18, as they were.
+- The fork `@ahpio/sandbox-runtime` took upstream v0.0.84 on 2026-12-19 and is `0.0.84` under `latest` (ahpio/sandbox-runtime pass 2, in its `UPSTREAM.md`). ahpd pins it in `packages/computer` (#765, #767). Upstream issue anthropics/sandbox-runtime#921 is a flaky proxy test seen once on macOS, not ours to fix.
 - The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says. Softov kept it for 0.17 to see its effect.
 
 ## Next: VS Code after 0.17
@@ -26,6 +30,16 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 - It writes one brief per change ahpd should follow, as `ab6a7eda9` did, and lists what it leaves out and why. Softov answers the briefs before any plan.
 - [briefs/vscode-methods-ahpd-does-not-serve.md](../briefs/vscode-methods-ahpd-does-not-serve.md) counts the `vscode/*` methods at `ddbdd50a9ed1`. The comparison counts them again at main.
 - [problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) waits for research after 0.17.0, and fits this comparison.
+
+## 2026-12-17 to 2026-12-20
+
+- #752 to #777 merged, among them the account plan usage work (#757 to #759), the Claude provider templates (#761), the per-session pull request attachment (#763), `clientToolTimeoutMs` defaulting to `0` (#764), and the sandbox runtime pins (#765, #767).
+- Fixes from the problem triage: #769 (a refused restart answers an ahp caller `-32009`, not `-32603`), #770 (a minute limit counts usage under a plugin store, through `meteredUsage`; the test is at the store, and the wiring in `run.ts` has none), #771 (`ahpd join` backs off on a proxy's 5xx), #772 (the resume check reads `'read-only'`, which changed no behaviour because an earlier check already refused such a chat), #766 (the Windows update moves the plugins in the configuration folder).
+- #773: `@` lists files where `rg` is not on the PATH, through `git ls-files` in a git folder. A folder that is not a git repository lists nothing and logs one message that names the fix. The daemon key `ripgrepPath` names the program, and `ahpd doctor` warns when `rg` is missing. A bundled or downloaded `rg` (way 3 of the brief) is open, to be built if non-git folders need `@`.
+- #768 deleted 13 CI-flake problem notes, with no failure in the 32 failed `ci.yml` runs from 2026-12-02 to 2026-12-18, apart from two cases that failed before their fixes. That is 17 days without a failure, not a proof of a fix. The held catalogue and machine commands cases were never fixed, so a sighting needs a new note.
+- #774 deleted the session picker note (`formOrdered` puts `computer`, `isolation` and `branch` first) and rewrote [an-absolute-path-after-at-is-read-as-relative.md](../problems/an-absolute-path-after-at-is-read-as-relative.md), whose code `02465e19d` had replaced. Nobody has typed an absolute path after `@` since that change, so the symptom is not known to be gone.
+- #777 recorded the idea [the root config keys are audited](../ideas/the-root-config-keys-are-audited-for-keys-that-do-nothing.md): keys the root lacks, and keys that exist and do nothing.
+- A triage of all 47 notes against main on 2026-12-19 found several "still open" verdicts stale (the absolute path and read-only notes were). Verify a note's claim in the code before building a fix from it.
 
 ## 2026-12-14 to 2026-12-16
 
@@ -49,7 +63,7 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 
 ## Waiting for Softov
 
-- Each tag and each npm approval is his. The 0.17 checks that were skipped wait for the first 0.18 rc.
+- Each tag and each npm approval is his. The 0.17 checks that were skipped wait for the rc day on 0.18.0-rc.1.
 - His two brief edits on `wip/briefs-from-working-tree`, above, wait for him.
 - His answers of 2026-12-11 on three problems (#726):
   - [The lost Claude turn](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md) stays open and does not block 0.17.0.
@@ -72,22 +86,24 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
   - [the-terminal-tool-runs-on-windows-when-set.md](../briefs/the-terminal-tool-runs-on-windows-when-set.md): where the setting lives, and its name.
   - [a-bot-session-is-made-where-the-bot-is-offered.md](../briefs/a-bot-session-is-made-where-the-bot-is-offered.md), [plugin-runtimes-external.md](../briefs/plugin-runtimes-external.md), [the-change-counters-agree.md](../briefs/the-change-counters-agree.md), [the-text-a-person-reads-is-plain.md](../briefs/the-text-a-person-reads-is-plain.md), [a-tunnel-token-that-lasts.md](../briefs/a-tunnel-token-that-lasts.md), [the-policy-check-is-a-server-setting.md](../briefs/the-policy-check-is-a-server-setting.md) and [ideas/acp-resumable-doubt.md](../ideas/acp-resumable-doubt.md).
 - [briefs/a-claude-login-shows-its-account-and-plan.md](../briefs/a-claude-login-shows-its-account-and-plan.md) is covered by the built plugin/20261106-0438. Delete it on his word, with a `git://` ref in the plan.
+- [problems/a-client-completes-a-call-it-does-not-run.md](../problems/a-client-completes-a-call-it-does-not-run.md): `d0e1e492d` refuses a call the agent did not start, but a call the chat does not hold is still dispatched, and `pending-confirmation` was not checked. Narrow the note or close it.
+- [problems/the-image-of-a-version-not-on-npm-cannot-install-a-plugin.md](../problems/the-image-of-a-version-not-on-npm-cannot-install-a-plugin.md): `8b7a85c9d` installs the sdk from the image's tarball. The `image` job passed on 0.18.0-rc.1, but whether it passed before the packages were approved is not known. Delete the note once a bump PR's `image` job is green.
 - [problems/a-refused-back-turn-stays-working-in-another-window.md](../problems/a-refused-back-turn-stays-working-in-another-window.md): check it after a daemon restart.
 - The API keys in his private env file were shown in a chat on 2026-11-11. Whether he rotated them is not recorded.
 
 ## Open problems
 
-46 problem files are `open`, and one is `mitigated`. Two are major:
+29 problem files are `open`. Two are major:
 
-- [a-running-claude-turn-is-lost-while-the-cli-keeps-working.md](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md)
-- [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md)
+- [a-running-claude-turn-is-lost-while-the-cli-keeps-working.md](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md): no sighting since 2026-10-07, held open on Softov's word.
+- [a-github-mcp-sign-in-covers-ahpapps-composer.md](../problems/a-github-mcp-sign-in-covers-ahpapps-composer.md): fixed in ahpapp `b794b3d`, closes when he checks it on his daemon.
 
-The other 44 are minor, most of them test cases that fail at random on Windows.
+The other 27 are minor. Some wait on a choice of his: the askpass caller check, the bad meta header, a plugin option key from the environment, a plugin id with a slash, a run whose sessions run no turn, a model price on a pi row. The Windows CI flakes are gone from the list. Two test-hygiene notes remain: steering test cases that exempt whole keys, and nested-process cases that write checkpoints into the repository.
 
 ## The dev daemon
 
 - Softov's dev daemon runs from `/github/ahpd` with `~/.config/ahpd/config-dev.json`, on ports 5180 and 37537. It runs from `src`, so a restart is all a merge needs. Never restart it or use its ports yourself. Check `git -C /github/ahpd log -1` before you ask for a restart.
-- `/github/ahpd` is a shared checkout, and may hold Softov's uncommitted work. Work in a worktree from `origin/main`.
+- `/github/ahpd` is a shared checkout, and may hold Softov's uncommitted work. Work in a worktree from `origin/main`. Never use a bare `git stash` there: the stack is shared, and an agent's `git stash pop` once applied someone else's entry on 2026-12-19.
 - An agent record that signed in from the daemon's environment needs `{ "fromEnv": "NAME" }` under its `env` since #596. Which of his records still lack it was not checked on 2026-12-13.
 - A test daemon for checks: `source .project/pending/test-daemon.sh`, on port 39200. Check `ss -ltnp` before you start one, and stop it by pid.
 
