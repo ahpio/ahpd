@@ -119,16 +119,21 @@ export function conversationAgent(store: ConversationStore, hooks: ConversationH
           [PARTICIPANT_META]: participant,
           ...(replyTo === undefined ? {} : { [REPLY_TO_META]: replyTo }),
         };
+        const isPerson = participant.startsWith('user:') || participant.startsWith('root:');
         const message: Bag = {
-          text: '',
-          origin: { kind: 'agent' },
+          text: isPerson ? text : '',
+          origin: { kind: isPerson ? 'user' : 'agent' },
           _meta: meta,
           ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
         };
-        const part = { id: `${turnId}:reply`, kind: 'markdown', content: text };
-        keep({ id: turnId, startedAt, duration: 0, message, responseParts: [part], state: 'complete', usage: undefined });
+        const parts: Bag[] = isPerson
+          ? []
+          : [{ id: `${turnId}:reply`, kind: 'markdown', content: text }];
+        keep({ id: turnId, startedAt, duration: 0, message, responseParts: parts, state: 'complete', usage: undefined });
         start.emit('chat', { type: 'chat/turnStarted', turnId, startedAt, message });
-        start.emit('chat', { type: 'chat/responsePart', turnId, part });
+        for (const part of parts) {
+          start.emit('chat', { type: 'chat/responsePart', turnId, part });
+        }
         start.emit('chat', { type: 'chat/turnComplete', turnId, duration: 0 });
         hooks.heard?.({
           session: start.uri,
