@@ -152,16 +152,31 @@ export const buildMetaMessagePayload = (
   };
 };
 
+export interface TemplateListFilter {
+  name?: string;
+  status?: string;
+  category?: string;
+  language?: string;
+  limit?: number;
+}
+
 export interface GraphClient {
   sendMessage(config: WhatsAppConnectorConfig, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string; payload: Record<string, unknown> }>;
+  sendRawMessage(config: WhatsAppConnectorConfig, payload: Record<string, unknown>): Promise<{ externalId: string; payload: Record<string, unknown> }>;
   react(config: WhatsAppConnectorConfig, to: PlatformAddress, targetExternalId: string, emoji: string): Promise<void>;
   markRead(config: WhatsAppConnectorConfig, messageId: string, typing?: boolean): Promise<void>;
+  getMediaUrl(config: WhatsAppConnectorConfig, mediaId: string): Promise<Record<string, unknown>>;
   downloadMedia(config: WhatsAppConnectorConfig, mediaId: string): Promise<{ bytes: Uint8Array; mime: string }>;
   uploadMedia(config: WhatsAppConnectorConfig, bytes: Uint8Array, mime: string, filename?: string): Promise<{ id: string }>;
-  getProfile(config: WhatsAppConnectorConfig): Promise<Record<string, unknown>>;
-  updateProfile(config: WhatsAppConnectorConfig, patch: Record<string, unknown>): Promise<Record<string, unknown>>;
-  setProfilePicture(config: WhatsAppConnectorConfig, mediaHandle: string): Promise<Record<string, unknown>>;
-  listTemplates(config: WhatsAppConnectorConfig): Promise<Record<string, unknown>[]>;
+  getProfile(config: WhatsAppConnectorConfig, phoneNumberId?: string): Promise<Record<string, unknown>>;
+  updateProfile(config: WhatsAppConnectorConfig, patch: Record<string, unknown>, phoneNumberId?: string): Promise<Record<string, unknown>>;
+  setProfilePicture(config: WhatsAppConnectorConfig, mediaHandle: string, phoneNumberId?: string): Promise<Record<string, unknown>>;
+  listTemplates(config: WhatsAppConnectorConfig, filter?: TemplateListFilter): Promise<Record<string, unknown>[]>;
+  createTemplate(config: WhatsAppConnectorConfig, body: Record<string, unknown>): Promise<Record<string, unknown>>;
+  editTemplate(config: WhatsAppConnectorConfig, templateId: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
+  deleteTemplate(config: WhatsAppConnectorConfig, name: string, hsmId?: string): Promise<Record<string, unknown>>;
+  listPhoneNumbers(config: WhatsAppConnectorConfig, wabaId?: string): Promise<Record<string, unknown>[]>;
+  getPhoneNumber(config: WhatsAppConnectorConfig, phoneNumberId?: string): Promise<Record<string, unknown>>;
   createGroup(config: WhatsAppConnectorConfig, subject: string, description?: string): Promise<Record<string, unknown>>;
   getGroupInviteLink(config: WhatsAppConnectorConfig, groupId: string): Promise<{ inviteLink: string }>;
 }
@@ -192,20 +207,25 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
     return body;
   };
 
+  const sendRawMessage = async (
+    config: WhatsAppConnectorConfig,
+    payload: Record<string, unknown>,
+  ): Promise<{ externalId: string; payload: Record<string, unknown> }> => {
+    if (config.simulate) {
+      return { externalId: `wamid.sim.${randomUUID()}`, payload };
+    }
+    const res = await requestJson(config, `${config.phoneNumberId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const messages = Array.isArray(res['messages']) ? res['messages'] as Record<string, unknown>[] : [];
+    const externalId = typeof messages[0]?.['id'] === 'string' ? messages[0]['id'] : `wamid.${randomUUID()}`;
+    return { externalId, payload };
+  };
+
   return {
-    sendMessage: async (config, to, message) => {
-      const payload = buildMetaMessagePayload(to, message);
-      if (config.simulate) {
-        return { externalId: `wamid.sim.${randomUUID()}`, payload };
-      }
-      const res = await requestJson(config, `${config.phoneNumberId}/messages`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      const messages = Array.isArray(res['messages']) ? res['messages'] as Record<string, unknown>[] : [];
-      const externalId = typeof messages[0]?.['id'] === 'string' ? messages[0]['id'] : `wamid.${randomUUID()}`;
-      return { externalId, payload };
-    },
+    sendMessage: async (config, to, message) => await sendRawMessage(config, buildMetaMessagePayload(to, message)),
+    sendRawMessage,
 
     react: async (config, to, targetExternalId, emoji) => {
       if (config.simulate) return;
@@ -234,6 +254,19 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    },
+
+    getMediaUrl: async (config, mediaId) => {
+      if (config.simulate) {
+        return {
+          id: mediaId,
+          url: `https://simulated.whatsapp.local/media/${encodeURIComponent(mediaId)}`,
+          mime_type: 'application/octet-stream',
+          file_size: 0,
+          simulated: true,
+        };
+      }
+      return await requestJson(config, mediaId, { method: 'GET' });
     },
 
     downloadMedia: async (config, mediaId) => {
@@ -265,42 +298,114 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
       return { id };
     },
 
-    getProfile: async (config) => {
+    getProfile: async (config, phoneNumberId) => {
+      const targetPhoneId = phoneNumberId && phoneNumberId.trim() !== '' ? phoneNumberId.trim() : config.phoneNumberId;
       if (config.simulate) {
-        return { phoneNumberId: config.phoneNumberId, about: 'Simulated WhatsApp Business', description: 'Local test mode' };
+        return { phoneNumberId: targetPhoneId, about: 'Simulated WhatsApp Business', description: 'Local test mode' };
       }
       const res = await requestJson(
         config,
-        `${config.phoneNumberId}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`,
+        `${targetPhoneId}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`,
         { method: 'GET' },
       );
       const data = Array.isArray(res['data']) ? res['data'] as Record<string, unknown>[] : [];
       return data[0] ?? res;
     },
 
-    updateProfile: async (config, patch) => {
-      if (config.simulate) return { success: true, simulated: true, ...patch };
-      return await requestJson(config, `${config.phoneNumberId}/whatsapp_business_profile`, {
+    updateProfile: async (config, patch, phoneNumberId) => {
+      const targetPhoneId = phoneNumberId && phoneNumberId.trim() !== '' ? phoneNumberId.trim() : config.phoneNumberId;
+      if (config.simulate) return { success: true, simulated: true, phoneNumberId: targetPhoneId, ...patch };
+      return await requestJson(config, `${targetPhoneId}/whatsapp_business_profile`, {
         method: 'POST',
         body: JSON.stringify({ messaging_product: 'whatsapp', ...patch }),
       });
     },
 
-    setProfilePicture: async (config, mediaHandle) => {
-      if (config.simulate) return { success: true, simulated: true, profile_picture_handle: mediaHandle };
-      return await requestJson(config, `${config.phoneNumberId}/whatsapp_business_profile`, {
+    setProfilePicture: async (config, mediaHandle, phoneNumberId) => {
+      const targetPhoneId = phoneNumberId && phoneNumberId.trim() !== '' ? phoneNumberId.trim() : config.phoneNumberId;
+      if (config.simulate) return { success: true, simulated: true, phoneNumberId: targetPhoneId, profile_picture_handle: mediaHandle };
+      return await requestJson(config, `${targetPhoneId}/whatsapp_business_profile`, {
         method: 'POST',
         body: JSON.stringify({ messaging_product: 'whatsapp', profile_picture_handle: mediaHandle }),
       });
     },
 
-    listTemplates: async (config) => {
+    listTemplates: async (config, filter) => {
       if (config.simulate) {
-        return [{ name: 'hello_world', language: 'en_US', status: 'APPROVED', category: 'UTILITY' }];
+        return [{ id: 'tpl.sim.1', name: 'hello_world', language: 'en_US', status: 'APPROVED', category: 'UTILITY' }];
       }
       if (!config.wabaId) throw new Error('wabaId is required on the WhatsApp connector to list message templates');
-      const res = await requestJson(config, `${config.wabaId}/message_templates?limit=100`, { method: 'GET' });
+      const qs = new URLSearchParams();
+      qs.set('limit', String(filter?.limit && filter.limit > 0 ? filter.limit : 100));
+      if (filter?.name) qs.set('name', filter.name);
+      if (filter?.status) qs.set('status', filter.status);
+      if (filter?.category) qs.set('category', filter.category);
+      if (filter?.language) qs.set('language', filter.language);
+      const res = await requestJson(config, `${config.wabaId}/message_templates?${qs.toString()}`, { method: 'GET' });
       return Array.isArray(res['data']) ? res['data'] as Record<string, unknown>[] : [];
+    },
+
+    createTemplate: async (config, body) => {
+      if (config.simulate) {
+        return { id: `tpl.sim.${randomUUID().slice(0, 8)}`, status: 'PENDING', simulated: true, ...body };
+      }
+      if (!config.wabaId) throw new Error('wabaId is required on the WhatsApp connector to create a message template');
+      return await requestJson(config, `${config.wabaId}/message_templates`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    editTemplate: async (config, templateId, body) => {
+      if (config.simulate) {
+        return { success: true, id: templateId, simulated: true, ...body };
+      }
+      return await requestJson(config, templateId, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    },
+
+    deleteTemplate: async (config, name, hsmId) => {
+      if (config.simulate) {
+        return { success: true, name, ...(hsmId ? { hsm_id: hsmId } : {}), simulated: true };
+      }
+      if (!config.wabaId) throw new Error('wabaId is required on the WhatsApp connector to delete a message template');
+      const qs = new URLSearchParams({ name });
+      if (hsmId) qs.set('hsm_id', hsmId);
+      return await requestJson(config, `${config.wabaId}/message_templates?${qs.toString()}`, { method: 'DELETE' });
+    },
+
+    listPhoneNumbers: async (config, wabaId) => {
+      const targetWabaId = wabaId && wabaId.trim() !== '' ? wabaId.trim() : config.wabaId;
+      if (config.simulate) {
+        return [{
+          id: config.phoneNumberId,
+          display_phone_number: '+1 555-0100',
+          verified_name: 'Simulated WhatsApp Business',
+          quality_rating: 'GREEN',
+          status: 'CONNECTED',
+        }];
+      }
+      if (!targetWabaId) throw new Error('wabaId is required on the WhatsApp connector (or pass waba_id) to list phone numbers');
+      const res = await requestJson(config, `${targetWabaId}/phone_numbers`, { method: 'GET' });
+      return Array.isArray(res['data']) ? res['data'] as Record<string, unknown>[] : [];
+    },
+
+    getPhoneNumber: async (config, phoneNumberId) => {
+      const targetPhoneId = phoneNumberId && phoneNumberId.trim() !== '' ? phoneNumberId.trim() : config.phoneNumberId;
+      if (config.simulate) {
+        return {
+          id: targetPhoneId,
+          display_phone_number: '+1 555-0100',
+          verified_name: 'Simulated WhatsApp Business',
+          quality_rating: 'GREEN',
+          status: 'CONNECTED',
+          simulated: true,
+        };
+      }
+      const fields = 'id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status,messaging_limit_tier,status';
+      return await requestJson(config, `${targetPhoneId}?fields=${fields}`, { method: 'GET' });
     },
 
     createGroup: async (config, subject, description) => {

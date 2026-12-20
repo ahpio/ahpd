@@ -349,3 +349,165 @@ it('runs all 3 plugins end-to-end: signed WhatsApp webhook -> contact:<id> conve
   pedroConn.close();
   await host.close();
 });
+
+it('preserves AHP session turn order when a slow inbound media download races with a following text message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-e2e-order-'));
+  const records = memoryRecords();
+  const conversations = memoryConversations();
+  const sessions = memorySessions();
+  const fakeFetch: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/media-slow-1')) {
+      await new Promise((r) => setTimeout(r, 120));
+      return new Response(JSON.stringify({ url: 'https://cdn.example/photo.jpg', mime_type: 'image/jpeg' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url === 'https://cdn.example/photo.jpg') {
+      await new Promise((r) => setTimeout(r, 80));
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      });
+    }
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.out.1' }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const ctxFor = (): LoaderContext => ({
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'order-host',
+    configDir: dir,
+    log: loggerOf(() => {}),
+    say: () => {},
+    parseYaml: (s) => JSON.parse(s),
+    stringifyYaml: (v) => JSON.stringify(v, null, 2),
+  });
+
+  const msgPlugin = pluginHost('messaging', ctxFor(), {
+    grants: ['session:create', 'session:read', 'session:write', 'session:state', 'chat:create', 'chat:turns', 'chat:send'],
+    records: async () => records,
+  });
+  const waPlugin = pluginHost('whatsapp', ctxFor(), {
+    records: async () => records,
+  });
+  applyMessaging(msgPlugin.host, {});
+  applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+
+  const { options, routes, problems } = foldHostOptions({
+    path: dir,
+    agents: [],
+    sessions,
+    conversations,
+    records,
+    users: testUsers(),
+  }, [msgPlugin.contribution, waPlugin.contribution]);
+  expect(problems).toEqual([]);
+
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => undefined,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...options, connectors });
+  msgPlugin.contribution.connects.host = host;
+  waPlugin.contribution.connects.host = host;
+
+  await connectors.methods['x-ahpd/connectors/put']!.handle({
+    id: 'wa-order',
+    adapter: 'whatsapp',
+    owner: 'team:support',
+    config: {
+      phoneNumberId: '2002002',
+      wabaId: '9009009',
+      token: 'tok',
+      appSecret: 'sec',
+      verifyToken: 'vt',
+      simulate: false,
+    },
+  }, undefined, 'test');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const waRoute = routes['whatsapp']!;
+  expect(waRoute).toBeDefined();
+  const anaConn = await signInClient(host, 'ana');
+
+  const photoBody = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '2002002' },
+          contacts: [{ wa_id: '5511888888888', profile: { name: 'Softov' } }],
+          messages: [{
+            id: 'wamid.photo.1',
+            from: '5511888888888',
+            timestamp: '1700000200',
+            type: 'image',
+            image: { id: 'media-slow-1', mime_type: 'image/jpeg', caption: 'Foto 01' },
+          }],
+        },
+      }],
+    }],
+  });
+  const textBody = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '2002002' },
+          contacts: [{ wa_id: '5511888888888', profile: { name: 'Softov' } }],
+          messages: [{
+            id: 'wamid.text.2',
+            from: '5511888888888',
+            timestamp: '1700000201',
+            type: 'text',
+            text: { body: 'Mensagem' },
+          }],
+        },
+      }],
+    }],
+  });
+
+  // Fire both webhooks concurrently (text arrives 20ms after photo while photo is still downloading media)
+  const p1 = waRoute(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': sign(photoBody, 'sec'), 'content-type': 'application/json' },
+    body: photoBody,
+  }));
+  await new Promise((r) => setTimeout(r, 20));
+  const p2 = waRoute(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': sign(textBody, 'sec'), 'content-type': 'application/json' },
+    body: textBody,
+  }));
+  await Promise.all([p1, p2]);
+
+  const convSnap = await anaConn.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
+    snapshot?: { state: { records: Array<{ record: { sessionUri: string } }> } };
+  };
+  expect(convSnap.snapshot?.state.records).toHaveLength(1);
+  const sessionUri = convSnap.snapshot!.state.records[0]!.record.sessionUri;
+  const sessionSnap = await anaConn.handle({ method: 'subscribe', params: { channel: sessionUri } }) as {
+    snapshot?: { state: { defaultChat: string } };
+  };
+  const chatSnap = await anaConn.handle({ method: 'subscribe', params: { channel: sessionSnap.snapshot!.state.defaultChat } }) as {
+    snapshot?: { state: { turns: Array<{ responseParts: Array<{ content?: string }>; message: { attachments?: unknown[] } }> } };
+  };
+
+  const turns = chatSnap.snapshot!.state.turns;
+  expect(turns).toHaveLength(2);
+  expect(turns[0]!.responseParts[0]?.content).toBe('Foto 01');
+  expect(turns[0]!.message.attachments).toHaveLength(1);
+  expect(turns[1]!.responseParts[0]?.content).toBe('Mensagem');
+
+  anaConn.close();
+  await host.close();
+});

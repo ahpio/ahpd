@@ -58,7 +58,7 @@ export function createConversations(ctx: HostContext, store: ConversationStore, 
   };
   const opened = async (uri: string): Promise<ConversationLive> => {
     if (!isConversation(uri)) throw new Error(`${uri} is no conversation`);
-    if (!live.has(uri)) await ctx.restoreSession(idOf(uri));
+    if (!live.has(uri)) await ctx.wake(uri);
     const open = live.get(uri);
     if (open === undefined) throw new Error(`${uri} could not be opened`);
     return open;

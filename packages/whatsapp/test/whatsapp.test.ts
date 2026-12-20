@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import {
   connectorsChannel, createHost, foldHostOptions, memoryConversations,
   memoryRecords, memorySessions, pluginHost, loggerOf, sdkVersion,
@@ -178,13 +179,14 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
   });
   applyWhatsApp(waPlugin.host, {});
 
-  const { options } = foldHostOptions({
+  const { options, problems } = foldHostOptions({
     path: dir,
     agents: [],
     sessions: memorySessions(),
     conversations: memoryConversations(),
     records,
   }, [waPlugin.contribution]);
+  expect(problems).toEqual([]);
 
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
@@ -193,7 +195,11 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
     check: () => {},
     onProblem: () => {},
   });
-  const host = createHost({ ...options, connectors });
+  const host = createHost({
+    ...options,
+    connectors,
+    channels: { ...options.channels, 'x-ahpd-connectors': connectors.channel },
+  });
 
   // Create a simulated WhatsApp connector
   await connectors.methods['x-ahpd/connectors/put']!.handle({
@@ -208,10 +214,30 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
   const names = mcpTools.map((t) => t.definition.name);
   expect(names).toContain('whatsapp_send_message');
   expect(names).toContain('whatsapp_send_file');
+  expect(names).toContain('whatsapp_send_template');
+  expect(names).toContain('whatsapp_send_interactive_buttons');
+  expect(names).toContain('whatsapp_send_interactive_list');
+  expect(names).toContain('whatsapp_send_interactive_cta_url');
+  expect(names).toContain('whatsapp_send_location');
+  expect(names).toContain('whatsapp_send_contact');
+  expect(names).toContain('whatsapp_send_reaction');
+  expect(names).toContain('whatsapp_mark_message_as_read');
   expect(names).toContain('whatsapp_read_messages');
-  expect(names).toContain('whatsapp_profile_get');
-  expect(names).toContain('whatsapp_profile_picture_set');
-  expect(names).toContain('whatsapp_group_create');
+  expect(names).toContain('whatsapp_upload_media');
+  expect(names).toContain('whatsapp_get_media_url');
+  expect(names).toContain('whatsapp_download_media');
+  expect(names).toContain('whatsapp_list_message_templates');
+  expect(names).toContain('whatsapp_create_message_template');
+  expect(names).toContain('whatsapp_edit_message_template');
+  expect(names).toContain('whatsapp_delete_message_template');
+  expect(names).toContain('whatsapp_list_phone_numbers');
+  expect(names).toContain('whatsapp_get_phone_number');
+  expect(names).toContain('whatsapp_get_business_profile');
+  expect(names).toContain('whatsapp_update_business_profile');
+  expect(names).toContain('whatsapp_set_profile_picture');
+  expect(names).toContain('whatsapp_create_group');
+  expect(names).toContain('whatsapp_get_group_invite_link');
+  expect(names).toContain('whatsapp_simulate_inbound');
 
   // Call `whatsapp_send_message` then `whatsapp_read_messages` through `/mcp` tools!
   const sendTool = mcpTools.find((t) => t.definition.name === 'whatsapp_send_message')!;
@@ -228,10 +254,29 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
 });
 
 it('runs adapter actions cleanly with injectable Graph API fetch', async () => {
-  const calls: { url: string; body?: string }[] = [];
+  const calls: { url: string; method?: string; body?: string }[] = [];
   const fakeFetch: typeof fetch = async (url, init) => {
-    calls.push({ url: String(url), ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
-    return new Response(JSON.stringify({ messages: [{ id: 'wamid.live.1' }] }), { status: 200 });
+    const u = String(url);
+    calls.push({ url: u, ...(init?.method ? { method: init.method } : {}), ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+    if (u.endsWith('/media')) {
+      return new Response(JSON.stringify({ id: 'media-up-1' }), { status: 200 });
+    }
+    if (u.endsWith('/media-123')) {
+      return new Response(JSON.stringify({ id: 'media-123', url: 'https://cdn.example/m123', mime_type: 'image/png', file_size: 4 }), { status: 200 });
+    }
+    if (u === 'https://cdn.example/m123') {
+      return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { 'content-type': 'image/png' } });
+    }
+    if (u.includes('/message_templates') && init?.method === 'GET') {
+      return new Response(JSON.stringify({ data: [{ id: 't1', name: 'welcome', status: 'APPROVED' }] }), { status: 200 });
+    }
+    if (u.includes('/phone_numbers')) {
+      return new Response(JSON.stringify({ data: [{ id: '777', display_phone_number: '+55 11 99999-0000' }] }), { status: 200 });
+    }
+    if (u.includes('/whatsapp_business_profile') && init?.method === 'GET') {
+      return new Response(JSON.stringify({ data: [{ about: 'Hi', vertical: 'PROF_SERVICES' }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.live.1' }], success: true, id: 'tpl-1' }), { status: 200 });
   };
   const connectors = new Map<string, WhatsAppConnectorConfig>();
   const stored: unknown[] = [];
@@ -247,11 +292,172 @@ it('runs adapter actions cleanly with injectable Graph API fetch', async () => {
     id: 'live-1',
     adapter: 'whatsapp',
     owner: 'host',
-    config: { phoneNumberId: '777', token: 'tok', simulate: false },
+    config: { phoneNumberId: '777', wabaId: '888', token: 'tok', simulate: false },
   };
   adapter.open(connector);
+
   const res = await adapter.run!(connector, 'send_message', { to: 'BR.42', text: 'Live test' });
   expect(res).toMatchObject({ ok: true, externalId: 'wamid.live.1', simulated: false });
   expect(calls[0]?.url).toBe('https://graph.facebook.com/v25.0/777/messages');
-  expect(stored).toHaveLength(1);
+
+  await adapter.run!(connector, 'send_interactive_buttons', {
+    to: 'BR.42',
+    body: 'Pick one',
+    buttons: [{ id: 'a', title: 'Yes' }, { id: 'b', title: 'No' }],
+  });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'interactive', interactive: { type: 'button' } });
+
+  await adapter.run!(connector, 'send_interactive_list', {
+    to: 'BR.42',
+    body: 'Choose',
+    button: 'Menu',
+    sections: [{ title: 'Main', rows: [{ id: 'r1', title: 'Support' }] }],
+  });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'interactive', interactive: { type: 'list' } });
+
+  await adapter.run!(connector, 'send_interactive_cta_url', {
+    to: 'BR.42',
+    body: 'Visit us',
+    display_text: 'Open site',
+    url: 'https://example.com',
+  });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'interactive', interactive: { type: 'cta_url' } });
+
+  await adapter.run!(connector, 'send_location', { to: 'BR.42', latitude: -23.55, longitude: -46.63, name: 'SP' });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'location', location: { latitude: -23.55, longitude: -46.63, name: 'SP' } });
+
+  await adapter.run!(connector, 'send_contact', { to: 'BR.42', formatted_name: 'Alice', phone: '+5511999990000' });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'contacts' });
+
+  await adapter.run!(connector, 'send_reaction', { to: 'BR.42', messageId: 'wamid.1', emoji: '👍' });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ type: 'reaction', reaction: { message_id: 'wamid.1', emoji: '👍' } });
+
+  await adapter.run!(connector, 'mark_message_as_read', { messageId: 'wamid.1', typing: true });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ status: 'read', message_id: 'wamid.1', typing_indicator: { type: 'text' } });
+
+  const uploaded = await adapter.run!(connector, 'upload_media', { data: Buffer.from('hi').toString('base64'), mime: 'text/plain', filename: 'hi.txt' });
+  expect(uploaded).toMatchObject({ id: 'media-up-1', mime: 'text/plain', size: 2 });
+
+  const mediaUrl = await adapter.run!(connector, 'get_media_url', { mediaId: 'media-123' });
+  expect(mediaUrl).toMatchObject({ url: 'https://cdn.example/m123' });
+
+  const downloaded = await adapter.run!(connector, 'download_media', { mediaId: 'media-123' });
+  expect(downloaded).toMatchObject({ mediaId: 'media-123', mime: 'image/png', size: 4, base64: Buffer.from([1, 2, 3, 4]).toString('base64') });
+
+  const tpls = await adapter.run!(connector, 'list_message_templates', { status: 'APPROVED' });
+  expect(tpls).toMatchObject({ count: 1 });
+  expect(calls.at(-1)?.url).toContain('888/message_templates');
+  expect(calls.at(-1)?.url).toContain('status=APPROVED');
+
+  await adapter.run!(connector, 'create_message_template', {
+    name: 'order_ready',
+    language: 'pt_BR',
+    category: 'UTILITY',
+    components: [{ type: 'BODY', text: 'Pedido pronto!' }],
+  });
+  expect(calls.at(-1)?.url).toBe('https://graph.facebook.com/v25.0/888/message_templates');
+
+  await adapter.run!(connector, 'edit_message_template', { templateId: 'tpl-1', category: 'UTILITY' });
+  expect(calls.at(-1)?.url).toBe('https://graph.facebook.com/v25.0/tpl-1');
+
+  await adapter.run!(connector, 'delete_message_template', { name: 'order_ready', hsm_id: 'tpl-1' });
+  expect(calls.at(-1)?.method).toBe('DELETE');
+  expect(calls.at(-1)?.url).toContain('name=order_ready');
+  expect(calls.at(-1)?.url).toContain('hsm_id=tpl-1');
+
+  const nums = await adapter.run!(connector, 'list_phone_numbers', {});
+  expect(nums).toMatchObject({ count: 1 });
+
+  await adapter.run!(connector, 'get_phone_number', {});
+  expect(calls.at(-1)?.url).toContain('https://graph.facebook.com/v25.0/777?fields=');
+
+  const prof = await adapter.run!(connector, 'get_business_profile', {});
+  expect(prof).toMatchObject({ about: 'Hi', vertical: 'PROF_SERVICES' });
+
+  await adapter.run!(connector, 'update_business_profile', { about: 'New', vertical: 'RETAIL', websites: ['https://example.com'] });
+  expect(JSON.parse(calls.at(-1)!.body!)).toMatchObject({ messaging_product: 'whatsapp', about: 'New', vertical: 'RETAIL', websites: ['https://example.com'] });
+
+  expect(stored).toHaveLength(6);
+});
+
+it('logs 401 webhook auth failures with incoming phone_number_id and updates the connector main view (last 10 alerts)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-view-'));
+  const records = memoryRecords();
+  const warnings: string[] = [];
+  const ctx: LoaderContext = {
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'test-host',
+    configDir: dir,
+    log: loggerOf((line) => { warnings.push(line); }),
+    say: () => {},
+    parseYaml: (s) => JSON.parse(s),
+    stringifyYaml: (v) => JSON.stringify(v, null, 2),
+  };
+  const waPlugin = pluginHost('whatsapp', ctx, { records: async () => records });
+  applyWhatsApp(waPlugin.host, {});
+
+  const { options, routes, problems } = foldHostOptions({
+    path: dir,
+    agents: [],
+    sessions: memorySessions(),
+    conversations: memoryConversations(),
+    records,
+  }, [waPlugin.contribution]);
+  expect(problems).toEqual([]);
+
+  const viewProblems: string[] = [];
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => undefined,
+    check: () => {},
+    onProblem: (msg) => { viewProblems.push(msg); },
+  });
+  const host = createHost({
+    ...options,
+    connectors,
+    channels: { ...options.channels, 'x-ahpd-connectors': connectors.channel },
+  });
+
+  await connectors.methods['x-ahpd/connectors/put']!.handle({
+    id: 'wa-main',
+    adapter: 'whatsapp',
+    owner: 'host',
+    config: { phoneNumberId: '108515311876103', appSecret: 'real-secret', verifyToken: 'vt-ok', simulate: false },
+  }, undefined, 'test');
+
+  const route = routes['whatsapp']!;
+  const badBody = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '108515311876103', display_phone_number: '+55 67 99999-0000' },
+          messages: [{ id: 'wamid.bad', from: '5511999990000', timestamp: '1700000000', type: 'text', text: { body: 'hi' } }],
+        },
+      }],
+    }],
+  });
+  const res = await route(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': 'sha256=' + '0'.repeat(64), 'content-type': 'application/json' },
+    body: badBody,
+  }));
+  expect(res.status).toBe(401);
+  expect(warnings.some((w) => w.includes('401') && w.includes('108515311876103'))).toBe(true);
+  expect(viewProblems).toEqual([]);
+
+  const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+  await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+  const sub = await conn.handle({ method: 'subscribe', params: { channel: 'x-ahpd-connectors://' } }) as {
+    snapshot?: { state?: { records?: { id: string; record?: { views?: { main?: { dataModel?: { lastStatus?: string; alerts?: { status: string; detail: string }[] } } } } }[] } };
+  };
+  const row = sub.snapshot?.state?.records?.find((r) => r.id === 'wa-main');
+  expect(row?.record?.views?.main?.dataModel?.lastStatus).toBe('401 · Auth failed');
+  expect(row?.record?.views?.main?.dataModel?.alerts?.[0]?.detail).toContain('108515311876103');
+  conn.close();
+
+  await host.close();
 });

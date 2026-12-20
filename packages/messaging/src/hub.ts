@@ -123,7 +123,26 @@ export function createMessagingHub(
   const pendingCodes = new Map<string, PendingLinkCode>();
   const pendingApprovals = new Map<string, ApprovalRequest>();
   const sessionMetaCache = new Map<string, ConversationRecord>();
+  const inboundQueues = new Map<string, Promise<void>>();
+  const outboundQueues = new Map<string, Promise<void>>();
   const linkTtlMs = (options.linkCodeTtlSeconds ?? 600) * 1000;
+
+  /** Run `fn` sequentially for a given key so slow media I/O cannot reorder messages in the same chat. */
+  const enqueue = async <T>(queues: Map<string, Promise<void>>, key: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = queues.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => { release = resolve; });
+    const tail = prev.then(() => next);
+    queues.set(key, tail);
+    await prev;
+    try {
+      return await fn();
+    }
+    finally {
+      release();
+      if (queues.get(key) === tail) queues.delete(key);
+    }
+  };
 
   let pluginConn: Awaited<ReturnType<PluginHost['connect']>> | undefined;
   let pluginConnReady: Promise<ReturnType<PluginHost['connect']>> | undefined;
@@ -167,7 +186,7 @@ export function createMessagingHub(
   const attachBridge = (sessionUri: string): void => {
     if (bridgeDisposers.has(sessionUri)) return;
     const bridge: ConversationBridge = {
-      beforeSend: async (msg) => {
+      beforeSend: async (msg) => await enqueue(outboundQueues, sessionUri, async () => {
         const conv = await store.findConversationBySession(sessionUri);
         if (conv === undefined) return undefined;
         const driver = platforms.get(conv.platform);
@@ -310,7 +329,7 @@ export function createMessagingHub(
             },
           },
         };
-      },
+      }),
     };
     const dispose = host.conversationAttachBridge(sessionUri, bridge);
     bridgeDisposers.set(sessionUri, dispose);
@@ -633,6 +652,14 @@ export function createMessagingHub(
   };
 
   const ingest = async (event: InboundEvent): Promise<void> => {
+    if (event.kind === 'message' || event.kind === 'group_update') {
+      await enqueue(inboundQueues, `${event.connectorId}:${event.chatId}`, async () => await ingestNow(event));
+      return;
+    }
+    await ingestNow(event);
+  };
+
+  const ingestNow = async (event: InboundEvent): Promise<void> => {
     if (event.kind === 'status') {
       const updated = await store.updateMessageStatus(event.connectorId, event.externalId, event.status, event.error);
       if (updated !== undefined) events.onMessageChanged(updated);
@@ -869,8 +896,9 @@ export function createMessagingHub(
     }, conv.owner);
   };
 
-  const sendStructured = async (sessionUri: string, senderParticipant: string, message: OutboundMessage): Promise<MessageRecord> => {
-    const conv = await store.findConversationBySession(sessionUri);
+  const sendStructured = async (sessionUri: string, senderParticipant: string, message: OutboundMessage): Promise<MessageRecord> =>
+    await enqueue(outboundQueues, sessionUri, async () => {
+      const conv = await store.findConversationBySession(sessionUri);
     if (conv === undefined) throw new Error(`No bridged messaging conversation found for session ${sessionUri}`);
     const driver = platforms.get(conv.platform);
     if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
@@ -941,10 +969,10 @@ export function createMessagingHub(
       lastMessageAt: now,
       updatedAt: now,
     };
-    await store.saveConversation(updated);
-    cacheConversation(updated);
-    return record;
-  };
+      await store.saveConversation(updated);
+      cacheConversation(updated);
+      return record;
+    });
 
   return {
     startPlatforms: async () => {
@@ -1250,10 +1278,12 @@ export function createMessagingHub(
     },
 
     sendMediaToConversation: async ({ conversation, sender, senderName, type, mime, filename, caption, bytes, replyTo }) => {
-      const conv = await store.getConversation(conversation) ?? await store.findConversationBySession(conversation);
-      if (conv === undefined) throw new Error(`Conversation ${conversation} not found`);
-      const driver = platforms.get(conv.platform);
-      if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
+      const initial = await store.getConversation(conversation) ?? await store.findConversationBySession(conversation);
+      if (initial === undefined) throw new Error(`Conversation ${conversation} not found`);
+      return await enqueue(outboundQueues, initial.sessionUri, async () => {
+        const conv = await store.getConversation(initial.id) ?? initial;
+        const driver = platforms.get(conv.platform);
+        if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
 
       const supported = driver.capabilities.media ?? [];
       if (supported.length > 0 && !supported.includes(type)) {
@@ -1355,6 +1385,7 @@ export function createMessagingHub(
       await store.saveConversation(updated);
       cacheConversation(updated);
       return record;
+      });
     },
 
     readMedia: async (id) => await mediaStore.read(id),

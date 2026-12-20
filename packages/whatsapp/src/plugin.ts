@@ -8,7 +8,35 @@ import type {
   InboundEvent, MessagingRuntime, OutboundMessage, PlatformAddress,
   StoredWhatsAppMessage, WhatsAppConnectorConfig, WhatsAppPluginOptions,
 } from './types.js';
-import { handleVerifyChallenge, parseMetaWebhook, verifyMetaSignature } from './webhook.js';
+import { handleVerifyChallenge, parseMetaWebhook, safeEqual, verifyMetaSignature } from './webhook.js';
+import { createWebhookMonitor } from './views.js';
+
+/** Safely peek `metadata.phone_number_id` values from raw webhook bytes for 401/diagnostic logging only. */
+const peekWebhookPhoneIds = (rawBytes: Buffer): { phoneNumberId: string; displayPhone?: string }[] => {
+  const found: { phoneNumberId: string; displayPhone?: string }[] = [];
+  const seen = new Set<string>();
+  try {
+    const parsed = JSON.parse(rawBytes.toString('utf8')) as Record<string, unknown>;
+    const entries = Array.isArray(parsed?.['entry']) ? parsed['entry'] as Record<string, unknown>[] : [];
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.['changes']) ? entry['changes'] as Record<string, unknown>[] : [];
+      for (const change of changes) {
+        const value = typeof change?.['value'] === 'object' && change['value'] !== null ? change['value'] as Record<string, unknown> : undefined;
+        const meta = typeof value?.['metadata'] === 'object' && value['metadata'] !== null ? value['metadata'] as Record<string, unknown> : undefined;
+        const pid = typeof meta?.['phone_number_id'] === 'string' && meta['phone_number_id'] !== '' ? meta['phone_number_id'] : undefined;
+        if (pid !== undefined && !seen.has(pid)) {
+          seen.add(pid);
+          const display = typeof meta?.['display_phone_number'] === 'string' && meta['display_phone_number'] !== '' ? meta['display_phone_number'] : undefined;
+          found.push({ phoneNumberId: pid, ...(display === undefined ? {} : { displayPhone: display }) });
+        }
+      }
+    }
+  }
+  catch {
+    // Non-JSON payload; ignore for peek diagnostics
+  }
+  return found;
+};
 
 export const name = 'whatsapp';
 export const title = 'WhatsApp Business';
@@ -24,6 +52,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
   const graph = createGraphClient(fetchImpl);
   const connectors = new Map<string, WhatsAppConnectorConfig>();
+  const monitor = createWebhookMonitor();
   const messagesCollection = host.records('whatsapp-messages');
   let messagingRuntime: MessagingRuntime | undefined;
 
@@ -83,13 +112,27 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     storeMessage,
     readMessages,
     emitInbound,
+    monitor,
   }));
 
   // 2. Register the Meta Cloud API webhook route at `/plugins/whatsapp`
   host.registerRoute(async (request) => {
     const url = new URL(request.url);
     if (request.method === 'GET') {
-      return handleVerifyChallenge(url, [...connectors.values()]);
+      const all = [...connectors.values()];
+      const response = handleVerifyChallenge(url, all);
+      if (response.status === 200) {
+        const token = url.searchParams.get('hub.verify_token') ?? '';
+        const matched = all.filter((one) => one.verifyToken.trim() !== '' && safeEqual(one.verifyToken, token)).map((one) => one.id);
+        monitor.record({ status: '200 · Verify OK', detail: 'Meta GET webhook verification challenge accepted.' }, matched);
+      }
+      else {
+        const reasonText = response.status === 403 ? 'Invalid hub.verify_token' : 'Missing hub verification parameters';
+        const configured = all.map((one) => `${one.id}=${one.phoneNumberId} [verifyToken:${one.verifyToken ? 'set' : 'empty'}]`).join(', ');
+        host.log.warn(`whatsapp webhook GET ${response.status}: ${reasonText}${configured ? ` (connectors: ${configured})` : ' (no connectors configured)'}`);
+        monitor.record({ status: `${response.status} · Verify failed`, detail: `${reasonText}. Check Webhook Verify Token.` });
+      }
+      return response;
     }
     if (request.method !== 'POST') {
       return new Response('Method Not Allowed', { status: 405 });
@@ -99,6 +142,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     const signature = request.headers.get('x-hub-signature-256');
     const allConnectors = [...connectors.values()];
     if (allConnectors.length === 0) {
+      host.log.warn('whatsapp webhook POST 404: received webhook with no WhatsApp connectors configured');
       return new Response('No WhatsApp connector configured', { status: 404 });
     }
 
@@ -107,6 +151,20 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     const allSimulate = allConnectors.every((one) => one.simulate);
     const verified = allConnectors.some((one) => verifyMetaSignature(rawBytes, signature, one.appSecret));
     if (!verified && !(allSimulate && signature === null)) {
+      const peeked = peekWebhookPhoneIds(rawBytes);
+      const phoneHint = peeked.length > 0
+        ? peeked.map((p) => (p.displayPhone ? `${p.phoneNumberId} (${p.displayPhone})` : p.phoneNumberId)).join(', ')
+        : 'unknown';
+      const sigReason = signature === null ? 'Missing X-Hub-Signature-256 header' : 'Invalid X-Hub-Signature-256 signature';
+      const configured = allConnectors.map((one) => `${one.id}=${one.phoneNumberId} [appSecret:${one.appSecret ? 'set' : 'empty'}]`).join(', ');
+      host.log.warn(`whatsapp webhook POST 401: ${sigReason} (incoming phone_number_id: ${phoneHint}; connectors: ${configured})`);
+      const matchedIds = peeked
+        .map((p) => findByPhoneId(p.phoneNumberId)?.id)
+        .filter((id): id is string => id !== undefined);
+      monitor.record({
+        status: '401 · Auth failed',
+        detail: `${sigReason} · phone_number_id: ${phoneHint} — check App Secret matches the Meta App sending this webhook.`,
+      }, matchedIds.length > 0 ? matchedIds : undefined);
       return new Response('Invalid or missing X-Hub-Signature-256', { status: 401 });
     }
 
@@ -115,6 +173,8 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       body = JSON.parse(rawBytes.toString('utf8'));
     }
     catch {
+      host.log.warn('whatsapp webhook POST 400: invalid JSON body');
+      monitor.record({ status: '400 · Bad JSON', detail: 'Webhook request body could not be parsed as JSON.' });
       return new Response('Invalid JSON body', { status: 400 });
     }
 
@@ -122,16 +182,31 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     for (const p of parsed.problems) {
       const configured = [...connectors.values()].map((one) => `${one.id}=${one.phoneNumberId}`).join(', ');
       host.log.warn(`whatsapp webhook: ${p}${configured ? ` (configured connectors: ${configured})` : ''}`);
+      monitor.record({ status: 'Warning · Webhook', detail: p });
     }
 
     // Persist & ingest events; return 200 to Meta cleanly
+    const deliveredByConnector = new Map<string, number>();
     for (const ev of parsed.events) {
       try {
         await emitInbound(ev);
+        deliveredByConnector.set(ev.connectorId, (deliveredByConnector.get(ev.connectorId) ?? 0) + 1);
       }
       catch (error) {
-        host.log.warn(`whatsapp webhook ingest failed: ${reason(error)}`);
+        const msg = reason(error);
+        host.log.warn(`whatsapp webhook ingest failed (${ev.connectorId}): ${msg}`);
+        monitor.record({
+          status: 'Error · Ingest failed',
+          detail: `${ev.kind} failed on ${ev.connectorId}: ${msg}`,
+        }, [ev.connectorId]);
       }
+    }
+    for (const [connectorId, count] of deliveredByConnector) {
+      const phoneId = connectors.get(connectorId)?.phoneNumberId ?? '';
+      monitor.record({
+        status: '200 · Delivered',
+        detail: `Processed ${count} webhook event(s)${phoneId ? ` · phone_number_id: ${phoneId}` : ''}`,
+      }, [connectorId]);
     }
 
     return new Response(JSON.stringify({ ok: true, received: parsed.events.length }), {
