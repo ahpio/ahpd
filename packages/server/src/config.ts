@@ -270,7 +270,7 @@ export interface Config {
    */
   tokensPerPerson?: number;
   /**
-   * Deprecated, and dropped in 0.18: true sets the option `tools` of the
+   * Deprecated, and dropped in 0.19: true sets the option `tools` of the
    * `@ahpd/computer` plugin, which turns the computer tools on.
    */
   advancedTools?: boolean;
