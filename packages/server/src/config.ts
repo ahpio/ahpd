@@ -37,6 +37,12 @@ export interface RoutesSetting {
   port?: number;
   /** The address the routes' own listener binds. Absent is the daemon's host. */
   host?: string;
+  /**
+   * Optional allow-list of route path prefixes (such as `['/plugins/whatsapp']`)
+   * or plugin names (such as `['whatsapp']`) served on the dedicated routes listener.
+   * When omitted, every plugin route is served.
+   */
+  allow?: string[];
 }
 
 /**

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, GROUP_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, CONVERSATION_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -683,9 +683,9 @@ export const apply: Plugin['apply'] = (host, options) => {
   const reading = groupReads({
     name,
     bot: (slug) => store.get(slug),
-    participants: (uri) => host.groupParticipants(uri),
-    setParticipant: (uri, participant, fields) => host.groupSetParticipant(uri, participant, fields),
-    groupsWith: (participant) => host.groupsWith(participant),
+    participants: (uri) => host.conversationParticipants(uri),
+    setParticipant: (uri, participant, fields) => host.conversationSetParticipant(uri, participant, fields),
+    groupsWith: (participant) => host.conversationsWith(participant),
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   host.on('participants_changed', (event) => {
@@ -826,8 +826,8 @@ export const apply: Plugin['apply'] = (host, options) => {
   const mentions = botMentions({
     name,
     bot: (slug) => store.get(slug),
-    participants: (group) => host.groupParticipants(group),
-    messages: (group, last) => host.groupMessages(group, last),
+    participants: (group) => host.conversationParticipants(group),
+    messages: (group, last) => host.conversationMessages(group, last),
     ownerMayRead: groupOwnerReads,
     text: (words) => wakeFilled(host.configDir, WAKE_MENTION, words),
     wake: (bot, text) => privates.wake(bot, text),
@@ -835,7 +835,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     wakeMessages,
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
-  host.on('group_message', (event) => {
+  host.on('conversation_message', (event) => {
     store.ready().then(() => mentions.heard(event)).catch((error: unknown) => {
       host.problem(`${name}: a message in ${event.session} was not read for a mention: ${reason(error)}`);
     });
@@ -984,13 +984,13 @@ export const apply: Plugin['apply'] = (host, options) => {
    * sentence for the model, as every answer of the tool is.
    */
   host.registerTool(postMessage(wake, async (group, slug, text) => {
-    const refused = `${group} is no group chat you are a participant of, so nothing was posted.`;
-    const participants = await host.groupParticipants(group);
+    const refused = `${group} is no conversation you are a participant of, so nothing was posted.`;
+    const participants = await host.conversationParticipants(group);
     if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
     const bot = store.get(slug);
     if (bot === undefined || !await groupOwnerReads(group, bot)) return refused;
     try {
-      await host.groupPost(group, `${name}:${slug}`, text);
+      await host.conversationPost(group, `${name}:${slug}`, text);
     }
     catch (error) {
       return `Nothing was posted to ${group}: ${reason(error)}`;
@@ -1020,7 +1020,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       const uri = `ahp-session:/${randomUUID()}`;
       const { conn } = await connection();
       await conn.request('createSession', {
-        channel: uri, provider: GROUP_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
+        channel: uri, provider: CONVERSATION_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
       });
       return uri;
     },

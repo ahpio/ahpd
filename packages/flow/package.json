@@ -1,0 +1,74 @@
+{
+  "name": "@ahpd/flow",
+  "version": "0.17.1",
+  "type": "module",
+  "description": "Deterministic flow engine for ahpd: a model-less agent provider for interactive chatbots (menus, captures, handoffs) and n8n-style workflows over any host, connector, or Activepieces tool.",
+  "keywords": [
+    "ahp",
+    "ahpd",
+    "agent-host-protocol",
+    "ahpio",
+    "plugin",
+    "flow",
+    "chatbot",
+    "workflow",
+    "automation"
+  ],
+  "author": "Luiz Fernando Softov <lfs@softov.dev>",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/ahpio/ahpd/tree/main/packages/flow#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahpio/ahpd.git",
+    "directory": "packages/flow"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typings": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepack": "tsc -p .",
+    "test": "cd ../.. && node tools/test-run.mjs packages/flow/test"
+  },
+  "peerDependencies": {
+    "@ahpd/sdk": ">=0.17.1 <0.18.0-0",
+    "@microsoft/agent-host-protocol": "^1.1.0"
+  },
+  "devDependencies": {
+    "@ahpd/sdk": "workspace:*",
+    "@microsoft/agent-host-protocol": "^1.1.0"
+  },
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "title": "Flow",
+    "description": "Deterministic chatbot menus and workflows that call any host, connector, or Activepieces tool.",
+    "categories": ["agent"],
+    "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
+    "grants": ["session:create", "session:read", "session:write", "chat:send"],
+    "contracts": {
+      "agents": ["flow"],
+      "lists": ["flow"],
+      "kinds": ["flow"],
+      "tools": ["flow_run"],
+      "closers": ["flow wait timers and peer connection"]
+    }
+  }
+}

@@ -15,7 +15,7 @@ import { AUTOMATIONS, sessionOfAnnotations, chatUriFor, isAutomationResource, is
 import { chatAction, chatFlag, readAggregate, sessionFlag } from './chatactions.js';
 import { HOSTS_OWN } from './common.js';
 import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
-import { checkParticipants, PARTICIPANTS_KEY } from '../groups/participants.js';
+import { checkParticipants, PARTICIPANTS_KEY } from '../conversations/participants.js';
 import { AUTO_ARCHIVE_KEY, AUTO_DELETE_KEY } from './sessionlifecycle.js';
 import { accountKey, RESTART_KEY } from './root.js';
 import { claimOf } from './terminals.js';
@@ -249,14 +249,14 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
       && typeof action.config === 'object' && action.config !== null ? action.config as Bag : undefined;
     if (listed !== undefined && (Object.hasOwn(listed, MEMBERS_KEY) || Object.hasOwn(listed, PARTICIPANTS_KEY))) {
       const session = ownerUriOf(ctx.sessionFor(channel));
-      const group = ctx.groups?.isGroup(session) === true;
+      const conversation = ctx.conversations?.isConversation(session) === true;
       const key = Object.hasOwn(listed, PARTICIPANTS_KEY) ? PARTICIPANTS_KEY : MEMBERS_KEY;
-      if (group && Object.hasOwn(listed, MEMBERS_KEY)) {
-        no(`A group's ${MEMBERS_KEY} follow its ${PARTICIPANTS_KEY}; change those`);
+      if (conversation && Object.hasOwn(listed, MEMBERS_KEY)) {
+        no(`A conversation's ${MEMBERS_KEY} follow its ${PARTICIPANTS_KEY}; change those`);
         return;
       }
-      if (key === PARTICIPANTS_KEY && !group) {
-        no(`${PARTICIPANTS_KEY} is a setting only of a group`);
+      if (key === PARTICIPANTS_KEY && !conversation) {
+        no(`${PARTICIPANTS_KEY} is a setting only of a conversation`);
         return;
       }
       if (key === MEMBERS_KEY && !ctx.takesMembers(session)) {
@@ -280,7 +280,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
           no(`${PARTICIPANTS_KEY} changes on its own, in an action of its own`);
           return;
         }
-        return ctx.groups?.setParticipants(session, participants, origin).catch((error: unknown) => { no(reason(error)); });
+        return ctx.conversations?.setParticipants(session, participants, origin).catch((error: unknown) => { no(reason(error)); });
       }
       const checked = checkMembers(listed[MEMBERS_KEY]);
       if (typeof checked === 'string') {

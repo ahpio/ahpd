@@ -3,8 +3,8 @@ import { botMentions, mentioned, messagesBlock } from '../src/mention.js';
 import { DEFAULT_WAKE_MENTION } from '../src/template.js';
 import type { MentionSeams } from '../src/mention.js';
 import type { BotRecord } from '../src/record.js';
-import type { Participant } from '../../sdk/src/types/groups.js';
-import type { GroupMessageEvent } from '../../sdk/src/types/events.js';
+import type { Participant } from '../../sdk/src/types/conversations.js';
+import type { ConversationMessageEvent } from '../../sdk/src/types/events.js';
 
 /*
  * A message in a group chat that calls a bot.
@@ -51,8 +51,8 @@ const seams = (participants: Participant[], bots: BotRecord[], over: Partial<Men
   return { mentions: botMentions(made), woke, asked, turns };
 };
 
-const said = (text: string, participant = 'user:maria', replyTo?: string): GroupMessageEvent => ({
-  type: 'group_message', session: 'group:/g1', chat: 'ahp-chat:/c1', turn: `t-${text.length}`, text, participant, ...(replyTo === undefined ? {} : { replyTo }),
+const said = (text: string, participant = 'user:maria', replyTo?: string): ConversationMessageEvent => ({
+  type: 'conversation_message', session: 'group:/g1', chat: 'ahp-chat:/c1', turn: `t-${text.length}`, text, participant, ...(replyTo === undefined ? {} : { replyTo }),
 });
 
 it('wakes a mentioned bot once, after the delay', async () => {

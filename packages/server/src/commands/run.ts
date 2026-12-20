@@ -104,7 +104,7 @@ import { daemonRootConfig } from '../rootconfig.js';
 import { fileRootConfigStore } from '../rootconfigstore.js';
 import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
-import { fileGroups } from '../groupstore.js';
+import { fileConversations } from '../conversationstore.js';
 import { pipesFix, pty } from '../pty.js';
 import { shellIntegrationOf } from '../shellintegration.js';
 import { screen } from '../screen.js';
@@ -1730,9 +1730,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       folder: join(configDir(), 'annotations'),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
-    // The host's group chats, their participants and their messages, kept between restarts; a plugin's `registerGroups` takes them over.
-    groups: fileGroups({
-      folder: join(configDir(), 'groups'),
+    // The host's conversations, their participants and their messages, kept between restarts; a plugin's `registerConversations` takes them over.
+    conversations: fileConversations({
+      folder: join(configDir(), 'conversations'),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
     /*
@@ -2242,11 +2242,25 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * own port. A name a plugin announced is left out, because what a tunnel
    * forwards to is the daemon's port.
    */
+  const routesAllow = options.routes?.allow;
+  const allowedRoutes = (): Record<string, Route> => {
+    if (routesAllow === undefined || routesAllow.length === 0) return liveRoutes;
+    const filtered: Record<string, Route> = {};
+    for (const [pluginName, handler] of Object.entries(liveRoutes)) {
+      const prefix = `/plugins/${pluginName}`;
+      const matched = routesAllow.some((entry) => {
+        const clean = entry.trim().replace(/\/+$/, '');
+        return clean === pluginName || clean === prefix || prefix.startsWith(`${clean}/`);
+      });
+      if (matched) filtered[pluginName] = handler;
+    }
+    return filtered;
+  };
   let routesBoundPort = 0;
   const routesListener: ApiListener | undefined = routesPort === undefined
     ? undefined
     : await listenApi(pluginRoutes({
-      routes: () => liveRoutes,
+      routes: allowedRoutes,
       authorities: () => apiOrigins(routesHost, options.resource, routesBoundPort, options.origins).authorities,
       onProblem: stamp,
       otherwise: (request) => Promise.resolve(json(404, { message: `No plugin route at ${new URL(request.url).pathname}` })),

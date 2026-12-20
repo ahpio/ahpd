@@ -33,6 +33,34 @@ export interface ListFilter {
   channel?: string;
 }
 
+/** How a client maps row fields into list-item slots when drawing a list generically. */
+export interface ListDisplay {
+  /** Optional layout hint, such as `'list'` (default) or `'inbox'`. */
+  layout?: string;
+  /** Field name for the row's primary title. */
+  title?: string;
+  /** Field name for the row's secondary preview / subtitle. */
+  subtitle?: string;
+  /** Field name for the row's ISO timestamp. */
+  timestamp?: string;
+  /** Field name for a pill/badge (such as status or mode). */
+  badge?: string;
+  /** Field name for a numeric counter badge (such as unreadCount). */
+  counter?: string;
+  /** Field name for a small icon / platform hint. */
+  icon?: string;
+  /** Additional field names surfaced as row metadata. */
+  meta?: string[];
+}
+
+/** What clicking a row in a list opens in a client. */
+export interface ListOpen {
+  /** `'detail'` (default schema detail page) or `'session'` (open a host session URI as a chat). */
+  kind: 'detail' | 'session';
+  /** For `'session'`, the field on the row record that holds the session URI (defaults to `'sessionUri'`). */
+  field?: string;
+}
+
 /** What `registerList` is given. */
 export interface ListDeclaration {
   /** The scheme of one row, `<name>://<id>`, and the subject of the list's grants. */
@@ -57,6 +85,10 @@ export interface ListDeclaration {
   sorts?: string[];
   /** The order with none asked: a field of `sorts`, with `-` for descending. */
   defaultSort?: string;
+  /** Optional display hints so any client can render rows meaningfully without list-specific code. */
+  display?: ListDisplay;
+  /** Optional click target for rows (default: schema detail page). */
+  open?: ListOpen;
   /** The page size. Refused until the step that builds the merged cursor. */
   page?: { size: number };
 }
