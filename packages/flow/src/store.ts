@@ -132,7 +132,22 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
         title: { type: 'string', title: 'Title' },
         description: { type: 'string', title: 'Description' },
         entry: { type: 'string', title: 'Entry Node' },
-        nodes: { type: 'object', title: 'Nodes' },
+        nodes: {
+          type: 'object',
+          title: 'Nodes',
+          description: 'Map of node ID to flow node definition (say, ask, branch, call, set, delay, handoff, end).',
+          additionalProperties: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['say', 'ask', 'router', 'set', 'call', 'flow', 'handoff', 'agent', 'wait', 'end'] },
+              text: { type: 'string' },
+              next: { type: 'string' },
+              tool: { type: 'string' },
+              target: { type: 'string' },
+            },
+            required: ['type'],
+          },
+        },
       },
       required: ['id', 'entry', 'nodes'],
     },

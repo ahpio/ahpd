@@ -126,13 +126,13 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
     schema: {
       type: 'object',
       properties: {
-        sessionUri: { type: 'string', title: 'Session URI' },
-        platform: { type: 'string', title: 'Platform' },
-        connectorId: { type: 'string', title: 'Connector' },
+        sessionUri: { type: 'string', title: 'Session URI', readOnly: true },
+        platform: { type: 'string', title: 'Platform', readOnly: true },
+        connectorId: { type: 'string', title: 'Connector', readOnly: true },
         title: { type: 'string', title: 'Title' },
-        contact: { type: 'string', title: 'Contact' },
-        contactPhone: { type: 'string', title: 'Phone' },
-        isGroup: { type: 'boolean', title: 'Group chat' },
+        contact: { type: 'string', title: 'Contact', readOnly: true },
+        contactPhone: { type: 'string', title: 'Phone', readOnly: true },
+        isGroup: { type: 'boolean', title: 'Group chat', readOnly: true },
         mode: {
           type: 'string',
           title: 'Mode',
@@ -145,16 +145,16 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
             closed: 'Closed',
           },
         },
-        responder: { type: 'string', title: 'Responder' },
-        assignee: { type: 'string', title: 'Assignee' },
-        waitingTeam: { type: 'string', title: 'Waiting team' },
-        unreadCount: { type: 'integer', title: 'Unread' },
-        hasUnread: { type: 'boolean', title: 'Unread' },
-        lastMessageText: { type: 'string', title: 'Last message' },
-        lastMessageAt: { type: 'string', format: 'date-time', title: 'Last message at' },
-        windowUntil: { type: 'string', format: 'date-time', title: 'Window expires' },
-        windowOpen: { type: 'boolean', title: 'Window open' },
-        updatedAt: { type: 'string', format: 'date-time', title: 'Updated' },
+        responder: { type: 'string', title: 'Responder (e.g. bot://<slug> or flow://<id>)' },
+        assignee: { type: 'string', title: 'Assignee (e.g. user:ana)' },
+        waitingTeam: { type: 'string', title: 'Waiting team (e.g. team:support)' },
+        unreadCount: { type: 'integer', title: 'Unread', readOnly: true },
+        hasUnread: { type: 'boolean', title: 'Unread', readOnly: true },
+        lastMessageText: { type: 'string', title: 'Last message', readOnly: true },
+        lastMessageAt: { type: 'string', format: 'date-time', title: 'Last message at', readOnly: true },
+        windowUntil: { type: 'string', format: 'date-time', title: 'Window expires', readOnly: true },
+        windowOpen: { type: 'boolean', title: 'Window open', readOnly: true },
+        updatedAt: { type: 'string', format: 'date-time', title: 'Updated', readOnly: true },
       },
     },
     operations: [
@@ -183,7 +183,7 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
             responder: { type: 'string', title: 'Responder URI (optional, e.g. flow://welcome)' },
           },
         },
-        offered: (record) => record['mode'] === 'person',
+        offered: (record) => record['mode'] !== 'closed',
       },
       {
         id: 'assign',
@@ -254,6 +254,19 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
       if (row === undefined) throw new Error(`Conversation operation ${operation} requires a target conversation`);
       const conv = await store.getConversation(row.id);
       if (conv === undefined) throw new Error(`Conversation ${row.id} not found`);
+      if (operation === 'update') {
+        const rawMode = typeof input['mode'] === 'string' && ['waiting', 'person', 'flow', 'bot', 'closed'].includes(input['mode'])
+          ? input['mode'] as 'waiting' | 'person' | 'flow' | 'bot' | 'closed'
+          : undefined;
+        await hub.updateConversation(conv.id, {
+          ...(typeof input['title'] === 'string' ? { title: input['title'] } : {}),
+          ...(rawMode === undefined ? {} : { mode: rawMode }),
+          ...(typeof input['responder'] === 'string' ? { responder: input['responder'] } : {}),
+          ...(typeof input['assignee'] === 'string' ? { assignee: input['assignee'] } : {}),
+          ...(typeof input['waitingTeam'] === 'string' ? { waitingTeam: input['waitingTeam'] } : {}),
+        });
+        return;
+      }
       if (operation === 'take') {
         const assignee = typeof input['assignee'] === 'string' && input['assignee'].trim() !== '' ? input['assignee'].trim() : 'user:root';
         await hub.take(conv.sessionUri, assignee);

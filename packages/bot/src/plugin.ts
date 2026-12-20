@@ -385,11 +385,23 @@ export interface Holders {
  */
 export function holders(conn: PluginPeer): Holders {
   const held = new Map<string, number>();
+  // One subscribe per channel at a time: the host cancels an in-flight
+  // subscribe when another subscribe or an unsubscribe of the same channel
+  // overtakes it.
+  const subscribing = new Map<string, Promise<unknown>>();
   return {
     hold: async (channel, use) => {
       held.set(channel, (held.get(channel) ?? 0) + 1);
       try {
-        const answered = await conn.request('subscribe', { channel }) as { snapshot?: { state?: Bag } };
+        const previous = subscribing.get(channel);
+        const current = (async (): Promise<{ snapshot?: { state?: Bag } }> => {
+          if (previous !== undefined) await previous.catch(() => {});
+          return await conn.request('subscribe', { channel }) as { snapshot?: { state?: Bag } };
+        })();
+        subscribing.set(channel, current);
+        const answered = await current.finally(() => {
+          if (subscribing.get(channel) === current) subscribing.delete(channel);
+        });
         return await use(answered.snapshot?.state);
       }
       finally {
@@ -397,7 +409,12 @@ export function holders(conn: PluginPeer): Holders {
         if (left > 0) held.set(channel, left);
         else {
           held.delete(channel);
-          conn.notify('unsubscribe', { channel });
+          const pending = subscribing.get(channel);
+          const drop = (): void => {
+            if (!held.has(channel)) conn.notify('unsubscribe', { channel });
+          };
+          if (pending !== undefined) void pending.then(drop, drop);
+          else drop();
         }
       }
     },
@@ -812,7 +829,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     // A host with no users has nobody but itself.
     if (owner === undefined) return host.hasUsers !== true;
     const acting = owner.startsWith('plugin:') ? await host.sessionActsFor?.(group) : owner;
-    if (acting === undefined) return false;
+    if (acting === undefined) return bot.owner === undefined || bot.owner.startsWith('root:');
     if (acting.startsWith('root:')) return true;
     const grants = await host.ownerGrants?.(acting);
     if (grants === undefined) return false;

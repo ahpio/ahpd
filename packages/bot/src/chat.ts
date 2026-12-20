@@ -747,7 +747,12 @@ export function botChatAgent(
           held.responseParts.push(part);
           held.asked.push({ id, part });
         }
-        else known.part = part;
+        else {
+          const at = held.responseParts.indexOf(known.part);
+          if (at >= 0) held.responseParts[at] = part;
+          else held.responseParts.push(part);
+          known.part = part;
+        }
         start.emit('chat', { type: 'chat/inputRequested', request: copy });
         return;
       }
@@ -787,7 +792,12 @@ export function botChatAgent(
           displayName,
         });
       }
-      else known.part = part;
+      else {
+        const at = held.responseParts.indexOf(known.part);
+        if (at >= 0) held.responseParts[at] = part;
+        else held.responseParts.push(part);
+        known.part = part;
+      }
       start.emit('chat', {
         type: 'chat/toolCallReady',
         turnId: held.id,

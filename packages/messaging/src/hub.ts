@@ -21,8 +21,16 @@ export const responderParticipantOf = (responder: string | undefined): { partici
     const id = trimmed.slice('flow://'.length).trim();
     return id === '' ? undefined : { participantId: `flow:${id}`, mode: 'flow' };
   }
+  if (trimmed.startsWith('flow:')) {
+    const id = trimmed.slice('flow:'.length).trim();
+    return id === '' ? undefined : { participantId: `flow:${id}`, mode: 'flow' };
+  }
   if (trimmed.startsWith('bot://')) {
     const slug = trimmed.slice('bot://'.length).trim();
+    return slug === '' ? undefined : { participantId: `bot:${slug}`, mode: 'bot' };
+  }
+  if (trimmed.startsWith('bot:')) {
+    const slug = trimmed.slice('bot:'.length).trim();
     return slug === '' ? undefined : { participantId: `bot:${slug}`, mode: 'bot' };
   }
   return undefined;
@@ -101,6 +109,7 @@ export interface MessagingHub {
   release(sessionUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string): Promise<ConversationRecord>;
   assign(sessionUri: string, assignee: string): Promise<ConversationRecord>;
   closeConversation(sessionUri: string): Promise<ConversationRecord>;
+  updateConversation(id: string, patch: { title?: string; mode?: ConversationMode; responder?: string; assignee?: string; waitingTeam?: string }): Promise<ConversationRecord>;
   handoff(sessionUri: string, target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<ConversationRecord>;
   updateContact(contactId: string, patch: { vars?: Record<string, unknown>; tags?: string[]; verified?: boolean; optedOut?: boolean; client?: string }): Promise<ContactRecord>;
 
@@ -455,10 +464,14 @@ export function createMessagingHub(
     }
 
     const client = await conn();
+    const actsFor = params.owner !== undefined && (params.owner.startsWith('user:') || params.owner.startsWith('root:'))
+      ? params.owner
+      : undefined;
     await client.request('createSession', {
       channel: sessionUri,
       provider: CONVERSATION_PROVIDER,
       config: { title: params.title, participants },
+      ...(actsFor === undefined ? {} : { _meta: { 'ahpd.actsFor': actsFor } }),
     });
 
     const now = new Date().toISOString();
@@ -1097,6 +1110,70 @@ export function createMessagingHub(
         mode: 'closed',
         unreadCount: 0,
         updatedAt: new Date().toISOString(),
+      };
+      await store.saveConversation(updated);
+      cacheConversation(updated);
+      return updated;
+    },
+
+    updateConversation: async (id, patch) => {
+      const existing = await store.getConversation(id) ?? await store.findConversationBySession(id);
+      if (existing === undefined) throw new Error(`Conversation ${id} not found`);
+      attachBridge(existing.sessionUri);
+
+      const rawResponder = patch.responder?.trim();
+      const rawAssignee = patch.assignee?.trim();
+      const rawWaitingTeam = patch.waitingTeam?.trim();
+      const rawTitle = patch.title?.trim();
+
+      // Normalize responder URI if the user typed a bare slug with mode `bot`/`flow` or `bot:<slug>`
+      let normalizedResponder = rawResponder !== undefined && rawResponder !== '' ? rawResponder : existing.responder;
+      if (rawResponder !== undefined && rawResponder === '') {
+        normalizedResponder = undefined;
+      }
+      else if (normalizedResponder !== undefined && !normalizedResponder.includes('://')) {
+        if (normalizedResponder.startsWith('bot:')) normalizedResponder = `bot://${normalizedResponder.slice(4)}`;
+        else if (normalizedResponder.startsWith('flow:')) normalizedResponder = `flow://${normalizedResponder.slice(5)}`;
+        else if (patch.mode === 'bot') normalizedResponder = `bot://${normalizedResponder}`;
+        else if (patch.mode === 'flow') normalizedResponder = `flow://${normalizedResponder}`;
+      }
+
+      // Infer mode if responder changed without an explicit mode change
+      const parsedResponder = responderParticipantOf(normalizedResponder);
+      let nextMode: ConversationMode = patch.mode ?? existing.mode;
+      if (patch.mode === undefined && rawResponder !== undefined && parsedResponder !== undefined) {
+        nextMode = parsedResponder.mode;
+      }
+
+      // Apply participant speaking/assignment changes on the underlying host conversation
+      if (nextMode === 'bot' || nextMode === 'flow') {
+        if (parsedResponder === undefined || parsedResponder.mode !== nextMode) {
+          throw new Error(`Mode '${nextMode}' requires a valid responder URI (e.g. ${nextMode}://<name>).`);
+        }
+        await setResponderSpeaking(existing.sessionUri, existing.isGroup ? 'mention-or-reply' : 'always', parsedResponder.participantId);
+      }
+      else {
+        await setResponderSpeaking(existing.sessionUri, 'observe');
+      }
+
+      if (nextMode === 'person' && rawAssignee !== undefined && rawAssignee !== '') {
+        await ensureParticipant(existing.sessionUri, rawAssignee);
+      }
+
+      const now = new Date().toISOString();
+      const { responder: _r, assignee: _a, waitingTeam: _w, ...base } = existing;
+      const finalAssignee = nextMode === 'person' ? (rawAssignee || existing.assignee || 'user:root') : undefined;
+      const finalWaitingTeam = nextMode === 'waiting' ? (rawWaitingTeam || existing.waitingTeam) : undefined;
+
+      const updated: ConversationRecord = {
+        ...base,
+        ...(rawTitle !== undefined && rawTitle !== '' ? { title: rawTitle } : {}),
+        mode: nextMode,
+        ...(normalizedResponder === undefined ? {} : { responder: normalizedResponder }),
+        ...(finalAssignee === undefined ? {} : { assignee: finalAssignee }),
+        ...(finalWaitingTeam === undefined ? {} : { waitingTeam: finalWaitingTeam }),
+        ...(nextMode === 'closed' ? { unreadCount: 0 } : {}),
+        updatedAt: now,
       };
       await store.saveConversation(updated);
       cacheConversation(updated);
