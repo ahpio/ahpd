@@ -19,7 +19,10 @@ refs:
   - "[code://packages/flow/src/engine.ts](../../packages/flow/src/engine.ts) - deterministic flow runner, templates, matchers, and state persistence"
   - "[code://packages/flow/src/plugin.ts](../../packages/flow/src/plugin.ts) - flow agent provider, x-ahpd-flows list, and conversation listener"
   - "[code://packages/sdk/src/types/lists.ts](../../packages/sdk/src/types/lists.ts) - ListDisplay.placement for plugin list shortcut placement"
-  - "[code://packages/flow/examples/README.md](../../packages/flow/examples/README.md) - the flow structure: node types, options, matchers, menu, variables and tools"
+  - "[code://packages/flow/README.md](../../packages/flow/README.md) - the flow structure: node types, options, matchers, menu, variables, tools, and the plugin options"
+  - "[code://packages/flow/examples/README.md](../../packages/flow/examples/README.md) - four example flows and the CRM tools they assume"
+  - "[code://packages/flow/src/validate.ts](../../packages/flow/src/validate.ts) - flow validation and checkFlowLinks, the links between flows"
+  - "[code://packages/flow/i18n/pt.json](../../packages/flow/i18n/pt.json) - the flow plugin's catalogs: option descriptions and the failure messages"
   - "[code://packages/sdk/src/plugins/plugins.ts](../../packages/sdk/src/plugins/plugins.ts) - PluginHost.toolsFor, the sessionless tools for whom an owner acts"
   - "[code://packages/flow/src/schema.ts](../../packages/flow/src/schema.ts) - the flow form's schema, node fields by type"
 ---
@@ -54,14 +57,36 @@ THEN `onLeave` and `responderChangedAt` reset the stale paused run and cancel pe
 A run is stale when it started before `responderChangedAt`, even if it saved later.
 WHEN a message arrives while a flow is paused on `wait`
 THEN `@ahpd/flow` keeps the wait and does not restart its timer.
-WHEN the daemon restarted during a `wait`
-THEN the next message continues the run if the wait is due, or sets a timer for the time that remains.
+WHEN a run pauses on a `wait`, or on an `ask` with a `timeout`
+THEN `@ahpd/flow` keeps the time it is due on the run.
+WHEN the platforms have started after the daemon started
+THEN `@ahpd/messaging` calls `onWake` once for each conversation in `flow` or `bot` mode, with no message.
+`@ahpd/flow` then fires a wait or an ask timeout that is past due, or sets a timer for the time that remains.
+WHEN a message arrives during a `wait` whose timer was lost
+THEN the run continues if the wait is due, or sets a timer for the time that remains.
 WHEN a node has no `next`, or a picked option or capture has no `next`
 THEN the run ends and does not restart at `entry`.
 
+### A flow ends or fails in a bridged conversation
+
+WHEN a run in a bridged conversation ends with no handoff
+THEN `@ahpd/flow` sends the conversation where its `onEnd` option says: `close` (the default) closes it, `waiting` puts it in the general queue, and `stay` leaves it with the flow.
+WHEN a run in a bridged conversation fails, on a message or on a timer
+THEN `@ahpd/flow` reports a problem, resets the run, sends the contact a message, and sends the conversation where `onError.to` says (`waiting` by default, to `onError.team` if set).
+The message is `onError.text` if set, else the plugin's catalog text for that destination, in the flow's `locale`, else the plugin's `locale`, else English.
+An `onError.text` of `""` sends no message.
+
+### Links between flows are checked
+
+WHEN the flow plugin starts, or a flow is saved or removed
+THEN `@ahpd/flow` reports as a problem each `flow` node that goes to a flow that does not exist, or to a node its target flow does not have.
+The save still succeeds, so a flow can be saved before the flow it goes to.
+WHEN a person runs the Validate operation on a flow
+THEN it fails on a link of that flow that does not hold.
+
 ### A flow follows Controllr's node structure
 
-A flow's nodes, options, matchers and `menu` follow Controllr's `messenger_flow` schema, as [`code://packages/flow/examples/README.md`](../../packages/flow/examples/README.md) describes.
+A flow's nodes, options, matchers and `menu` follow Controllr's `messenger_flow` schema, as [`code://packages/flow/README.md`](../../packages/flow/README.md) describes.
 The earlier spellings (`call` with `input`, `capture`, a `set` map, `target`, `say` on a handoff, a matcher's `kind` and `value`) still load.
 WHEN an answer arrives at an `ask`
 THEN the tapped key wins, then a typed number or label of a shown option, then the first option whose `when` holds and whose matcher hits.
@@ -96,6 +121,9 @@ THEN `@ahpd/sdk` validates the value and advertises it on `ahpd.channels`
 AND clients place the list shortcut accordingly, defaulting to `secondary` when omitted.
 
 ## Known gaps
+
+The form names nodes with plain text fields, and the detail page shows `nodes` as JSON; see [The flow form picks nodes and shows them](../briefs/the-flow-form-picks-nodes-and-shows-them.md).
+An `agent` node only hands over to a bot: a `prompt` that a model would answer is refused.
 
 A conversation whose connector a team owns runs its flow's tools only as the flow's `owner`, because a team's grants are not one person's.
 See [Flows call tools in bridged conversations](../briefs/flows-call-tools-in-bridged-conversations.md) for the deferred UI, toolset, and channel follow-ups.

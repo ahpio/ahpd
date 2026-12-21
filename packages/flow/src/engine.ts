@@ -45,6 +45,10 @@ export interface FlowExecutionContext {
   isActive?(): Promise<boolean>;
   /** Optional trace callback (for chat transcript execution logs). */
   onStep?(trace: FlowStepTrace): void;
+  /** The run finished on its own: an `end` node, or a node with no `next`. Not called after a handoff. */
+  ended?(): Promise<void>;
+  /** A walk that a timer started (`wait`, `ask` timeout) failed. Without it, the error goes to `schedule`. */
+  failed?(error: unknown): Promise<void>;
 }
 
 export interface FlowEngine {
@@ -58,6 +62,15 @@ export interface FlowEngine {
     resetIfBefore?: string;
     ctx: FlowExecutionContext;
   }): Promise<{ state: FlowRunState; traces: FlowStepTrace[] }>;
+  /**
+   * Pick up a paused run after a restart, with no message: fire a `wait` or an `ask` timeout that
+   * is past due, or arm its timer again for the time left. Returns the walk when a timeout fired.
+   */
+  wake(params: {
+    flowId: string;
+    event?: Record<string, unknown>;
+    ctx: FlowExecutionContext;
+  }): Promise<{ state: FlowRunState; traces: FlowStepTrace[] } | undefined>;
   /** Clear saved state for a run id (e.g. when a conversation closes). */
   reset(runId: string): Promise<void>;
   /** Cancel all pending wait/timeout timers. */
@@ -118,7 +131,13 @@ export function createFlowEngine(
     let cancel: (() => void) | undefined;
     cancel = ctx.schedule(delayMs, async () => {
       if (timers.get(runId) === cancel) timers.delete(runId);
-      await onDue();
+      try {
+        await onDue();
+      }
+      catch (error) {
+        if (ctx.failed === undefined) throw error;
+        await ctx.failed(error);
+      }
     });
     timers.set(runId, cancel);
   };
@@ -170,19 +189,28 @@ export function createFlowEngine(
     }
   };
 
-  // Resume a `wait` node once it is due (only called after `executeWalk` below is defined).
-  function armWait(state: FlowRunState, flow: FlowDefinition, ctx: FlowExecutionContext, event: Record<string, unknown>, delayMs: number): void {
+  /** Carry on from a paused `wait`, or an `ask` whose timeout passed: go to its `next`. */
+  const fireDue = async (state: FlowRunState, flow: FlowDefinition, event: Record<string, unknown>, ctx: FlowExecutionContext): Promise<{ state: FlowRunState; traces: FlowStepTrace[] }> => {
+    let current = flow;
+    if (state.flowId !== current.id) current = (await store.get(state.flowId)) ?? current;
+    const node = state.currentNode === undefined ? undefined : current.nodes[state.currentNode];
+    const next = node?.type === 'wait' ? node.next : node?.type === 'ask' ? node.timeout?.next : undefined;
+    state.waiting = undefined;
+    state.dueAt = undefined;
+    state.currentNode = next;
+    return await executeWalk(state, current, undefined, event, ctx);
+  };
+
+  // Fire a paused `wait` or `ask` timeout once it is due (only called after `executeWalk` below is defined).
+  function armDue(state: FlowRunState, flow: FlowDefinition, ctx: FlowExecutionContext, event: Record<string, unknown>, delayMs: number): void {
     const nodeId = state.currentNode;
-    arm(state.id, ctx, delayMs, async () => {
+    const kind = state.waiting;
+    arm(state.id, ctx, Math.max(0, delayMs), async () => {
       await runSerialized(state.id, async () => {
         if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
         const latest = await loadState(state.id, flow.id);
-        if (latest.done || latest.waiting !== 'wait' || latest.currentNode !== nodeId) return;
-        const node = nodeId === undefined ? undefined : flow.nodes[nodeId];
-        latest.waiting = undefined;
-        latest.dueAt = undefined;
-        latest.currentNode = node?.type === 'wait' ? node.next : undefined;
-        await executeWalk(latest, flow, undefined, event, ctx);
+        if (latest.done || latest.waiting !== kind || latest.currentNode !== nodeId) return;
+        await fireDue(latest, flow, event, ctx);
       });
     });
   }
@@ -209,7 +237,7 @@ export function createFlowEngine(
     if (state.waiting === 'wait' && input !== undefined) {
       const due = state.dueAt === undefined ? 0 : Date.parse(state.dueAt);
       if (Date.now() < due) {
-        if (!timers.has(state.id)) armWait(state, flow, ctx, event, due - Date.now());
+        if (!timers.has(state.id)) armDue(state, flow, ctx, event, due - Date.now());
         return { state, traces };
       }
       const waitNode = state.currentNode === undefined ? undefined : flow.nodes[state.currentNode];
@@ -219,6 +247,7 @@ export function createFlowEngine(
       input = undefined;
     }
     clearTimer(state.id);
+    state.dueAt = undefined;
     const scope: EvalScope = {
       run: state.runVars,
       conversation: state.conversationVars,
@@ -296,21 +325,11 @@ export function createFlowEngine(
       await sendAsk(node, reask);
       state.waiting = 'ask';
       state.currentNode = nodeId;
+      const timeoutMs = node.timeout === undefined ? undefined : parseDurationMs(node.timeout.after, 1_800_000);
+      // The due time is kept, so a restart can fire the timeout or arm it again (`wake`).
+      if (timeoutMs !== undefined) state.dueAt = new Date(Date.now() + timeoutMs).toISOString();
       await saveState(state);
-      if (node.timeout !== undefined) {
-        const timeoutNext = node.timeout.next;
-        const delayMs = parseDurationMs(node.timeout.after, 1_800_000);
-        arm(state.id, ctx, delayMs, async () => {
-          await runSerialized(state.id, async () => {
-            if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
-            const latest = await loadState(state.id, flow.id);
-            if (latest.done || latest.waiting !== 'ask' || latest.currentNode !== nodeId) return;
-            latest.waiting = undefined;
-            latest.currentNode = timeoutNext;
-            await executeWalk(latest, flow, undefined, event, ctx);
-          });
-        });
-      }
+      if (timeoutMs !== undefined) armDue(state, flow, ctx, event, timeoutMs);
       return 'paused';
     };
 
@@ -510,25 +529,20 @@ export function createFlowEngine(
       }
 
       if (node.type === 'agent') {
-        if (node.bot !== undefined && node.prompt === undefined) {
-          await ctx.handoff({
-            bot: node.bot,
-            ...(node.note === undefined ? {} : { note: text(node.note) }),
-          });
-          trace(nodeId, 'agent:handoff', node.bot);
-          state.done = true;
-          state.currentNode = undefined;
-          await saveState(state);
-          return { state, traces };
+        // Hands the conversation to a bot; validation refuses a `prompt`, which no model answers yet.
+        if (node.bot === undefined || node.prompt !== undefined) {
+          throw new Error(`Flow ${flow.id} node ${nodeId}: an agent node hands over to a bot, and a prompt is not supported yet`);
         }
-        // Single-shot question via `send_message` / tool if available, or store prompt output
-        const promptText = text(node.prompt ?? '');
-        if (node.as !== undefined) {
-          writeVar(node.as, promptText, scope);
-        }
-        trace(nodeId, 'agent:prompt');
-        state.currentNode = node.next;
-        continue;
+        await ctx.handoff({
+          bot: node.bot,
+          ...(node.note === undefined ? {} : { note: text(node.note) }),
+        });
+        trace(nodeId, 'agent:handoff', node.bot);
+        state.done = true;
+        state.currentNode = undefined;
+        for (const key of Object.keys(asked)) delete asked[key];
+        await saveState(state);
+        return { state, traces };
       }
 
       if (node.type === 'wait') {
@@ -537,7 +551,7 @@ export function createFlowEngine(
         state.waiting = 'wait';
         state.dueAt = new Date(Date.now() + delayMs).toISOString();
         await saveState(state);
-        armWait(state, flow, ctx, event, delayMs);
+        armDue(state, flow, ctx, event, delayMs);
         return { state, traces };
       }
 
@@ -558,6 +572,7 @@ export function createFlowEngine(
         state.result = result;
         state.currentNode = undefined;
         await saveState(state);
+        await ctx.ended?.();
         return { state, traces };
       }
     }
@@ -579,6 +594,7 @@ export function createFlowEngine(
     }
     state.done = true;
     await saveState(state);
+    await ctx.ended?.();
     return { state, traces };
   };
 
@@ -592,6 +608,22 @@ export function createFlowEngine(
         state.contactVars = { ...state.contactVars, ...contactVars };
       }
       return await executeWalk(state, flow, input, event ?? {}, ctx);
+    }),
+
+    wake: ({ flowId, event, ctx }) => runSerialized(ctx.runId, async () => {
+      const flow = await store.get(flowId);
+      if (flow === undefined) return undefined;
+      const row = await runs.get(runSlug(ctx.runId));
+      const state = (row as StoredRecord | undefined)?.['data'] as FlowRunState | undefined;
+      if (state === undefined || state.done || state.dueAt === undefined) return undefined;
+      if (state.waiting !== 'wait' && state.waiting !== 'ask') return undefined;
+      if (timers.has(state.id)) return undefined;
+      const left = Date.parse(state.dueAt) - Date.now();
+      if (left > 0) {
+        armDue(state, flow, ctx, event ?? {}, left);
+        return undefined;
+      }
+      return await fireDue(state, flow, event ?? {}, ctx);
     }),
 
     reset: async (runId) => {

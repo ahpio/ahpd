@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { memoryRecords } from '@ahpd/sdk';
 import type { BoundTool, PluginHost } from '@ahpd/sdk';
 import {
-  createFlowEngine, createFlowStore, evalExpression,
+  checkFlowLinks, createFlowEngine, createFlowStore, evalExpression,
   isValidBrDocument, matchInput, renderTemplate, validateFlow,
 } from '../src/index.js';
 import type { FlowDefinition } from '../src/index.js';
@@ -372,4 +372,110 @@ it('treats a run that began before the responder changed as stale, even if it sa
   await engine.step({ flowId: 'menu-again', input: { text: 'A' }, ctx });
   await engine.step({ flowId: 'menu-again', input: { text: 'back' }, resetIfBefore: changedAt, ctx });
   expect(said).toEqual(['Menu', 'Second', 'Menu']);
+});
+
+it('keeps an ask timeout due time, so a wake after a restart fires it or arms it again', async () => {
+  const flow: FlowDefinition = {
+    id: 'ask-timeout',
+    entry: 'menu',
+    nodes: {
+      menu: { type: 'ask', text: 'Menu', options: [{ key: 'a', label: 'A', next: 'picked' }], timeout: { after: '1h', next: 'late' } },
+      picked: { type: 'say', text: 'picked' },
+      late: { type: 'say', text: 'still there?' },
+    },
+  };
+  const { store, runs, engine, said, timers, ctx } = await engineFor(flow);
+  await engine.step({ flowId: 'ask-timeout', input: { text: 'hi' }, ctx });
+  const saved = (await runs.list())[0]!;
+  const data = saved['data'] as { dueAt?: string; waiting?: string };
+  expect(data.waiting).toBe('ask');
+  expect(Date.parse(data.dueAt!)).toBeGreaterThan(Date.now() + 3_500_000);
+
+  // A wake on the engine that still holds the timer does nothing
+  expect(await engine.wake({ flowId: 'ask-timeout', ctx })).toBeUndefined();
+  expect(timers).toHaveLength(1);
+
+  // After a restart, a wake arms the timer again for what is left
+  const restarted = createFlowEngine(store, runs);
+  expect(await restarted.wake({ flowId: 'ask-timeout', ctx })).toBeUndefined();
+  expect(timers).toHaveLength(2);
+  expect(timers[1]!.ms).toBeGreaterThan(3_500_000);
+
+  // A wake past the due time fires the timeout at once
+  const again = createFlowEngine(store, runs);
+  await runs.put({ ...saved, data: { ...data, dueAt: new Date(Date.now() - 1000).toISOString() } });
+  const woke = await again.wake({ flowId: 'ask-timeout', ctx });
+  expect(woke?.state.done).toBe(true);
+  expect(said).toEqual(['Menu', 'still there?']);
+
+  // A run with nothing due does nothing on wake
+  expect(await again.wake({ flowId: 'ask-timeout', ctx })).toBeUndefined();
+});
+
+it('clears the ask due time once the ask is answered', async () => {
+  const { runs, engine, ctx } = await engineFor({
+    id: 'ask-answered',
+    entry: 'menu',
+    nodes: {
+      menu: { type: 'ask', text: 'Menu', options: [{ key: 'a', label: 'A', next: 'pause' }], timeout: { after: '1h', next: 'late' } },
+      pause: { type: 'ask', text: 'Name?', var: 'run.name', next: 'late' },
+      late: { type: 'say', text: 'late' },
+    },
+  });
+  await engine.step({ flowId: 'ask-answered', input: { text: 'hi' }, ctx });
+  await engine.step({ flowId: 'ask-answered', input: { text: 'A' }, ctx });
+  const data = (await runs.list())[0]!['data'] as { dueAt?: string; currentNode?: string };
+  expect(data.currentNode).toBe('pause');
+  expect(data.dueAt).toBeUndefined();
+});
+
+it('calls ended when a run finishes on its own, and not after a handoff', async () => {
+  const { engine, ctx } = await engineFor({
+    id: 'ends',
+    entry: 'menu',
+    nodes: {
+      menu: { type: 'ask', text: 'Menu', options: [{ key: 'bye', label: 'Bye', next: 'bye' }, { key: 'human', label: 'Human', next: 'human' }] },
+      bye: { type: 'say', text: 'bye', next: 'done' },
+      done: { type: 'end' },
+      human: { type: 'handoff', team: 'support' },
+    },
+  });
+  let ended = 0;
+  const withEnd = { ...ctx, ended: async () => { ended += 1; } };
+  await engine.step({ flowId: 'ends', input: { text: 'hi' }, ctx: withEnd });
+  await engine.step({ flowId: 'ends', input: { text: 'Bye' }, ctx: withEnd });
+  expect(ended).toBe(1);
+  await engine.step({ flowId: 'ends', input: { text: 'hi' }, ctx: withEnd });
+  await engine.step({ flowId: 'ends', input: { text: 'Human' }, ctx: withEnd });
+  expect(ended).toBe(1);
+});
+
+it('passes an error in a walk a timer started to failed', async () => {
+  const { engine, timers, ctx } = await engineFor({
+    id: 'wait-fails',
+    entry: 'pause',
+    nodes: { pause: { type: 'wait', after: '1s', next: 'jump' }, jump: { type: 'flow', flow: 'nowhere' } },
+  });
+  const errors: string[] = [];
+  const withFail = { ...ctx, failed: async (error: unknown) => { errors.push(String(error)); } };
+  await engine.step({ flowId: 'wait-fails', input: { text: 'hi' }, ctx: withFail });
+  await timers[0]!.due();
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain('nowhere');
+});
+
+it('reports flow nodes that go to a flow or a node that does not exist', () => {
+  const flows: FlowDefinition[] = [
+    { id: 'main', entry: 'a', nodes: {
+      a: { type: 'flow', flow: 'flow://help', next: 'b' },
+      b: { type: 'flow', flow: 'help', node: 'ghost' },
+      c: { type: 'flow', flow: 'missing' },
+    } },
+    { id: 'help', entry: 'start', nodes: { start: { type: 'say', text: 'help' } } },
+  ];
+  expect(checkFlowLinks(flows).map((one) => one.problem)).toEqual([
+    'Flow main node b: flow help has no node ghost',
+    'Flow main node c: flow missing does not exist',
+  ]);
+  expect(validateFlow({ id: 'x', locale: 'pt BR', entry: 'a', nodes: { a: { type: 'end' } } }).errors).toEqual(['Flow locale must be a language tag, such as pt-BR']);
 });

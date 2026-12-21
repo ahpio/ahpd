@@ -198,7 +198,8 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
   const host = createHost({
     ...options,
     connectors,
-    channels: { ...options.channels, 'x-ahpd-connectors': connectors.channel },
+    // A channel the host serves itself names its server as the one that registered it.
+    channels: { ...options.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } },
   });
 
   // Create a simulated WhatsApp connector
@@ -390,7 +391,7 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
     version: sdkVersion(),
     hostName: 'test-host',
     configDir: dir,
-    log: loggerOf((line) => { warnings.push(line); }),
+    log: loggerOf((line: string) => { warnings.push(line); }),
     say: () => {},
     parseYaml: (s) => JSON.parse(s),
     stringifyYaml: (v) => JSON.stringify(v, null, 2),
@@ -418,7 +419,8 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
   const host = createHost({
     ...options,
     connectors,
-    channels: { ...options.channels, 'x-ahpd-connectors': connectors.channel },
+    // A channel the host serves itself names its server as the one that registered it.
+    channels: { ...options.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } },
   });
 
   await connectors.methods['x-ahpd/connectors/put']!.handle({

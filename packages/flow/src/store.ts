@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ListDeclaration, ListKind, ListRow, PluginHost } from '@ahpd/sdk';
 import type { FlowDefinition } from './types.js';
 import { flowSchema } from './schema.js';
-import { validateFlow } from './validate.js';
+import { checkFlowLinks, validateFlow } from './validate.js';
 
 export const FLOWS_CHANNEL = 'x-ahpd-flows';
 export const FLOW_LIST = 'flow';
@@ -107,7 +107,13 @@ export const flowListDeclaration = (): ListDeclaration => ({
   },
 });
 
-export function flowKind(store: FlowStore, onChanged: (id: string) => void): ListKind {
+/** The link problems that touch flow `id`: its own `flow` nodes, and the nodes of other flows that go to it. */
+export const linkProblemsOf = async (store: FlowStore, id: string): Promise<string[]> =>
+  checkFlowLinks(await store.list())
+    .filter((one) => one.flow === id || one.target === id)
+    .map((one) => one.problem);
+
+export function flowKind(store: FlowStore, onChanged: (id: string) => void, onLinks: (problems: string[]) => void = () => {}): ListKind {
   const toRow = (flow: FlowDefinition): ListRow => ({
     id: flow.id,
     ...(flow.owner === undefined ? {} : { owner: flow.owner }),
@@ -116,6 +122,7 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
       title: flow.title ?? flow.id,
       description: flow.description ?? '',
       ...(flow.owner === undefined ? {} : { owner: flow.owner }),
+      ...(flow.locale === undefined ? {} : { locale: flow.locale }),
       entry: flow.entry,
       nodeCount: Object.keys(flow.nodes).length,
       nodes: flow.nodes,
@@ -152,17 +159,20 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
           ...(typeof input?.['title'] === 'string' ? { title: input['title'] } : {}),
           ...(typeof input?.['description'] === 'string' ? { description: input['description'] } : {}),
           ...(typeof input?.['owner'] === 'string' && input['owner'] !== '' ? { owner: input['owner'] } : {}),
+          ...(typeof input?.['locale'] === 'string' && input['locale'] !== '' ? { locale: input['locale'] } : {}),
           entry: String(input?.['entry'] ?? ''),
           nodes: (input?.['nodes'] ?? {}) as FlowDefinition['nodes'],
         };
         await store.save(def);
         onChanged(def.id);
+        onLinks(await linkProblemsOf(store, def.id));
         return def.id;
       }
       if (row === undefined) throw new Error(`Flow row required for ${operation}`);
       if (operation === 'remove') {
         await store.remove(row.id);
         onChanged(row.id);
+        onLinks(await linkProblemsOf(store, row.id));
         return;
       }
       if (operation === 'validate') {
@@ -170,6 +180,8 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
         if (found === undefined) throw new Error(`Flow ${row.id} not found`);
         const res = validateFlow(found);
         if (!res.ok) throw new Error(res.errors.join('; '));
+        const links = (await linkProblemsOf(store, row.id)).filter((one) => one.startsWith(`Flow ${row.id} `));
+        if (links.length > 0) throw new Error(links.join('; '));
         return `Flow ${row.id} is valid (${Object.keys(found.nodes).length} nodes).`;
       }
       throw new Error(`Unknown flow operation: ${operation}`);

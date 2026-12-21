@@ -24,6 +24,9 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
     errors.push('Flow requires a `nodes` map');
     return { ok: false, errors };
   }
+  if (flow.locale !== undefined && (typeof flow.locale !== 'string' || !/^[a-z]{2,3}([-_][a-z0-9]{2,8})*$/i.test(flow.locale))) {
+    errors.push('Flow locale must be a language tag, such as pt-BR');
+  }
   const nodeIds = new Set(Object.keys(flow.nodes));
   if (typeof flow.entry !== 'string' || !nodeIds.has(flow.entry)) {
     errors.push(`Flow entry node ${JSON.stringify(flow.entry)} does not exist in nodes`);
@@ -187,10 +190,12 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
       checkTarget(id, 'next', node.next);
     }
     else if (node.type === 'agent') {
-      if (!node.bot && !node.prompt) {
-        errors.push(`Node ${id}: agent node requires bot or prompt`);
+      if (node.prompt !== undefined) {
+        errors.push(`Node ${id}: agent prompt is not supported yet; hand over with bot instead`);
       }
-      checkTarget(id, 'next', node.next);
+      else if (!node.bot) {
+        errors.push(`Node ${id}: agent node requires bot`);
+      }
     }
     else if (node.type === 'wait') {
       if (typeof node.after !== 'string' || node.after.trim() === '') {
@@ -201,4 +206,33 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
   }
 
   return { ok: errors.length === 0, errors };
+};
+
+/** A flow id as a `flow` node names it: `support` or `flow://support`. */
+const flowIdOf = (target: string): string => target.trim().replace(/^flow:\/\//, '').trim();
+
+/**
+ * The links between flows that do not hold: a `flow` node that goes to a flow that does not exist,
+ * or to a node its target flow does not have. Each problem names the flow and node it is in.
+ * A flow can be saved before the flow it goes to, so these are warnings: the run fails at that node.
+ */
+export const checkFlowLinks = (flows: readonly FlowDefinition[]): { flow: string; target: string; problem: string }[] => {
+  const byId = new Map(flows.map((one) => [one.id, one]));
+  const out: { flow: string; target: string; problem: string }[] = [];
+  for (const flow of flows) {
+    for (const [id, node] of Object.entries(flow.nodes)) {
+      if (node?.type !== 'flow') continue;
+      const raw = node.flow ?? node.target;
+      if (typeof raw !== 'string' || raw.trim() === '') continue;
+      const target = flowIdOf(raw);
+      const found = byId.get(target);
+      if (found === undefined) {
+        out.push({ flow: flow.id, target, problem: `Flow ${flow.id} node ${id}: flow ${target} does not exist` });
+      }
+      else if (node.node !== undefined && !(node.node in found.nodes)) {
+        out.push({ flow: flow.id, target, problem: `Flow ${flow.id} node ${id}: flow ${target} has no node ${node.node}` });
+      }
+    }
+  }
+  return out;
 };

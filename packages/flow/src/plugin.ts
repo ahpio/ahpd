@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import { reason, Status } from '@ahpd/sdk';
+import { reason, Status, translated } from '@ahpd/sdk';
 import type { Agent, Bag, BoundTool, HostTool, Owner, PluginHost, Session } from '@ahpd/sdk';
 import { createFlowEngine } from './engine.js';
 import type { FlowExecutionContext } from './engine.js';
 import { createFlowStore, flowKind, flowListDeclaration } from './store.js';
+import { checkFlowLinks } from './validate.js';
 import type { FlowOptions } from './types.js';
 
 const MESSAGING_RESPONDER_SLOT = 'messaging.responder';
@@ -21,6 +22,7 @@ interface MessagingResponderEvent {
   handoff(target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void>;
   setContactVars(vars: Record<string, unknown>): Promise<void>;
   setContactTags?(tags: string[]): Promise<void>;
+  close?(): Promise<void>;
   isActive(): Promise<boolean>;
 }
 
@@ -48,7 +50,21 @@ interface MessagingResponder {
   readonly mode: 'flow' | 'bot';
   onMessage(event: MessagingResponderEvent): Promise<void>;
   onLeave?(conversationId: string, responderId: string): Promise<void>;
+  onWake?(event: MessagingResponderEvent): Promise<void>;
 }
+
+/** Where a bridged conversation goes when its flow ends or fails. */
+export type FlowExit = 'close' | 'waiting' | 'stay';
+
+const exitOf = (value: unknown, fallback: FlowExit): FlowExit =>
+  value === 'close' || value === 'waiting' || value === 'stay' ? value : fallback;
+
+/** The text a person gets when a flow fails, by where the conversation goes next. */
+const ERROR_TEXT: Record<FlowExit, { key: string; english: string }> = {
+  waiting: { key: 'flowErrorWaiting', english: 'Sorry, something went wrong. A person will reply to you soon.' },
+  close: { key: 'flowErrorClose', english: 'Sorry, something went wrong. Please send a message again later.' },
+  stay: { key: 'flowErrorStay', english: 'Sorry, something went wrong. Please send your message again.' },
+};
 
 export const name = 'flow';
 export const title = 'Flow';
@@ -65,6 +81,18 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     ...(typeof rawOptions['defaultCallTimeoutMs'] === 'number' ? { defaultCallTimeoutMs: rawOptions['defaultCallTimeoutMs'] } : {}),
   };
 
+  // Bridged conversations: where one goes when its flow ends, and what happens when its flow fails.
+  const onEnd = exitOf(rawOptions['onEnd'], 'close');
+  const rawOnError = typeof rawOptions['onError'] === 'object' && rawOptions['onError'] !== null
+    ? rawOptions['onError'] as Record<string, unknown>
+    : {};
+  const onError = {
+    to: exitOf(rawOnError['to'], 'waiting'),
+    ...(typeof rawOnError['text'] === 'string' ? { text: rawOnError['text'] } : {}),
+    ...(typeof rawOnError['team'] === 'string' && rawOnError['team'] !== '' ? { team: rawOnError['team'] } : {}),
+  };
+  const locale = typeof rawOptions['locale'] === 'string' && rawOptions['locale'] !== '' ? rawOptions['locale'] : undefined;
+
   const flowsDir = join(host.configDir, 'flows');
 
   const store = createFlowStore(host, flowsDir);
@@ -73,7 +101,14 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
   // Register `flow` list & kind (`x-ahpd-flows://`)
   host.registerList(flowListDeclaration());
-  const kindHandle = host.registerKind(flowKind(store, (id) => { kindHandle.changed(undefined, id); }));
+  const reportLinks = (problems: string[]): void => {
+    for (const one of problems) host.problem(`flow: ${one}`);
+  };
+  const kindHandle = host.registerKind(flowKind(store, (id) => { kindHandle.changed(undefined, id); }, reportLinks));
+  // Links between flows are checked once at start, and again for a flow when it is saved or removed.
+  store.list().then((all) => { reportLinks(checkFlowLinks(all).map((one) => one.problem)); }).catch((error: unknown) => {
+    host.log.warn(`flow: link check failed: ${reason(error)}`);
+  });
 
   const scheduleTimer = (delayMs: number, onDue: () => Promise<void>): (() => void) => {
     const timer = setTimeout(() => {
@@ -285,78 +320,124 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     }
   };
 
+  /** Send a conversation where `to` says: close it, put it in the waiting queue, or leave it with the flow. */
+  const exit = async (event: MessagingResponderEvent, to: FlowExit, team?: string): Promise<void> => {
+    if (to === 'stay') return;
+    if (to === 'close' && event.close !== undefined) {
+      await event.close();
+      return;
+    }
+    await event.handoff(team === undefined ? {} : { team });
+  };
+
+  /** A flow failed on a bridged conversation: tell the person, start the run over, and send the conversation on. */
+  const fail = async (event: MessagingResponderEvent, runId: string, flowLocale: string | undefined, error: unknown): Promise<void> => {
+    host.problem(`flow: ${event.responderId} failed on ${event.conversationId}: ${reason(error)}`);
+    await engine.reset(runId);
+    if (!(await event.isActive())) return;
+    const words = ERROR_TEXT[onError.to];
+    const text = onError.text ?? translated(['messages', words.key], words.english, flowLocale ?? locale, host.i18n);
+    if (text !== '') await event.say({ kind: 'text', text });
+    await exit(event, onError.to, onError.team);
+  };
+
+  /** The run id and context for a bridged conversation's flow. */
+  const bridged = async (event: MessagingResponderEvent): Promise<{ runId: string; flowLocale?: string; ctx: FlowExecutionContext }> => {
+    const runId = `${event.conversationUri}::flow:${event.responderId}`;
+    const flowDef = await store.get(event.responderId);
+    const flowLocale = flowDef?.locale;
+    const ctx: FlowExecutionContext = {
+      runId,
+      tools: await toolsOf(event.owner, flowDef?.owner),
+      say: async (payload) => {
+        if (payload.template !== undefined) {
+          await event.say({
+            kind: 'template',
+            name: payload.template.name,
+            language: payload.template.language ?? 'en_US',
+            ...(payload.template.values === undefined ? {} : { values: payload.template.values }),
+          });
+          return;
+        }
+        if (payload.choices !== undefined && payload.choices.length > 0) {
+          await event.say({
+            kind: 'choices',
+            text: payload.text ?? 'Choose an option:',
+            options: payload.choices,
+            ...(payload.menu === undefined ? {} : { menu: payload.menu }),
+            ...(payload.button === undefined ? {} : { button: payload.button }),
+          });
+          return;
+        }
+        if (payload.media !== undefined) {
+          await event.say({
+            kind: 'media',
+            media: payload.media.kind,
+            uri: payload.media.uri,
+            ...(payload.media.caption === undefined ? {} : { caption: payload.media.caption }),
+            ...(payload.media.filename === undefined ? {} : { filename: payload.media.filename }),
+          });
+          return;
+        }
+        const text = payload.text ?? '';
+        if (text !== '') {
+          await event.say({ kind: 'text', text });
+        }
+      },
+      handoff: async (target) => {
+        await event.handoff(target);
+      },
+      setContactVars: async (vars) => {
+        await event.setContactVars(vars);
+      },
+      ...(event.setContactTags === undefined ? {} : {
+        setContactTags: async (tags: string[]) => { await event.setContactTags!(tags); },
+      }),
+      isActive: () => event.isActive(),
+      schedule: scheduleTimer,
+      ended: async () => {
+        if (await event.isActive()) await exit(event, onEnd);
+      },
+      failed: async (error) => {
+        await fail(event, runId, flowLocale, error);
+      },
+    };
+    return { runId, ...(flowLocale === undefined ? {} : { flowLocale }), ctx };
+  };
+
   // Handle bridged messaging conversations directly via the `messaging.responder` contribution slot
   host.contribute<MessagingResponder>(MESSAGING_RESPONDER_SLOT, {
     mode: 'flow',
     onMessage: async (event) => {
-      const runId = `${event.conversationUri}::flow:${event.responderId}`;
       const contactVars: Record<string, unknown> = nestedVars(event.contact.vars);
       if (event.contact.name !== '') contactVars['name'] = event.contact.name;
       if (event.contact.phone !== undefined && event.contact.phone !== '') contactVars['phone'] = event.contact.phone;
-      const flowDef = await store.get(event.responderId);
-
-      const ctx: FlowExecutionContext = {
-        runId,
-        tools: await toolsOf(event.owner, flowDef?.owner),
-        say: async (payload) => {
-          if (payload.template !== undefined) {
-            await event.say({
-              kind: 'template',
-              name: payload.template.name,
-              language: payload.template.language ?? 'en_US',
-              ...(payload.template.values === undefined ? {} : { values: payload.template.values }),
-            });
-            return;
-          }
-          if (payload.choices !== undefined && payload.choices.length > 0) {
-            await event.say({
-              kind: 'choices',
-              text: payload.text ?? 'Choose an option:',
-              options: payload.choices,
-              ...(payload.menu === undefined ? {} : { menu: payload.menu }),
-              ...(payload.button === undefined ? {} : { button: payload.button }),
-            });
-            return;
-          }
-          if (payload.media !== undefined) {
-            await event.say({
-              kind: 'media',
-              media: payload.media.kind,
-              uri: payload.media.uri,
-              ...(payload.media.caption === undefined ? {} : { caption: payload.media.caption }),
-              ...(payload.media.filename === undefined ? {} : { filename: payload.media.filename }),
-            });
-            return;
-          }
-          const text = payload.text ?? '';
-          if (text !== '') {
-            await event.say({ kind: 'text', text });
-          }
-        },
-        handoff: async (target) => {
-          await event.handoff(target);
-        },
-        setContactVars: async (vars) => {
-          await event.setContactVars(vars);
-        },
-        ...(event.setContactTags === undefined ? {} : {
-          setContactTags: async (tags: string[]) => { await event.setContactTags!(tags); },
-        }),
-        isActive: () => event.isActive(),
-        schedule: scheduleTimer,
-      };
-
-      await engine.step({
-        flowId: event.responderId,
-        input: {
-          text: event.message.text,
-          ...(event.message.choiceKey === undefined ? {} : { choiceKey: event.message.choiceKey }),
-          ...(event.message.choiceLabel === undefined ? {} : { choiceLabel: event.message.choiceLabel }),
-        },
-        contactVars,
-        ...(event.responderChangedAt === undefined ? {} : { resetIfBefore: event.responderChangedAt }),
-        ctx,
-      });
+      const { runId, flowLocale, ctx } = await bridged(event);
+      try {
+        await engine.step({
+          flowId: event.responderId,
+          input: {
+            text: event.message.text,
+            ...(event.message.choiceKey === undefined ? {} : { choiceKey: event.message.choiceKey }),
+            ...(event.message.choiceLabel === undefined ? {} : { choiceLabel: event.message.choiceLabel }),
+          },
+          contactVars,
+          ...(event.responderChangedAt === undefined ? {} : { resetIfBefore: event.responderChangedAt }),
+          ctx,
+        });
+      }
+      catch (error) {
+        await fail(event, runId, flowLocale, error);
+      }
+    },
+    onWake: async (event) => {
+      const { runId, flowLocale, ctx } = await bridged(event);
+      try {
+        await engine.wake({ flowId: event.responderId, ctx });
+      }
+      catch (error) {
+        await fail(event, runId, flowLocale, error);
+      }
     },
     onLeave: async (conversationId, responderId) => {
       await engine.reset(`conversation://${conversationId}::flow:${responderId}`);

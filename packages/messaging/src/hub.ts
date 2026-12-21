@@ -89,7 +89,7 @@ export interface SendReplyOptions {
 }
 
 export interface MessagingHub {
-  /** Discover and start all platforms contributed via `MESSAGING_PLATFORM_SLOT`. */
+  /** Discover and start all platforms contributed via `MESSAGING_PLATFORM_SLOT`, then wake each flow or bot conversation once. */
   startPlatforms(): Promise<void>;
   /** Stop all started platforms and internal connections. */
   close(): Promise<void>;
@@ -484,17 +484,38 @@ export function createMessagingHub(
     return updated;
   };
 
-  /** Deliver an inbound message to the active contributed responder (`@ahpd/flow` or `@ahpd/bot`). */
+  /** Close a conversation: nobody answers it until the contact writes again. */
+  const applyClose = async (conversationIdOrUri: string): Promise<ConversationRecord> => {
+    const conv = await resolveConv(conversationIdOrUri);
+    if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
+    const { assignee: _a, waitingTeam: _w, ...rest } = conv;
+    const now = new Date().toISOString();
+    const updated: ConversationRecord = {
+      ...rest,
+      mode: 'closed',
+      unreadCount: 0,
+      responderChangedAt: now,
+      updatedAt: now,
+    };
+    await store.saveConversation(updated);
+    events.onConversationChanged(updated);
+    await notifyResponderLeave(conv);
+    return updated;
+  };
+
+  /**
+   * Deliver an inbound message to the active contributed responder (`@ahpd/flow` or `@ahpd/bot`).
+   * With no inbound message, wake the responder after a restart (`onWake`).
+   */
   const dispatchToResponder = async (
     conv: ConversationRecord,
     contact: ContactRecord,
-    msgRecord: MessageRecord,
-    event: Extract<InboundEvent, { kind: 'message' }>,
+    inbound?: { msgRecord: MessageRecord; event: Extract<InboundEvent, { kind: 'message' }> },
   ): Promise<void> => {
     if (conv.mode !== 'flow' && conv.mode !== 'bot') return;
     const parsed = responderParticipantOf(conv.responder);
     if (parsed === undefined || parsed.mode !== conv.mode) return;
-    const handlers = respondersFor(conv.mode);
+    const handlers = respondersFor(conv.mode).filter((one) => inbound !== undefined || typeof one.onWake === 'function');
     if (handlers.length === 0) return;
 
     const resolveMediaInfo = async (m: MessageMedia | undefined): Promise<ResponderMediaInfo | undefined> => {
@@ -512,7 +533,7 @@ export function createMessagingHub(
       };
     };
 
-    const rawRecent = await store.listMessages(conv.id, 30);
+    const rawRecent = inbound === undefined ? [] : await store.listMessages(conv.id, 30);
     const recent = await Promise.all(rawRecent.map(async (one) => {
       const media = await resolveMediaInfo(one.media);
       const mediaTag = media === undefined
@@ -533,7 +554,7 @@ export function createMessagingHub(
       };
     }));
 
-    const currentMedia = await resolveMediaInfo(msgRecord.media);
+    const currentMedia = await resolveMediaInfo(inbound?.msgRecord.media);
 
     const responderEvent = {
       conversationId: conv.id,
@@ -552,17 +573,19 @@ export function createMessagingHub(
         vars: { ...contact.vars },
         tags: [...contact.tags],
       },
-      message: {
-        id: msgRecord.id,
-        externalId: msgRecord.externalId,
-        text: event.text,
-        messageType: event.messageType,
-        ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey }),
-        ...(event.choiceLabel === undefined ? {} : { choiceLabel: event.choiceLabel }),
-        ...(msgRecord.replyTo === undefined ? {} : { replyTo: msgRecord.replyTo }),
-        ...(currentMedia === undefined ? {} : { media: currentMedia }),
-        timestamp: msgRecord.timestamp,
-      },
+      message: inbound === undefined
+        ? { id: '', externalId: '', text: '', messageType: 'text', timestamp: new Date().toISOString() }
+        : {
+            id: inbound.msgRecord.id,
+            externalId: inbound.msgRecord.externalId,
+            text: inbound.event.text,
+            messageType: inbound.event.messageType,
+            ...(inbound.event.choiceKey === undefined ? {} : { choiceKey: inbound.event.choiceKey }),
+            ...(inbound.event.choiceLabel === undefined ? {} : { choiceLabel: inbound.event.choiceLabel }),
+            ...(inbound.msgRecord.replyTo === undefined ? {} : { replyTo: inbound.msgRecord.replyTo }),
+            ...(currentMedia === undefined ? {} : { media: currentMedia }),
+            timestamp: inbound.msgRecord.timestamp,
+          },
       recentMessages: recent,
       say: async (outbound: OutboundMessage): Promise<void> => {
         await sendStructured(conv.id, parsed.participantId, outbound, { senderName: parsed.id });
@@ -576,6 +599,9 @@ export function createMessagingHub(
       setContactTags: async (tags: string[]): Promise<void> => {
         await applyUpdateContact(contact.id, { tags });
       },
+      close: async (): Promise<void> => {
+        await applyClose(conv.id);
+      },
       isActive: async (): Promise<boolean> => {
         const latest = await store.getConversation(conv.id);
         return latest !== undefined && latest.mode === conv.mode && latest.responder === conv.responder;
@@ -584,11 +610,25 @@ export function createMessagingHub(
 
     for (const handler of handlers) {
       try {
-        await handler.onMessage(responderEvent);
+        if (inbound === undefined) await handler.onWake?.(responderEvent);
+        else await handler.onMessage(responderEvent);
       }
       catch (error) {
         host.problem(`messaging: responder ${parsed.participantId} failed on ${conv.id}: ${reason(error)}`);
       }
+    }
+  };
+
+  /** Wake each flow or bot conversation once after the platforms start, so a responder can pick up dropped timers. */
+  let woken = false;
+  const wakeResponders = async (): Promise<void> => {
+    if (woken) return;
+    woken = true;
+    for (const conv of await store.listConversations()) {
+      if ((conv.mode !== 'flow' && conv.mode !== 'bot') || conv.contactId === undefined) continue;
+      const contact = await store.getContact(conv.contactId);
+      if (contact === undefined) continue;
+      await dispatchToResponder(conv, contact);
     }
   };
 
@@ -676,7 +716,7 @@ export function createMessagingHub(
     };
     await store.saveMessage(msgRecord);
     events.onMessageChanged(msgRecord);
-    await dispatchToResponder(conv, contact, msgRecord, event);
+    await dispatchToResponder(conv, contact, { msgRecord, event });
   };
 
   /** Check for `link <code>` message and complete linking if valid. */
@@ -930,7 +970,7 @@ export function createMessagingHub(
     }, conv.owner);
 
     // Dispatch directly to active responder (`@ahpd/flow` or `@ahpd/bot`)
-    await dispatchToResponder(conv, contact, msgRecord, event);
+    await dispatchToResponder(conv, contact, { msgRecord, event });
   };
 
   return {
@@ -943,6 +983,7 @@ export function createMessagingHub(
         startedPlatforms.add(driver.platform);
         await driver.start({ ingest });
       }
+      await wakeResponders();
     },
 
     close: async () => {
@@ -1067,23 +1108,7 @@ export function createMessagingHub(
       return updated;
     },
 
-    closeConversation: async (conversationIdOrUri) => {
-      const conv = await resolveConv(conversationIdOrUri);
-      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
-      const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-      const now = new Date().toISOString();
-      const updated: ConversationRecord = {
-        ...rest,
-        mode: 'closed',
-        unreadCount: 0,
-        responderChangedAt: now,
-        updatedAt: now,
-      };
-      await store.saveConversation(updated);
-      events.onConversationChanged(updated);
-      await notifyResponderLeave(conv);
-      return updated;
-    },
+    closeConversation: async (conversationIdOrUri) => await applyClose(conversationIdOrUri),
 
     removeConversation: async (conversationIdOrUri) => {
       const conv = await resolveConv(conversationIdOrUri);

@@ -223,6 +223,8 @@ export interface MessagingResponderEvent {
   setContactVars(vars: Record<string, unknown>): Promise<void>;
   /** Add tags to the Contact; a tag written `-label` removes `label`. */
   setContactTags(tags: string[]): Promise<void>;
+  /** Close the conversation. The contact's next message opens it again, to its configured responder. */
+  close(): Promise<void>;
   /** True while this responder is still the active responder for this conversation. */
   isActive(): Promise<boolean>;
 }
@@ -232,6 +234,12 @@ export interface MessagingResponder {
   readonly mode: 'flow' | 'bot';
   onMessage(event: MessagingResponderEvent): Promise<void>;
   onLeave?(conversationId: string, responderId: string): Promise<void>;
+  /**
+   * The conversation is this responder's after the daemon started, with no message: once per
+   * conversation, when the platforms have started. A responder picks up what it left waiting, such
+   * as a timer the restart dropped. The event's `message` is empty and `recentMessages` is empty.
+   */
+  onWake?(event: MessagingResponderEvent): Promise<void>;
 }
 
 /** What a messaging plugin contributes into `BOT_POST_TARGET_SLOT` so `post_message({ chat })` reaches external conversations. */

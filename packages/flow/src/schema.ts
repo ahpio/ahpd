@@ -254,6 +254,7 @@ export const flowSchema: Schema = {
     title: text('Title'),
     description: message('Description'),
     owner: text('Owner', 'Whom the flow\'s tools run as when the conversation\'s connector names nobody, such as user:maria.'),
+    locale: text('Language', 'The language of the messages the plugin sends for this flow, such as a failure notice: pt-BR. The plugin\'s locale when empty.'),
     entry: text('Entry node', 'The node a new run starts at.'),
     nodes: {
       type: 'object',

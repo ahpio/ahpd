@@ -133,12 +133,12 @@ export type FlowNode = (
     note?: string;
   }
   | {
+    /** Hands the conversation to a bot, as a `handoff` with `bot` does. */
     type: 'agent';
     bot?: string;
+    /** Not supported yet: validation refuses it. */
     prompt?: string;
-    as?: string;
     note?: string;
-    next?: string;
   }
   | {
     type: 'wait';
@@ -159,6 +159,8 @@ export interface FlowDefinition {
   title?: string;
   description?: string;
   owner?: string;
+  /** The language of the messages the plugin sends for this flow, such as a failure notice: `pt-BR`. */
+  locale?: string;
   entry: string;
   nodes: Record<string, FlowNode>;
 }
@@ -175,7 +177,7 @@ export interface FlowRunState {
   waiting?: 'ask' | 'wait' | undefined;
   /** How many times each `ask` node was asked in this run, by node id. */
   asked?: Record<string, number>;
-  /** When a paused `wait` node is due, so a lost timer can be made up for. */
+  /** When a paused `wait` node, or an `ask` node's timeout, is due, so a lost timer can be made up for. */
   dueAt?: string | undefined;
   attempts: number;
   runVars: Record<string, unknown>;
