@@ -23,8 +23,8 @@ Within `ahpd`, the `flow` agent provider already receives `start.tools` from the
 
 In [`code://packages/flow/src/plugin.ts`](../../packages/flow/src/plugin.ts), the `flow` agent provider passes `start.tools` into `ctx.tools` so `call` nodes can run host, connector, and Activepieces tools.
 In the same file, the `messaging.responder` contributor handles bridged conversations such as WhatsApp.
-That handler wires `say`, `handoff`, `setContactVars`, `isActive`, and `schedule`, but sets `ctx.tools` to `[]`.
-As a result, any `call` node inside a bridged conversation flow fails with a missing tool error or takes `on_error`.
+That handler now binds `ctx.tools` from `PluginHost.toolsFor`, for the owner of the conversation's connector or else the flow's `owner`, as the [spec](../specs/messaging-and-flows.md) says.
+What remains open is below.
 
 Separately, three related areas remain deferred after the initial messaging branch:
 

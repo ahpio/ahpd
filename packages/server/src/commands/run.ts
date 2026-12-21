@@ -990,6 +990,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * `createHost` does. Nothing until then, which a plugin refuses on.
    */
   let actingFor: Host['actingFor'] = async () => undefined;
+  /** The tools a plugin's sessionless work may run, once there is a host, as `actingFor`. None until then. */
+  let sessionlessOf: Host['sessionlessTools'] = () => [];
   /*
    * The file a plugin is configured in, which the channel edits and the live
    * apply reads back: one path for both, so a change and the load that answers
@@ -1968,6 +1970,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     base,
     acceptsToken: tokenAcceptedBy(door),
     owners: (owner) => actingFor(owner),
+    tools: (caller) => sessionlessOf(caller),
     paths: options.paths,
     configDir: configDir(),
     hostId: hostId(),
@@ -2330,6 +2333,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   markRestart = () => { host.markRestartNeeded(); };
   valuesMoved = () => host.daemonValuesChanged();
   actingFor = (owner) => host.actingFor(owner);
+  sessionlessOf = (caller) => host.sessionlessTools(caller);
   /*
    * The host the plugins were loaded for, handed over now that it exists.
    *

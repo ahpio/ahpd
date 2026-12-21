@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { BoundTool, RecordCollection, StoredRecord } from '@ahpd/sdk';
-import { evalExpression, matchInput, parseDurationMs, renderTemplate, writeVar } from './expr.js';
+import { evalExpression, matchMatcher, parseDurationMs, renderTemplate, writeVar } from './expr.js';
 import type { EvalScope } from './expr.js';
 import type { FlowStore } from './store.js';
-import type { AskOption, FlowDefinition, FlowOptions, FlowRunState } from './types.js';
+import type { AskMenu, AskOption, FlowDefinition, FlowNode, FlowOptions, FlowRunState, SetEntry } from './types.js';
 
 export interface FlowStepTrace {
   node: string;
@@ -11,15 +11,24 @@ export interface FlowStepTrace {
   detail?: string;
 }
 
+/** One option as a channel draws it. */
+export interface FlowChoice {
+  key: string;
+  label: string;
+  description?: string;
+}
+
 export interface FlowExecutionContext {
   /** Unique run key (chat URI or conversation session URI). */
   runId: string;
-  /** Bound tools available to `call` nodes (plus messaging tools when running in a conversation). */
+  /** Bound tools available to `tool` nodes. */
   tools: readonly BoundTool[];
   /** Deliver an outbound text/choices/media/template prompt from `say` or `ask`. */
   say(payload: {
     text?: string;
-    choices?: { key: string; label: string; description?: string }[];
+    choices?: FlowChoice[];
+    /** How the choices are drawn where the channel can choose; absent is `auto`. */
+    menu?: Exclude<AskMenu, 'none'>;
     button?: string;
     media?: { kind: 'image' | 'audio' | 'video' | 'document'; uri: string; caption?: string; filename?: string };
     template?: { name: string; language?: string; values?: Record<string, string> | string[] };
@@ -28,6 +37,8 @@ export interface FlowExecutionContext {
   handoff(target: { team?: string; person?: string; bot?: string; note?: string }): Promise<void>;
   /** Persist contact vars back to `@ahpd/messaging` when a `contact.*` var is set. */
   setContactVars?(vars: Record<string, unknown>): Promise<void>;
+  /** Apply a node's `tags` to the contact (`-label` removes one). */
+  setContactTags?(tags: string[]): Promise<void>;
   /** Optional schedule hook for `ask.timeout` and `wait` nodes. */
   schedule?(delayMs: number, onDue: () => Promise<void>): () => void;
   /** Optional liveness check run before a delayed timer resumes (returns false if handed off). */
@@ -43,7 +54,7 @@ export interface FlowEngine {
     input?: { text: string; choiceKey?: string; choiceLabel?: string };
     event?: Record<string, unknown>;
     contactVars?: Record<string, unknown>;
-    /** If a saved paused run's `updatedAt` is older than this ISO timestamp, reset and start from `entry`. */
+    /** A paused run that started before this ISO timestamp is stale: it is reset and starts at `entry`. */
     resetIfBefore?: string;
     ctx: FlowExecutionContext;
   }): Promise<{ state: FlowRunState; traces: FlowStepTrace[] }>;
@@ -52,6 +63,11 @@ export interface FlowEngine {
   /** Cancel all pending wait/timeout timers. */
   close(): void;
 }
+
+type AskNode = Extract<FlowNode, { type: 'ask' }>;
+type Input = { text: string; choiceKey?: string; choiceLabel?: string };
+
+const OPTIONS_PLACEHOLDER = /\{\{\s*OPTIONS\s*\}\}/g;
 
 const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,6 +84,25 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, label: string
   }
 };
 
+/** An ask's options, `choices` being the other name for them and `capture` an earlier silent option. */
+export const askOptionsOf = (node: AskNode): AskOption[] => {
+  const listed = node.options ?? node.choices ?? [];
+  if (listed.length > 0 || node.capture === undefined) return listed;
+  return [{
+    key: 'capture',
+    match: [{ type: node.capture.match, ...(node.capture.value === undefined ? {} : { value: node.capture.value }) }],
+    var: node.capture.var,
+    ...(node.next === undefined ? {} : { next: node.next }),
+  }];
+};
+
+/** The id a channel sends back for an option: its `key`, else its place in the list. */
+const optionKey = (option: AskOption, index: number): string => option.key ?? String(index + 1);
+
+/** The `{ var, value }` entries of a `set` node, from its list or its map. */
+const setEntriesOf = (vars: SetEntry[] | Record<string, unknown>): SetEntry[] =>
+  Array.isArray(vars) ? vars : Object.entries(vars).map(([name, value]) => ({ var: name, value }));
+
 export function createFlowEngine(
   store: FlowStore,
   runs: RecordCollection,
@@ -77,6 +112,16 @@ export function createFlowEngine(
   const defaultCallTimeoutMs = options.defaultCallTimeoutMs ?? 30_000;
   const timers = new Map<string, () => void>();
   const locks = new Map<string, Promise<unknown>>();
+
+  const arm = (runId: string, ctx: FlowExecutionContext, delayMs: number, onDue: () => Promise<void>): void => {
+    if (ctx.schedule === undefined) return;
+    let cancel: (() => void) | undefined;
+    cancel = ctx.schedule(delayMs, async () => {
+      if (timers.get(runId) === cancel) timers.delete(runId);
+      await onDue();
+    });
+    timers.set(runId, cancel);
+  };
 
   const clearTimer = (runId: string): void => {
     const cancel = timers.get(runId);
@@ -92,47 +137,27 @@ export function createFlowEngine(
   const loadState = async (runId: string, flowId: string, resetIfBefore?: string): Promise<FlowRunState> => {
     const row = await runs.get(runSlug(runId));
     const parsed = (row as StoredRecord | undefined)?.['data'] as FlowRunState | undefined;
-    const stale = parsed !== undefined && resetIfBefore !== undefined && parsed.updatedAt < resetIfBefore;
+    const stale = parsed !== undefined && resetIfBefore !== undefined && (parsed.startedAt ?? parsed.updatedAt) < resetIfBefore;
     if (parsed !== undefined && !parsed.done && !stale) return parsed;
+    const now = new Date().toISOString();
     return {
       id: runId,
       flowId,
       attempts: 0,
+      asked: {},
       runVars: {},
       conversationVars: {},
       contactVars: {},
       stack: [],
       done: false,
-      updatedAt: new Date().toISOString(),
+      startedAt: now,
+      updatedAt: now,
     };
   };
 
   const saveState = async (state: FlowRunState): Promise<void> => {
     state.updatedAt = new Date().toISOString();
     await runs.put({ id: runSlug(state.id), data: state });
-  };
-
-  const matchAskOption = (optionsList: readonly AskOption[], input: { text: string; choiceKey?: string }): AskOption | undefined => {
-    // 1. Key-first matching (button_reply / list_reply)
-    if (input.choiceKey !== undefined) {
-      const byKey = optionsList.find((o) => o.key === input.choiceKey);
-      if (byKey !== undefined) return byKey;
-    }
-    // 2. Explicit matchers on options
-    for (const opt of optionsList) {
-      for (const m of opt.match ?? []) {
-        if (matchInput(m.kind, input, m.value).matched) return opt;
-      }
-    }
-    // 3. Exact label, key, or 1-based index match
-    const trimmed = input.text.trim().toLowerCase();
-    for (let i = 0; i < optionsList.length; i++) {
-      const opt = optionsList[i]!;
-      if (trimmed === String(i + 1) || trimmed === opt.key.toLowerCase() || trimmed === opt.label.toLowerCase()) {
-        return opt;
-      }
-    }
-    return undefined;
   };
 
   const runSerialized = async <T>(runId: string, fn: () => Promise<T>): Promise<T> => {
@@ -145,15 +170,55 @@ export function createFlowEngine(
     }
   };
 
+  // Resume a `wait` node once it is due (only called after `executeWalk` below is defined).
+  function armWait(state: FlowRunState, flow: FlowDefinition, ctx: FlowExecutionContext, event: Record<string, unknown>, delayMs: number): void {
+    const nodeId = state.currentNode;
+    arm(state.id, ctx, delayMs, async () => {
+      await runSerialized(state.id, async () => {
+        if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
+        const latest = await loadState(state.id, flow.id);
+        if (latest.done || latest.waiting !== 'wait' || latest.currentNode !== nodeId) return;
+        const node = nodeId === undefined ? undefined : flow.nodes[nodeId];
+        latest.waiting = undefined;
+        latest.dueAt = undefined;
+        latest.currentNode = node?.type === 'wait' ? node.next : undefined;
+        await executeWalk(latest, flow, undefined, event, ctx);
+      });
+    });
+  }
+
   const executeWalk = async (
     state: FlowRunState,
     initialFlow: FlowDefinition,
-    input: { text: string; choiceKey?: string; choiceLabel?: string } | undefined,
+    input: Input | undefined,
     event: Record<string, unknown>,
     ctx: FlowExecutionContext,
   ): Promise<{ state: FlowRunState; traces: FlowStepTrace[] }> => {
-    clearTimer(state.id);
     const traces: FlowStepTrace[] = [];
+    state.asked ??= {};
+    const asked = state.asked;
+
+    let flow: FlowDefinition = initialFlow;
+    if (state.flowId !== flow.id) {
+      const loaded = await store.get(state.flowId);
+      if (loaded !== undefined) flow = loaded;
+    }
+
+    // A message during a `wait` does not cut the wait short or restart it.
+    // If the timer was lost (the daemon restarted), carry on once the wait is due, or arm it again for the rest.
+    if (state.waiting === 'wait' && input !== undefined) {
+      const due = state.dueAt === undefined ? 0 : Date.parse(state.dueAt);
+      if (Date.now() < due) {
+        if (!timers.has(state.id)) armWait(state, flow, ctx, event, due - Date.now());
+        return { state, traces };
+      }
+      const waitNode = state.currentNode === undefined ? undefined : flow.nodes[state.currentNode];
+      state.waiting = undefined;
+      state.dueAt = undefined;
+      state.currentNode = waitNode?.type === 'wait' ? waitNode.next : undefined;
+      input = undefined;
+    }
+    clearTimer(state.id);
     const scope: EvalScope = {
       run: state.runVars,
       conversation: state.conversationVars,
@@ -168,99 +233,159 @@ export function createFlowEngine(
       ctx.onStep?.(entry);
     };
 
-    let flow: FlowDefinition = initialFlow;
-    if (state.flowId !== flow.id) {
-      const loaded = await store.get(state.flowId);
-      if (loaded !== undefined) flow = loaded;
-    }
+    const text = (template: string): string => String(renderTemplate(template, scope));
 
-    // Resume a paused `ask` node with the newly arrived input
-    if (state.waiting === 'ask' && state.currentNode !== undefined && input !== undefined) {
-      const askNode = flow.nodes[state.currentNode];
-      if (askNode?.type === 'ask') {
-        state.waiting = undefined;
-        let resolvedNext: string | undefined;
+    /** Write a var, and keep a `contact.*` one on the contact as well. */
+    const keep = async (path: string, value: unknown): Promise<void> => {
+      const written = writeVar(path, value, scope);
+      if (written.layer === 'contact' && ctx.setContactVars !== undefined) {
+        await ctx.setContactVars({ [written.key]: value });
+      }
+    };
 
-        const askOptions = askNode.options ?? askNode.choices;
-        if (askOptions && askOptions.length > 0) {
-          const picked = matchAskOption(askOptions, input);
-          if (picked !== undefined) {
-            state.attempts = 0;
-            resolvedNext = picked.next;
-            trace(state.currentNode, 'ask:matched', picked.key);
-          }
-        }
-        else if (askNode.capture !== undefined) {
-          const matched = matchInput(askNode.capture.match, input, askNode.capture.value);
-          if (matched.matched) {
-            state.attempts = 0;
-            const written = writeVar(askNode.capture.var, matched.captured, scope);
-            if (written.layer === 'contact' && ctx.setContactVars !== undefined) {
-              await ctx.setContactVars({ [written.key]: matched.captured });
-            }
-            resolvedNext = askNode.next;
-            trace(state.currentNode, 'ask:captured', `${askNode.capture.var}=${matched.captured}`);
-          }
-        }
-        else {
-          state.attempts = 0;
-          resolvedNext = askNode.next;
-        }
+    /** The options a person can see and pick now: labelled, and their `when` holds. */
+    const shownOptions = (node: AskNode): { option: AskOption; key: string }[] =>
+      askOptionsOf(node)
+        .map((option, index) => ({ option, key: optionKey(option, index) }))
+        .filter(({ option }) => option.label !== undefined && option.label !== ''
+          && (option.when === undefined || evalExpression(option.when, scope)));
 
-        if (resolvedNext !== undefined) {
-          state.currentNode = resolvedNext;
-        }
-        else {
-          // Invalid answer -> increment attempts, check on_max, else stay paused on ask
-          state.attempts += 1;
-          const maxAttempts = askNode.attempts ?? 3;
-          if (state.attempts >= maxAttempts && askNode.on_max !== undefined) {
-            state.attempts = 0;
-            if (askNode.on_max.text) {
-              await ctx.say({ text: String(renderTemplate(askNode.on_max.text, scope)) });
-            }
-            state.currentNode = askNode.on_max.next;
-            trace(state.currentNode, 'ask:on_max');
-          }
-          else {
-            const invalidText = askNode.on_invalid?.text ?? 'Please choose a valid option.';
-            await ctx.say({ text: String(renderTemplate(invalidText, scope)) });
-            if (askNode.on_invalid?.next !== undefined) {
-              state.currentNode = askNode.on_invalid.next;
-            }
-            else {
-              state.waiting = 'ask';
-              await saveState(state);
-              return { state, traces };
-            }
-          }
+    /** Send an ask's question, or its `on_invalid` text on a re-ask. */
+    const sendAsk = async (node: AskNode, reask: boolean): Promise<void> => {
+      const shown = shownOptions(node).map(({ option, key }): FlowChoice => ({
+        key,
+        label: text(option.label ?? ''),
+        ...(option.description === undefined ? {} : { description: text(option.description) }),
+      }));
+      const numbered = shown.map((one, i) => `${i + 1}. ${one.label}`).join('\n');
+      const template = reask && node.on_invalid?.text !== undefined ? node.on_invalid.text : node.text;
+      const body = text(template.replace(OPTIONS_PLACEHOLDER, '\u0000OPTIONS\u0000')).replace(/\u0000OPTIONS\u0000/g, numbered).trim();
+      const menu = node.menu ?? 'auto';
+      if (menu === 'none' || shown.length === 0) {
+        await ctx.say({ text: body === '' ? numbered : body });
+        return;
+      }
+      await ctx.say({
+        text: body,
+        choices: shown,
+        ...(menu === 'auto' ? {} : { menu }),
+        ...(node.button === undefined ? {} : { button: text(node.button) }),
+      });
+    };
+
+    /**
+     * Count one asking of an ask node. Past its `attempts`, fire `on_max`: say its text and go to
+     * its `next` (no `next` ends the run). Otherwise send the question (or the re-ask) and pause.
+     */
+    const askOrMax = async (nodeId: string, node: AskNode, reask: boolean): Promise<'paused' | 'moved'> => {
+      const limit = node.attempts !== undefined && node.attempts > 0 ? node.attempts : 3;
+      const count = (asked[nodeId] ?? 0) + 1;
+      asked[nodeId] = count;
+      if (count > limit) {
+        delete asked[nodeId];
+        if (node.on_max?.text !== undefined) await ctx.say({ text: text(node.on_max.text) });
+        trace(nodeId, 'ask:on_max');
+        state.currentNode = node.on_max?.next;
+        return 'moved';
+      }
+      if (reask && node.on_invalid?.next !== undefined) {
+        if (node.on_invalid.text !== undefined) await ctx.say({ text: text(node.on_invalid.text) });
+        state.currentNode = node.on_invalid.next;
+        return 'moved';
+      }
+      await sendAsk(node, reask);
+      state.waiting = 'ask';
+      state.currentNode = nodeId;
+      await saveState(state);
+      if (node.timeout !== undefined) {
+        const timeoutNext = node.timeout.next;
+        const delayMs = parseDurationMs(node.timeout.after, 1_800_000);
+        arm(state.id, ctx, delayMs, async () => {
+          await runSerialized(state.id, async () => {
+            if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
+            const latest = await loadState(state.id, flow.id);
+            if (latest.done || latest.waiting !== 'ask' || latest.currentNode !== nodeId) return;
+            latest.waiting = undefined;
+            latest.currentNode = timeoutNext;
+            await executeWalk(latest, flow, undefined, event, ctx);
+          });
+        });
+      }
+      return 'paused';
+    };
+
+    /**
+     * The option an answer picks: the tapped button or row by its key, a typed number or label of a
+     * shown option, then the first option (shown or silent, its `when` holding) whose matcher hits.
+     */
+    const pick = (node: AskNode, answer: Input): { option: AskOption; captured: string; normalized: boolean } | undefined => {
+      const shown = shownOptions(node);
+      if (answer.choiceKey !== undefined) {
+        const tapped = shown.find(({ key }) => key === answer.choiceKey);
+        if (tapped !== undefined) return { option: tapped.option, captured: answer.choiceLabel ?? answer.text, normalized: false };
+      }
+      const typed = answer.text.trim().toLowerCase();
+      const byNumber = /^\d+$/.test(typed) ? shown[Number(typed) - 1] : undefined;
+      const byName = byNumber ?? shown.find(({ option, key }) => typed === key.toLowerCase() || typed === text(option.label ?? '').trim().toLowerCase());
+      if (byName !== undefined) return { option: byName.option, captured: answer.text.trim(), normalized: false };
+      for (const option of askOptionsOf(node)) {
+        if (option.when !== undefined && !evalExpression(option.when, scope)) continue;
+        for (const matcher of option.match ?? []) {
+          const hit = matchMatcher(matcher, answer);
+          if (hit.matched) return { option, captured: hit.captured, normalized: hit.normalized };
         }
       }
-    }
+      return undefined;
+    };
 
-    if (state.currentNode === undefined) {
-      state.currentNode = flow.entry;
+    // Resume a paused `ask` node with the newly arrived answer
+    if (state.waiting === 'ask' && state.currentNode !== undefined && input !== undefined) {
+      const askId = state.currentNode;
+      const askNode = flow.nodes[askId];
+      if (askNode?.type === 'ask') {
+        state.waiting = undefined;
+        const listed = askOptionsOf(askNode);
+        const picked = listed.length > 0
+          ? pick(askNode, input)
+          : (input.text.trim() !== '' ? { option: { ...(askNode.next === undefined ? {} : { next: askNode.next }) } as AskOption, captured: input.text.trim(), normalized: false } : undefined);
+        if (picked !== undefined) {
+          if (askNode.var !== undefined) await keep(askNode.var, input.text.trim());
+          if (picked.option.var !== undefined) await keep(picked.option.var, picked.captured);
+          // A menu pick resets the count; a capture keeps it, so ask -> lookup -> ask again stays bounded.
+          if (picked.option.var === undefined && askNode.var === undefined) delete asked[askId];
+          trace(askId, 'ask:matched', picked.option.key ?? picked.option.var ?? 'answer');
+          state.currentNode = picked.option.next;
+        }
+        else if (await askOrMax(askId, askNode, true) === 'paused') {
+          return { state, traces };
+        }
+      }
     }
 
     let steps = 0;
     while (state.currentNode !== undefined && steps < maxSteps) {
       steps++;
       const nodeId: string = state.currentNode;
-      const node: FlowDefinition['nodes'][string] | undefined = flow.nodes[nodeId];
+      const node: FlowNode | undefined = flow.nodes[nodeId];
       if (node === undefined) {
         throw new Error(`Flow ${flow.id}: unknown node ${nodeId}`);
       }
 
-      if (node.type === 'say') {
+      if (node.tags !== undefined && node.tags.length > 0 && ctx.setContactTags !== undefined) {
+        const tags = node.tags.map((one) => text(one).trim()).filter((one) => one !== '' && one !== '-');
+        if (tags.length > 0) await ctx.setContactTags(tags);
+      }
+
+      if (node.type === 'say' || node.type === 'text') {
         trace(nodeId, 'say');
         await ctx.say({
-          ...(node.text !== undefined ? { text: String(renderTemplate(node.text, scope)) } : {}),
+          ...(node.text !== undefined ? { text: text(node.text) } : {}),
           ...(node.media !== undefined ? {
             media: {
               kind: node.media.kind,
-              uri: String(renderTemplate(node.media.uri, scope)),
-              ...(node.media.caption !== undefined ? { caption: String(renderTemplate(node.media.caption, scope)) } : {}),
-              ...(node.media.filename !== undefined ? { filename: String(renderTemplate(node.media.filename, scope)) } : {}),
+              uri: text(node.media.uri),
+              ...(node.media.caption !== undefined ? { caption: text(node.media.caption) } : {}),
+              ...(node.media.filename !== undefined ? { filename: text(node.media.filename) } : {}),
             },
           } : {}),
           ...(node.template !== undefined ? {
@@ -277,38 +402,8 @@ export function createFlowEngine(
 
       if (node.type === 'ask') {
         trace(nodeId, 'ask');
-        const text = String(renderTemplate(node.text, scope));
-        const askOptions = node.options ?? node.choices;
-        await ctx.say({
-          text,
-          ...(askOptions && askOptions.length > 0 ? {
-            choices: askOptions.map((o) => ({
-              key: o.key,
-              label: String(renderTemplate(o.label, scope)),
-              ...(o.description === undefined ? {} : { description: String(renderTemplate(o.description, scope)) }),
-            })),
-          } : {}),
-          ...(node.button === undefined ? {} : { button: node.button }),
-        });
-        state.waiting = 'ask';
-        await saveState(state);
-
-        if (node.timeout !== undefined && ctx.schedule !== undefined) {
-          const timeoutNext = node.timeout.next;
-          const delayMs = parseDurationMs(node.timeout.after, 1_800_000);
-          const cancel = ctx.schedule(delayMs, async () => {
-            await runSerialized(state.id, async () => {
-              if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
-              const latest = await loadState(state.id, flow.id);
-              if (latest.done || latest.waiting !== 'ask' || latest.currentNode !== nodeId) return;
-              latest.waiting = undefined;
-              latest.currentNode = timeoutNext;
-              await executeWalk(latest, flow, undefined, event, ctx);
-            });
-          });
-          timers.set(state.id, cancel);
-        }
-        return { state, traces };
+        if (await askOrMax(nodeId, node, false) === 'paused') return { state, traces };
+        continue;
       }
 
       if (node.type === 'router') {
@@ -324,9 +419,11 @@ export function createFlowEngine(
 
       if (node.type === 'set') {
         const contactUpdates: Record<string, unknown> = {};
-        for (const [varPath, rawVal] of Object.entries(node.vars)) {
-          const val = renderTemplate(rawVal, scope);
-          const written = writeVar(varPath, val, scope);
+        for (const entry of setEntriesOf(node.vars)) {
+          if (typeof entry.var !== 'string' || entry.var.trim() === '') continue;
+          // An empty value clears the var.
+          const val = entry.value === undefined || entry.value === null || entry.value === '' ? '' : renderTemplate(entry.value, scope);
+          const written = writeVar(entry.var, val, scope);
           if (written.layer === 'contact') contactUpdates[written.key] = val;
         }
         if (Object.keys(contactUpdates).length > 0 && ctx.setContactVars !== undefined) {
@@ -337,12 +434,12 @@ export function createFlowEngine(
         continue;
       }
 
-      if (node.type === 'call') {
+      if (node.type === 'call' || node.type === 'tool') {
         const tool = ctx.tools.find((one) => one.definition.name === node.tool);
-        const renderedInput = (renderTemplate(node.input ?? {}, scope) ?? {}) as Record<string, unknown>;
+        const renderedInput = (renderTemplate(node.params ?? node.input ?? {}, scope) ?? {}) as Record<string, unknown>;
         const deadlineMs = node.timeout !== undefined ? parseDurationMs(node.timeout, defaultCallTimeoutMs) : defaultCallTimeoutMs;
         if (tool === undefined || tool.run === undefined) {
-          trace(nodeId, 'call:missing', node.tool);
+          trace(nodeId, 'tool:missing', node.tool);
           if (node.on_error !== undefined) {
             writeVar('run.lastError', `Tool ${node.tool} is not available`, scope);
             state.currentNode = node.on_error;
@@ -351,24 +448,19 @@ export function createFlowEngine(
           throw new Error(`Flow ${flow.id} node ${nodeId}: tool ${node.tool} is not available`);
         }
         try {
-          const rawAnswer = await withTimeout(Promise.resolve(tool.run(renderedInput)), deadlineMs, `call ${node.tool}`);
+          const rawAnswer = await withTimeout(Promise.resolve(tool.run(renderedInput)), deadlineMs, `tool ${node.tool}`);
           let parsed: unknown = rawAnswer;
           if (typeof rawAnswer === 'string') {
             try { parsed = JSON.parse(rawAnswer); }
             catch { parsed = rawAnswer; }
           }
-          if (node.as !== undefined) {
-            const written = writeVar(node.as, parsed, scope);
-            if (written.layer === 'contact' && ctx.setContactVars !== undefined) {
-              await ctx.setContactVars({ [written.key]: parsed });
-            }
-          }
-          trace(nodeId, 'call:ok', node.tool);
+          if (node.as !== undefined) await keep(node.as, parsed);
+          trace(nodeId, 'tool:ok', node.tool);
           state.currentNode = node.next;
         }
         catch (error) {
           const errMsg = error instanceof Error ? error.message : String(error);
-          trace(nodeId, 'call:error', `${node.tool}: ${errMsg}`);
+          trace(nodeId, 'tool:error', `${node.tool}: ${errMsg}`);
           writeVar('run.lastError', errMsg, scope);
           if (node.on_error !== undefined) {
             state.currentNode = node.on_error;
@@ -381,31 +473,38 @@ export function createFlowEngine(
       }
 
       if (node.type === 'flow') {
-        const sub = await store.get(node.target);
-        if (sub === undefined) throw new Error(`Flow ${flow.id} node ${nodeId}: target flow ${node.target} not found`);
+        const targetId = node.flow ?? node.target ?? '';
+        const sub = await store.get(targetId);
+        if (sub === undefined) throw new Error(`Flow ${flow.id} node ${nodeId}: target flow ${targetId} not found`);
+        const start = node.node ?? sub.entry;
+        if (!(start in sub.nodes)) throw new Error(`Flow ${flow.id} node ${nodeId}: flow ${sub.id} has no node ${start}`);
         if (node.return === true && node.next !== undefined) {
           state.stack.push({ flowId: flow.id, nextNode: node.next });
         }
+        // Leaving for another flow starts its questions' counts afresh.
+        for (const key of Object.keys(asked)) delete asked[key];
         flow = sub;
         state.flowId = sub.id;
-        state.currentNode = sub.entry;
-        trace(nodeId, 'flow', sub.id);
+        state.currentNode = start;
+        trace(nodeId, 'flow', `${sub.id}${node.node === undefined ? '' : `#${start}`}`);
         continue;
       }
 
       if (node.type === 'handoff') {
-        if (node.say !== undefined) {
-          await ctx.say({ text: String(renderTemplate(node.say, scope)) });
+        const message = node.text ?? node.say;
+        if (message !== undefined) {
+          await ctx.say({ text: text(message) });
         }
         await ctx.handoff({
           ...(node.team === undefined ? {} : { team: node.team }),
           ...(node.person === undefined ? {} : { person: node.person }),
           ...(node.bot === undefined ? {} : { bot: node.bot }),
-          ...(node.note === undefined ? {} : { note: String(renderTemplate(node.note, scope)) }),
+          ...(node.note === undefined ? {} : { note: text(node.note) }),
         });
         trace(nodeId, 'handoff', node.team ?? node.person ?? node.bot ?? 'waiting');
         state.done = true;
         state.currentNode = undefined;
+        for (const key of Object.keys(asked)) delete asked[key];
         await saveState(state);
         return { state, traces };
       }
@@ -414,7 +513,7 @@ export function createFlowEngine(
         if (node.bot !== undefined && node.prompt === undefined) {
           await ctx.handoff({
             bot: node.bot,
-            ...(node.note === undefined ? {} : { note: String(renderTemplate(node.note, scope)) }),
+            ...(node.note === undefined ? {} : { note: text(node.note) }),
           });
           trace(nodeId, 'agent:handoff', node.bot);
           state.done = true;
@@ -423,7 +522,7 @@ export function createFlowEngine(
           return { state, traces };
         }
         // Single-shot question via `send_message` / tool if available, or store prompt output
-        const promptText = String(renderTemplate(node.prompt ?? '', scope));
+        const promptText = text(node.prompt ?? '');
         if (node.as !== undefined) {
           writeVar(node.as, promptText, scope);
         }
@@ -434,23 +533,11 @@ export function createFlowEngine(
 
       if (node.type === 'wait') {
         const delayMs = parseDurationMs(node.after, 1000);
-        const nextNode = node.next;
         trace(nodeId, 'wait', node.after);
         state.waiting = 'wait';
+        state.dueAt = new Date(Date.now() + delayMs).toISOString();
         await saveState(state);
-        if (ctx.schedule !== undefined) {
-          const cancel = ctx.schedule(delayMs, async () => {
-            await runSerialized(state.id, async () => {
-              if (ctx.isActive !== undefined && !(await ctx.isActive())) return;
-              const latest = await loadState(state.id, flow.id);
-              if (latest.done || latest.waiting !== 'wait' || latest.currentNode !== nodeId) return;
-              latest.waiting = undefined;
-              latest.currentNode = nextNode;
-              await executeWalk(latest, flow, undefined, event, ctx);
-            });
-          });
-          timers.set(state.id, cancel);
-        }
+        armWait(state, flow, ctx, event, delayMs);
         return { state, traces };
       }
 
@@ -475,7 +562,7 @@ export function createFlowEngine(
       }
     }
 
-    if (steps >= maxSteps) {
+    if (state.currentNode !== undefined) {
       throw new Error(`Flow ${flow.id} exceeded maximum step budget (${maxSteps})`);
     }
 
@@ -486,7 +573,8 @@ export function createFlowEngine(
       if (parent !== undefined) {
         state.flowId = parent.id;
         state.currentNode = frame.nextNode;
-        return await executeWalk(state, parent, undefined, event, ctx);
+        const rest = await executeWalk(state, parent, undefined, event, ctx);
+        return { state: rest.state, traces: [...traces, ...rest.traces] };
       }
     }
     state.done = true;
@@ -499,6 +587,7 @@ export function createFlowEngine(
       const flow = await store.get(flowId);
       if (flow === undefined) throw new Error(`Flow ${flowId} not found`);
       const state = await loadState(ctx.runId, flow.id, resetIfBefore);
+      if (state.currentNode === undefined) state.currentNode = flow.entry;
       if (contactVars !== undefined) {
         state.contactVars = { ...state.contactVars, ...contactVars };
       }

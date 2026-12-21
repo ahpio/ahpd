@@ -46,6 +46,9 @@ export interface PlatformAddress {
 }
 
 /** One interactive option in a `choices` message. */
+/** How a `choices` message draws its options. */
+export type ChoiceMenu = 'auto' | 'buttons' | 'list';
+
 export interface ChoiceOption {
   key: string;
   label: string;
@@ -56,7 +59,13 @@ export interface ChoiceOption {
 export type OutboundMessage =
   | { kind: 'text'; text: string; replyTo?: string }
   | { kind: 'media'; media: 'image' | 'audio' | 'video' | 'document'; uri: string; caption?: string; filename?: string; mime?: string; replyTo?: string }
-  | { kind: 'choices'; text: string; options: ChoiceOption[]; button?: string; header?: string; footer?: string; replyTo?: string }
+  /**
+   * A question with options. `menu` says how they are drawn where the platform can choose: `auto`
+   * (default) picks reply buttons for up to 3 and a list for up to 10, `buttons` and `list` ask for
+   * one, and anything a platform cannot draw falls back to numbered text. `button` is the text on the
+   * button that opens a list.
+   */
+  | { kind: 'choices'; text: string; options: ChoiceOption[]; menu?: ChoiceMenu; button?: string; header?: string; footer?: string; replyTo?: string }
   | { kind: 'template'; name: string; language: string; values?: Record<string, string> | string[] }
   | { kind: 'location'; lat: number; lng: number; name?: string; address?: string }
   | { kind: 'contact'; name: string; phone?: string; vcard?: string };
@@ -212,6 +221,8 @@ export interface MessagingResponderEvent {
   handoff(target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void>;
   /** Persist contact vars onto the Contact record. */
   setContactVars(vars: Record<string, unknown>): Promise<void>;
+  /** Add tags to the Contact; a tag written `-label` removes `label`. */
+  setContactTags(tags: string[]): Promise<void>;
   /** True while this responder is still the active responder for this conversation. */
   isActive(): Promise<boolean>;
 }

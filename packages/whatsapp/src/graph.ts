@@ -48,7 +48,8 @@ export const buildMetaMessagePayload = (
 
   if (message.kind === 'choices') {
     const opts: ChoiceOption[] = message.options;
-    if (opts.length > 0 && opts.length <= 3) {
+    const menu = message.menu ?? 'auto';
+    if (opts.length > 0 && opts.length <= 3 && menu !== 'list') {
       // Reply buttons (up to 3, label <= 20 chars, unique)
       const seen = new Set<string>();
       const buttons = opts.map((opt, idx) => {
@@ -70,7 +71,7 @@ export const buildMetaMessagePayload = (
         ...(message.replyTo ? { context: { message_id: message.replyTo } } : {}),
       };
     }
-    if (opts.length > 3 && opts.length <= 10) {
+    if (opts.length > 0 && opts.length <= 10) {
       return {
         ...base,
         type: 'interactive',

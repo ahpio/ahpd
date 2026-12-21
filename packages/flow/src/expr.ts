@@ -1,4 +1,4 @@
-import type { MatcherKind } from './types.js';
+import type { Matcher, MatcherKind } from './types.js';
 
 /** Layered variable scope: `run` > `conversation` > `contact` > `event` > `input`. */
 export interface EvalScope {
@@ -110,78 +110,122 @@ export const parseDurationMs = (raw: string, fallbackMs = 30_000): number => {
   return fallbackMs;
 };
 
-/** Validate a Brazilian CPF (11 digits) or CNPJ (14 digits). */
+/** A CPF or CNPJ as it is stored: letters and digits only, upper case. */
+export const brDocumentOf = (raw: string): string => raw.toUpperCase().replace(/[^0-9A-Z]/g, '');
+
+/**
+ * Validate a Brazilian CPF (11 digits) or CNPJ (14 characters).
+ *
+ * A CNPJ's first 12 characters may be letters as well as digits, as Receita Federal issues them
+ * from July 2026; each counts as its char code less 48 ('0'-'9' -> 0-9, 'A'-'Z' -> 17-42). The two
+ * check digits stay numeric.
+ */
 export const isValidBrDocument = (raw: string): boolean => {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length === 11) {
-    if (/^(\d)\1{10}$/.test(digits)) return false;
+  const doc = brDocumentOf(raw);
+  if (/^\d{11}$/.test(doc)) {
+    if (/^(\d)\1{10}$/.test(doc)) return false;
     const calc = (len: number): number => {
       let sum = 0;
-      for (let i = 0; i < len; i++) sum += Number(digits[i]) * (len + 1 - i);
+      for (let i = 0; i < len; i++) sum += Number(doc[i]) * (len + 1 - i);
       const rem = (sum * 10) % 11;
       return rem === 10 ? 0 : rem;
     };
-    return calc(9) === Number(digits[9]) && calc(10) === Number(digits[10]);
+    return calc(9) === Number(doc[9]) && calc(10) === Number(doc[10]);
   }
-  if (digits.length === 14) {
-    if (/^(\d)\1{13}$/.test(digits)) return false;
+  if (/^[0-9A-Z]{12}\d{2}$/.test(doc)) {
+    if (/^(\d)\1{13}$/.test(doc)) return false;
     const weights1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
     const weights2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
     const calc = (weights: number[]): number => {
       let sum = 0;
-      for (let i = 0; i < weights.length; i++) sum += Number(digits[i]) * (weights[i] as number);
+      for (let i = 0; i < weights.length; i++) sum += (doc.charCodeAt(i) - 48) * (weights[i] as number);
       const rem = sum % 11;
       return rem < 2 ? 0 : 11 - rem;
     };
-    return calc(weights1) === Number(digits[12]) && calc(weights2) === Number(digits[13]);
+    return calc(weights1) === Number(doc[12]) && calc(weights2) === Number(doc[13]);
   }
   return false;
 };
 
-/** Match user input against a flow matcher (no unbounded regex). */
+/** A `DD/MM/YYYY` or `YYYY-MM-DD` date that exists, as `YYYY-MM-DD`; nothing otherwise. */
+export const isoDate = (raw: string): string | undefined => {
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  const [y, m, d] = br ? [br[3], br[2], br[1]] : iso ? [iso[1], iso[2], iso[3]] : [];
+  if (y === undefined || m === undefined || d === undefined) return undefined;
+  const at = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (at.getUTCFullYear() !== Number(y) || at.getUTCMonth() !== Number(m) - 1 || at.getUTCDate() !== Number(d)) return undefined;
+  return `${y}-${m}-${d}`;
+};
+
+/**
+ * What one matcher says about an answer.
+ *
+ * `normalized` is true for the validators (`br_document`, `date`, `email`, `phone`), whose
+ * `captured` is the canonical form; the other matchers accept the answer as it stands and
+ * capture it whole.
+ */
+export interface MatchResult {
+  matched: boolean;
+  captured: string;
+  normalized: boolean;
+}
+
+/** Match an answer against one matcher object (no unbounded regex). */
+export const matchMatcher = (
+  matcher: Matcher,
+  input: { text: string; choiceKey?: string },
+): MatchResult => {
+  const kind = matcher.type ?? matcher.kind ?? 'any';
+  const text = input.text.trim();
+  const lower = text.toLowerCase();
+  const values = (matcher.values ?? (matcher.value === undefined ? [] : [matcher.value]))
+    .map((one) => String(one).trim().toLowerCase())
+    .filter((one) => one !== '');
+  const miss: MatchResult = { matched: false, captured: '', normalized: false };
+  const whole = (matched: boolean): MatchResult => (matched ? { matched, captured: text, normalized: false } : miss);
+  const valid = (captured: string | undefined): MatchResult => (captured === undefined ? miss : { matched: true, captured, normalized: true });
+
+  if (kind === 'any') return whole(text.length > 0);
+  if (kind === 'key') {
+    const key = input.choiceKey;
+    return key !== undefined && values.includes(key.toLowerCase()) ? { matched: true, captured: key, normalized: false } : miss;
+  }
+  if (kind === 'exact') return whole(values.includes(lower));
+  if (kind === 'contains') return whole(values.some((one) => lower.includes(one)));
+  if (kind === 'prefix') return whole(values.some((one) => lower.startsWith(one)));
+  if (kind === 'email') return valid(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) ? lower : undefined);
+  if (kind === 'phone') {
+    const digits = text.replace(/\D/g, '');
+    return valid(digits.length >= 8 && digits.length <= 15 ? digits : undefined);
+  }
+  if (kind === 'date') return valid(isoDate(text));
+  if (kind === 'br_document') {
+    const doc = brDocumentOf(text);
+    return valid(isValidBrDocument(doc) ? doc : undefined);
+  }
+  if (kind === 'regex') {
+    const pattern = (matcher.pattern ?? matcher.value ?? '').trim();
+    if (pattern === '' || pattern.length > 200 || text.length > 500) return miss;
+    try {
+      const found = new RegExp(pattern, 'i').exec(text);
+      return found === null ? miss : { matched: true, captured: found[0], normalized: false };
+    }
+    catch {
+      return miss;
+    }
+  }
+  return miss;
+};
+
+/** Match an answer against one matcher kind and value: the earlier form of `matchMatcher`. */
 export const matchInput = (
   kind: MatcherKind,
   input: { text: string; choiceKey?: string },
   expected?: string,
 ): { matched: boolean; captured: string } => {
-  const text = input.text.trim();
-  const lower = text.toLowerCase();
-  const exp = (expected ?? '').trim();
-  const expLower = exp.toLowerCase();
-
-  if (kind === 'any') return { matched: text.length > 0, captured: text };
-  if (kind === 'key') return { matched: input.choiceKey !== undefined && input.choiceKey === exp, captured: input.choiceKey ?? '' };
-  if (kind === 'exact') return { matched: lower === expLower, captured: text };
-  if (kind === 'contains') return { matched: expLower !== '' && lower.includes(expLower), captured: text };
-  if (kind === 'prefix') return { matched: expLower !== '' && lower.startsWith(expLower), captured: text };
-  if (kind === 'email') {
-    const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
-    return { matched: ok, captured: text.toLowerCase() };
-  }
-  if (kind === 'phone') {
-    const digits = text.replace(/\D/g, '');
-    return { matched: digits.length >= 8 && digits.length <= 15, captured: digits };
-  }
-  if (kind === 'date') {
-    const ok = /^(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})$/.test(text);
-    return { matched: ok, captured: text };
-  }
-  if (kind === 'br_document') {
-    const digits = text.replace(/\D/g, '');
-    return { matched: isValidBrDocument(digits), captured: digits };
-  }
-  if (kind === 'regex') {
-    if (exp === '' || exp.length > 200 || text.length > 500) return { matched: false, captured: '' };
-    try {
-      const re = new RegExp(exp, 'i');
-      const m = re.exec(text);
-      return { matched: m !== null, captured: m?.[0] ?? '' };
-    }
-    catch {
-      return { matched: false, captured: '' };
-    }
-  }
-  return { matched: false, captured: '' };
+  const { matched, captured } = matchMatcher({ type: kind, ...(expected === undefined ? {} : { value: expected }) }, input);
+  return { matched, captured };
 };
 
 /**

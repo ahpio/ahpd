@@ -13,12 +13,12 @@
 
 import { isAbsolute } from 'node:path';
 import type { ConversationBridge, ConversationCalls, ConversationPostOptions, Participant } from '../types/conversations.js';
-import type { Agent } from '../types/agent.js';
+import type { Agent, BoundTool } from '../types/agent.js';
 import type { AgentOwner, ServedEngine } from '../types/agents.js';
 import type { SessionConfigAnswerer } from '../types/completions.js';
 import type { ServedAdapter } from '../types/connectors.js';
 import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers } from '../types/events.js';
-import type { HostOptions, HostTool, NodeRegistry } from '../types/host.js';
+import type { HostOptions, HostTool, NodeRegistry, ToolCaller } from '../types/host.js';
 import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
 import type { ResourceProvider } from '../types/resources.js';
@@ -1398,6 +1398,12 @@ export interface HostRecordingOptions {
    */
   personKey?: (person: string) => Promise<string | undefined>;
   /**
+   * The tools a caller with no session may run, read when `toolsFor` is
+   * called: the host's own `sessionlessTools`. A function for the reason
+   * `owners` is one. Absent, `toolsFor` answers no tools.
+   */
+  tools?: (caller: ToolCaller) => BoundTool[];
+  /**
    * Where a plugin's `acceptsToken` is answered, read when it is called.
    *
    * The daemon's own door options answer it. Absent, every token is refused,
@@ -1549,6 +1555,27 @@ const ownerGrantsOf = async (
     memberships: Object.freeze([...principal.memberships ?? []]),
     can: (grant: Grant) => principal.can(grant),
   });
+};
+
+/**
+ * The sessionless tools for whom an owner acts, as `ownerGrantsOf` answers
+ * whom that is: the host on a host with no users directory, else the person,
+ * and no tools for an owner nobody answers for or a person no longer standing.
+ */
+const toolsForOwner = async (
+  tools: HostRecordingOptions['tools'],
+  owners: HostRecordingOptions['owners'],
+  hasUsers: boolean,
+  owner: Owner,
+): Promise<BoundTool[]> => {
+  if (tools === undefined) return [];
+  if (!hasUsers) return tools({ root: true });
+  if (owners === undefined || typeof owner !== 'string') return [];
+  const acting = await owners(owner);
+  if (acting === undefined) return [];
+  if ('root' in acting) return tools({ root: true });
+  if (acting.principal.standing?.() === false) return [];
+  return tools({ principal: acting.principal });
 };
 
 /**
@@ -1890,6 +1917,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // there is the daemon's own, which is what a map with no entry says.
     agentOwners: () => options.agentOwners?.() ?? new Map(),
     ownerGrants: async (owner) => await ownerGrantsOf(options.owners, given.hasUsers === true, owner),
+    toolsFor: async (owner) => await toolsForOwner(options.tools, options.owners, given.hasUsers === true, owner),
     // Read from the live port, and refused rather than answered when there is
     // none: a record that names a machine nobody checked fails later, in front
     // of somebody who did not write it.

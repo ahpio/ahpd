@@ -20,6 +20,17 @@ export const conversationUriOf = (id: string): string =>
 export const conversationIdOf = (raw: string): string =>
   raw.startsWith('conversation://') ? raw.slice('conversation://'.length).trim() : raw.trim();
 
+/** Apply tag edits to a contact's tags: `label` adds it, `-label` removes it. */
+export const mergeTags = (existing: readonly string[], edits: readonly string[]): string[] => {
+  const out = new Set(existing);
+  for (const raw of edits) {
+    const tag = raw.trim();
+    if (tag.startsWith('-')) out.delete(tag.slice(1).trim());
+    else if (tag !== '') out.add(tag);
+  }
+  return [...out];
+};
+
 /** Parse a responder URI (`flow://id`, `flow:id`, `bot://slug`, `bot:slug`) into its participant id, bare id, and mode. */
 export const responderParticipantOf = (responder: string | undefined): { participantId: string; id: string; mode: 'flow' | 'bot' } | undefined => {
   if (responder === undefined || responder.trim() === '') return undefined;
@@ -462,7 +473,7 @@ export function createMessagingHub(
     const updated: ContactRecord = {
       ...existing,
       ...(patch.vars === undefined ? {} : { vars: { ...existing.vars, ...patch.vars } }),
-      ...(patch.tags === undefined ? {} : { tags: [...new Set([...existing.tags, ...patch.tags])] }),
+      ...(patch.tags === undefined ? {} : { tags: mergeTags(existing.tags, patch.tags) }),
       ...(patch.verified === undefined ? {} : { verified: patch.verified }),
       ...(patch.optedOut === undefined ? {} : { optedOut: patch.optedOut }),
       ...(patch.client === undefined ? {} : { client: patch.client }),
@@ -561,6 +572,9 @@ export function createMessagingHub(
       },
       setContactVars: async (vars: Record<string, unknown>): Promise<void> => {
         await applyUpdateContact(contact.id, { vars });
+      },
+      setContactTags: async (tags: string[]): Promise<void> => {
+        await applyUpdateContact(contact.id, { tags });
       },
       isActive: async (): Promise<boolean> => {
         const latest = await store.getConversation(conv.id);

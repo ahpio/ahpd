@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { reason, Status } from '@ahpd/sdk';
-import type { Agent, Bag, HostTool, PluginHost, Session } from '@ahpd/sdk';
+import type { Agent, Bag, BoundTool, HostTool, Owner, PluginHost, Session } from '@ahpd/sdk';
 import { createFlowEngine } from './engine.js';
 import type { FlowExecutionContext } from './engine.js';
 import { createFlowStore, flowKind, flowListDeclaration } from './store.js';
@@ -13,13 +13,36 @@ interface MessagingResponderEvent {
   conversationUri: string;
   responderId: string;
   responderChangedAt?: string;
-  contact: { id: string; name: string; vars: Record<string, unknown> };
+  /** The owner of the connector the conversation came in on. */
+  owner?: 'host' | `team:${string}` | `user:${string}`;
+  contact: { id: string; name: string; phone?: string; vars: Record<string, unknown> };
   message: { text: string; choiceKey?: string; choiceLabel?: string };
   say(message: Record<string, unknown>): Promise<void>;
   handoff(target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void>;
   setContactVars(vars: Record<string, unknown>): Promise<void>;
+  setContactTags?(tags: string[]): Promise<void>;
   isActive(): Promise<boolean>;
 }
+
+/**
+ * A contact's vars as a flow reads them: a key a flow kept as `crm.clientId` is read back as
+ * `contact.crm.clientId`. Keys are kept flat on the contact, so the Contacts list shows them one per line.
+ */
+export const nestedVars = (flat: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(flat)) {
+    const parts = key.split('.').filter((one) => one !== '');
+    if (parts.length === 0 || parts.some((one) => one === '__proto__' || one === 'constructor' || one === 'prototype')) continue;
+    let at = out;
+    for (const part of parts.slice(0, -1)) {
+      const next = at[part];
+      if (typeof next !== 'object' || next === null || Array.isArray(next)) at[part] = {};
+      at = at[part] as Record<string, unknown>;
+    }
+    at[parts[parts.length - 1] as string] = value;
+  }
+  return out;
+};
 
 interface MessagingResponder {
   readonly mode: 'flow' | 'bot';
@@ -244,17 +267,37 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   };
   host.registerTool(flowRunTool);
 
+  /**
+   * The tools a flow's `tool` nodes run outside any session: what `/mcp` offers whom the work acts
+   * for. That is the owner of the conversation's connector, else the flow's own owner. A connector
+   * the host owns acts as this plugin, which is the host. Nobody named means no tools.
+   */
+  const toolsOf = async (...owners: (string | undefined)[]): Promise<BoundTool[]> => {
+    const owner = owners.find((one) => one !== undefined && one !== '');
+    if (owner === undefined || host.toolsFor === undefined) return [];
+    const acting = (owner === 'host' ? `plugin:${name}` : owner) as Owner;
+    try {
+      return await host.toolsFor(acting);
+    }
+    catch (error) {
+      host.log.warn(`flow: no tools for ${owner}: ${reason(error)}`);
+      return [];
+    }
+  };
+
   // Handle bridged messaging conversations directly via the `messaging.responder` contribution slot
   host.contribute<MessagingResponder>(MESSAGING_RESPONDER_SLOT, {
     mode: 'flow',
     onMessage: async (event) => {
       const runId = `${event.conversationUri}::flow:${event.responderId}`;
-      const contactVars: Record<string, unknown> = { ...event.contact.vars };
+      const contactVars: Record<string, unknown> = nestedVars(event.contact.vars);
       if (event.contact.name !== '') contactVars['name'] = event.contact.name;
+      if (event.contact.phone !== undefined && event.contact.phone !== '') contactVars['phone'] = event.contact.phone;
+      const flowDef = await store.get(event.responderId);
 
       const ctx: FlowExecutionContext = {
         runId,
-        tools: [],
+        tools: await toolsOf(event.owner, flowDef?.owner),
         say: async (payload) => {
           if (payload.template !== undefined) {
             await event.say({
@@ -270,6 +313,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
               kind: 'choices',
               text: payload.text ?? 'Choose an option:',
               options: payload.choices,
+              ...(payload.menu === undefined ? {} : { menu: payload.menu }),
               ...(payload.button === undefined ? {} : { button: payload.button }),
             });
             return;
@@ -295,6 +339,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         setContactVars: async (vars) => {
           await event.setContactVars(vars);
         },
+        ...(event.setContactTags === undefined ? {} : {
+          setContactTags: async (tags: string[]) => { await event.setContactTags!(tags); },
+        }),
         isActive: () => event.isActive(),
         schedule: scheduleTimer,
       };
@@ -337,7 +384,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
         const ctx: FlowExecutionContext = {
           runId,
-          tools: [],
+          tools: await toolsOf((await store.get(flowId))?.owner),
           say: async (payload) => {
             const rendered = payload.choices && payload.choices.length > 0
               ? `${payload.text ?? ''}\n${payload.choices.map((o, i) => `${i + 1}. ${o.label}`).join('\n')}`

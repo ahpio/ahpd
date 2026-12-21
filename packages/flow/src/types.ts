@@ -12,14 +12,38 @@ export type MatcherKind =
   | 'phone'
   | 'key';
 
-export interface AskOption {
-  key: string;
-  label: string;
-  description?: string;
-  next: string;
-  match?: { kind: MatcherKind; value?: string }[];
+/** One way an `ask` option recognises a typed answer (Controllr's matcher object). */
+export interface Matcher {
+  type?: MatcherKind;
+  /** The values `exact`, `contains`, `prefix` and `key` compare with; any one hit is a match. */
+  values?: string[];
+  /** The expression `regex` runs. */
+  pattern?: string;
+  /** Earlier spelling of `type`. */
+  kind?: MatcherKind;
+  /** Earlier spelling of one entry of `values` (or of `pattern`). */
+  value?: string;
 }
 
+export interface AskOption {
+  /** Sent as the button or list row id; defaults to the option's position. */
+  key?: string;
+  /** Shown text. An option with no label is never shown: it is a silent matcher. */
+  label?: string;
+  description?: string;
+  match?: Matcher[];
+  /** Where the (normalized) answer is kept when this option matches. */
+  var?: string;
+  /** The option is shown and matched only while this expression is true. */
+  when?: string;
+  /** No `next` ends the run. */
+  next?: string;
+}
+
+/** How an `ask` draws its labelled options. */
+export type AskMenu = 'none' | 'auto' | 'buttons' | 'list';
+
+/** Earlier free-text capture, read as one silent option. */
 export interface AskCapture {
   match: MatcherKind;
   value?: string;
@@ -32,9 +56,16 @@ export interface RouterBranch {
   next: string;
 }
 
-export type FlowNode =
+/** One `{ var, value }` entry of a `set` node. */
+export interface SetEntry {
+  var: string;
+  value?: unknown;
+}
+
+export type FlowNode = (
   | {
-    type: 'say';
+    /** `text` is Controllr's name for the same node. */
+    type: 'say' | 'text';
     text?: string;
     media?: { kind: 'image' | 'audio' | 'video' | 'document'; uri: string; caption?: string; filename?: string };
     template?: { name: string; language?: string; values?: Record<string, string> | string[] };
@@ -43,14 +74,19 @@ export type FlowNode =
   | {
     type: 'ask';
     text: string;
-    button?: string;
     options?: AskOption[];
     /** Alias for `options` (matches messaging/WhatsApp `choices` vocabulary). */
     choices?: AskOption[];
+    menu?: AskMenu;
+    /** The text on the button that opens a list (at most 20 characters). */
+    button?: string;
+    /** Where the raw answer is kept on any accepted answer. */
+    var?: string;
     capture?: AskCapture;
+    /** How many times the question may be asked (arrival and each re-ask) before `on_max`; default 3. */
     attempts?: number;
     on_invalid?: { text?: string; next?: string };
-    on_max?: { text?: string; next: string };
+    on_max?: { text?: string; next?: string };
     timeout?: { after: string; next: string };
     next?: string;
   }
@@ -60,12 +96,16 @@ export type FlowNode =
   }
   | {
     type: 'set';
-    vars: Record<string, unknown>;
+    /** A list of `{ var, value }`, or a map of var to value. An empty value clears the var. */
+    vars: SetEntry[] | Record<string, unknown>;
     next?: string;
   }
   | {
-    type: 'call';
+    /** `tool` is Controllr's name for the same node. */
+    type: 'call' | 'tool';
     tool: string;
+    params?: Record<string, unknown>;
+    /** Earlier spelling of `params`. */
     input?: Record<string, unknown>;
     as?: string;
     timeout?: string;
@@ -74,7 +114,11 @@ export type FlowNode =
   }
   | {
     type: 'flow';
-    target: string;
+    flow?: string;
+    /** Earlier spelling of `flow`. */
+    target?: string;
+    /** Start the target flow at this node rather than its `entry`. */
+    node?: string;
     return?: boolean;
     next?: string;
   }
@@ -83,6 +127,8 @@ export type FlowNode =
     team?: string;
     person?: string;
     bot?: string;
+    text?: string;
+    /** Earlier spelling of `text`. */
     say?: string;
     note?: string;
   }
@@ -102,7 +148,11 @@ export type FlowNode =
   | {
     type: 'end';
     result?: unknown;
-  };
+  }
+) & {
+  /** Contact tags applied when a run reaches the node; `-label` removes one. */
+  tags?: string[];
+};
 
 export interface FlowDefinition {
   id: string;
@@ -123,6 +173,10 @@ export interface FlowRunState {
   flowId: string;
   currentNode?: string | undefined;
   waiting?: 'ask' | 'wait' | undefined;
+  /** How many times each `ask` node was asked in this run, by node id. */
+  asked?: Record<string, number>;
+  /** When a paused `wait` node is due, so a lost timer can be made up for. */
+  dueAt?: string | undefined;
   attempts: number;
   runVars: Record<string, unknown>;
   conversationVars: Record<string, unknown>;
@@ -130,6 +184,8 @@ export interface FlowRunState {
   stack: FlowReturnFrame[];
   done: boolean;
   result?: unknown;
+  /** When this run began; a run that began before the responder last changed is stale. */
+  startedAt?: string;
   updatedAt: string;
 }
 

@@ -191,10 +191,10 @@ it('walks a multi-turn chatbot flow: router -> ask (choices + retries) -> captur
   expect(t1.state.waiting).toBe('ask');
   expect(sent[0]).toMatchObject({ text: 'Oi Maria! Como podemos ajudar?', choices: [{ key: 'billing', label: 'Segunda via' }, { key: 'human', label: 'Falar com alguem' }] });
 
-  // Turn 2: invalid text -> on_invalid message, still waiting on `ask`
+  // Turn 2: invalid text -> on_invalid message with the buttons again, still waiting on `ask`
   const t2 = await engine.step({ flowId: 'support-welcome', input: { text: 'banana' }, ctx });
   expect(t2.state.waiting).toBe('ask');
-  expect(sent[1]).toEqual({ text: 'Escolha 1 ou 2.' });
+  expect(sent[1]).toMatchObject({ text: 'Escolha 1 ou 2.', choices: [{ key: 'billing' }, { key: 'human' }] });
 
   // Turn 3: button tap (`choiceKey: 'billing'`) -> asks for CPF
   const t3 = await engine.step({ flowId: 'support-welcome', input: { text: 'Segunda via', choiceKey: 'billing' }, ctx });
@@ -270,4 +270,106 @@ it('resets a stale paused ask run when resetIfBefore is newer than the run, and 
   expect(r3.state.currentNode).toBe('step1');
   expect(sent[2]).toEqual({ text: 'Step 1: what is your email?' });
   engine.close();
+});
+
+const engineFor = async (flow: FlowDefinition, maxSteps?: number) => {
+  const store = createFlowStore(minimalHost(), mkdtempSync(join(tmpdir(), 'ahpd-flow-edges-')));
+  await store.save(flow);
+  const runs = await memoryRecords().collection('flow-runs');
+  const engine = createFlowEngine(store, runs, maxSteps === undefined ? {} : { maxSteps });
+  const said: string[] = [];
+  const timers: { ms: number; due: () => Promise<void> }[] = [];
+  const ctx = {
+    runId: 'run-1',
+    tools: [],
+    say: async (p: { text?: string }) => { said.push(p.text ?? ''); },
+    handoff: async () => {},
+    schedule: (ms: number, due: () => Promise<void>) => { timers.push({ ms, due }); return () => {}; },
+  };
+  return { store, runs, engine, said, timers, ctx };
+};
+
+it('ends the run when a picked option has no next, rather than calling the answer invalid', async () => {
+  const { engine, said, ctx } = await engineFor({
+    id: 'last-menu',
+    entry: 'menu',
+    nodes: { menu: { type: 'ask', text: 'Pick', options: [{ key: 'bye', label: 'Bye' } as never] } },
+  });
+  await engine.step({ flowId: 'last-menu', input: { text: 'hi' }, ctx });
+  const { state } = await engine.step({ flowId: 'last-menu', input: { text: 'Bye' }, ctx });
+  expect(said).toEqual(['Pick']);
+  expect(state.done).toBe(true);
+});
+
+it('finishes a flow that uses exactly the step budget', async () => {
+  const { engine, ctx } = await engineFor({
+    id: 'four-says',
+    entry: 's1',
+    nodes: {
+      s1: { type: 'say', text: '1', next: 's2' },
+      s2: { type: 'say', text: '2', next: 's3' },
+      s3: { type: 'say', text: '3', next: 's4' },
+      s4: { type: 'say', text: '4' },
+    },
+  }, 4);
+  const { state } = await engine.step({ flowId: 'four-says', input: { text: 'hi' }, ctx });
+  expect(state.done).toBe(true);
+});
+
+it('ends after a wait with no next instead of starting again at entry', async () => {
+  const { engine, said, timers, ctx } = await engineFor({
+    id: 'wait-end',
+    entry: 'hello',
+    nodes: { hello: { type: 'say', text: 'start', next: 'pause' }, pause: { type: 'wait', after: '1s' } as never },
+  });
+  await engine.step({ flowId: 'wait-end', input: { text: 'hi' }, ctx });
+  await timers[0]!.due();
+  expect(said).toEqual(['start']);
+});
+
+it('keeps a wait running when a message arrives, and makes up for a timer lost to a restart', async () => {
+  const flow: FlowDefinition = {
+    id: 'wait-then',
+    entry: 'pause',
+    nodes: { pause: { type: 'wait', after: '1h', next: 'after' }, after: { type: 'say', text: 'after' } },
+  };
+  const { store, runs, engine, said, timers, ctx } = await engineFor(flow);
+  await engine.step({ flowId: 'wait-then', input: { text: 'hi' }, ctx });
+  await engine.step({ flowId: 'wait-then', input: { text: 'again' }, ctx });
+  expect(timers).toHaveLength(1);
+  expect(said).toEqual([]);
+
+  // A new engine over the same records has no timer: it arms one for what is left of the hour
+  const restarted = createFlowEngine(store, runs);
+  await restarted.step({ flowId: 'wait-then', input: { text: 'still there?' }, ctx });
+  expect(timers).toHaveLength(2);
+  expect(timers[1]!.ms).toBeGreaterThan(3_500_000);
+  expect(said).toEqual([]);
+
+  // Once the wait is due, the next message carries the run on
+  const saved = (await runs.list())[0]!;
+  const data = saved['data'] as { dueAt: string };
+  await runs.put({ ...saved, data: { ...data, dueAt: new Date(Date.now() - 1000).toISOString() } });
+  await restarted.step({ flowId: 'wait-then', input: { text: 'hello?' }, ctx });
+  expect(said).toEqual(['after']);
+});
+
+it('treats a run that began before the responder changed as stale, even if it saved later', async () => {
+  const { engine, said, ctx } = await engineFor({
+    id: 'menu-again',
+    entry: 'menu',
+    nodes: {
+      menu: { type: 'ask', text: 'Menu', options: [{ key: 'a', label: 'A', next: 'second' }] },
+      second: { type: 'ask', text: 'Second', next: 'third' },
+      third: { type: 'say', text: 'Third' },
+    },
+  });
+  await engine.step({ flowId: 'menu-again', input: { text: 'hi' }, ctx });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const changedAt = new Date().toISOString();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // This save lands after the change, as a walk racing a takeover would
+  await engine.step({ flowId: 'menu-again', input: { text: 'A' }, ctx });
+  await engine.step({ flowId: 'menu-again', input: { text: 'back' }, resetIfBefore: changedAt, ctx });
+  expect(said).toEqual(['Menu', 'Second', 'Menu']);
 });

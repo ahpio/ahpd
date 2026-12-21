@@ -16,7 +16,7 @@ import type { ConversationBridge, ConversationCalls, ConversationPostOptions, Pa
 import type { AutomationTriggerDefinition, CanvasState, ChatOrigin, ChatSummary, Icon } from '@microsoft/agent-host-protocol';
 import type { Logger } from '../log.js';
 
-import type { Agent } from './agent.js';
+import type { Agent, BoundTool } from './agent.js';
 import type { OperationChannel } from '../kinds/operations.js';
 import type { Engine, AgentOwner, ServedEngine } from './agents.js';
 import type { StartSession } from './automations.js';
@@ -1272,6 +1272,19 @@ export interface PluginHost extends PluginContext {
    * absent refuses as it would refuse nothing.
    */
   ownerGrants?(owner: Owner): Promise<OwnerGrants | 'host' | undefined>;
+  /**
+   * The tools work with no session behind it may run, acting for an owner.
+   *
+   * The list `/mcp` offers that owner: every tool that says `sessionless:
+   * true` and every connector action, less what the owner's grants refuse. A
+   * plugin runs a step for someone outside any session, such as a flow
+   * answering a WhatsApp conversation, and the tools act for that someone.
+   *
+   * Built for one owner and one piece of work, never kept, so a grant taken
+   * away stops the next call. Empty for an owner the host cannot answer for,
+   * as `ownerGrants` answers nothing for one, and on a host built before it.
+   */
+  toolsFor?(owner: Owner): Promise<BoundTool[]>;
   /**
    * The hosts that joined this one, and the socket a session in one runs on.
    *
