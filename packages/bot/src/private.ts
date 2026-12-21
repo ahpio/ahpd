@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { reason } from '@ahpd/sdk';
-import type { Bag, Owner } from '@ahpd/sdk';
+import type { Bag, MessageAttachment, Owner } from '@ahpd/sdk';
 import type { PrivateRows } from './names.js';
 import type { BotRecord } from './record.js';
 
@@ -44,11 +44,11 @@ export interface PrivateSessions {
   /** The private session of `bot`, made where there is none, or nothing where it cannot be. */
   session(bot: BotRecord): Promise<string | undefined>;
   /**
-   * Send `text` into the Front of the private session of `bot`, as a queued
-   * message, which wakes its Back. False where it could not be sent, with the
-   * cause written as a problem line.
+   * Send `text` (and optional `attachments`) into the Front of the private
+   * session of `bot`, as a queued message, which wakes its Back. False where it
+   * could not be sent, with the cause written as a problem line.
    */
-  wake(bot: BotRecord, text: string): Promise<boolean>;
+  wake(bot: BotRecord, text: string, attachments?: MessageAttachment[]): Promise<boolean>;
   /** Whether `uri` is a bot's private session this plugin knows. */
   is(uri: string): boolean;
   /** Read the rows of these bots, so a session a restart left is known. */
@@ -98,7 +98,7 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
   return {
     session,
 
-    wake: async (bot, text) => {
+    wake: async (bot, text, attachments) => {
       const uri = await session(bot);
       if (uri === undefined) return false;
       let refused: string | undefined;
@@ -109,7 +109,11 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
           type: 'chat/pendingMessageSet',
           kind: 'queued',
           id: randomUUID(),
-          message: { text, origin: { kind: 'agent' } },
+          message: {
+            text,
+            origin: { kind: 'agent' },
+            ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
+          },
         });
       }
       catch (error) {

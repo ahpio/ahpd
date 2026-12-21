@@ -4,7 +4,7 @@ import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { reason } from '@ahpd/sdk';
 import type { ConnectorOwner, PluginHost } from '@ahpd/sdk';
 import { MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT } from './contract.js';
-import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress } from './contract.js';
+import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress, ResponderMediaInfo } from './contract.js';
 import { createMediaStore, mediaUriOf } from './media.js';
 import type { MediaStore, StoredMediaMeta } from './media.js';
 import type { MessagingStore } from './store.js';
@@ -486,15 +486,43 @@ export function createMessagingHub(
     const handlers = respondersFor(conv.mode);
     if (handlers.length === 0) return;
 
-    const recent = (await store.listMessages(conv.id, 30)).map((one) => ({
-      id: one.id,
-      sender: one.sender,
-      ...(one.senderName === undefined ? {} : { senderName: one.senderName }),
-      direction: one.direction,
-      text: one.text || (one.media ? mediaPreviewLabel(one.media.type) : ''),
-      messageType: one.messageType,
-      timestamp: one.timestamp,
+    const resolveMediaInfo = async (m: MessageMedia | undefined): Promise<ResponderMediaInfo | undefined> => {
+      if (m === undefined) return undefined;
+      const filePath = await mediaStore.pathOf(m.id);
+      return {
+        id: m.id,
+        type: m.type,
+        mime: m.mime,
+        ...(m.filename === undefined ? {} : { filename: m.filename }),
+        ...(m.caption === undefined ? {} : { caption: m.caption }),
+        ...(m.uri === undefined ? {} : { uri: m.uri }),
+        ...(filePath === undefined ? {} : { filePath }),
+        ...(m.size === undefined ? {} : { size: m.size }),
+      };
+    };
+
+    const rawRecent = await store.listMessages(conv.id, 30);
+    const recent = await Promise.all(rawRecent.map(async (one) => {
+      const media = await resolveMediaInfo(one.media);
+      const mediaTag = media === undefined
+        ? ''
+        : `${mediaPreviewLabel(media.type)}${media.filename ? ` (${media.filename})` : ''}`;
+      const text = one.text !== ''
+        ? (mediaTag !== '' ? `${one.text} [${mediaTag}]` : one.text)
+        : mediaTag;
+      return {
+        id: one.id,
+        sender: one.sender,
+        ...(one.senderName === undefined ? {} : { senderName: one.senderName }),
+        direction: one.direction,
+        text,
+        messageType: one.messageType,
+        ...(media === undefined ? {} : { media }),
+        timestamp: one.timestamp,
+      };
     }));
+
+    const currentMedia = await resolveMediaInfo(msgRecord.media);
 
     const responderEvent = {
       conversationId: conv.id,
@@ -521,6 +549,7 @@ export function createMessagingHub(
         ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey }),
         ...(event.choiceLabel === undefined ? {} : { choiceLabel: event.choiceLabel }),
         ...(msgRecord.replyTo === undefined ? {} : { replyTo: msgRecord.replyTo }),
+        ...(currentMedia === undefined ? {} : { media: currentMedia }),
         timestamp: msgRecord.timestamp,
       },
       recentMessages: recent,

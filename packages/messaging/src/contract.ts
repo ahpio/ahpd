@@ -151,6 +151,19 @@ export interface MessagingPlatform {
   stop?(): void | Promise<void>;
 }
 
+/** Media attachment info passed to a messaging responder (`@ahpd/bot` or `@ahpd/flow`). */
+export interface ResponderMediaInfo {
+  id: string;
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  mime: string;
+  filename?: string;
+  caption?: string;
+  uri?: string;
+  /** Local file path on disk when stored by `@ahpd/messaging`. */
+  filePath?: string;
+  size?: number;
+}
+
 /** One recent message passed to a messaging responder (`@ahpd/bot` or `@ahpd/flow`). */
 export interface ResponderRecentMessage {
   id: string;
@@ -159,6 +172,7 @@ export interface ResponderRecentMessage {
   direction: 'inbound' | 'outbound';
   text: string;
   messageType: string;
+  media?: ResponderMediaInfo;
   timestamp: string;
 }
 
@@ -188,6 +202,7 @@ export interface MessagingResponderEvent {
     choiceKey?: string;
     choiceLabel?: string;
     replyTo?: string;
+    media?: ResponderMediaInfo;
     timestamp: string;
   };
   recentMessages: ResponderRecentMessage[];

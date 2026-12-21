@@ -431,7 +431,7 @@ it('tells whoever answers the chat the words and the chat they were said in, and
       },
     },
   });
-  expect(heard).toEqual([{ session: HELD, chat: CHAT, bot: 'backer', turnId:'t1', text: 'read this' }]);
+  expect(heard).toEqual([{ session: HELD, chat: CHAT, bot: 'backer', turnId: 't1', text: 'read this', attachments }]);
   expect((await stateOf(client))['activeTurn']).toMatchObject({ message: { text: 'read this', model: { id: 'opus' }, attachments } });
 });
 

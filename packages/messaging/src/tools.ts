@@ -269,7 +269,15 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
           ...(one.senderName === undefined ? {} : { senderName: one.senderName }),
           text: one.text,
           messageType: one.messageType,
-          ...(one.media === undefined ? {} : { media: { id: one.media.id, type: one.media.type, mime: one.media.mime, ...(one.media.filename === undefined ? {} : { filename: one.media.filename }) } }),
+          ...(one.media === undefined ? {} : {
+            media: {
+              id: one.media.id,
+              type: one.media.type,
+              mime: one.media.mime,
+              ...(one.media.uri === undefined ? {} : { uri: one.media.uri }),
+              ...(one.media.filename === undefined ? {} : { filename: one.media.filename }),
+            },
+          }),
           status: one.status,
           timestamp: one.timestamp,
         })),

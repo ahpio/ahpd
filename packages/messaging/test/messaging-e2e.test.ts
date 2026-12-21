@@ -697,7 +697,12 @@ it('dispatches bridged conversations to a contributed bot responder and routes b
     stringifyYaml: (v) => JSON.stringify(v, null, 2),
   });
 
-  const receivedEvents: Array<{ conversationUri: string; responderId: string; text: string }> = [];
+  const receivedEvents: Array<{
+    conversationUri: string;
+    responderId: string;
+    text: string;
+    media?: { id: string; type: string; mime: string; filePath?: string };
+  }> = [];
   const msgPlugin = pluginHost('messaging', ctxFor(), {
     grants: ['session:create', 'session:read', 'session:write', 'session:state', 'chat:create', 'chat:turns', 'chat:send'],
     records: async () => records,
@@ -705,12 +710,39 @@ it('dispatches bridged conversations to a contributed bot responder and routes b
   const waPlugin = pluginHost('whatsapp', ctxFor(), { records: async () => records });
   const fakeBotPlugin = pluginHost('bot', ctxFor(), { records: async () => records });
 
+  const mediaFetch: typeof fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/wa-audio-1')) {
+      return new Response(JSON.stringify({ url: 'https://cdn.example/voice.ogg', mime_type: 'audio/ogg; codecs=opus' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (u === 'https://cdn.example/voice.ogg') {
+      return new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), {
+        status: 200,
+        headers: { 'content-type': 'audio/ogg; codecs=opus' },
+      });
+    }
+    return await fakeFetch(url, init);
+  };
+
   applyMessaging(msgPlugin.host, {});
-  applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+  applyWhatsApp(waPlugin.host, { fetch: mediaFetch });
   fakeBotPlugin.host.contribute('messaging.responder', {
     mode: 'bot',
-    onMessage: async (ev: { conversationUri: string; responderId: string; message: { text: string } }) => {
-      receivedEvents.push({ conversationUri: ev.conversationUri, responderId: ev.responderId, text: ev.message.text });
+    onMessage: async (ev: {
+      conversationUri: string;
+      responderId: string;
+      message: { text: string; media?: { id: string; type: string; mime: string; filePath?: string } };
+    }) => {
+      receivedEvents.push({
+        conversationUri: ev.conversationUri,
+        responderId: ev.responderId,
+        text: ev.message.text,
+        ...(ev.message.media === undefined ? {} : { media: ev.message.media }),
+      });
+      if (ev.message.media !== undefined) return;
       // Simulate `@ahpd/bot`'s `post_message({ chat: conversationUri, text })` calling `bot.postTarget`
       const targets = fakeBotPlugin.host.contributions<{ prefix: string; post(target: string, slug: string, text: string): Promise<string | undefined> }>('bot.postTarget');
       const target = targets.find((one) => ev.conversationUri.startsWith(one.prefix));
@@ -781,6 +813,36 @@ it('dispatches bridged conversations to a contributed bot responder and routes b
   expect(receivedEvents[0]!.responderId).toBe('exo');
   expect(outboundTexts[0]).toBe('Bot exo heard: Hey Exo');
   expect(await conversations.list()).toHaveLength(0);
+
+  // Send an inbound audio message and verify the bot responder receives its stored `.ogg` filePath
+  const audioBody = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '4004004' },
+          contacts: [{ wa_id: '5511666666666', profile: { name: 'Luiz' } }],
+          messages: [{
+            id: 'wamid.b2',
+            from: '5511666666666',
+            timestamp: '1700000405',
+            type: 'audio',
+            audio: { id: 'wa-audio-1', mime_type: 'audio/ogg; codecs=opus' },
+          }],
+        },
+      }],
+    }],
+  });
+  const resAudio = await routes['whatsapp']!(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': sign(audioBody, 'sec'), 'content-type': 'application/json' },
+    body: audioBody,
+  }));
+  expect(resAudio.status).toBe(200);
+  await until(() => receivedEvents.length >= 2);
+  expect(receivedEvents[1]!.media?.type).toBe('audio');
+  expect(receivedEvents[1]!.media?.mime).toContain('audio/ogg');
+  expect(receivedEvents[1]!.media?.filePath).toMatch(/\.ogg$/);
 
   // Verify `bridged/remove` deletes the conversation and its messages cleanly
   const botAna = await signInClient(host, 'ana');

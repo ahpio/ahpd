@@ -3,7 +3,7 @@ export { BOT_POST_TARGET_SLOT, MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT
 export type {
   BotPostTarget, ChoiceOption, DeliveryStatus, InboundEvent, MessagingPlatform,
   MessagingResponder, MessagingResponderEvent, MessagingRuntime, OutboundMessage,
-  PlatformAddress, PlatformCapabilities, ResponderRecentMessage,
+  PlatformAddress, PlatformCapabilities, ResponderMediaInfo, ResponderRecentMessage,
 } from './contract.js';
 export { CONTACTS_CHANNEL, CONTACT_KIND, CONTACT_LIST, contactKind, contactListDeclaration } from './contacts.js';
 export {

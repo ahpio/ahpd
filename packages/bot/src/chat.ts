@@ -122,6 +122,8 @@ export interface ChatMessage {
   turnId: string;
   /** What was said. */
   text: string;
+  /** Any attachments sent with the message, forwarded to the back session. */
+  attachments?: MessageAttachment[];
   /**
    * The id of the client's steering message this is, where it is one. Whoever
    * answers says with `steeringSent` that it is sending the message on, and
@@ -1168,7 +1170,14 @@ export function botChatAgent(
         finish(held, 'error', [{ kind: 'error', error: { errorType: 'noAgent', message: 'No agent found for session' } }]);
         return;
       }
-      handle.onMessage({ session: start.uri, chat: start.chatUri, bot: bot.id, turnId, text });
+      handle.onMessage({
+        session: start.uri,
+        chat: start.chatUri,
+        bot: bot.id,
+        turnId,
+        text,
+        ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
+      });
     };
 
     /** The next turn sent while another was open, handed on once none is. */
@@ -1297,7 +1306,15 @@ export function botChatAgent(
         // https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/types/channels-chat/reducer.ts#L369-L373
         return new Promise<boolean>((answer) => {
           steers.set(pendingId, { turn: held.id, message, answer });
-          handle.onMessage?.({ session: start.uri, chat: start.chatUri, bot: bot.id, turnId: held.id, text, steering: pendingId });
+          handle.onMessage?.({
+            session: start.uri,
+            chat: start.chatUri,
+            bot: bot.id,
+            turnId: held.id,
+            text,
+            ...(attachments === undefined || attachments.length === 0 ? {} : { attachments }),
+            steering: pendingId,
+          });
         });
       },
 

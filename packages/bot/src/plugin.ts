@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
 import { ACTS_FOR_META, CONVERSATION_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
@@ -32,7 +33,7 @@ import type { AskIn } from './ask.js';
 import type { BotRecord } from './record.js';
 import type { SecondSession } from './talks.js';
 import type { AgentChange, ContextIn, MainTurnAbsence } from './wake.js';
-import type { Bag, MachinePlaceAsked, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
+import type { Bag, MachinePlaceAsked, MessageAttachment, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
 import type { BotSessions } from './wake.js';
 
 /**
@@ -84,6 +85,17 @@ interface BotPostTarget {
   post(target: string, botSlug: string, text: string): Promise<string | undefined>;
 }
 
+interface MessagingMediaInfo {
+  id: string;
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  mime: string;
+  filename?: string;
+  caption?: string;
+  uri?: string;
+  filePath?: string;
+  size?: number;
+}
+
 interface MessagingResponderEvent {
   conversationId: string;
   conversationUri: string;
@@ -91,7 +103,14 @@ interface MessagingResponderEvent {
   owner?: string;
   isGroup: boolean;
   contact: { id: string; name: string };
-  recentMessages: { sender: string; senderName?: string; text: string; timestamp: string }[];
+  message?: {
+    id: string;
+    text: string;
+    messageType: string;
+    media?: MessagingMediaInfo;
+    timestamp: string;
+  };
+  recentMessages: { sender: string; senderName?: string; text: string; media?: MessagingMediaInfo; timestamp: string }[];
   isActive(): Promise<boolean>;
 }
 
@@ -901,9 +920,12 @@ export const apply: Plugin['apply'] = (host, options) => {
    * Bridged messaging conversations (`@ahpd/messaging`) dispatch directly to
    * bots assigned as responder via the `messaging.responder` contribution slot,
    * debounced by `mentionDelay` and waking the bot's private session with
-   * `wake-mention.md` so `post_message({ chat: 'conversation://<id>' })` replies.
+   * `wake-mention.md` (plus any media attachments from the triggering burst) so
+   * `post_message({ chat: 'conversation://<id>' })` replies.
    */
-  const messagingWaits = new Map<string, { timer: ReturnType<typeof setTimeout>; latest: MessagingResponderEvent }>();
+  const MAX_WAKE_ATTACHMENTS = 6;
+  const MAX_WAKE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+  const messagingWaits = new Map<string, { timer: ReturnType<typeof setTimeout>; latest: MessagingResponderEvent; media: MessagingMediaInfo[] }>();
   const clearMessagingWaits = (): void => {
     for (const one of messagingWaits.values()) clearTimeout(one.timer);
     messagingWaits.clear();
@@ -918,6 +940,11 @@ export const apply: Plugin['apply'] = (host, options) => {
       const key = `${event.conversationId}\u0000${bot.id}`;
       const existing = messagingWaits.get(key);
       if (existing !== undefined) clearTimeout(existing.timer);
+      const media = existing === undefined ? [] : [...existing.media];
+      const incomingMedia = event.message?.media;
+      if (incomingMedia !== undefined && !media.some((one) => one.id === incomingMedia.id) && media.length < MAX_WAKE_ATTACHMENTS) {
+        media.push(incomingMedia);
+      }
       const timer = setTimeout(() => {
         const entry = messagingWaits.get(key);
         messagingWaits.delete(key);
@@ -939,13 +966,32 @@ export const apply: Plugin['apply'] = (host, options) => {
             count: String(recent.length),
             messages: ['<messages>', ...lines, '</messages>'].join('\n'),
           });
-          await privates.wake(currentBot, text);
+          const attachments: MessageAttachment[] = [];
+          for (const item of entry.media) {
+            if (item.filePath === undefined || item.filePath === '') continue;
+            if (item.size !== undefined && item.size > MAX_WAKE_ATTACHMENT_BYTES) continue;
+            try {
+              const bytes = await readFile(item.filePath);
+              if (bytes.byteLength === 0 || bytes.byteLength > MAX_WAKE_ATTACHMENT_BYTES) continue;
+              const label = item.filename !== undefined && item.filename !== '' ? item.filename : basename(item.filePath);
+              attachments.push({
+                type: 'embeddedResource',
+                label,
+                contentType: item.mime || 'application/octet-stream',
+                data: bytes.toString('base64'),
+              } as unknown as MessageAttachment);
+            }
+            catch (error) {
+              host.problem(`${name}: attachment ${item.id} for ${bot.id} could not be read: ${reason(error)}`);
+            }
+          }
+          await privates.wake(currentBot, text, attachments.length > 0 ? attachments : undefined);
         })().catch((error: unknown) => {
           host.problem(`${name}: a message for ${bot.id} in ${event.conversationUri} did not wake it: ${reason(error)}`);
         });
       }, (bot.mentionDelay ?? mentionDelay) * 1000);
       timer.unref?.();
-      messagingWaits.set(key, { timer, latest: event });
+      messagingWaits.set(key, { timer, latest: event, media });
     },
     onLeave: async (conversationId, responderId) => {
       const key = `${conversationId}\u0000${responderId}`;
