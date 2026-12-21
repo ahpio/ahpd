@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ListDeclaration, ListKind, ListRow, PluginHost } from '@ahpd/sdk';
 import type { FlowDefinition } from './types.js';
+import { flowSchema } from './schema.js';
 import { validateFlow } from './validate.js';
 
 export const FLOWS_CHANNEL = 'x-ahpd-flows';
@@ -114,6 +115,7 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
       id: flow.id,
       title: flow.title ?? flow.id,
       description: flow.description ?? '',
+      ...(flow.owner === undefined ? {} : { owner: flow.owner }),
       entry: flow.entry,
       nodeCount: Object.keys(flow.nodes).length,
       nodes: flow.nodes,
@@ -126,32 +128,7 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
     title: 'Flow',
     description: 'A deterministic flow definition stored in YAML or JSON.',
     class: 'data',
-    schema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', title: 'Flow ID' },
-        title: { type: 'string', title: 'Title' },
-        description: { type: 'string', title: 'Description' },
-        entry: { type: 'string', title: 'Entry Node' },
-        nodes: {
-          type: 'object',
-          title: 'Nodes',
-          description: 'Map of node ID to flow node definition (say, ask, branch, call, set, delay, handoff, end).',
-          additionalProperties: {
-            type: 'object',
-            properties: {
-              type: { type: 'string', enum: ['say', 'ask', 'router', 'set', 'call', 'flow', 'handoff', 'agent', 'wait', 'end'] },
-              text: { type: 'string' },
-              next: { type: 'string' },
-              tool: { type: 'string' },
-              target: { type: 'string' },
-            },
-            required: ['type'],
-          },
-        },
-      },
-      required: ['id', 'entry', 'nodes'],
-    },
+    schema: flowSchema,
     operations: [
       { id: 'validate', label: 'Validate flow' },
     ],
@@ -174,6 +151,7 @@ export function flowKind(store: FlowStore, onChanged: (id: string) => void): Lis
           id: String(input?.['id'] ?? row?.id ?? ''),
           ...(typeof input?.['title'] === 'string' ? { title: input['title'] } : {}),
           ...(typeof input?.['description'] === 'string' ? { description: input['description'] } : {}),
+          ...(typeof input?.['owner'] === 'string' && input['owner'] !== '' ? { owner: input['owner'] } : {}),
           entry: String(input?.['entry'] ?? ''),
           nodes: (input?.['nodes'] ?? {}) as FlowDefinition['nodes'],
         };

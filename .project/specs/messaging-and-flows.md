@@ -21,6 +21,7 @@ refs:
   - "[code://packages/sdk/src/types/lists.ts](../../packages/sdk/src/types/lists.ts) - ListDisplay.placement for plugin list shortcut placement"
   - "[code://packages/flow/examples/README.md](../../packages/flow/examples/README.md) - the flow structure: node types, options, matchers, menu, variables and tools"
   - "[code://packages/sdk/src/plugins/plugins.ts](../../packages/sdk/src/plugins/plugins.ts) - PluginHost.toolsFor, the sessionless tools for whom an owner acts"
+  - "[code://packages/flow/src/schema.ts](../../packages/flow/src/schema.ts) - the flow form's schema, node fields by type"
 ---
 
 External messaging channels connect to `ahpd` through decoupled plugins wired by SDK extension slots (`messaging.platform`, `messaging.responder`, and `bot.postTarget`).
@@ -66,6 +67,8 @@ WHEN an answer arrives at an `ask`
 THEN the tapped key wins, then a typed number or label of a shown option, then the first option whose `when` holds and whose matcher hits.
 WHEN an `ask` is reached or asked again more often than its `attempts`
 THEN `on_max` fires; a menu pick resets the count and a capture keeps it.
+WHEN a client draws the Flows list's create or edit form
+THEN the `flow` kind's schema shows each node the fields of its `type`, through `allOf` with `if`/`then`, and each matcher those of its own `type`.
 WHEN a run reaches a node with `tags`
 THEN `@ahpd/flow` applies them to the contact through `event.setContactTags`, and `-label` removes a tag.
 
@@ -95,5 +98,4 @@ AND clients place the list shortcut accordingly, defaulting to `secondary` when 
 ## Known gaps
 
 A conversation whose connector a team owns runs its flow's tools only as the flow's `owner`, because a team's grants are not one person's.
-The `flow` kind's schema still lists a node's fields loosely, so the generic form cannot draw each node type with its own fields.
 See [Flows call tools in bridged conversations](../briefs/flows-call-tools-in-bridged-conversations.md) for the deferred UI, toolset, and channel follow-ups.

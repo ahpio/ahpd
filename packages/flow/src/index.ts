@@ -11,3 +11,4 @@ export type {
   AskCapture, AskOption, FlowDefinition, FlowNode, FlowOptions,
   FlowReturnFrame, FlowRunState, MatcherKind, RouterBranch,
 } from './types.js';
+export { flowSchema, matcherSchema, nodeSchema, optionSchema } from './schema.js';
