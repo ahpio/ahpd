@@ -34,6 +34,7 @@ export interface MessagingStore {
   findConversationByExternal(connectorId: string, externalChatId: string): Promise<ConversationRecord | undefined>;
   findConversationBySession(sessionUri: string): Promise<ConversationRecord | undefined>;
   saveConversation(conversation: ConversationRecord): Promise<void>;
+  deleteConversation(id: string): Promise<void>;
 
   listMessages(conversationId: string, limit?: number): Promise<MessageRecord[]>;
   findMessageByExternal(connectorId: string, externalId: string): Promise<MessageRecord | undefined>;
@@ -97,6 +98,16 @@ export function createMessagingStore(collections: Collections): MessagingStore {
     },
     saveConversation: async (conversation) => {
       await collections.conversations.put(toStored(conversation.id, conversation));
+    },
+    deleteConversation: async (id) => {
+      const msgs = await collections.messages.list();
+      for (const row of msgs) {
+        const msg = fromStored<MessageRecord>(row);
+        if (msg?.conversationId === id) {
+          await collections.messages.remove(row.id);
+        }
+      }
+      await collections.conversations.remove(id);
     },
 
     listMessages: async (conversationId, limit) => {

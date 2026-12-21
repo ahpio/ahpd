@@ -1,23 +1,26 @@
 import type { HostTool } from '@ahpd/sdk';
 import type { ChoiceOption, OutboundMessage } from './contract.js';
+import { conversationUriOf } from './hub.js';
 import type { MessagingHub } from './hub.js';
 import type { MessagingStore } from './store.js';
+import type { ConversationRecord } from './types.js';
 
-/** Resolve which conversation session URI a tool call targets. */
-const resolveTargetSession = async (
+/** Resolve which messaging conversation a tool call targets. */
+const resolveTargetConversation = async (
   input: Record<string, unknown>,
   atSession: string | undefined,
-  store: MessagingStore,
-): Promise<string> => {
+  hub: MessagingHub,
+): Promise<ConversationRecord> => {
   const explicit = typeof input['conversation'] === 'string' && input['conversation'].trim() !== ''
     ? input['conversation'].trim()
     : undefined;
-  if (explicit !== undefined) {
-    const byId = await store.getConversation(explicit);
-    return byId?.sessionUri ?? explicit;
+  const raw = explicit ?? atSession;
+  if (raw === undefined) {
+    throw new Error('Which conversation? Provide `conversation` (e.g. `conversation://<id>`).');
   }
-  if (atSession !== undefined) return atSession;
-  throw new Error('Which conversation? Provide `conversation` or run inside a bridged conversation.');
+  const conv = await hub.findConversation(raw);
+  if (conv === undefined) throw new Error(`Conversation ${raw} not found`);
+  return conv;
 };
 
 export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTool[] {
@@ -29,7 +32,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       inputSchema: {
         type: 'object',
         properties: {
-          conversation: { type: 'string', description: 'Optional conversation session URI or conversation id. Defaults to the current conversation.' },
+          conversation: { type: 'string', description: 'Conversation URI (`conversation://<id>`) or conversation id.' },
           sender: { type: 'string', description: 'Optional participant id sending the reply (e.g. flow:<id> or bot:<slug>).' },
           text: { type: 'string', description: 'Message text.' },
           choices: {
@@ -73,7 +76,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
     },
     confirm: false,
     run: async (input, at) => {
-      const sessionUri = await resolveTargetSession(input, at.session, store);
+      const conv = await resolveTargetConversation(input, at.session, hub);
       const sender = typeof input['sender'] === 'string' && input['sender'].includes(':')
         ? input['sender']
         : 'messaging:responder';
@@ -124,8 +127,8 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
         };
       }
 
-      const sent = await hub.sendReply(sessionUri, sender, outbound);
-      return JSON.stringify({ ok: true, id: sent.id, externalId: sent.externalId, turnId: sent.turnId });
+      const sent = await hub.sendReply(conv.id, sender, outbound);
+      return JSON.stringify({ ok: true, id: sent.id, externalId: sent.externalId, conversation: conversationUriOf(conv.id) });
     },
   };
 
@@ -137,7 +140,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       inputSchema: {
         type: 'object',
         properties: {
-          conversation: { type: 'string', description: 'Conversation session URI or id.' },
+          conversation: { type: 'string', description: 'Conversation URI (`conversation://<id>`) or id.' },
           contact: { type: 'string', description: 'Optional contact id when starting a conversation with a template.' },
           name: { type: 'string', description: 'Approved template name.' },
           language: { type: 'string', description: 'Template language code (e.g. pt_BR, en_US).' },
@@ -150,15 +153,14 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
     },
     sessionless: true,
     run: async (input, at) => {
-      let sessionUri: string;
+      let conv: ConversationRecord;
       if (typeof input['contact'] === 'string' && input['contact'].trim() !== '') {
         const contact = await store.getContact(input['contact'].trim());
         if (contact === undefined) throw new Error(`Contact ${input['contact']} not found`);
-        const conv = await hub.ensureConversationForContact(contact);
-        sessionUri = conv.sessionUri;
+        conv = await hub.ensureConversationForContact(contact);
       }
       else {
-        sessionUri = await resolveTargetSession(input, at.session, store);
+        conv = await resolveTargetConversation(input, at.session, hub);
       }
       const name = String(input['name'] ?? '').trim();
       if (name === '') throw new Error('message_template requires a template name');
@@ -170,8 +172,8 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
           ? Object.fromEntries(Object.entries(input['values'] as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
           : undefined;
 
-      const sent = await hub.sendTemplateToConversation(sessionUri, sender, name, language, values);
-      return JSON.stringify({ ok: true, id: sent.id, externalId: sent.externalId, conversation: sessionUri });
+      const sent = await hub.sendTemplateToConversation(conv.id, sender, name, language, values);
+      return JSON.stringify({ ok: true, id: sent.id, externalId: sent.externalId, conversation: conversationUriOf(conv.id) });
     },
   };
 
@@ -183,7 +185,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       inputSchema: {
         type: 'object',
         properties: {
-          conversation: { type: 'string' },
+          conversation: { type: 'string', description: 'Conversation URI (`conversation://<id>`) or id.' },
           messageId: { type: 'string', description: 'External message id (e.g. wamid...).' },
           emoji: { type: 'string', description: 'Emoji to react with, or empty string to remove.' },
         },
@@ -193,8 +195,8 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
     },
     confirm: false,
     run: async (input, at) => {
-      const sessionUri = await resolveTargetSession(input, at.session, store);
-      await hub.react(sessionUri, String(input['messageId']), String(input['emoji'] ?? ''));
+      const conv = await resolveTargetConversation(input, at.session, hub);
+      await hub.react(conv.id, String(input['messageId']), String(input['emoji'] ?? ''));
       return JSON.stringify({ ok: true });
     },
   };
@@ -207,7 +209,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       inputSchema: {
         type: 'object',
         properties: {
-          conversation: { type: 'string' },
+          conversation: { type: 'string', description: 'Conversation URI (`conversation://<id>`) or id.' },
           team: { type: 'string', description: 'Team queue (e.g. team:support).' },
           person: { type: 'string', description: 'Host person (e.g. user:ana).' },
           bot: { type: 'string', description: 'Bot URI or slug (e.g. bot://support).' },
@@ -218,10 +220,10 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       annotations: { title: 'Handoff Conversation', readOnlyHint: false, destructiveHint: false },
     },
     confirm: false,
-    instruction: 'To transfer a bridged messaging conversation (e.g. WhatsApp) to another responder or mode, call `conversation_handoff` with `conversation` set to the conversation session URI (such as `ahp-session:/...`) and one target: `team` (human waiting queue, e.g. `team:support`), `person` (specific human, e.g. `user:root`), `flow` (deterministic flow, e.g. `flow://welcome`), or `bot` (another bot, e.g. `bot://sales`). Leave all targets empty to return to the general waiting queue.',
+    instruction: 'To transfer a bridged messaging conversation (e.g. WhatsApp) to another responder or mode, call `conversation_handoff` with `conversation` set to the conversation URI (such as `conversation://<id>`) and one target: `team` (human waiting queue, e.g. `team:support`), `person` (specific human, e.g. `user:root`), `flow` (deterministic flow, e.g. `flow://welcome`), or `bot` (another bot, e.g. `bot://sales`). Leave all targets empty to return to the general waiting queue.',
     run: async (input, at) => {
-      const sessionUri = await resolveTargetSession(input, at.session, store);
-      const updated = await hub.handoff(sessionUri, {
+      const conv = await resolveTargetConversation(input, at.session, hub);
+      const updated = await hub.handoff(conv.id, {
         ...(typeof input['team'] === 'string' ? { team: input['team'] } : {}),
         ...(typeof input['person'] === 'string' ? { person: input['person'] } : {}),
         ...(typeof input['bot'] === 'string' ? { bot: input['bot'] } : {}),
@@ -229,6 +231,49 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
         ...(typeof input['note'] === 'string' ? { note: input['note'] } : {}),
       });
       return JSON.stringify({ ok: true, mode: updated.mode, assignee: updated.assignee, waitingTeam: updated.waitingTeam, responder: updated.responder });
+    },
+  };
+
+  const conversationMessages: HostTool = {
+    definition: {
+      name: 'conversation_messages',
+      title: 'Conversation Messages',
+      description: 'Read recent messages and status of a messaging conversation (`conversation://<id>`).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          conversation: { type: 'string', description: 'Conversation URI (`conversation://<id>`) or id.' },
+          limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Maximum number of recent messages to return (default 30).' },
+        },
+        required: ['conversation'],
+      },
+      annotations: { title: 'Conversation Messages', readOnlyHint: true, destructiveHint: false },
+    },
+    confirm: false,
+    run: async (input, at) => {
+      const conv = await resolveTargetConversation(input, at.session, hub);
+      const rawLimit = typeof input['limit'] === 'number' && Number.isFinite(input['limit']) ? Math.floor(input['limit']) : 30;
+      const limit = Math.max(1, Math.min(200, rawLimit));
+      const messages = await store.listMessages(conv.id, limit);
+      return JSON.stringify({
+        conversation: conversationUriOf(conv.id),
+        title: conv.title,
+        platform: conv.platform,
+        mode: conv.mode,
+        ...(conv.responder === undefined ? {} : { responder: conv.responder }),
+        ...(conv.contactId === undefined ? {} : { contactId: conv.contactId }),
+        messages: messages.map((one) => ({
+          id: one.id,
+          direction: one.direction,
+          sender: one.sender,
+          ...(one.senderName === undefined ? {} : { senderName: one.senderName }),
+          text: one.text,
+          messageType: one.messageType,
+          ...(one.media === undefined ? {} : { media: { id: one.media.id, type: one.media.type, mime: one.media.mime, ...(one.media.filename === undefined ? {} : { filename: one.media.filename }) } }),
+          status: one.status,
+          timestamp: one.timestamp,
+        })),
+      });
     },
   };
 
@@ -240,7 +285,7 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
       inputSchema: {
         type: 'object',
         properties: {
-          conversation: { type: 'string', description: 'Optional conversation session URI or id (resolves its contact).' },
+          conversation: { type: 'string', description: 'Optional conversation URI (`conversation://<id>`) or id (resolves its contact).' },
           contactId: { type: 'string', description: 'Optional explicit contact id.' },
           vars: { type: 'object', description: 'Persistent key/value vars merged onto the contact.' },
           tags: { type: 'array', items: { type: 'string' }, description: 'Tags added to the contact.' },
@@ -255,9 +300,8 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
     run: async (input, at) => {
       let contactId = typeof input['contactId'] === 'string' && input['contactId'].trim() !== '' ? input['contactId'].trim() : undefined;
       if (contactId === undefined) {
-        const sessionUri = await resolveTargetSession(input, at.session, store);
-        const conv = await store.findConversationBySession(sessionUri);
-        contactId = conv?.contactId;
+        const conv = await resolveTargetConversation(input, at.session, hub);
+        contactId = conv.contactId;
       }
       if (contactId === undefined) throw new Error('No contact associated with this conversation.');
       const updated = await hub.updateContact(contactId, {
@@ -271,5 +315,5 @@ export function messagingTools(hub: MessagingHub, store: MessagingStore): HostTo
     },
   };
 
-  return [messageReply, messageTemplate, messageReact, conversationHandoff, contactSet];
+  return [messageReply, messageTemplate, messageReact, conversationHandoff, conversationMessages, contactSet];
 }

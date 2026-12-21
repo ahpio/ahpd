@@ -39,7 +39,7 @@ import type { Wake } from './wake.js';
  * is that a question is asked with the harness's tool, which is what task 06
  * shows in the main chat, and a harness with none asks in the text it posts.
  */
-export const POST_INSTRUCTION = 'A person talks to you in the main chat. Use post_message without `chat` to reach them, because only post_message reaches them: each call adds its text to the main chat while they wait on your reply or later, and a subagent you start can call it too. Pass a group URI in `chat` only when posting into a group chat you belong to instead of the main chat. When you need an answer from the person, ask with your question tool so the question appears in the main chat and brings their answer back here; a harness with no question tool asks in the text it posts. Do not use send_message to reply to the person: send_message starts a turn in another chat and does not reach the person in the main chat. Use send_message only for agent-to-agent messages, such as a subagent messaging you at the `this chat` link of your context.';
+export const POST_INSTRUCTION = 'A person talks to you in the main chat. Use post_message without `chat` to reach them, because only post_message reaches them: each call adds its text to the main chat while they wait on your reply or later, and a subagent you start can call it too. Pass a conversation or group URI in `chat` (such as `group:/<id>` or `conversation://<id>`) only when posting into a conversation you belong to instead of the main chat. When you need an answer from the person, ask with your question tool so the question appears in the main chat and brings their answer back here; a harness with no question tool asks in the text it posts. Do not use send_message to reply to the person: send_message starts a turn in another chat and does not reach the person in the main chat. Use send_message only for agent-to-agent messages, such as a subagent messaging you at the `this chat` link of your context.';
 
 /**
  * A post into one of the host's group chats, as the bot `slug`: nothing once
@@ -57,7 +57,7 @@ export function postMessage(wake: Wake, groupPost?: GroupPost): HostTool {
         type: 'object',
         properties: {
           text: { type: 'string', description: 'What to say in the main chat, in Markdown.' },
-          chat: { type: 'string', description: 'A group chat to post into instead of the main chat: the group a mention woke you for, by its URI, such as group:/<id>. Only a group you are a participant of.' },
+          chat: { type: 'string', description: 'A group or messaging conversation to post into instead of the main chat: the conversation that woke you, by its URI (such as group:/<id> or conversation://<id>). Only a conversation you belong to.' },
         },
         required: ['text'],
       },

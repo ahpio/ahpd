@@ -7,7 +7,9 @@ import {
 } from './channel.js';
 import { contactKind, contactListDeclaration } from './contacts.js';
 import { bridgedConversationKind, conversationListDeclaration } from './conversations-list.js';
-import { createMessagingHub, MESSAGING_META_KEY } from './hub.js';
+import { BOT_POST_TARGET_SLOT } from './contract.js';
+import type { BotPostTarget } from './contract.js';
+import { createMessagingHub } from './hub.js';
 import { createMediaStore, MEDIA_SCHEME, mediaResourceProvider } from './media.js';
 import { createMessagingStore } from './store.js';
 import { messagingTools } from './tools.js';
@@ -54,6 +56,13 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       conversationHandle?.changed(undefined, conversation.id);
       publishThreadConversationUpdate(threadChannelHandle, conversation, hub);
     },
+    onConversationRemoved: (conversation) => {
+      conversationHandle?.changed(undefined, conversation.id);
+      threadChannelHandle?.publish(`${MESSAGES_CHANNEL}://${conversation.id}`, {
+        type: `${MESSAGES_CHANNEL}/conversationRemoved`,
+        conversationId: conversation.id,
+      });
+    },
     onMessageChanged: (message) => {
       store.getConversation(message.conversationId).then((conv) => {
         publishThreadMessageUpdate(threadChannelHandle, conv, message, hub);
@@ -70,7 +79,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     onChanged: (id) => { contactHandle?.changed(undefined, id); },
     onStartConversation: async (contact) => {
       const conv = await hub.ensureConversationForContact(contact);
-      return conv.sessionUri;
+      return conv.id;
     },
   }));
 
@@ -81,10 +90,13 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   // Live flat thread messages & actions channel (`x-ahpd-messages://<convId>`)
   threadChannelHandle = host.registerChannel(MESSAGES_CHANNEL, messagesChannel(store, hub));
 
-  // Session `_meta['ahpd.messaging']`
-  host.registerSessionMeta(MESSAGING_META_KEY, (uri) => hub.resolveSessionMeta(uri));
+  // Let `@ahpd/bot`'s `post_message({ chat: 'conversation://<id>', text })` post straight to messaging conversations.
+  host.contribute<BotPostTarget>(BOT_POST_TARGET_SLOT, {
+    prefix: 'conversation://',
+    post: (target, botSlug, text) => hub.postFromBot(target, botSlug, text),
+  });
 
-  // Responder tools (`message_reply`, `message_template`, `message_react`, `conversation_handoff`, `contact_set`)
+  // Responder tools (`message_reply`, `message_template`, `message_react`, `conversation_handoff`, `conversation_messages`, `contact_set`)
   for (const tool of messagingTools(hub, store)) {
     host.registerTool(tool);
   }

@@ -220,30 +220,35 @@ it('runs all 3 plugins end-to-end: signed WhatsApp webhook -> contact:<id> conve
   expect((outboundPayloads[0]?.body['interactive'] as { type: string; body: { text: string } }).type).toBe('button');
   expect((outboundPayloads[0]?.body['interactive'] as { body: { text: string } }).body.text).toContain('Oi Maria Souza!');
 
-  // Verify the host `conversation` has `team:support`, `contact:<id>`, and `flow:support-welcome`!
-  const convList = await conversations.list();
-  expect(convList).toHaveLength(1);
-  const convId = convList[0]!.id;
-  const convRecord = await conversations.read(convId);
-  expect(convRecord?.participants.some((p) => p.id === 'team:support')).toBe(true);
-  expect(convRecord?.participants.some((p) => p.id.startsWith('contact:'))).toBe(true);
-  expect(convRecord?.participants.some((p) => p.id === 'flow:support-welcome' && p.speaks === 'always')).toBe(true);
+  // Verify NO backing AHP `conversation` session is created for bridged messaging conversations!
+  expect(await conversations.list()).toHaveLength(0);
 
-  const sessionUri = `ahp-session:/${convId}`;
-
-  // 2. Team access check: `ana` (team:support) can subscribe; `pedro` (team:sales) is refused!
+  // 2. Team access check: `ana` (team:support) sees the conversation & messages; `pedro` (team:sales) does not!
   const anaConn = await signInClient(host, 'ana');
   const pedroConn = await signInClient(host, 'pedro');
-  const anaSub = await anaConn.handle({ method: 'subscribe', params: { channel: sessionUri } }) as { snapshot?: { state: { defaultChat: string } } };
-  expect(anaSub.snapshot?.state.defaultChat).toBeDefined();
-  await expect(pedroConn.handle({ method: 'subscribe', params: { channel: sessionUri } })).rejects.toThrow();
 
-  // Check inbox list channel `x-ahpd-conversations://` shows the flat conversation row to Ana
   const inbox = await anaConn.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
-    snapshot?: { state: { records: { id: string; kind: string; operations: string[]; record: { mode: string; title: string; sessionUri: string } }[] } };
+    snapshot?: { state: { records: { id: string; kind: string; operations: string[]; record: { mode: string; title: string; conversationUri: string; sessionUri: string } }[] } };
   };
-  expect(inbox.snapshot?.state.records[0]?.record).toMatchObject({ title: 'Maria Souza', mode: 'flow', sessionUri });
+  expect(inbox.snapshot?.state.records).toHaveLength(1);
   const convListId = inbox.snapshot!.state.records[0]!.id;
+  expect(inbox.snapshot?.state.records[0]?.record).toMatchObject({
+    title: 'Maria Souza',
+    mode: 'flow',
+    conversationUri: `conversation://${convListId}`,
+    sessionUri: '',
+  });
+
+  const pedroInbox = await pedroConn.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
+    snapshot?: { state: { records: unknown[] } };
+  };
+  expect(pedroInbox.snapshot?.state.records).toHaveLength(0);
+
+  const pedroThread = await pedroConn.handle({ method: 'subscribe', params: { channel: `${MESSAGES_CHANNEL}://${convListId}` } }) as {
+    snapshot?: { state: { conversation: unknown; messages: unknown[] } };
+  };
+  expect(pedroThread.snapshot?.state.conversation).toBeNull();
+  expect(pedroThread.snapshot?.state.messages).toHaveLength(0);
 
   // Check flat thread channel `x-ahpd-messages://<convId>` and message actions (favorite + react)
   const thread = await anaConn.handle({ method: 'subscribe', params: { channel: `${MESSAGES_CHANNEL}://${convListId}` } }) as {
@@ -284,42 +289,33 @@ it('runs all 3 plugins end-to-end: signed WhatsApp webhook -> contact:<id> conve
   await until(() => outboundPayloads.length >= 2);
   expect((outboundPayloads[1]?.body['text'] as { body: string }).body).toContain('segunda via');
 
-  // 4. Implicit Takeover: Ana types directly in the host conversation -> claims takeover, mutes flow to `observe`, delivers to WhatsApp!
-  const chatUri = anaSub.snapshot!.state.defaultChat;
-  await anaConn.handle({ method: 'subscribe', params: { channel: chatUri } });
+  // 4. Implicit Takeover: Ana replies via `x-ahpd/messaging/send` -> claims takeover, delivers to WhatsApp!
   await anaConn.handle({
-    method: 'dispatchAction',
-    params: {
-      channel: chatUri,
-      action: { type: 'chat/turnStarted', turnId: 'ana-t1', startedAt: new Date().toISOString(), message: { text: 'Oi Maria, sou a Ana!', origin: { kind: 'user' } } },
-    },
+    method: 'x-ahpd/messaging/send',
+    params: { conversation: convListId, text: 'Oi Maria, sou a Ana!' },
   });
   await until(() => outboundPayloads.length >= 3);
   expect((outboundPayloads[2]?.body['text'] as { body: string }).body).toBe('Oi Maria, sou a Ana!');
-  const afterTakeover = await conversations.read(convId);
-  expect(afterTakeover?.participants.find((p) => p.id === 'flow:support-welcome')?.speaks).toBe('observe');
-
-  // 5. 24-hour window guard: expire `windowUntil` and verify Ana's free-form message is rejected synchronously by the bridge!
   const convCol = await records.collection('messaging-conversations');
-  const storedConvs = await convCol.list();
-  const storedConv = storedConvs[0]!['data'] as Record<string, unknown>;
-  await convCol.put({ id: String(storedConv['id']), data: { ...storedConv, windowUntil: '2020-01-01T00:00:00.000Z' } });
+  const afterTakeover = (await convCol.get(convListId))?.['data'] as { mode: string; assignee?: string } | undefined;
+  expect(afterTakeover?.mode).toBe('person');
+  expect(afterTakeover?.assignee).toBe('user:ana');
+
+  // 5. 24-hour window guard: expire `windowUntil` and verify Ana's free-form message is rejected!
+  const storedConv = (await convCol.get(convListId))!['data'] as Record<string, unknown>;
+  await convCol.put({ id: convListId, data: { ...storedConv, windowUntil: '2020-01-01T00:00:00.000Z' } });
 
   const countBeforeExpired = outboundPayloads.length;
-  await anaConn.handle({
-    method: 'dispatchAction',
-    params: {
-      channel: chatUri,
-      action: { type: 'chat/turnStarted', turnId: 'ana-t2', startedAt: new Date().toISOString(), message: { text: 'Late free-form reply', origin: { kind: 'user' } } },
-    },
-  });
-  await new Promise((r) => setTimeout(r, 80));
+  await expect(anaConn.handle({
+    method: 'x-ahpd/messaging/send',
+    params: { conversation: convListId, text: 'Late free-form reply' },
+  })).rejects.toThrow(/window/i);
   expect(outboundPayloads.length).toBe(countBeforeExpired);
 
   // Template send IS allowed outside the 24h window!
   await anaConn.handle({
     method: 'x-ahpd/messaging/send-template',
-    params: { session: sessionUri, name: 'invoice_followup', language: 'pt_BR', values: ['Maria'] },
+    params: { conversation: convListId, name: 'invoice_followup', language: 'pt_BR', values: ['Maria'] },
   });
   expect(outboundPayloads.length).toBe(countBeforeExpired + 1);
   expect(outboundPayloads.at(-1)?.body['type']).toBe('template');
@@ -350,7 +346,7 @@ it('runs all 3 plugins end-to-end: signed WhatsApp webhook -> contact:<id> conve
   await host.close();
 });
 
-it('preserves AHP session turn order when a slow inbound media download races with a following text message', async () => {
+it('preserves message order when a slow inbound media download races with a following text message', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-e2e-order-'));
   const records = memoryRecords();
   const conversations = memoryConversations();
@@ -491,22 +487,19 @@ it('preserves AHP session turn order when a slow inbound media download races wi
   await Promise.all([p1, p2]);
 
   const convSnap = await anaConn.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
-    snapshot?: { state: { records: Array<{ record: { sessionUri: string } }> } };
+    snapshot?: { state: { records: Array<{ id: string }> } };
   };
   expect(convSnap.snapshot?.state.records).toHaveLength(1);
-  const sessionUri = convSnap.snapshot!.state.records[0]!.record.sessionUri;
-  const sessionSnap = await anaConn.handle({ method: 'subscribe', params: { channel: sessionUri } }) as {
-    snapshot?: { state: { defaultChat: string } };
-  };
-  const chatSnap = await anaConn.handle({ method: 'subscribe', params: { channel: sessionSnap.snapshot!.state.defaultChat } }) as {
-    snapshot?: { state: { turns: Array<{ responseParts: Array<{ content?: string }>; message: { attachments?: unknown[] } }> } };
+  const convId = convSnap.snapshot!.state.records[0]!.id;
+  const threadSnap = await anaConn.handle({ method: 'subscribe', params: { channel: `${MESSAGES_CHANNEL}://${convId}` } }) as {
+    snapshot?: { state: { messages: Array<{ text: string; media?: { type: string; mime: string } }> } };
   };
 
-  const turns = chatSnap.snapshot!.state.turns;
-  expect(turns).toHaveLength(2);
-  expect(turns[0]!.responseParts[0]?.content).toBe('Foto 01');
-  expect(turns[0]!.message.attachments).toHaveLength(1);
-  expect(turns[1]!.responseParts[0]?.content).toBe('Mensagem');
+  const messages = threadSnap.snapshot!.state.messages;
+  expect(messages).toHaveLength(2);
+  expect(messages[0]!.text).toBe('Foto 01');
+  expect(messages[0]!.media?.type).toBe('image');
+  expect(messages[1]!.text).toBe('Mensagem');
 
   anaConn.close();
   await host.close();
@@ -657,13 +650,13 @@ it('persists contact.* vars captured in a WhatsApp flow onto the Contact record 
 
   // 3. Human takes over mid-flow (while flow is paused on ask_topic), then releases back to flow://lead
   const convSnap = await ana.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
-    snapshot?: { state: { records: Array<{ id: string; record: { sessionUri: string } }> } };
+    snapshot?: { state: { records: Array<{ id: string }> } };
   };
-  const sessionUri = convSnap.snapshot!.state.records[0]!.record.sessionUri;
-  await ana.handle({ method: 'x-ahpd/messaging/take', params: { session: sessionUri } });
+  const convId = convSnap.snapshot!.state.records[0]!.id;
+  await ana.handle({ method: 'x-ahpd/messaging/take', params: { conversation: convId } });
   // Small tick so responderChangedAt is strictly newer than the paused run's updatedAt
   await new Promise((r) => setTimeout(r, 15));
-  await ana.handle({ method: 'x-ahpd/messaging/release', params: { session: sessionUri, target: 'flow', responder: 'flow://lead' } });
+  await ana.handle({ method: 'x-ahpd/messaging/release', params: { conversation: convId, target: 'flow', responder: 'flow://lead' } });
 
   // 4. Contact speaks again -> flow MUST restart cleanly at entry (`ask_email`), NOT stay stuck on stale `ask_topic`!
   await sendInbound('wamid.l3', 'Voltei');
@@ -671,5 +664,139 @@ it('persists contact.* vars captured in a WhatsApp flow onto the Contact record 
   expect(outboundTexts[2]).toBe('Qual seu email?');
 
   ana.close();
+  await host.close();
+});
+
+it('dispatches bridged conversations to a contributed bot responder and routes bot.postTarget replies to WhatsApp', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-bot-slot-e2e-'));
+  const records = memoryRecords();
+  const conversations = memoryConversations();
+  const sessions = memorySessions();
+  const outboundTexts: string[] = [];
+  const fakeFetch: typeof fetch = async (url, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (String(url).endsWith('/messages') && body['status'] !== 'read') {
+      const text = (body['text'] as { body?: string } | undefined)?.body;
+      if (typeof text === 'string') outboundTexts.push(text);
+    }
+    return new Response(JSON.stringify({ messages: [{ id: `wamid.bot.${outboundTexts.length}` }] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const ctxFor = (): LoaderContext => ({
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'softov.dev',
+    configDir: dir,
+    log: loggerOf(() => {}),
+    say: () => {},
+    parseYaml: (s) => JSON.parse(s),
+    stringifyYaml: (v) => JSON.stringify(v, null, 2),
+  });
+
+  const receivedEvents: Array<{ conversationUri: string; responderId: string; text: string }> = [];
+  const msgPlugin = pluginHost('messaging', ctxFor(), {
+    grants: ['session:create', 'session:read', 'session:write', 'session:state', 'chat:create', 'chat:turns', 'chat:send'],
+    records: async () => records,
+  });
+  const waPlugin = pluginHost('whatsapp', ctxFor(), { records: async () => records });
+  const fakeBotPlugin = pluginHost('bot', ctxFor(), { records: async () => records });
+
+  applyMessaging(msgPlugin.host, {});
+  applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+  fakeBotPlugin.host.contribute('messaging.responder', {
+    mode: 'bot',
+    onMessage: async (ev: { conversationUri: string; responderId: string; message: { text: string } }) => {
+      receivedEvents.push({ conversationUri: ev.conversationUri, responderId: ev.responderId, text: ev.message.text });
+      // Simulate `@ahpd/bot`'s `post_message({ chat: conversationUri, text })` calling `bot.postTarget`
+      const targets = fakeBotPlugin.host.contributions<{ prefix: string; post(target: string, slug: string, text: string): Promise<string | undefined> }>('bot.postTarget');
+      const target = targets.find((one) => ev.conversationUri.startsWith(one.prefix));
+      expect(target).toBeDefined();
+      const err = await target!.post(ev.conversationUri, ev.responderId, `Bot ${ev.responderId} heard: ${ev.message.text}`);
+      expect(err).toBeUndefined();
+      // A different bot slug is refused!
+      const refused = await target!.post(ev.conversationUri, 'other-bot', 'unauthorized');
+      expect(refused).toContain('not currently assigned');
+    },
+  });
+
+  const { options, routes, problems } = foldHostOptions(
+    { path: dir, agents: [], records, conversations, sessions, users: testUsers() },
+    [msgPlugin.contribution, waPlugin.contribution, fakeBotPlugin.contribution],
+  );
+  expect(problems).toEqual([]);
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => undefined,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...options, connectors });
+  msgPlugin.contribution.connects.host = host;
+  waPlugin.contribution.connects.host = host;
+  fakeBotPlugin.contribution.connects.host = host;
+
+  await connectors.methods['x-ahpd/connectors/put']!.handle({
+    id: 'wa-bot',
+    adapter: 'whatsapp',
+    owner: 'team:support',
+    config: {
+      phoneNumberId: '4004004',
+      wabaId: '9009009',
+      token: 'tok',
+      appSecret: 'sec',
+      verifyToken: 'vt',
+      responder: 'bot://exo',
+      simulate: false,
+    },
+  }, undefined, 'test');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const body = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '4004004' },
+          contacts: [{ wa_id: '5511666666666', profile: { name: 'Luiz' } }],
+          messages: [{ id: 'wamid.b1', from: '5511666666666', timestamp: '1700000400', type: 'text', text: { body: 'Hey Exo' } }],
+        },
+      }],
+    }],
+  });
+  const res = await routes['whatsapp']!(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': sign(body, 'sec'), 'content-type': 'application/json' },
+    body,
+  }));
+  expect(res.status).toBe(200);
+
+  await until(() => outboundTexts.length >= 1);
+  expect(receivedEvents).toHaveLength(1);
+  expect(receivedEvents[0]!.conversationUri).toMatch(/^conversation:\/\/conv-/);
+  expect(receivedEvents[0]!.responderId).toBe('exo');
+  expect(outboundTexts[0]).toBe('Bot exo heard: Hey Exo');
+  expect(await conversations.list()).toHaveLength(0);
+
+  // Verify `bridged/remove` deletes the conversation and its messages cleanly
+  const botAna = await signInClient(host, 'ana');
+  const botInbox = await botAna.handle({ method: 'subscribe', params: { channel: `${CONVERSATIONS_CHANNEL}://` } }) as {
+    snapshot?: { state: { records: Array<{ id: string; record: Record<string, unknown> }> } };
+  };
+  const botConvRow = botInbox.snapshot!.state.records[0]!;
+  const bridgedKind = msgPlugin.contribution.kinds?.[`${CONVERSATIONS_CHANNEL} bridged`];
+  expect(bridgedKind).toBeDefined();
+  await bridgedKind!.invoke('remove', { id: botConvRow.id, record: botConvRow.record });
+  const afterRemove = await botAna.handle({ method: 'subscribe', params: { channel: `${MESSAGES_CHANNEL}://${botConvRow.id}` } }) as {
+    snapshot?: { state: { conversation: unknown; messages: unknown[] } };
+  };
+  expect(afterRemove.snapshot?.state.conversation).toBeNull();
+  expect(afterRemove.snapshot?.state.messages).toHaveLength(0);
+  botAna.close();
+
   await host.close();
 });

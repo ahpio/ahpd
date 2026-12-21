@@ -1,5 +1,6 @@
 import type { ChannelHandle, PluginChannel, PluginMethod, Principal } from '@ahpd/sdk';
 import { canReadConversation, CONVERSATIONS_CHANNEL, conversationToFlatRecord } from './conversations-list.js';
+import { conversationIdOf } from './hub.js';
 import type { MessagingHub } from './hub.js';
 import { mediaUriOf } from './media.js';
 import type { MessagingStore } from './store.js';
@@ -119,7 +120,7 @@ export function messagesChannel(store: MessagingStore, hub: MessagingHub): Plugi
     snapshot: async (uri, reader) => {
       const parsedPath = decodeURIComponent(uri.replace(/^x-ahpd-messages:\/\//i, '').split('?')[0] ?? '');
       if (parsedPath === '') return { conversation: null, messages: [], messageActions: BASE_MESSAGE_ACTIONS };
-      const conv = await store.getConversation(parsedPath) ?? await store.findConversationBySession(parsedPath);
+      const conv = await hub.findConversation(parsedPath);
       if (conv === undefined || !canReadConversation(conv, reader)) {
         return { conversation: null, messages: [], messageActions: BASE_MESSAGE_ACTIONS };
       }
@@ -138,7 +139,9 @@ export function publishThreadConversationUpdate(handle: ChannelHandle | undefine
   const visible = (reader: Principal | undefined) => canReadConversation(conversation, reader);
   const flat = { id: conversation.id, ...conversationToFlatRecord(conversation, hub) };
   handle.publish(`${MESSAGES_CHANNEL}://${conversation.id}`, { type: `${MESSAGES_CHANNEL}/conversationUpdated`, conversation: flat }, { visible });
-  handle.publish(`${MESSAGES_CHANNEL}://${encodeURIComponent(conversation.sessionUri)}`, { type: `${MESSAGES_CHANNEL}/conversationUpdated`, conversation: flat }, { visible });
+  if (conversation.sessionUri !== undefined && conversation.sessionUri !== '') {
+    handle.publish(`${MESSAGES_CHANNEL}://${encodeURIComponent(conversation.sessionUri)}`, { type: `${MESSAGES_CHANNEL}/conversationUpdated`, conversation: flat }, { visible });
+  }
 }
 
 export function publishThreadMessageUpdate(handle: ChannelHandle | undefined, conversation: ConversationRecord | undefined, message: MessageRecord, hub: MessagingHub): void {
@@ -146,29 +149,49 @@ export function publishThreadMessageUpdate(handle: ChannelHandle | undefined, co
   const visible = (reader: Principal | undefined) => conversation === undefined || canReadConversation(conversation, reader);
   const flat = messageToFlatRecord(message, hub, conversation?.title);
   handle.publish(`${MESSAGES_CHANNEL}://${message.conversationId}`, { type: `${MESSAGES_CHANNEL}/messageUpdated`, message: flat }, { visible });
-  if (conversation !== undefined) {
+  if (conversation?.sessionUri !== undefined && conversation.sessionUri !== '') {
     handle.publish(`${MESSAGES_CHANNEL}://${encodeURIComponent(conversation.sessionUri)}`, { type: `${MESSAGES_CHANNEL}/messageUpdated`, message: flat }, { visible });
   }
 }
 
 export function messagingMethods(hub: MessagingHub, store: MessagingStore): Record<string, PluginMethod> {
-  const resolveSessionUri = async (params: Record<string, unknown>): Promise<string> => {
-    const raw = String(params['session'] ?? params['conversation'] ?? params['id'] ?? '').trim();
-    if (raw === '') throw new Error('Expected session or conversation id');
-    const byId = await store.getConversation(raw);
-    return byId?.sessionUri ?? raw;
+  const resolveConversationId = async (params: Record<string, unknown>): Promise<string> => {
+    const raw = String(params['conversation'] ?? params['id'] ?? params['session'] ?? '').trim();
+    if (raw === '') throw new Error('Expected conversation id');
+    const found = await hub.findConversation(raw);
+    return found?.id ?? conversationIdOf(raw);
   };
 
   return {
+    'x-ahpd/messaging/send': {
+      grant: 'messaging:manage',
+      authorize: async (_params, reader) => reader.can('session:write') === true,
+      handle: async (params, reader) => {
+        const convId = await resolveConversationId(params);
+        const text = String(params['text'] ?? '').trim();
+        if (text === '') throw new Error('Message text is required');
+        const sender = reader !== undefined ? `user:${reader.id}` : 'user:root';
+        const replyTo = typeof params['replyTo'] === 'string' && params['replyTo'].trim() !== ''
+          ? params['replyTo'].trim()
+          : undefined;
+        const message = await hub.sendReply(
+          convId,
+          sender,
+          { kind: 'text', text },
+          { takeover: true, ...(replyTo === undefined ? {} : { replyTo }) },
+        );
+        return { message: messageToFlatRecord(message, hub) };
+      },
+    },
     'x-ahpd/messaging/take': {
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,
       handle: async (params, reader) => {
-        const sessionUri = await resolveSessionUri(params);
+        const convId = await resolveConversationId(params);
         const assignee = typeof params['assignee'] === 'string' && params['assignee'] !== ''
           ? params['assignee']
           : reader !== undefined ? `user:${reader.id}` : 'user:root';
-        const conversation = await hub.take(sessionUri, assignee);
+        const conversation = await hub.take(convId, assignee);
         return { conversation };
       },
     },
@@ -176,12 +199,12 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,
       handle: async (params) => {
-        const sessionUri = await resolveSessionUri(params);
+        const convId = await resolveConversationId(params);
         const rawTarget = String(params['target'] ?? 'waiting');
         const target = rawTarget === 'flow' || rawTarget === 'bot' ? rawTarget : 'waiting';
         const responder = typeof params['responder'] === 'string' ? params['responder'] : undefined;
         const team = typeof params['team'] === 'string' ? params['team'] : undefined;
-        const conversation = await hub.release(sessionUri, target, responder, team);
+        const conversation = await hub.release(convId, target, responder, team);
         return { conversation };
       },
     },
@@ -193,8 +216,8 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
           ? params['contactId'].trim()
           : undefined;
         if (contactId === undefined) {
-          const sessionUri = await resolveSessionUri(params);
-          const conv = await store.findConversationBySession(sessionUri);
+          const convId = await resolveConversationId(params);
+          const conv = await hub.findConversation(convId);
           contactId = conv?.contactId;
         }
         if (contactId === undefined) throw new Error('No contact associated with this conversation.');
@@ -214,10 +237,10 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,
       handle: async (params) => {
-        const sessionUri = await resolveSessionUri(params);
+        const convId = await resolveConversationId(params);
         const assignee = String(params['assignee'] ?? '').trim();
         if (assignee === '') throw new Error('assignee is required (e.g. user:ana)');
-        const conversation = await hub.assign(sessionUri, assignee);
+        const conversation = await hub.assign(convId, assignee);
         return { conversation };
       },
     },
@@ -225,8 +248,8 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,
       handle: async (params) => {
-        const sessionUri = await resolveSessionUri(params);
-        const conversation = await hub.closeConversation(sessionUri);
+        const convId = await resolveConversationId(params);
+        const conversation = await hub.closeConversation(convId);
         return { conversation };
       },
     },
@@ -321,7 +344,7 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,
       handle: async (params, reader) => {
-        const sessionUri = await resolveSessionUri(params);
+        const convId = await resolveConversationId(params);
         const name = String(params['name'] ?? '').trim();
         const language = typeof params['language'] === 'string' && params['language'] !== '' ? params['language'] : 'en_US';
         if (name === '') throw new Error('Template name is required');
@@ -331,7 +354,7 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
             ? Object.fromEntries(Object.entries(params['values'] as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
             : undefined;
         const sender = reader !== undefined ? `user:${reader.id}` : 'messaging:operator';
-        const message = await hub.sendTemplateToConversation(sessionUri, sender, name, language, values);
+        const message = await hub.sendTemplateToConversation(convId, sender, name, language, values);
         return { message };
       },
     },

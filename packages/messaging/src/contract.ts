@@ -13,6 +13,12 @@ import type { ConnectorOwner } from '@ahpd/sdk';
 /** The SDK contribution slot name every messaging platform driver registers under. */
 export const MESSAGING_PLATFORM_SLOT = 'messaging.platform';
 
+/** The SDK contribution slot name responders (`@ahpd/flow`, `@ahpd/bot`) register under. */
+export const MESSAGING_RESPONDER_SLOT = 'messaging.responder';
+
+/** The SDK contribution slot name external chat post targets (`conversation://`) register under for `@ahpd/bot`'s `post_message`. */
+export const BOT_POST_TARGET_SLOT = 'bot.postTarget';
+
 /** Capabilities declared by a messaging platform driver. */
 export interface PlatformCapabilities {
   /** Messaging window rules (e.g. 24h + templates on WhatsApp/Meta; absent on Telegram/WebSocket). */
@@ -143,4 +149,67 @@ export interface MessagingPlatform {
   uploadMedia?(connectorId: string, bytes: Uint8Array, mime: string, filename?: string): Promise<{ id: string }>;
   /** Optional shutdown hook. */
   stop?(): void | Promise<void>;
+}
+
+/** One recent message passed to a messaging responder (`@ahpd/bot` or `@ahpd/flow`). */
+export interface ResponderRecentMessage {
+  id: string;
+  sender: string;
+  senderName?: string;
+  direction: 'inbound' | 'outbound';
+  text: string;
+  messageType: string;
+  timestamp: string;
+}
+
+/** Inbound event delivered directly by `@ahpd/messaging` to a contributed `MessagingResponder`. */
+export interface MessagingResponderEvent {
+  conversationId: string;
+  conversationUri: string;
+  platform: string;
+  connectorId: string;
+  responder: string;
+  responderId: string;
+  owner?: ConnectorOwner;
+  isGroup: boolean;
+  responderChangedAt?: string;
+  contact: {
+    id: string;
+    name: string;
+    phone?: string;
+    vars: Record<string, unknown>;
+    tags: string[];
+  };
+  message: {
+    id: string;
+    externalId: string;
+    text: string;
+    messageType: string;
+    choiceKey?: string;
+    choiceLabel?: string;
+    replyTo?: string;
+    timestamp: string;
+  };
+  recentMessages: ResponderRecentMessage[];
+  /** Deliver an outbound message directly to the platform and record it in `@ahpd/messaging`. */
+  say(message: OutboundMessage): Promise<void>;
+  /** Transfer the conversation to a team queue, person, bot, or flow. */
+  handoff(target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void>;
+  /** Persist contact vars onto the Contact record. */
+  setContactVars(vars: Record<string, unknown>): Promise<void>;
+  /** True while this responder is still the active responder for this conversation. */
+  isActive(): Promise<boolean>;
+}
+
+/** What a responder plugin (`@ahpd/flow`, `@ahpd/bot`) contributes into `MESSAGING_RESPONDER_SLOT`. */
+export interface MessagingResponder {
+  readonly mode: 'flow' | 'bot';
+  onMessage(event: MessagingResponderEvent): Promise<void>;
+  onLeave?(conversationId: string, responderId: string): Promise<void>;
+}
+
+/** What a messaging plugin contributes into `BOT_POST_TARGET_SLOT` so `post_message({ chat })` reaches external conversations. */
+export interface BotPostTarget {
+  readonly prefix: string;
+  post(target: string, botSlug: string, text: string): Promise<string | undefined>;
 }

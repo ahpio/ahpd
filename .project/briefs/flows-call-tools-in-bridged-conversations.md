@@ -12,7 +12,7 @@ refs:
 # Flows call tools in bridged conversations
 
 Flows triggered from bridged messaging conversations should execute `call` nodes against host, connector, and Activepieces tools just like the `flow` agent provider.
-This brief records the current gap where `ctx.tools` is empty on the `conversation_message` listener path, plus the deferred follow-up areas for messaging, flows, and toolsets.
+This brief records the current gap where `ctx.tools` is empty on the `messaging.responder` path, plus the deferred follow-up areas for messaging, flows, and toolsets.
 
 ## What others do
 
@@ -22,16 +22,15 @@ Within `ahpd`, the `flow` agent provider already receives `start.tools` from the
 ## What ahpd has today
 
 In [`code://packages/flow/src/plugin.ts`](../../packages/flow/src/plugin.ts), the `flow` agent provider passes `start.tools` into `ctx.tools` so `call` nodes can run host, connector, and Activepieces tools.
-In the same file, the `conversation_message` listener handles `flow:<id>` participants in bridged conversations such as WhatsApp.
-That listener wires `say`, `handoff`, `setContactVars`, `isActive`, and `schedule`, but sets `ctx.tools` to `[]`.
+In the same file, the `messaging.responder` contributor handles bridged conversations such as WhatsApp.
+That handler wires `say`, `handoff`, `setContactVars`, `isActive`, and `schedule`, but sets `ctx.tools` to `[]`.
 As a result, any `call` node inside a bridged conversation flow fails with a missing tool error or takes `on_error`.
 
-Separately, four related areas remain deferred after the initial messaging branch:
+Separately, three related areas remain deferred after the initial messaging branch:
 
 - A built-in visual Flow builder UI in `ahpw`, replacing the generic `Flows` explorer and JSON editor.
 - Toolset and per-bot tool scoping control, replacing blanket exposure of `@ahpd/messaging` tools.
 - Additional messaging platform plugins, including a WebSocket site-chat connector, Instagram and Messenger, and Telegram.
-- Inline audio and media rendering inside the raw AHP Session view in `ahpw`, matching the Inbox thread view.
 
 ## Who writes
 

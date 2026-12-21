@@ -75,6 +75,32 @@ import type { BotSessions } from './wake.js';
 /** The plugin's id, unique among the plugins a daemon loads. */
 export const name = 'bot';
 
+/** SDK contribution slots shared with `@ahpd/messaging` without a package dependency. */
+const MESSAGING_RESPONDER_SLOT = 'messaging.responder';
+const BOT_POST_TARGET_SLOT = 'bot.postTarget';
+
+interface BotPostTarget {
+  readonly prefix: string;
+  post(target: string, botSlug: string, text: string): Promise<string | undefined>;
+}
+
+interface MessagingResponderEvent {
+  conversationId: string;
+  conversationUri: string;
+  responderId: string;
+  owner?: string;
+  isGroup: boolean;
+  contact: { id: string; name: string };
+  recentMessages: { sender: string; senderName?: string; text: string; timestamp: string }[];
+  isActive(): Promise<boolean>;
+}
+
+interface MessagingResponder {
+  readonly mode: 'flow' | 'bot';
+  onMessage(event: MessagingResponderEvent): Promise<void>;
+  onLeave?(conversationId: string, responderId: string): Promise<void>;
+}
+
 /** What a listing prints. */
 export const title = 'Bot';
 
@@ -820,6 +846,23 @@ export const apply: Plugin['apply'] = (host, options) => {
   });
   void store.ready().then(() => privates.load(store.all().map((bot) => bot.id)), () => {});
   /*
+   * Whether a conversation's owner may read a bot. Shared between host group
+   * chats (`groupOwnerReads`) and bridged messaging conversations.
+   */
+  const actingOwnerReads = async (acting: string | undefined, bot: BotRecord): Promise<boolean> => {
+    if (acting === undefined || acting === 'host') return bot.owner === undefined || bot.owner.startsWith('root:') || host.hasUsers !== true;
+    if (acting.startsWith('root:')) return true;
+    if (acting.startsWith('team:') || acting.startsWith('project:')) {
+      return bot.owner === acting || bot.owner === undefined || bot.owner.startsWith('root:');
+    }
+    if (!acting.includes(':')) return false;
+    const grants = await host.ownerGrants?.(acting as Owner);
+    if (grants === undefined) return false;
+    if (grants === 'host') return true;
+    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+  };
+
+  /*
    * Whether a group's owner may read a bot: the person a plugin's group acts
    * for, read with `ownerGrants`. A bot the owner is not told of is woken by
    * nothing in the group, and posts nothing into it.
@@ -830,11 +873,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     if (owner === undefined) return host.hasUsers !== true;
     const acting = owner.startsWith('plugin:') ? await host.sessionActsFor?.(group) : owner;
     if (acting === undefined) return bot.owner === undefined || bot.owner.startsWith('root:');
-    if (acting.startsWith('root:')) return true;
-    const grants = await host.ownerGrants?.(acting);
-    if (grants === undefined) return false;
-    if (grants === 'host') return true;
-    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+    return await actingOwnerReads(acting, bot);
   };
   /*
    * A message in a group that calls a bot wakes its private session, after
@@ -857,7 +896,68 @@ export const apply: Plugin['apply'] = (host, options) => {
       host.problem(`${name}: a message in ${event.session} was not read for a mention: ${reason(error)}`);
     });
   });
-  host.registerClose(() => { mentions.close(); });
+
+  /*
+   * Bridged messaging conversations (`@ahpd/messaging`) dispatch directly to
+   * bots assigned as responder via the `messaging.responder` contribution slot,
+   * debounced by `mentionDelay` and waking the bot's private session with
+   * `wake-mention.md` so `post_message({ chat: 'conversation://<id>' })` replies.
+   */
+  const messagingWaits = new Map<string, { timer: ReturnType<typeof setTimeout>; latest: MessagingResponderEvent }>();
+  const clearMessagingWaits = (): void => {
+    for (const one of messagingWaits.values()) clearTimeout(one.timer);
+    messagingWaits.clear();
+  };
+  host.contribute<MessagingResponder>(MESSAGING_RESPONDER_SLOT, {
+    mode: 'bot',
+    onMessage: async (event) => {
+      await store.ready();
+      const bot = store.get(event.responderId);
+      if (bot === undefined || bot.readsGroups === false) return;
+      if (!await actingOwnerReads(event.owner, bot)) return;
+      const key = `${event.conversationId}\u0000${bot.id}`;
+      const existing = messagingWaits.get(key);
+      if (existing !== undefined) clearTimeout(existing.timer);
+      const timer = setTimeout(() => {
+        const entry = messagingWaits.get(key);
+        messagingWaits.delete(key);
+        if (entry === undefined) return;
+        void (async () => {
+          const currentBot = store.get(bot.id);
+          if (currentBot === undefined) return;
+          if (!await entry.latest.isActive()) return;
+          const limit = currentBot.wakeMessages ?? wakeMessages;
+          const recent = entry.latest.recentMessages.slice(-limit);
+          const lines = recent.map((one) => {
+            const words = one.text.replace(/<(\/?)messages\s*>/gi, '&lt;$1messages&gt;').replace(/\r?\n/g, '\n  ');
+            return `${one.sender} at ${one.timestamp}: ${words}`;
+          });
+          const text = wakeFilled(host.configDir, WAKE_MENTION, {
+            group: entry.latest.conversationUri,
+            from: `contact:${entry.latest.contact.id}`,
+            time: timeWithOffset(new Date()),
+            count: String(recent.length),
+            messages: ['<messages>', ...lines, '</messages>'].join('\n'),
+          });
+          await privates.wake(currentBot, text);
+        })().catch((error: unknown) => {
+          host.problem(`${name}: a message for ${bot.id} in ${event.conversationUri} did not wake it: ${reason(error)}`);
+        });
+      }, (bot.mentionDelay ?? mentionDelay) * 1000);
+      timer.unref?.();
+      messagingWaits.set(key, { timer, latest: event });
+    },
+    onLeave: async (conversationId, responderId) => {
+      const key = `${conversationId}\u0000${responderId}`;
+      const existing = messagingWaits.get(key);
+      if (existing !== undefined) {
+        clearTimeout(existing.timer);
+        messagingWaits.delete(key);
+      }
+    },
+  });
+
+  host.registerClose(() => { mentions.close(); clearMessagingWaits(); });
   /** The chat whose tool call made `chat`, read off its `tool` origin in the session's chat list. */
   const parentOf = async (session: string, chat: string): Promise<string | undefined> => {
     const { channels } = await connection();
@@ -1002,9 +1102,15 @@ export const apply: Plugin['apply'] = (host, options) => {
    */
   host.registerTool(postMessage(wake, async (group, slug, text) => {
     const refused = `${group} is no conversation you are a participant of, so nothing was posted.`;
+    const bot = store.get(slug);
+    for (const target of host.contributions<BotPostTarget>(BOT_POST_TARGET_SLOT)) {
+      if (target !== undefined && typeof target.prefix === 'string' && group.startsWith(target.prefix)) {
+        if (bot === undefined) return refused;
+        return await target.post(group, slug, text);
+      }
+    }
     const participants = await host.conversationParticipants(group);
     if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
-    const bot = store.get(slug);
     if (bot === undefined || !await groupOwnerReads(group, bot)) return refused;
     try {
       await host.conversationPost(group, `${name}:${slug}`, text);

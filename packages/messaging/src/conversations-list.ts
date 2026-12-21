@@ -1,4 +1,5 @@
 import type { ListDeclaration, ListKind, ListQuery, ListRow, Principal } from '@ahpd/sdk';
+import { conversationUriOf } from './hub.js';
 import type { MessagingHub } from './hub.js';
 import type { MessagingStore } from './store.js';
 import type { ConversationRecord } from './types.js';
@@ -47,8 +48,7 @@ export const conversationListDeclaration = (): ListDeclaration => ({
     meta: ['connectorId', 'assignee', 'waitingTeam', 'windowUntil'],
   },
   open: {
-    kind: 'session',
-    field: 'sessionUri',
+    kind: 'detail',
   },
 });
 
@@ -58,7 +58,8 @@ export function conversationToFlatRecord(conv: ConversationRecord, hub: Messagin
   const templatesSupported = caps?.window?.template === true;
   const windowOpen = conv.windowUntil === undefined ? true : Date.parse(conv.windowUntil) > Date.now();
   return {
-    sessionUri: conv.sessionUri,
+    conversationUri: conversationUriOf(conv.id),
+    sessionUri: conv.sessionUri ?? '',
     platform: conv.platform,
     connectorId: conv.connectorId,
     externalChatId: conv.externalChatId,
@@ -122,12 +123,12 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
     channel: CONVERSATIONS_CHANNEL,
     name: CONVERSATION_KIND,
     title: 'Bridged conversation',
-    description: 'An external messaging conversation bridged to a host conversation session.',
+    description: 'An external messaging conversation (WhatsApp, Instagram, Telegram, Messenger, webchat).',
     class: 'data',
     schema: {
       type: 'object',
       properties: {
-        sessionUri: { type: 'string', title: 'Session URI', readOnly: true },
+        conversationUri: { type: 'string', title: 'Conversation URI', readOnly: true },
         platform: { type: 'string', title: 'Platform', readOnly: true },
         connectorId: { type: 'string', title: 'Connector', readOnly: true },
         title: { type: 'string', title: 'Title' },
@@ -270,20 +271,20 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
       }
       if (operation === 'take') {
         const assignee = typeof input['assignee'] === 'string' && input['assignee'].trim() !== '' ? input['assignee'].trim() : 'user:root';
-        await hub.take(conv.sessionUri, assignee);
+        await hub.take(conv.id, assignee);
         return;
       }
       if (operation === 'release') {
         const rawTarget = String(input['target'] ?? 'waiting');
         const target = rawTarget === 'flow' || rawTarget === 'bot' ? rawTarget : 'waiting';
         const responder = typeof input['responder'] === 'string' && input['responder'].trim() !== '' ? input['responder'].trim() : undefined;
-        await hub.release(conv.sessionUri, target, responder);
+        await hub.release(conv.id, target, responder);
         return;
       }
       if (operation === 'assign') {
         const assignee = String(input['assignee'] ?? '').trim();
         if (assignee === '') throw new Error('assignee is required');
-        await hub.assign(conv.sessionUri, assignee);
+        await hub.assign(conv.id, assignee);
         return;
       }
       if (operation === 'send-template') {
@@ -291,11 +292,15 @@ export function bridgedConversationKind(store: MessagingStore, hub: MessagingHub
         if (name === '') throw new Error('Template name is required');
         const language = typeof input['language'] === 'string' && input['language'].trim() !== '' ? input['language'].trim() : 'en_US';
         const values = Array.isArray(input['values']) ? input['values'].map(String) : undefined;
-        await hub.sendTemplateToConversation(conv.sessionUri, 'messaging:operator', name, language, values);
+        await hub.sendTemplateToConversation(conv.id, 'messaging:operator', name, language, values);
         return;
       }
       if (operation === 'close') {
-        await hub.closeConversation(conv.sessionUri);
+        await hub.closeConversation(conv.id);
+        return;
+      }
+      if (operation === 'remove') {
+        await hub.removeConversation(conv.id);
         return;
       }
       throw new Error(`Unknown conversation operation: ${operation}`);

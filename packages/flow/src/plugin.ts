@@ -1,11 +1,31 @@
 import { join } from 'node:path';
-import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { reason, Status } from '@ahpd/sdk';
 import type { Agent, Bag, HostTool, PluginHost, Session } from '@ahpd/sdk';
 import { createFlowEngine } from './engine.js';
 import type { FlowExecutionContext } from './engine.js';
 import { createFlowStore, flowKind, flowListDeclaration } from './store.js';
 import type { FlowOptions } from './types.js';
+
+const MESSAGING_RESPONDER_SLOT = 'messaging.responder';
+
+interface MessagingResponderEvent {
+  conversationId: string;
+  conversationUri: string;
+  responderId: string;
+  responderChangedAt?: string;
+  contact: { id: string; name: string; vars: Record<string, unknown> };
+  message: { text: string; choiceKey?: string; choiceLabel?: string };
+  say(message: Record<string, unknown>): Promise<void>;
+  handoff(target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void>;
+  setContactVars(vars: Record<string, unknown>): Promise<void>;
+  isActive(): Promise<boolean>;
+}
+
+interface MessagingResponder {
+  readonly mode: 'flow' | 'bot';
+  onMessage(event: MessagingResponderEvent): Promise<void>;
+  onLeave?(conversationId: string, responderId: string): Promise<void>;
+}
 
 export const name = 'flow';
 export const title = 'Flow';
@@ -224,31 +244,81 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   };
   host.registerTool(flowRunTool);
 
-  // Listen to host `conversation_message` events so `flow:<id>` participants automatically answer conversations!
-  let pluginConn: ReturnType<PluginHost['connect']> | undefined;
-  let pluginConnReady: Promise<ReturnType<PluginHost['connect']>> | undefined;
-  const conn = async (): Promise<ReturnType<PluginHost['connect']>> => {
-    if (pluginConnReady !== undefined) return await pluginConnReady;
-    pluginConnReady = (async () => {
-      const peer = host.connect();
-      await peer.request('initialize', {
-        clientId: 'flow',
-        protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
-      });
-      pluginConn = peer;
-      return peer;
-    })();
-    return await pluginConnReady;
-  };
+  // Handle bridged messaging conversations directly via the `messaging.responder` contribution slot
+  host.contribute<MessagingResponder>(MESSAGING_RESPONDER_SLOT, {
+    mode: 'flow',
+    onMessage: async (event) => {
+      const runId = `${event.conversationUri}::flow:${event.responderId}`;
+      const contactVars: Record<string, unknown> = { ...event.contact.vars };
+      if (event.contact.name !== '') contactVars['name'] = event.contact.name;
 
+      const ctx: FlowExecutionContext = {
+        runId,
+        tools: [],
+        say: async (payload) => {
+          if (payload.template !== undefined) {
+            await event.say({
+              kind: 'template',
+              name: payload.template.name,
+              language: payload.template.language ?? 'en_US',
+              ...(payload.template.values === undefined ? {} : { values: payload.template.values }),
+            });
+            return;
+          }
+          if (payload.choices !== undefined && payload.choices.length > 0) {
+            await event.say({
+              kind: 'choices',
+              text: payload.text ?? 'Choose an option:',
+              options: payload.choices,
+              ...(payload.button === undefined ? {} : { button: payload.button }),
+            });
+            return;
+          }
+          if (payload.media !== undefined) {
+            await event.say({
+              kind: 'media',
+              media: payload.media.kind,
+              uri: payload.media.uri,
+              ...(payload.media.caption === undefined ? {} : { caption: payload.media.caption }),
+              ...(payload.media.filename === undefined ? {} : { filename: payload.media.filename }),
+            });
+            return;
+          }
+          const text = payload.text ?? '';
+          if (text !== '') {
+            await event.say({ kind: 'text', text });
+          }
+        },
+        handoff: async (target) => {
+          await event.handoff(target);
+        },
+        setContactVars: async (vars) => {
+          await event.setContactVars(vars);
+        },
+        isActive: () => event.isActive(),
+        schedule: scheduleTimer,
+      };
+
+      await engine.step({
+        flowId: event.responderId,
+        input: {
+          text: event.message.text,
+          ...(event.message.choiceKey === undefined ? {} : { choiceKey: event.message.choiceKey }),
+          ...(event.message.choiceLabel === undefined ? {} : { choiceLabel: event.message.choiceLabel }),
+        },
+        contactVars,
+        ...(event.responderChangedAt === undefined ? {} : { resetIfBefore: event.responderChangedAt }),
+        ctx,
+      });
+    },
+    onLeave: async (conversationId, responderId) => {
+      await engine.reset(`conversation://${conversationId}::flow:${responderId}`);
+    },
+  });
+
+  // Listen to native host `conversation_message` events so `flow:<id>` participants work in internal rooms too
   host.on('conversation_message', (event) => {
-    // Ignore messages posted by any flow or bot responder (prevent loops)
     if (event.participant?.startsWith('flow:') === true || event.participant?.startsWith('bot:') === true) return;
-    // Ignore outbound messages mirrored by messaging bridge
-    const msgMeta = typeof event.meta?.['ahpd.messaging'] === 'object' && event.meta['ahpd.messaging'] !== null
-      ? event.meta['ahpd.messaging'] as Record<string, unknown>
-      : undefined;
-    if (msgMeta?.['direction'] === 'outbound') return;
 
     host.conversationParticipants(event.session).then(async (participants) => {
       if (participants === undefined) return;
@@ -257,7 +327,6 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         const runId = `${event.session}::${p.id}`;
         const speaks = p.speaks ?? 'always';
         if (speaks === 'observe') {
-          // Clear any paused ask/wait state or pending timer once this flow is observing (handed off).
           await engine.reset(runId);
           continue;
         }
@@ -266,29 +335,10 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         if (speaks === 'reply' && event.replyTo === undefined) continue;
         if (speaks === 'mention-or-reply' && !event.text.includes(`@${flowId}`) && event.replyTo === undefined) continue;
 
-        const choiceKey = typeof msgMeta?.['choiceKey'] === 'string' ? msgMeta['choiceKey'] : undefined;
-        const choiceLabel = typeof msgMeta?.['choiceLabel'] === 'string' ? msgMeta['choiceLabel'] : undefined;
-        const responderChangedAt = typeof msgMeta?.['responderChangedAt'] === 'string' ? msgMeta['responderChangedAt'] : undefined;
-        const contactVars = typeof msgMeta?.['contactVars'] === 'object' && msgMeta['contactVars'] !== null
-          ? { ...(msgMeta['contactVars'] as Record<string, unknown>) }
-          : {};
-        if (typeof msgMeta?.['contactName'] === 'string') contactVars['name'] = msgMeta['contactName'];
-        const isBridged = msgMeta !== undefined;
-
         const ctx: FlowExecutionContext = {
           runId,
           tools: [],
           say: async (payload) => {
-            if (isBridged && payload.template !== undefined) {
-              const client = await conn();
-              await client.request('x-ahpd/messaging/send-template', {
-                session: event.session,
-                name: payload.template.name,
-                language: payload.template.language ?? 'en_US',
-                ...(payload.template.values === undefined ? {} : { values: payload.template.values }),
-              });
-              return;
-            }
             const rendered = payload.choices && payload.choices.length > 0
               ? `${payload.text ?? ''}\n${payload.choices.map((o, i) => `${i + 1}. ${o.label}`).join('\n')}`
               : (payload.text ?? `[${payload.media?.kind ?? 'message'}]`);
@@ -304,41 +354,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
               }
               : undefined);
           },
-          handoff: async (target) => {
-            if (isBridged) {
-              const client = await conn();
-              if (target.person !== undefined) {
-                await client.request('x-ahpd/messaging/assign', { session: event.session, assignee: target.person });
-              }
-              else if (target.bot !== undefined) {
-                const slug = target.bot.replace(/^bot:\/\/|^bot:/, '').trim();
-                await client.request('x-ahpd/messaging/release', {
-                  session: event.session,
-                  target: 'bot',
-                  responder: `bot://${slug}`,
-                });
-              }
-              else {
-                await client.request('x-ahpd/messaging/release', {
-                  session: event.session,
-                  target: 'waiting',
-                  ...(target.team === undefined ? {} : { team: target.team }),
-                });
-              }
-            }
-            else {
-              await host.conversationSetParticipant(event.session, p.id, { speaks: 'observe' });
-            }
+          handoff: async () => {
+            await host.conversationSetParticipant(event.session, p.id, { speaks: 'observe' });
           },
-          ...(isBridged ? {
-            setContactVars: async (vars: Record<string, unknown>) => {
-              const client = await conn();
-              await client.request('x-ahpd/messaging/contactSet', {
-                session: event.session,
-                vars,
-              });
-            },
-          } : {}),
           isActive: async () => {
             const latest = await host.conversationParticipants(event.session);
             const me = latest?.find((one) => one.id === p.id);
@@ -349,13 +367,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
         await engine.step({
           flowId,
-          input: {
-            text: event.text,
-            ...(choiceKey === undefined ? {} : { choiceKey }),
-            ...(choiceLabel === undefined ? {} : { choiceLabel }),
-          },
-          contactVars,
-          ...(responderChangedAt === undefined ? {} : { resetIfBefore: responderChangedAt }),
+          input: { text: event.text },
           ctx,
         });
       }
@@ -366,7 +378,5 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
   host.registerClose(() => {
     engine.close();
-    pluginConn?.close();
-    pluginConn = undefined;
   });
 }

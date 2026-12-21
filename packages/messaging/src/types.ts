@@ -30,12 +30,14 @@ export interface ContactRecord {
 /** One bridged conversation record mirrored on `x-ahpd-conversations://`. */
 export interface ConversationRecord {
   id: string;
-  /** Host `conversation` session URI (`ahp-session:/...`). */
-  sessionUri: string;
+  /** Optional host session URI (legacy or linked-person sessions); omitted on standard bridged conversations. */
+  sessionUri?: string;
   platform: string;
   connectorId: string;
   externalChatId: string;
   isGroup: boolean;
+  /** External participant ids tracked for platform groups. */
+  participants?: string[];
   title: string;
   owner?: ConnectorOwner;
   /** Primary contact id for 1:1 conversations. */

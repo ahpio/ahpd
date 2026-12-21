@@ -66,12 +66,12 @@
     "callerGrants": ["messaging:view", "messaging:manage"],
     "contracts": {
       "grants": ["messaging"],
-      "sessionMeta": ["ahpd.messaging"],
       "lists": ["contact", "conversation"],
       "kinds": ["contact", "bridged"],
       "channels": ["x-ahpd-messages"],
       "resourceProviders": ["messaging-media"],
       "methods": [
+        "x-ahpd/messaging/send",
         "x-ahpd/messaging/take",
         "x-ahpd/messaging/release",
         "x-ahpd/messaging/contactSet",
@@ -90,6 +90,7 @@
         "message_template",
         "message_react",
         "conversation_handoff",
+        "conversation_messages",
         "contact_set"
       ],
       "triggerTypes": ["messaging"],

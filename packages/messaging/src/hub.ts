@@ -1,58 +1,59 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
-import type { MessageAttachment } from '@microsoft/agent-host-protocol';
-import { ACTS_FOR_META, CONVERSATION_PROVIDER, reason } from '@ahpd/sdk';
-import type { ConnectorOwner, ConversationBridge, Participant, PluginHost } from '@ahpd/sdk';
-import { MESSAGING_PLATFORM_SLOT } from './contract.js';
-import type { InboundEvent, MessagingPlatform, OutboundMessage, PlatformAddress } from './contract.js';
-import { createMediaStore, extensionForMime, mediaUriOf } from './media.js';
+import { reason } from '@ahpd/sdk';
+import type { ConnectorOwner, PluginHost } from '@ahpd/sdk';
+import { MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT } from './contract.js';
+import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress } from './contract.js';
+import { createMediaStore, mediaUriOf } from './media.js';
 import type { MediaStore, StoredMediaMeta } from './media.js';
 import type { MessagingStore } from './store.js';
 import type { ContactRecord, ConversationMode, ConversationRecord, MessageMedia, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink } from './types.js';
 
 export const MESSAGING_META_KEY = 'ahpd.messaging';
 
-/** Parse a responder URI (`flow://id` or `bot://slug`) into its conversation participant id and mode. */
-export const responderParticipantOf = (responder: string | undefined): { participantId: string; mode: 'flow' | 'bot' } | undefined => {
+/** Canonical URI for a messaging conversation (`conversation://<id>`). */
+export const conversationUriOf = (id: string): string =>
+  id.startsWith('conversation://') ? id : `conversation://${id}`;
+
+/** Strip `conversation://` prefix if present. */
+export const conversationIdOf = (raw: string): string =>
+  raw.startsWith('conversation://') ? raw.slice('conversation://'.length).trim() : raw.trim();
+
+/** Parse a responder URI (`flow://id`, `flow:id`, `bot://slug`, `bot:slug`) into its participant id, bare id, and mode. */
+export const responderParticipantOf = (responder: string | undefined): { participantId: string; id: string; mode: 'flow' | 'bot' } | undefined => {
   if (responder === undefined || responder.trim() === '') return undefined;
   const trimmed = responder.trim();
   if (trimmed.startsWith('flow://')) {
     const id = trimmed.slice('flow://'.length).trim();
-    return id === '' ? undefined : { participantId: `flow:${id}`, mode: 'flow' };
+    return id === '' ? undefined : { participantId: `flow:${id}`, id, mode: 'flow' };
   }
   if (trimmed.startsWith('flow:')) {
     const id = trimmed.slice('flow:'.length).trim();
-    return id === '' ? undefined : { participantId: `flow:${id}`, mode: 'flow' };
+    return id === '' ? undefined : { participantId: `flow:${id}`, id, mode: 'flow' };
   }
   if (trimmed.startsWith('bot://')) {
-    const slug = trimmed.slice('bot://'.length).trim();
-    return slug === '' ? undefined : { participantId: `bot:${slug}`, mode: 'bot' };
+    const id = trimmed.slice('bot://'.length).trim();
+    return id === '' ? undefined : { participantId: `bot:${id}`, id, mode: 'bot' };
   }
   if (trimmed.startsWith('bot:')) {
-    const slug = trimmed.slice('bot:'.length).trim();
-    return slug === '' ? undefined : { participantId: `bot:${slug}`, mode: 'bot' };
+    const id = trimmed.slice('bot:'.length).trim();
+    return id === '' ? undefined : { participantId: `bot:${id}`, id, mode: 'bot' };
   }
   return undefined;
 };
 
-/** Build a standard AHP session attachment pointing at `messaging-media://<id>/<filename>`. */
-const toSessionAttachment = (media: MessageMedia): MessageAttachment => {
-  const uri = media.uri ?? mediaUriOf(media.id, media.mime, media.filename);
-  const label = media.filename && media.filename.trim() !== ''
-    ? media.filename.trim()
-    : `${media.type}.${extensionForMime(media.mime)}`;
-  return {
-    type: 'resource',
-    uri,
-    label,
-    contentType: media.mime,
-    displayKind: media.type === 'image' || media.type === 'sticker' ? 'image' : 'document',
-  } as MessageAttachment;
-};
+const mediaPreviewLabel = (kind: MessageMedia['type']): string =>
+  kind === 'image' ? '📷 Image'
+    : kind === 'audio' ? '🎵 Audio'
+      : kind === 'video' ? '🎬 Video'
+        : kind === 'sticker' ? '🏷️ Sticker'
+          : '📄 Document';
 
-/** Whether a participant id is an automated responder (`flow:*` or `bot:*`). */
-const isResponderParticipant = (id: string): boolean => id.startsWith('flow:') || id.startsWith('bot:');
+const isPlaceholderText = (text: string): boolean => {
+  const trimmed = text.trim();
+  return trimmed === '' || /^\[(image|audio|video|document|sticker|media)\b.*\]$/i.test(trimmed);
+};
 
 export interface ApprovalRequest {
   id: string;
@@ -65,27 +66,38 @@ export interface ApprovalRequest {
 
 export interface MessagingHubEvents {
   onConversationChanged(conversation: ConversationRecord): void;
+  onConversationRemoved?(conversation: ConversationRecord): void;
   onMessageChanged(message: MessageRecord): void;
   onContactChanged(contactId: string): void;
+}
+
+export interface SendReplyOptions {
+  replyTo?: string;
+  takeover?: boolean;
+  senderName?: string;
 }
 
 export interface MessagingHub {
   /** Discover and start all platforms contributed via `MESSAGING_PLATFORM_SLOT`. */
   startPlatforms(): Promise<void>;
-  /** Stop all attached bridges and platforms. */
+  /** Stop all started platforms and internal connections. */
   close(): Promise<void>;
   /** Platform map by slug. */
   platform(name: string): MessagingPlatform | undefined;
   /** Ingest one normalized inbound event from any platform driver. */
   ingest(event: InboundEvent): Promise<void>;
-  /** Open or find a conversation for a contact (used by contact `start` operation). */
+  /** Open or find a conversation for a contact (used by contact `open` operation). */
   ensureConversationForContact(contact: ContactRecord): Promise<ConversationRecord>;
+  /** Resolve a conversation by id, `conversation://<id>`, or legacy `sessionUri`. */
+  findConversation(idOrUri: string): Promise<ConversationRecord | undefined>;
 
   // Outbound & conversation controls
-  sendReply(sessionUri: string, senderParticipant: string, message: OutboundMessage): Promise<MessageRecord>;
-  sendTemplateToConversation(sessionUri: string, senderParticipant: string, name: string, language: string, values?: Record<string, string> | string[]): Promise<MessageRecord>;
-  react(sessionUri: string, targetExternalId: string, emoji: string): Promise<void>;
-  markRead(conversationOrSession: string): Promise<ConversationRecord>;
+  sendReply(conversationIdOrUri: string, senderParticipant: string, message: OutboundMessage, opts?: SendReplyOptions): Promise<MessageRecord>;
+  sendTemplateToConversation(conversationIdOrUri: string, senderParticipant: string, name: string, language: string, values?: Record<string, string> | string[]): Promise<MessageRecord>;
+  /** Post a reply from a bot via `post_message({ chat: 'conversation://<id>', text })`. */
+  postFromBot(targetUri: string, botSlug: string, text: string): Promise<string | undefined>;
+  react(conversationIdOrUri: string, targetExternalId: string, emoji: string): Promise<void>;
+  markRead(conversationIdOrUri: string): Promise<ConversationRecord>;
   performMessageAction(params: {
     conversation: string;
     messageId: string;
@@ -105,18 +117,18 @@ export interface MessagingHub {
     replyTo?: string;
   }): Promise<MessageRecord>;
   readMedia(id: string): Promise<{ meta: StoredMediaMeta; bytes: Uint8Array } | undefined>;
-  take(sessionUri: string, assignee: string): Promise<ConversationRecord>;
-  release(sessionUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string, team?: string): Promise<ConversationRecord>;
-  assign(sessionUri: string, assignee: string): Promise<ConversationRecord>;
-  closeConversation(sessionUri: string): Promise<ConversationRecord>;
+  take(conversationIdOrUri: string, assignee: string): Promise<ConversationRecord>;
+  release(conversationIdOrUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string, team?: string): Promise<ConversationRecord>;
+  assign(conversationIdOrUri: string, assignee: string): Promise<ConversationRecord>;
+  closeConversation(conversationIdOrUri: string): Promise<ConversationRecord>;
+  removeConversation(conversationIdOrUri: string): Promise<void>;
   updateConversation(id: string, patch: { title?: string; mode?: ConversationMode; responder?: string; assignee?: string; waitingTeam?: string }): Promise<ConversationRecord>;
-  handoff(sessionUri: string, target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<ConversationRecord>;
+  handoff(conversationIdOrUri: string, target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<ConversationRecord>;
   updateContact(contactId: string, patch: { vars?: Record<string, unknown>; tags?: string[]; verified?: boolean; optedOut?: boolean; client?: string }): Promise<ContactRecord>;
 
   // Linked persons & approvals
   issueLinkCode(person: string, connectorId?: string): PendingLinkCode;
   notifyApprovalNeeded(approval: ApprovalRequest): Promise<void>;
-  resolveSessionMeta(sessionUri: string): Record<string, unknown> | undefined;
 }
 
 export function createMessagingHub(
@@ -128,15 +140,12 @@ export function createMessagingHub(
 ): MessagingHub {
   const platforms = new Map<string, MessagingPlatform>();
   const startedPlatforms = new Set<string>();
-  const bridgeDisposers = new Map<string, () => void>();
   const pendingCodes = new Map<string, PendingLinkCode>();
   const pendingApprovals = new Map<string, ApprovalRequest>();
-  const sessionMetaCache = new Map<string, ConversationRecord>();
   const inboundQueues = new Map<string, Promise<void>>();
   const outboundQueues = new Map<string, Promise<void>>();
-  const linkTtlMs = (options.linkCodeTtlSeconds ?? 600) * 1000;
 
-  /** Run `fn` sequentially for a given key so slow media I/O cannot reorder messages in the same chat. */
+  /** Serialize async work per key (conversation/chat) so inbound media downloads and outbound sends preserve order. */
   const enqueue = async <T>(queues: Map<string, Promise<void>>, key: string, fn: () => Promise<T>): Promise<T> => {
     const prev = queues.get(key) ?? Promise.resolve();
     let release!: () => void;
@@ -169,9 +178,28 @@ export function createMessagingHub(
     return await pluginConnReady;
   };
 
-  const cacheConversation = (record: ConversationRecord): void => {
-    sessionMetaCache.set(record.sessionUri, record);
-    events.onConversationChanged(record);
+  const resolveConv = async (idOrUri: string): Promise<ConversationRecord | undefined> => {
+    const id = conversationIdOf(idOrUri);
+    if (id === '') return undefined;
+    return await store.getConversation(id) ?? await store.findConversationBySession(idOrUri);
+  };
+
+  const respondersFor = (mode: 'flow' | 'bot'): MessagingResponder[] =>
+    host.contributions<MessagingResponder>(MESSAGING_RESPONDER_SLOT)
+      .filter((one) => one !== undefined && one.mode === mode && typeof one.onMessage === 'function');
+
+  const notifyResponderLeave = async (prev: ConversationRecord): Promise<void> => {
+    if (prev.mode !== 'flow' && prev.mode !== 'bot') return;
+    const parsed = responderParticipantOf(prev.responder);
+    if (parsed === undefined || parsed.mode !== prev.mode) return;
+    for (const responder of respondersFor(prev.mode)) {
+      try {
+        await responder.onLeave?.(prev.id, parsed.id);
+      }
+      catch (error) {
+        host.log.warn(`messaging: responder ${prev.mode}:${parsed.id} onLeave failed: ${reason(error)}`);
+      }
+    }
   };
 
   const windowError = (conv: ConversationRecord, platform: MessagingPlatform): string | undefined => {
@@ -191,190 +219,6 @@ export function createMessagingHub(
     isGroup: conv.isGroup,
   });
 
-  /** Build a `ConversationBridge` for one bridged host conversation session. */
-  const attachBridge = (sessionUri: string): void => {
-    if (bridgeDisposers.has(sessionUri)) return;
-    const bridge: ConversationBridge = {
-      beforeSend: async (msg) => await enqueue(outboundQueues, sessionUri, async () => {
-        const conv = await store.findConversationBySession(sessionUri);
-        if (conv === undefined) return undefined;
-        const driver = platforms.get(conv.platform);
-        if (driver === undefined) return { reject: `Messaging platform ${conv.platform} is not loaded.` };
-
-        // Check window before accepting the turn.
-        const blocked = windowError(conv, driver);
-        if (blocked !== undefined) return { reject: blocked };
-
-        // Implicit takeover when a host person (`user:<id>`) types in the conversation.
-        if (msg.participant?.startsWith('user:') === true && (conv.mode !== 'person' || conv.assignee !== msg.participant)) {
-          await claimConversation(conv, msg.participant);
-        }
-
-        // Resolve external replyTo message id if replying to a bridged turn.
-        let replyToExternal: string | undefined;
-        if (msg.replyTo !== undefined) {
-          const msgs = await store.listMessages(conv.id);
-          replyToExternal = msgs.find((one) => one.turnId === msg.replyTo)?.externalId;
-        }
-
-        // Dispatch outbound message via platform driver (preserving embedded media attachments or `@ahpd/flow` choices).
-        const firstEmbedded = Array.isArray(msg.attachments)
-          ? msg.attachments.find((one): one is Record<string, unknown> =>
-            typeof one === 'object' && one !== null
-            && (one as Record<string, unknown>)['type'] === 'embeddedResource'
-            && typeof (one as Record<string, unknown>)['data'] === 'string')
-          : undefined;
-
-        let outbound: OutboundMessage;
-        let outboundMedia: MessageMedia | undefined;
-        let outboundType = 'text';
-
-        if (firstEmbedded !== undefined) {
-          const mime = typeof firstEmbedded['contentType'] === 'string' && firstEmbedded['contentType'] !== ''
-            ? firstEmbedded['contentType']
-            : 'application/octet-stream';
-          const filename = typeof firstEmbedded['label'] === 'string' && firstEmbedded['label'] !== ''
-            ? firstEmbedded['label']
-            : undefined;
-          const mediaType: 'image' | 'audio' | 'video' | 'document' = mime.startsWith('image/')
-            ? 'image'
-            : mime.startsWith('audio/')
-              ? 'audio'
-              : mime.startsWith('video/')
-                ? 'video'
-                : 'document';
-          const bytes = new Uint8Array(Buffer.from(String(firstEmbedded['data']), 'base64'));
-          const saved = await mediaStore.save({
-            bytes,
-            mime,
-            ...(filename === undefined ? {} : { filename }),
-            conversationId: conv.id,
-          });
-          let mediaId: string | undefined;
-          if (driver.uploadMedia !== undefined) {
-            const uploaded = await driver.uploadMedia(conv.connectorId, bytes, mime, filename);
-            mediaId = uploaded.id;
-          }
-          outboundType = mediaType;
-          outboundMedia = {
-            id: saved.id,
-            uri: mediaUriOf(saved.id, saved.mime, saved.filename),
-            type: mediaType,
-            mime: saved.mime,
-            ...(saved.filename === undefined ? {} : { filename: saved.filename }),
-            ...(msg.text.trim() === '' ? {} : { caption: msg.text }),
-            size: saved.size,
-          };
-          outbound = {
-            kind: 'media',
-            media: mediaType,
-            uri: mediaId ?? saved.id,
-            mime,
-            ...(filename === undefined ? {} : { filename }),
-            ...(msg.text.trim() === '' ? {} : { caption: msg.text }),
-            ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
-          };
-        }
-        else {
-          const flowMeta = typeof msg.meta?.['ahpd.flow'] === 'object' && msg.meta['ahpd.flow'] !== null
-            ? msg.meta['ahpd.flow'] as Record<string, unknown>
-            : undefined;
-          outbound = Array.isArray(flowMeta?.['choices']) && flowMeta['choices'].length > 0
-            ? {
-              kind: 'choices',
-              text: typeof flowMeta['text'] === 'string' ? flowMeta['text'] : msg.text,
-              options: flowMeta['choices'] as { key: string; label: string; description?: string }[],
-              ...(typeof flowMeta['button'] === 'string' ? { button: flowMeta['button'] } : {}),
-              ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
-            }
-            : {
-              kind: 'text',
-              text: msg.text,
-              ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
-            };
-        }
-        const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
-
-        const now = new Date().toISOString();
-        const sender = msg.participant ?? 'user:unknown';
-        const record: MessageRecord = {
-          id: `m-${randomUUID().slice(0, 12)}`,
-          conversationId: conv.id,
-          connectorId: conv.connectorId,
-          platform: conv.platform,
-          externalId: sent.externalId,
-          turnId: msg.turn,
-          direction: 'outbound',
-          sender,
-          senderName: sender.replace(/^(user:|flow:|bot:)/, ''),
-          ...(msg.replyTo === undefined ? {} : { replyTo: msg.replyTo }),
-          text: msg.text,
-          messageType: outboundType,
-          ...(outboundMedia === undefined ? {} : { media: outboundMedia }),
-          status: 'sent',
-          reactions: {},
-          timestamp: now,
-        };
-        await store.saveMessage(record);
-        events.onMessageChanged(record);
-
-        const updated: ConversationRecord = {
-          ...conv,
-          lastMessageText: msg.text.slice(0, 200),
-          lastMessageAt: now,
-          updatedAt: now,
-        };
-        await store.saveConversation(updated);
-        cacheConversation(updated);
-
-        return {
-          meta: {
-            [MESSAGING_META_KEY]: {
-              platform: conv.platform,
-              connectorId: conv.connectorId,
-              conversationId: conv.id,
-              externalId: sent.externalId,
-              direction: 'outbound',
-            },
-          },
-        };
-      }),
-    };
-    const dispose = host.conversationAttachBridge(sessionUri, bridge);
-    bridgeDisposers.set(sessionUri, dispose);
-  };
-
-  /** Mute all automated responder participants (`flow:*` / `bot:*`) on a bridged conversation. */
-  const setResponderSpeaking = async (sessionUri: string, speaks: 'always' | 'mention-or-reply' | 'observe', ensureParticipantId?: string): Promise<void> => {
-    const current = await host.conversationParticipants(sessionUri);
-    if (current === undefined) return;
-    let found = false;
-    const next: Participant[] = current.map((one) => {
-      if (ensureParticipantId !== undefined && one.id === ensureParticipantId) {
-        found = true;
-        return { ...one, speaks };
-      }
-      if (isResponderParticipant(one.id)) {
-        return { ...one, speaks: ensureParticipantId === undefined ? speaks : 'observe' };
-      }
-      return one;
-    });
-    if (ensureParticipantId !== undefined && !found) {
-      next.push({ id: ensureParticipantId, speaks });
-    }
-    await host.conversationSetParticipants(sessionUri, next);
-  };
-
-  /** Ensure a participant id (such as `user:root` or `contact:<id>`) is listed on the conversation before posting. */
-  const ensureParticipant = async (sessionUri: string, id: string, name?: string): Promise<void> => {
-    const current = await host.conversationParticipants(sessionUri);
-    if (current === undefined || current.some((one) => one.id === id)) return;
-    await host.conversationSetParticipants(sessionUri, [
-      ...current,
-      { id, ...(name !== undefined && name !== '' ? { name } : {}) },
-    ]);
-  };
-
   const claimConversation = async (conv: ConversationRecord, assignee: string): Promise<ConversationRecord> => {
     const now = new Date().toISOString();
     const { waitingTeam: _drop, ...rest } = conv;
@@ -387,24 +231,18 @@ export function createMessagingHub(
       updatedAt: now,
     };
     await store.saveConversation(updated);
-    cacheConversation(updated);
-    try {
-      await setResponderSpeaking(conv.sessionUri, 'observe');
-    }
-    catch (error) {
-      host.log.warn(`messaging: failed to mute responder on takeover for ${conv.sessionUri}: ${reason(error)}`);
-    }
+    events.onConversationChanged(updated);
+    await notifyResponderLeave(conv);
     return updated;
   };
 
-  /** Resolve or create an external contact record from an inbound message. */
   const resolveContact = async (event: Extract<InboundEvent, { kind: 'message' }>): Promise<ContactRecord> => {
-    const now = event.timestamp || new Date().toISOString();
+    const now = event.timestamp;
     const existing = await store.findContact(event.connectorId, event.senderId);
     if (existing !== undefined) {
       const updated: ContactRecord = {
         ...existing,
-        name: event.senderName && event.senderName.trim() !== '' ? event.senderName.trim() : existing.name,
+        ...(event.senderName ? { name: event.senderName } : {}),
         ...(event.senderPhone ? { phone: event.senderPhone } : {}),
         ...(event.senderUsername ? { username: event.senderUsername } : {}),
         lastSpoke: now,
@@ -414,13 +252,14 @@ export function createMessagingHub(
       events.onContactChanged(updated.id);
       return updated;
     }
+    const id = `c-${event.platform}-${createHash('sha256').update(`${event.connectorId}\u0000${event.senderId}`).digest('hex').slice(0, 10)}`;
     const created: ContactRecord = {
-      id: `c-${event.platform}-${randomUUID().slice(0, 10)}`,
+      id,
       platform: event.platform,
       connectorId: event.connectorId,
       externalUserId: event.senderId,
       ...(event.senderPhone ? { phone: event.senderPhone } : {}),
-      name: event.senderName && event.senderName.trim() !== '' ? event.senderName.trim() : event.senderId,
+      name: event.senderName ?? event.senderPhone ?? event.senderId,
       ...(event.senderUsername ? { username: event.senderUsername } : {}),
       ...(event.owner === undefined ? {} : { owner: event.owner }),
       tags: [],
@@ -436,8 +275,7 @@ export function createMessagingHub(
     return created;
   };
 
-  /** Create a host `conversation` session for an external chat and attach its bridge. */
-  const createBridgedConversation = async (params: {
+  const createConversationRecord = async (params: {
     platform: string;
     connectorId: string;
     externalChatId: string;
@@ -448,69 +286,274 @@ export function createMessagingHub(
     responder?: string;
     windowUntil?: string;
   }): Promise<ConversationRecord> => {
-    const id = `conv-${randomUUID().slice(0, 12)}`;
-    const sessionUri = `ahp-session:/${randomUUID()}`;
     const responderUri = params.responder ?? options.defaultResponder;
-    const resp = responderParticipantOf(responderUri);
-    const participants: Participant[] = [];
-
-    if (params.owner !== undefined && (params.owner.startsWith('user:') || params.owner.startsWith('team:'))) {
-      participants.push({ id: params.owner });
-    }
-    if (params.contact !== undefined) {
-      participants.push({ id: `contact:${params.contact.id}`, name: params.contact.name });
-    }
-    if (resp !== undefined) {
-      participants.push({ id: resp.participantId, speaks: params.isGroup ? 'mention-or-reply' : 'always' });
-    }
-
-    const client = await conn();
-    const actsFor = params.owner !== undefined && (params.owner.startsWith('user:') || params.owner.startsWith('root:'))
-      ? params.owner
-      : undefined;
-    await client.request('createSession', {
-      channel: sessionUri,
-      provider: CONVERSATION_PROVIDER,
-      config: { title: params.title, participants },
-      ...(actsFor === undefined ? {} : { _meta: { 'ahpd.actsFor': actsFor } }),
-    });
-
+    const responder = responderParticipantOf(responderUri);
     const now = new Date().toISOString();
     const record: ConversationRecord = {
-      id,
-      sessionUri,
+      id: `conv-${randomUUID().slice(0, 12)}`,
       platform: params.platform,
       connectorId: params.connectorId,
       externalChatId: params.externalChatId,
       isGroup: params.isGroup,
       title: params.title,
       ...(params.owner === undefined ? {} : { owner: params.owner }),
-      ...(params.contact === undefined ? {} : { contactId: params.contact.id, ...(params.contact.phone === undefined ? {} : { contactPhone: params.contact.phone }) }),
-      mode: resp?.mode ?? 'waiting',
+      ...(params.contact === undefined ? {} : { contactId: params.contact.id }),
+      ...(params.contact?.phone === undefined ? {} : { contactPhone: params.contact.phone }),
+      mode: responder?.mode ?? 'waiting',
       ...(responderUri === undefined ? {} : { responder: responderUri }),
-      ...(resp === undefined && params.owner?.startsWith('team:') ? { waitingTeam: params.owner } : {}),
+      ...(responder === undefined && params.owner?.startsWith('team:') === true ? { waitingTeam: params.owner } : {}),
       ...(params.windowUntil === undefined ? {} : { windowUntil: params.windowUntil }),
       unreadCount: 0,
       createdAt: now,
       updatedAt: now,
     };
     await store.saveConversation(record);
-    attachBridge(sessionUri);
-    cacheConversation(record);
+    events.onConversationChanged(record);
     return record;
   };
 
-  /** Ensure a contact participant exists on an existing conversation session. */
-  const ensureContactParticipant = async (sessionUri: string, contact: ContactRecord): Promise<void> => {
-    const current = await host.conversationParticipants(sessionUri);
-    if (current === undefined) return;
-    const pid = `contact:${contact.id}`;
-    if (current.some((one) => one.id === pid)) return;
-    await host.conversationSetParticipants(sessionUri, [...current, { id: pid, name: contact.name }]);
+  /** Send a structured outbound message directly via platform driver and persist ONE `MessageRecord`. */
+  const sendStructured = async (
+    conversationIdOrUri: string,
+    senderParticipant: string,
+    message: OutboundMessage,
+    opts: SendReplyOptions = {},
+  ): Promise<MessageRecord> => {
+    const initial = await resolveConv(conversationIdOrUri);
+    if (initial === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
+    return await enqueue(outboundQueues, initial.id, async () => {
+      let conv = await store.getConversation(initial.id) ?? initial;
+      const driver = platforms.get(conv.platform);
+      if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
+
+      if (message.kind !== 'template') {
+        const blocked = windowError(conv, driver);
+        if (blocked !== undefined) throw new Error(blocked);
+      }
+
+      if (opts.takeover === true && (conv.mode !== 'person' || conv.assignee !== senderParticipant)) {
+        conv = await claimConversation(conv, senderParticipant);
+      }
+
+      let outbound = message;
+      let replyToExternal: string | undefined;
+      if (opts.replyTo !== undefined) {
+        const msgs = await store.listMessages(conv.id, 200);
+        replyToExternal = msgs.find((one) => one.id === opts.replyTo || one.externalId === opts.replyTo || one.turnId === opts.replyTo)?.externalId;
+        if (replyToExternal !== undefined && (message.kind === 'text' || message.kind === 'choices' || message.kind === 'media')) {
+          outbound = { ...message, replyTo: replyToExternal };
+        }
+      }
+
+      const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
+      const renderedText = message.kind === 'text'
+        ? message.text
+        : message.kind === 'choices'
+          ? `${message.text}\n${message.options.map((o, i) => `${i + 1}. ${o.label}`).join('\n')}`
+          : message.kind === 'template'
+            ? `[template: ${message.name}]`
+            : message.kind === 'media'
+              ? (message.caption ?? `[${message.media}: ${message.uri}]`)
+              : message.kind === 'location'
+                ? `[location: ${message.name ?? `${message.lat},${message.lng}`}]`
+                : `[contact: ${message.name}]`;
+
+      const now = new Date().toISOString();
+      const record: MessageRecord = {
+        id: `m-${randomUUID().slice(0, 12)}`,
+        conversationId: conv.id,
+        connectorId: conv.connectorId,
+        platform: conv.platform,
+        externalId: sent.externalId,
+        direction: 'outbound',
+        sender: senderParticipant,
+        senderName: opts.senderName ?? senderParticipant.replace(/^(user:|root:|flow:|bot:)/, ''),
+        ...(opts.replyTo === undefined ? {} : { replyTo: opts.replyTo }),
+        text: renderedText,
+        messageType: message.kind,
+        status: 'sent',
+        reactions: {},
+        timestamp: now,
+      };
+      await store.saveMessage(record);
+      events.onMessageChanged(record);
+
+      const updated: ConversationRecord = {
+        ...conv,
+        lastMessageText: renderedText.slice(0, 200),
+        lastMessageAt: now,
+        updatedAt: now,
+      };
+      await store.saveConversation(updated);
+      events.onConversationChanged(updated);
+      return record;
+    });
   };
 
-  /** Handle a linked host person (`user:<id>`) writing on WhatsApp/Telegram. */
-  const handleLinkedPersonMessage = async (link: PersonLink, event: Extract<InboundEvent, { kind: 'message' }>): Promise<void> => {
+  /** Apply a handoff transition to a conversation (team queue, person, bot, or flow). */
+  const applyHandoff = async (
+    conversationIdOrUri: string,
+    target: { team?: string; person?: string; bot?: string; flow?: string; note?: string },
+  ): Promise<ConversationRecord> => {
+    const conv = await resolveConv(conversationIdOrUri);
+    if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
+    const now = new Date().toISOString();
+
+    if (target.person !== undefined && target.person.trim() !== '') {
+      const raw = target.person.trim();
+      const assignee = raw.includes(':') ? raw : `user:${raw}`;
+      return await claimConversation(conv, assignee);
+    }
+
+    if (target.bot !== undefined && target.bot.trim() !== '') {
+      const slug = target.bot.trim().replace(/^bot:\/\/|^bot:/, '');
+      const uri = `bot://${slug}`;
+      const { assignee: _a, waitingTeam: _w, ...rest } = conv;
+      const updated: ConversationRecord = { ...rest, mode: 'bot', responder: uri, responderChangedAt: now, updatedAt: now };
+      await store.saveConversation(updated);
+      events.onConversationChanged(updated);
+      await notifyResponderLeave(conv);
+      return updated;
+    }
+
+    if (target.flow !== undefined && target.flow.trim() !== '') {
+      const id = target.flow.trim().replace(/^flow:\/\/|^flow:/, '');
+      const uri = `flow://${id}`;
+      const { assignee: _a, waitingTeam: _w, ...rest } = conv;
+      const updated: ConversationRecord = { ...rest, mode: 'flow', responder: uri, responderChangedAt: now, updatedAt: now };
+      await store.saveConversation(updated);
+      events.onConversationChanged(updated);
+      await notifyResponderLeave(conv);
+      return updated;
+    }
+
+    // Team / general waiting queue
+    const { assignee: _a, waitingTeam: _w, ...rest } = conv;
+    const rawTeam = target.team?.trim();
+    const waitingTeam = rawTeam !== undefined && rawTeam !== ''
+      ? (rawTeam.includes(':') ? rawTeam : `team:${rawTeam}`)
+      : (conv.owner?.startsWith('team:') ? conv.owner : undefined);
+    const updated: ConversationRecord = {
+      ...rest,
+      mode: 'waiting',
+      ...(waitingTeam === undefined ? {} : { waitingTeam }),
+      responderChangedAt: now,
+      updatedAt: now,
+    };
+    await store.saveConversation(updated);
+    events.onConversationChanged(updated);
+    await notifyResponderLeave(conv);
+    host.fireTrigger('messaging', 'waiting', {
+      conversationId: updated.id,
+      conversationUri: conversationUriOf(updated.id),
+      team: waitingTeam,
+      ...(target.note === undefined ? {} : { note: target.note }),
+    }, updated.owner);
+    return updated;
+  };
+
+  /** Update persistent contact fields/vars. */
+  const applyUpdateContact = async (
+    contactId: string,
+    patch: { vars?: Record<string, unknown>; tags?: string[]; verified?: boolean; optedOut?: boolean; client?: string },
+  ): Promise<ContactRecord> => {
+    const existing = await store.getContact(contactId);
+    if (existing === undefined) throw new Error(`Contact ${contactId} not found`);
+    const updated: ContactRecord = {
+      ...existing,
+      ...(patch.vars === undefined ? {} : { vars: { ...existing.vars, ...patch.vars } }),
+      ...(patch.tags === undefined ? {} : { tags: [...new Set([...existing.tags, ...patch.tags])] }),
+      ...(patch.verified === undefined ? {} : { verified: patch.verified }),
+      ...(patch.optedOut === undefined ? {} : { optedOut: patch.optedOut }),
+      ...(patch.client === undefined ? {} : { client: patch.client }),
+      updatedAt: new Date().toISOString(),
+    };
+    await store.saveContact(updated);
+    events.onContactChanged(updated.id);
+    return updated;
+  };
+
+  /** Deliver an inbound message to the active contributed responder (`@ahpd/flow` or `@ahpd/bot`). */
+  const dispatchToResponder = async (
+    conv: ConversationRecord,
+    contact: ContactRecord,
+    msgRecord: MessageRecord,
+    event: Extract<InboundEvent, { kind: 'message' }>,
+  ): Promise<void> => {
+    if (conv.mode !== 'flow' && conv.mode !== 'bot') return;
+    const parsed = responderParticipantOf(conv.responder);
+    if (parsed === undefined || parsed.mode !== conv.mode) return;
+    const handlers = respondersFor(conv.mode);
+    if (handlers.length === 0) return;
+
+    const recent = (await store.listMessages(conv.id, 30)).map((one) => ({
+      id: one.id,
+      sender: one.sender,
+      ...(one.senderName === undefined ? {} : { senderName: one.senderName }),
+      direction: one.direction,
+      text: one.text || (one.media ? mediaPreviewLabel(one.media.type) : ''),
+      messageType: one.messageType,
+      timestamp: one.timestamp,
+    }));
+
+    const responderEvent = {
+      conversationId: conv.id,
+      conversationUri: conversationUriOf(conv.id),
+      platform: conv.platform,
+      connectorId: conv.connectorId,
+      responder: conv.responder!,
+      responderId: parsed.id,
+      ...(conv.owner === undefined ? {} : { owner: conv.owner }),
+      isGroup: conv.isGroup,
+      ...(conv.responderChangedAt === undefined ? {} : { responderChangedAt: conv.responderChangedAt }),
+      contact: {
+        id: contact.id,
+        name: contact.name,
+        ...(contact.phone === undefined ? {} : { phone: contact.phone }),
+        vars: { ...contact.vars },
+        tags: [...contact.tags],
+      },
+      message: {
+        id: msgRecord.id,
+        externalId: msgRecord.externalId,
+        text: event.text,
+        messageType: event.messageType,
+        ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey }),
+        ...(event.choiceLabel === undefined ? {} : { choiceLabel: event.choiceLabel }),
+        ...(msgRecord.replyTo === undefined ? {} : { replyTo: msgRecord.replyTo }),
+        timestamp: msgRecord.timestamp,
+      },
+      recentMessages: recent,
+      say: async (outbound: OutboundMessage): Promise<void> => {
+        await sendStructured(conv.id, parsed.participantId, outbound, { senderName: parsed.id });
+      },
+      handoff: async (target: { team?: string; person?: string; bot?: string; flow?: string; note?: string }): Promise<void> => {
+        await applyHandoff(conv.id, target);
+      },
+      setContactVars: async (vars: Record<string, unknown>): Promise<void> => {
+        await applyUpdateContact(contact.id, { vars });
+      },
+      isActive: async (): Promise<boolean> => {
+        const latest = await store.getConversation(conv.id);
+        return latest !== undefined && latest.mode === conv.mode && latest.responder === conv.responder;
+      },
+    };
+
+    for (const handler of handlers) {
+      try {
+        await handler.onMessage(responderEvent);
+      }
+      catch (error) {
+        host.problem(`messaging: responder ${parsed.participantId} failed on ${conv.id}: ${reason(error)}`);
+      }
+    }
+  };
+
+  /** Handle an inbound message from a linked host person (`user:<id>`): approval replies or personal conversation. */
+  const handleLinkedPersonMessage = async (
+    link: PersonLink,
+    event: Extract<InboundEvent, { kind: 'message' }>,
+  ): Promise<void> => {
     const driver = platforms.get(event.platform);
     const addr: PlatformAddress = { chatId: event.chatId, ...(event.senderPhone ? { phone: event.senderPhone } : {}) };
 
@@ -544,7 +587,7 @@ export function createMessagingHub(
       return;
     }
 
-    // Route regular linked-person messages into their personal bridged conversation via `personKey`.
+    // Route regular linked-person messages through a personal conversation record owned by `link.person`.
     const key = await host.personKey(link.person);
     if (key === undefined) {
       if (driver !== undefined) {
@@ -556,66 +599,41 @@ export function createMessagingHub(
       return;
     }
 
-    let sessionUri = link.sessionUri;
-    if (sessionUri === undefined || !(await host.sessionOpens(sessionUri))) {
-      sessionUri = `ahp-session:/${randomUUID()}`;
-      const client = await conn();
-      const resp = responderParticipantOf(event.responder ?? options.defaultResponder);
-      const participants: Participant[] = [
-        { id: link.person },
-        ...(resp === undefined ? [] : [{ id: resp.participantId, speaks: 'always' as const }]),
-      ];
-      await client.request('createSession', {
-        channel: sessionUri,
-        provider: CONVERSATION_PROVIDER,
-        config: { title: `${link.person} (${event.platform})`, participants },
-        _meta: { [ACTS_FOR_META]: link.person },
-      });
-      const updatedLink: PersonLink = { ...link, sessionUri };
-      await store.saveLink(updatedLink);
-
-      // Register a bridged conversation record so replies go back to the person's phone.
-      const windowHours = driver?.capabilities.window?.hours;
-      const windowUntil = windowHours === undefined ? undefined : new Date(Date.now() + windowHours * 3600_000).toISOString();
-      const now = new Date().toISOString();
-      const convRecord: ConversationRecord = {
-        id: `conv-person-${randomUUID().slice(0, 10)}`,
-        sessionUri,
+    const contact = await resolveContact(event);
+    const windowHours = driver?.capabilities.window?.hours;
+    const windowUntil = windowHours === undefined ? undefined : new Date(Date.now() + windowHours * 3600_000).toISOString();
+    let conv = await store.findConversationByExternal(event.connectorId, event.chatId);
+    if (conv === undefined) {
+      conv = await createConversationRecord({
         platform: event.platform,
         connectorId: event.connectorId,
         externalChatId: event.chatId,
         isGroup: false,
         title: `${link.person} (${event.platform})`,
         owner: link.person as ConnectorOwner,
-        ...(event.senderPhone ? { contactPhone: event.senderPhone } : {}),
-        mode: responderParticipantOf(event.responder ?? options.defaultResponder)?.mode ?? 'person',
+        contact,
+        ...(event.responder === undefined ? {} : { responder: event.responder }),
         ...(windowUntil === undefined ? {} : { windowUntil }),
-        unreadCount: 0,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await store.saveConversation(convRecord);
-      attachBridge(sessionUri);
-      cacheConversation(convRecord);
+      });
     }
-    else {
-      attachBridge(sessionUri);
-    }
-
-    // Mirror inbound turn as the linked person (`skipBridge: true` avoids echoing back to their phone).
-    await host.conversationPost(sessionUri, link.person, event.text, {
-      skipBridge: true,
-      meta: {
-        [MESSAGING_META_KEY]: {
-          platform: event.platform,
-          connectorId: event.connectorId,
-          externalId: event.externalId,
-          direction: 'inbound',
-          linkedPerson: link.person,
-          ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey }),
-        },
-      },
-    });
+    const msgRecord: MessageRecord = {
+      id: `m-${randomUUID().slice(0, 12)}`,
+      conversationId: conv.id,
+      connectorId: event.connectorId,
+      platform: event.platform,
+      externalId: event.externalId,
+      direction: 'inbound',
+      sender: link.person,
+      senderName: link.person.replace(/^user:/, ''),
+      text: event.text,
+      messageType: event.messageType,
+      status: 'delivered',
+      reactions: {},
+      timestamp: event.timestamp,
+    };
+    await store.saveMessage(msgRecord);
+    events.onMessageChanged(msgRecord);
+    await dispatchToResponder(conv, contact, msgRecord, event);
   };
 
   /** Check for `link <code>` message and complete linking if valid. */
@@ -648,7 +666,7 @@ export function createMessagingHub(
       return true;
     }
     const link: PersonLink = {
-      id: `link-${randomUUID().slice(0, 12)}`,
+      id: `link-${createHash('sha256').update(`${event.connectorId}\u0000${event.senderId}`).digest('hex').slice(0, 12)}`,
       platform: event.platform,
       connectorId: event.connectorId,
       externalUserId: event.senderId,
@@ -659,7 +677,7 @@ export function createMessagingHub(
     if (driver !== undefined) {
       await driver.send(event.connectorId, addr, {
         kind: 'text',
-        text: `Linked to ${pending.person} on ${host.hostName}.`,
+        text: `Linked to ${pending.person}. You can now receive approval prompts and message your agents here.`,
       });
     }
     return true;
@@ -689,32 +707,23 @@ export function createMessagingHub(
     if (event.kind === 'group_update') {
       const conv = await store.findConversationByExternal(event.connectorId, event.chatId);
       if (conv === undefined) return;
-      attachBridge(conv.sessionUri);
-      const current = await host.conversationParticipants(conv.sessionUri);
-      if (current === undefined) return;
-      let next = [...current];
+      const participants = new Set(conv.participants ?? []);
       for (const added of event.added ?? []) {
         const contact = await store.findContact(event.connectorId, added.id);
-        const pid = contact === undefined ? `contact:${added.id}` : `contact:${contact.id}`;
-        if (!next.some((one) => one.id === pid)) {
-          next.push({ id: pid, ...(added.name ? { name: added.name } : {}) });
-        }
+        participants.add(contact === undefined ? `contact:${added.id}` : `contact:${contact.id}`);
       }
-      if (event.removed && event.removed.length > 0) {
-        const removedSet = new Set(event.removed);
-        const toDrop = new Set<string>();
-        for (const extId of removedSet) {
-          const contact = await store.findContact(event.connectorId, extId);
-          toDrop.add(contact === undefined ? `contact:${extId}` : `contact:${contact.id}`);
-        }
-        next = next.filter((one) => !toDrop.has(one.id));
+      for (const extId of event.removed ?? []) {
+        const contact = await store.findContact(event.connectorId, extId);
+        participants.delete(contact === undefined ? `contact:${extId}` : `contact:${contact.id}`);
       }
-      await host.conversationSetParticipants(conv.sessionUri, next);
-      if (event.title !== undefined && event.title !== conv.title) {
-        const updated = { ...conv, title: event.title, updatedAt: new Date().toISOString() };
-        await store.saveConversation(updated);
-        cacheConversation(updated);
-      }
+      const updated: ConversationRecord = {
+        ...conv,
+        ...(event.title !== undefined && event.title !== '' ? { title: event.title } : {}),
+        participants: [...participants],
+        updatedAt: new Date().toISOString(),
+      };
+      await store.saveConversation(updated);
+      events.onConversationChanged(updated);
       return;
     }
 
@@ -742,7 +751,7 @@ export function createMessagingHub(
 
     let conv = await store.findConversationByExternal(event.connectorId, event.chatId);
     if (conv === undefined) {
-      conv = await createBridgedConversation({
+      conv = await createConversationRecord({
         platform: event.platform,
         connectorId: event.connectorId,
         externalChatId: event.chatId,
@@ -755,20 +764,22 @@ export function createMessagingHub(
       });
     }
     else {
-      attachBridge(conv.sessionUri);
-      await ensureContactParticipant(conv.sessionUri, contact);
-      // Re-open closed conversation back to its default responder
+      // Re-open closed conversation back to its configured responder
       let nextMode: ConversationMode = conv.mode;
+      let nextResponder = conv.responder;
+      let responderChangedAt = conv.responderChangedAt;
       if (conv.mode === 'closed') {
-        const resp = responderParticipantOf(conv.responder ?? event.responder ?? options.defaultResponder);
+        const fallbackUri = conv.responder ?? event.responder ?? options.defaultResponder;
+        const resp = responderParticipantOf(fallbackUri);
         nextMode = resp?.mode ?? 'waiting';
-        if (resp !== undefined) {
-          await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', resp.participantId);
-        }
+        if (resp !== undefined) nextResponder = fallbackUri;
+        responderChangedAt = new Date().toISOString();
       }
       conv = {
         ...conv,
         mode: nextMode,
+        ...(nextResponder === undefined ? {} : { responder: nextResponder }),
+        ...(responderChangedAt === undefined ? {} : { responderChangedAt }),
         ...(windowUntil === undefined ? {} : { windowUntil }),
         ...(contact.phone === undefined ? {} : { contactPhone: contact.phone }),
         unreadCount: conv.unreadCount + 1,
@@ -777,37 +788,17 @@ export function createMessagingHub(
         updatedAt: new Date().toISOString(),
       };
       await store.saveConversation(conv);
-      cacheConversation(conv);
+      events.onConversationChanged(conv);
     }
 
-    // Map external replyTo to internal turn id if known
-    let replyToTurn: string | undefined;
+    // Map external replyTo to internal message id if known
+    let replyToId: string | undefined;
     if (event.replyToExternalId !== undefined) {
       const parent = await store.findMessageByExternal(event.connectorId, event.replyToExternalId);
-      replyToTurn = parent?.turnId;
+      replyToId = parent?.id;
     }
 
-    const turnMeta: Record<string, unknown> = {
-      [MESSAGING_META_KEY]: {
-        platform: event.platform,
-        connectorId: event.connectorId,
-        conversationId: conv.id,
-        contactId: contact.id,
-        externalId: event.externalId,
-        direction: 'inbound',
-        messageType: event.messageType,
-        ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey, choiceLabel: event.choiceLabel }),
-        ...(event.location === undefined ? {} : { location: event.location }),
-        ...(event.media === undefined ? {} : { media: event.media }),
-        ...(conv.windowUntil === undefined ? {} : { windowUntil: conv.windowUntil }),
-        ...(conv.responderChangedAt === undefined ? {} : { responderChangedAt: conv.responderChangedAt }),
-        contactVars: contact.vars,
-        contactTags: contact.tags,
-        contactName: contact.name,
-      },
-    };
-
-    // Download & persist inbound media when present so UI clients can render images/audio/video/docs
+    // Download & persist inbound media when present so Inbox renders images/audio/video/docs
     let storedMedia: MessageMedia | undefined;
     if (event.media !== undefined) {
       const m = event.media;
@@ -850,30 +841,16 @@ export function createMessagingHub(
       }
     }
 
-    const mediaPreviewLabel = (type: MessageMedia['type']): string =>
-      type === 'image' ? '📷 Image' : type === 'audio' ? '🎵 Audio' : type === 'video' ? '🎬 Video' : type === 'sticker' ? '🏷 Sticker' : '📄 Document';
-    const isMediaPlaceholder = storedMedia !== undefined && /^\[(image|audio|video|document|sticker)\]$/i.test(event.text.trim());
-    const cleanText = isMediaPlaceholder ? (storedMedia?.caption ?? '') : event.text;
+    const cleanText = storedMedia !== undefined && isPlaceholderText(event.text)
+      ? (storedMedia.caption ?? '')
+      : event.text;
 
     if (storedMedia !== undefined) {
       const preview = cleanText !== '' ? cleanText : (storedMedia.filename ?? mediaPreviewLabel(storedMedia.type));
       conv = { ...conv, lastMessageText: preview.slice(0, 200), lastMessageAt: event.timestamp, updatedAt: event.timestamp };
       await store.saveConversation(conv);
-      cacheConversation(conv);
+      events.onConversationChanged(conv);
     }
-
-    const turnText = cleanText !== ''
-      ? cleanText
-      : storedMedia !== undefined
-        ? (storedMedia.filename ?? mediaPreviewLabel(storedMedia.type))
-        : event.text;
-
-    const turnId = await host.conversationPost(conv.sessionUri, `contact:${contact.id}`, turnText, {
-      ...(replyToTurn === undefined ? {} : { replyTo: replyToTurn }),
-      ...(storedMedia === undefined ? {} : { attachments: [toSessionAttachment(storedMedia)] }),
-      meta: turnMeta,
-      skipBridge: true,
-    });
 
     const msgRecord: MessageRecord = {
       id: `m-${randomUUID().slice(0, 12)}`,
@@ -881,11 +858,10 @@ export function createMessagingHub(
       connectorId: event.connectorId,
       platform: event.platform,
       externalId: event.externalId,
-      turnId,
       direction: 'inbound',
       sender: `contact:${contact.id}`,
       senderName: contact.name,
-      ...(replyToTurn === undefined ? {} : { replyTo: replyToTurn }),
+      ...(replyToId === undefined ? {} : { replyTo: replyToId }),
       text: cleanText,
       messageType: event.messageType,
       ...(storedMedia === undefined ? {} : { media: storedMedia }),
@@ -901,7 +877,7 @@ export function createMessagingHub(
       platform: event.platform,
       connectorId: event.connectorId,
       conversationId: conv.id,
-      sessionUri: conv.sessionUri,
+      conversationUri: conversationUriOf(conv.id),
       contactId: contact.id,
       contactName: contact.name,
       text: event.text,
@@ -909,94 +885,13 @@ export function createMessagingHub(
       ...(event.choiceKey === undefined ? {} : { choiceKey: event.choiceKey }),
       mode: conv.mode,
     }, conv.owner);
+
+    // Dispatch directly to active responder (`@ahpd/flow` or `@ahpd/bot`)
+    await dispatchToResponder(conv, contact, msgRecord, event);
   };
-
-  const sendStructured = async (sessionUri: string, senderParticipant: string, message: OutboundMessage): Promise<MessageRecord> =>
-    await enqueue(outboundQueues, sessionUri, async () => {
-      const conv = await store.findConversationBySession(sessionUri);
-    if (conv === undefined) throw new Error(`No bridged messaging conversation found for session ${sessionUri}`);
-    const driver = platforms.get(conv.platform);
-    if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
-
-    if (message.kind !== 'template') {
-      const blocked = windowError(conv, driver);
-      if (blocked !== undefined) throw new Error(blocked);
-    }
-
-    const sent = await driver.send(conv.connectorId, addressOf(conv), message);
-    const renderedText = message.kind === 'text'
-      ? message.text
-      : message.kind === 'choices'
-        ? `${message.text}\n${message.options.map((o, i) => `${i + 1}. ${o.label}`).join('\n')}`
-        : message.kind === 'template'
-          ? `[template: ${message.name}]`
-          : message.kind === 'media'
-            ? (message.caption ?? `[${message.media}: ${message.uri}]`)
-            : message.kind === 'location'
-              ? `[location: ${message.name ?? `${message.lat},${message.lng}`}]`
-              : `[contact: ${message.name}]`;
-
-    attachBridge(conv.sessionUri);
-    // Ensure sender participant is listed if it's a responder
-    const current = await host.conversationParticipants(conv.sessionUri);
-    if (current !== undefined && !current.some((one) => one.id === senderParticipant)) {
-      await host.conversationSetParticipants(conv.sessionUri, [...current, { id: senderParticipant }]);
-    }
-
-    const turnId = await host.conversationPost(conv.sessionUri, senderParticipant, renderedText, {
-      skipBridge: true,
-      meta: {
-        [MESSAGING_META_KEY]: {
-          platform: conv.platform,
-          connectorId: conv.connectorId,
-          conversationId: conv.id,
-          externalId: sent.externalId,
-          direction: 'outbound',
-          messageType: message.kind,
-          ...(message.kind === 'choices' ? { choices: message.options } : {}),
-          ...(message.kind === 'template' ? { template: message.name, language: message.language } : {}),
-        },
-      },
-    });
-
-    const now = new Date().toISOString();
-    const record: MessageRecord = {
-      id: `m-${randomUUID().slice(0, 12)}`,
-      conversationId: conv.id,
-      connectorId: conv.connectorId,
-      platform: conv.platform,
-      externalId: sent.externalId,
-      turnId,
-      direction: 'outbound',
-      sender: senderParticipant,
-      text: renderedText,
-      messageType: message.kind,
-      status: 'sent',
-      reactions: {},
-      timestamp: now,
-    };
-    await store.saveMessage(record);
-    events.onMessageChanged(record);
-
-    const updated: ConversationRecord = {
-      ...conv,
-      lastMessageText: renderedText.slice(0, 200),
-      lastMessageAt: now,
-      updatedAt: now,
-    };
-      await store.saveConversation(updated);
-      cacheConversation(updated);
-      return record;
-    });
 
   return {
     startPlatforms: async () => {
-      // Warm existing conversations so bridges & session metadata are live after restart.
-      for (const existing of await store.listConversations()) {
-        sessionMetaCache.set(existing.sessionUri, existing);
-        try { attachBridge(existing.sessionUri); }
-        catch { /* host conversations store may not be open yet in unit tests */ }
-      }
       const contributed = host.contributions<MessagingPlatform>(MESSAGING_PLATFORM_SLOT);
       for (const driver of contributed) {
         if (typeof driver?.platform !== 'string' || typeof driver.start !== 'function') continue;
@@ -1008,25 +903,24 @@ export function createMessagingHub(
     },
 
     close: async () => {
-      for (const dispose of bridgeDisposers.values()) dispose();
-      bridgeDisposers.clear();
       for (const driver of platforms.values()) {
-        await driver.stop?.();
+        try { await driver.stop?.(); }
+        catch { /* ignore shutdown errors */ }
       }
+      platforms.clear();
+      startedPlatforms.clear();
       pluginConn?.close();
       pluginConn = undefined;
     },
 
     platform: (name) => platforms.get(name),
     ingest,
+    findConversation: resolveConv,
 
     ensureConversationForContact: async (contact) => {
       const existing = await store.findConversationByExternal(contact.connectorId, contact.externalUserId);
-      if (existing !== undefined) {
-        attachBridge(existing.sessionUri);
-        return existing;
-      }
-      return await createBridgedConversation({
+      if (existing !== undefined) return existing;
+      return await createConversationRecord({
         platform: contact.platform,
         connectorId: contact.connectorId,
         externalChatId: contact.externalUserId,
@@ -1038,12 +932,34 @@ export function createMessagingHub(
     },
 
     sendReply: sendStructured,
-    sendTemplateToConversation: (sessionUri, senderParticipant, name, language, values) =>
-      sendStructured(sessionUri, senderParticipant, { kind: 'template', name, language, ...(values === undefined ? {} : { values }) }),
 
-    react: async (sessionUri, targetExternalId, emoji) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged messaging conversation found for session ${sessionUri}`);
+    sendTemplateToConversation: async (conversationIdOrUri, senderParticipant, name, language, values) =>
+      await sendStructured(conversationIdOrUri, senderParticipant, {
+        kind: 'template',
+        name,
+        language,
+        ...(values === undefined ? {} : { values }),
+      }),
+
+    postFromBot: async (targetUri, botSlug, text) => {
+      const conv = await resolveConv(targetUri);
+      if (conv === undefined) return `${targetUri} is no messaging conversation on this host, so nothing was posted.`;
+      const parsed = responderParticipantOf(conv.responder);
+      if (conv.mode !== 'bot' || parsed?.mode !== 'bot' || parsed.id !== botSlug) {
+        return `${targetUri} is not currently assigned to bot:${botSlug} (mode: ${conv.mode}), so nothing was posted.`;
+      }
+      try {
+        await sendStructured(conv.id, `bot:${botSlug}`, { kind: 'text', text }, { senderName: botSlug });
+      }
+      catch (error) {
+        return `Nothing was posted to ${targetUri}: ${reason(error)}`;
+      }
+      return undefined;
+    },
+
+    react: async (conversationIdOrUri, targetExternalId, emoji) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       const driver = platforms.get(conv.platform);
       if (driver?.react === undefined) throw new Error(`Platform ${conv.platform} does not support reactions`);
       await driver.react(conv.connectorId, addressOf(conv), targetExternalId, emoji);
@@ -1051,27 +967,23 @@ export function createMessagingHub(
       if (updated !== undefined) events.onMessageChanged(updated);
     },
 
-    take: async (sessionUri, assignee) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
-      attachBridge(conv.sessionUri);
+    take: async (conversationIdOrUri, assignee) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       return await claimConversation(conv, assignee);
     },
 
-    assign: async (sessionUri, assignee) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
-      attachBridge(conv.sessionUri);
+    assign: async (conversationIdOrUri, assignee) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       return await claimConversation(conv, assignee);
     },
 
-    release: async (sessionUri, target, responder, team) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
-      attachBridge(conv.sessionUri);
+    release: async (conversationIdOrUri, target, responder, team) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       const now = new Date().toISOString();
       if (target === 'waiting') {
-        await setResponderSpeaking(conv.sessionUri, 'observe');
         const { assignee: _a, waitingTeam: _w, ...rest } = conv;
         const rawTeam = team?.trim();
         const explicitTeam = rawTeam !== undefined && rawTeam !== ''
@@ -1086,32 +998,35 @@ export function createMessagingHub(
           updatedAt: now,
         };
         await store.saveConversation(updated);
-        cacheConversation(updated);
-        host.fireTrigger('messaging', 'waiting', { conversationId: updated.id, sessionUri, team: updated.waitingTeam }, updated.owner);
+        events.onConversationChanged(updated);
+        await notifyResponderLeave(conv);
+        host.fireTrigger('messaging', 'waiting', {
+          conversationId: updated.id,
+          conversationUri: conversationUriOf(updated.id),
+          team: updated.waitingTeam,
+        }, updated.owner);
         return updated;
       }
       const nextResponder = responder ?? conv.responder ?? options.defaultResponder;
       const parsed = responderParticipantOf(nextResponder);
       if (parsed === undefined) throw new Error(`Release to ${target} requires a valid responder URI (flow://<id> or bot://<slug>)`);
-      await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
       const { assignee: _a2, waitingTeam: _w2, ...rest2 } = conv;
       const updated: ConversationRecord = {
         ...rest2,
         mode: parsed.mode,
-        ...(nextResponder === undefined ? {} : { responder: nextResponder }),
+        responder: `${parsed.mode}://${parsed.id}`,
         responderChangedAt: now,
         updatedAt: now,
       };
       await store.saveConversation(updated);
-      cacheConversation(updated);
+      events.onConversationChanged(updated);
+      await notifyResponderLeave(conv);
       return updated;
     },
 
-    closeConversation: async (sessionUri) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
-      attachBridge(conv.sessionUri);
-      await setResponderSpeaking(conv.sessionUri, 'observe');
+    closeConversation: async (conversationIdOrUri) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       const { assignee: _a, waitingTeam: _w, ...rest } = conv;
       const now = new Date().toISOString();
       const updated: ConversationRecord = {
@@ -1122,21 +1037,28 @@ export function createMessagingHub(
         updatedAt: now,
       };
       await store.saveConversation(updated);
-      cacheConversation(updated);
+      events.onConversationChanged(updated);
+      await notifyResponderLeave(conv);
       return updated;
     },
 
+    removeConversation: async (conversationIdOrUri) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
+      await notifyResponderLeave(conv);
+      await store.deleteConversation(conv.id);
+      events.onConversationRemoved?.(conv);
+    },
+
     updateConversation: async (id, patch) => {
-      const existing = await store.getConversation(id) ?? await store.findConversationBySession(id);
+      const existing = await resolveConv(id);
       if (existing === undefined) throw new Error(`Conversation ${id} not found`);
-      attachBridge(existing.sessionUri);
 
       const rawResponder = patch.responder?.trim();
       const rawAssignee = patch.assignee?.trim();
       const rawWaitingTeam = patch.waitingTeam?.trim();
       const rawTitle = patch.title?.trim();
 
-      // Normalize responder URI if the user typed a bare slug with mode `bot`/`flow` or `bot:<slug>`
       let normalizedResponder = rawResponder !== undefined && rawResponder !== '' ? rawResponder : existing.responder;
       if (rawResponder !== undefined && rawResponder === '') {
         normalizedResponder = undefined;
@@ -1148,26 +1070,13 @@ export function createMessagingHub(
         else if (patch.mode === 'flow') normalizedResponder = `flow://${normalizedResponder}`;
       }
 
-      // Infer mode if responder changed without an explicit mode change
       const parsedResponder = responderParticipantOf(normalizedResponder);
       let nextMode: ConversationMode = patch.mode ?? existing.mode;
       if (patch.mode === undefined && rawResponder !== undefined && parsedResponder !== undefined) {
         nextMode = parsedResponder.mode;
       }
-
-      // Apply participant speaking/assignment changes on the underlying host conversation
-      if (nextMode === 'bot' || nextMode === 'flow') {
-        if (parsedResponder === undefined || parsedResponder.mode !== nextMode) {
-          throw new Error(`Mode '${nextMode}' requires a valid responder URI (e.g. ${nextMode}://<name>).`);
-        }
-        await setResponderSpeaking(existing.sessionUri, existing.isGroup ? 'mention-or-reply' : 'always', parsedResponder.participantId);
-      }
-      else {
-        await setResponderSpeaking(existing.sessionUri, 'observe');
-      }
-
-      if (nextMode === 'person' && rawAssignee !== undefined && rawAssignee !== '') {
-        await ensureParticipant(existing.sessionUri, rawAssignee);
+      if ((nextMode === 'bot' || nextMode === 'flow') && (parsedResponder === undefined || parsedResponder.mode !== nextMode)) {
+        throw new Error(`Mode '${nextMode}' requires a valid responder URI (e.g. ${nextMode}://<name>).`);
       }
 
       const now = new Date().toISOString();
@@ -1188,91 +1097,21 @@ export function createMessagingHub(
         updatedAt: now,
       };
       await store.saveConversation(updated);
-      cacheConversation(updated);
+      events.onConversationChanged(updated);
+      if (responderChanged) await notifyResponderLeave(existing);
       return updated;
     },
 
-    handoff: async (sessionUri, target) => {
-      const conv = await store.findConversationBySession(sessionUri);
-      if (conv === undefined) throw new Error(`No bridged conversation for ${sessionUri}`);
-      attachBridge(conv.sessionUri);
-      const now = new Date().toISOString();
-      if (target.person !== undefined && target.person.trim() !== '') {
-        const raw = target.person.trim();
-        const assignee = raw.includes(':') ? raw : `user:${raw}`;
-        return await claimConversation(conv, assignee);
-      }
-      if (target.bot !== undefined && target.bot.trim() !== '') {
-        const slug = target.bot.trim().replace(/^bot:\/\/|^bot:/, '');
-        const uri = `bot://${slug}`;
-        const parsed = responderParticipantOf(uri)!;
-        await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
-        const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-        const updated: ConversationRecord = { ...rest, mode: 'bot', responder: uri, responderChangedAt: now, updatedAt: now };
-        await store.saveConversation(updated);
-        cacheConversation(updated);
-        return updated;
-      }
-      if (target.flow !== undefined && target.flow.trim() !== '') {
-        const id = target.flow.trim().replace(/^flow:\/\/|^flow:/, '');
-        const uri = `flow://${id}`;
-        const parsed = responderParticipantOf(uri)!;
-        await setResponderSpeaking(conv.sessionUri, conv.isGroup ? 'mention-or-reply' : 'always', parsed.participantId);
-        const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-        const updated: ConversationRecord = { ...rest, mode: 'flow', responder: uri, responderChangedAt: now, updatedAt: now };
-        await store.saveConversation(updated);
-        cacheConversation(updated);
-        return updated;
-      }
-      // Team handoff -> waiting queue
-      await setResponderSpeaking(conv.sessionUri, 'observe');
-      const { assignee: _a, waitingTeam: _w, ...rest } = conv;
-      const rawTeam = target.team?.trim();
-      const waitingTeam = rawTeam !== undefined && rawTeam !== ''
-        ? (rawTeam.includes(':') ? rawTeam : `team:${rawTeam}`)
-        : (conv.owner?.startsWith('team:') ? conv.owner : undefined);
-      const updated: ConversationRecord = {
-        ...rest,
-        mode: 'waiting',
-        ...(waitingTeam === undefined ? {} : { waitingTeam }),
-        responderChangedAt: now,
-        updatedAt: now,
-      };
-      await store.saveConversation(updated);
-      cacheConversation(updated);
-      host.fireTrigger('messaging', 'waiting', {
-        conversationId: updated.id,
-        sessionUri,
-        team: waitingTeam,
-        ...(target.note === undefined ? {} : { note: target.note }),
-      }, updated.owner);
-      return updated;
-    },
-
-    updateContact: async (contactId, patch) => {
-      const existing = await store.getContact(contactId);
-      if (existing === undefined) throw new Error(`Contact ${contactId} not found`);
-      const updated: ContactRecord = {
-        ...existing,
-        ...(patch.vars === undefined ? {} : { vars: { ...existing.vars, ...patch.vars } }),
-        ...(patch.tags === undefined ? {} : { tags: [...new Set([...existing.tags, ...patch.tags])] }),
-        ...(patch.verified === undefined ? {} : { verified: patch.verified }),
-        ...(patch.optedOut === undefined ? {} : { optedOut: patch.optedOut }),
-        ...(patch.client === undefined ? {} : { client: patch.client }),
-        updatedAt: new Date().toISOString(),
-      };
-      await store.saveContact(updated);
-      events.onContactChanged(updated.id);
-      return updated;
-    },
+    handoff: applyHandoff,
+    updateContact: applyUpdateContact,
 
     issueLinkCode: (person, connectorId) => {
-      const code = String(randomInt(100000, 999999));
+      const code = String(randomInt(100_000, 1_000_000));
       const pending: PendingLinkCode = {
         code,
         person,
         ...(connectorId === undefined ? {} : { connectorId }),
-        expiresAt: Date.now() + linkTtlMs,
+        expiresAt: Date.now() + (options.linkCodeTtlSeconds ?? 600) * 1000,
       };
       pendingCodes.set(code, pending);
       return pending;
@@ -1285,8 +1124,8 @@ export function createMessagingHub(
       for (const link of links) {
         const driver = platforms.get(link.platform);
         if (driver === undefined) continue;
-        const addr: PlatformAddress = { chatId: link.externalUserId };
         try {
+          const addr: PlatformAddress = { chatId: link.externalUserId };
           await driver.send(link.connectorId, addr, {
             kind: 'choices',
             text: `Approval needed: ${approval.title}${approval.description ? `\n${approval.description}` : ''}`,
@@ -1302,9 +1141,9 @@ export function createMessagingHub(
       }
     },
 
-    markRead: async (conversationOrSession) => {
-      const conv = await store.getConversation(conversationOrSession) ?? await store.findConversationBySession(conversationOrSession);
-      if (conv === undefined) throw new Error(`Conversation ${conversationOrSession} not found`);
+    markRead: async (conversationIdOrUri) => {
+      const conv = await resolveConv(conversationIdOrUri);
+      if (conv === undefined) throw new Error(`Conversation ${conversationIdOrUri} not found`);
       if (conv.unreadCount === 0) return conv;
       const updated: ConversationRecord = {
         ...conv,
@@ -1312,12 +1151,12 @@ export function createMessagingHub(
         updatedAt: new Date().toISOString(),
       };
       await store.saveConversation(updated);
-      cacheConversation(updated);
+      events.onConversationChanged(updated);
       return updated;
     },
 
     performMessageAction: async ({ conversation, messageId, action, actor, input = {} }) => {
-      const conv = await store.getConversation(conversation) ?? await store.findConversationBySession(conversation);
+      const conv = await resolveConv(conversation);
       if (conv === undefined) throw new Error(`Conversation ${conversation} not found`);
       const messages = await store.listMessages(conv.id, 500);
       const target = messages.find((one) => one.id === messageId || one.turnId === messageId || one.externalId === messageId);
@@ -1375,132 +1214,102 @@ export function createMessagingHub(
     },
 
     sendMediaToConversation: async ({ conversation, sender, senderName, type, mime, filename, caption, bytes, replyTo }) => {
-      const initial = await store.getConversation(conversation) ?? await store.findConversationBySession(conversation);
+      const initial = await resolveConv(conversation);
       if (initial === undefined) throw new Error(`Conversation ${conversation} not found`);
-      return await enqueue(outboundQueues, initial.sessionUri, async () => {
-        const conv = await store.getConversation(initial.id) ?? initial;
+      return await enqueue(outboundQueues, initial.id, async () => {
+        let conv = await store.getConversation(initial.id) ?? initial;
         const driver = platforms.get(conv.platform);
         if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
 
-      const supported = driver.capabilities.media ?? [];
-      if (supported.length > 0 && !supported.includes(type)) {
-        throw new Error(`${conv.platform} does not support ${type} attachments.`);
-      }
+        const supported = driver.capabilities.media ?? [];
+        if (supported.length > 0 && !supported.includes(type)) {
+          throw new Error(`${conv.platform} does not support ${type} attachments.`);
+        }
 
-      const blocked = windowError(conv, driver);
-      if (blocked !== undefined) throw new Error(blocked);
+        const blocked = windowError(conv, driver);
+        if (blocked !== undefined) throw new Error(blocked);
 
-      if ((sender.startsWith('user:') || sender.startsWith('root:')) && (conv.mode !== 'person' || conv.assignee !== sender)) {
-        await claimConversation(conv, sender);
-      }
+        if ((sender.startsWith('user:') || sender.startsWith('root:')) && (conv.mode !== 'person' || conv.assignee !== sender)) {
+          conv = await claimConversation(conv, sender);
+        }
 
-      let replyToExternal: string | undefined;
-      if (replyTo !== undefined) {
-        const msgs = await store.listMessages(conv.id, 200);
-        replyToExternal = msgs.find((one) => one.turnId === replyTo || one.id === replyTo)?.externalId;
-      }
+        let replyToExternal: string | undefined;
+        if (replyTo !== undefined) {
+          const msgs = await store.listMessages(conv.id, 200);
+          replyToExternal = msgs.find((one) => one.id === replyTo || one.externalId === replyTo || one.turnId === replyTo)?.externalId;
+        }
 
-      const saved = await mediaStore.save({
-        bytes,
-        mime,
-        ...(filename === undefined ? {} : { filename }),
-        conversationId: conv.id,
-      });
-
-      let mediaId: string | undefined;
-      if (driver.uploadMedia !== undefined) {
-        const uploaded = await driver.uploadMedia(conv.connectorId, bytes, mime, filename);
-        mediaId = uploaded.id;
-      }
-
-      const outbound: OutboundMessage = {
-        kind: 'media',
-        media: type,
-        uri: mediaId ?? saved.id,
-        mime,
-        ...(filename === undefined ? {} : { filename }),
-        ...(caption === undefined || caption === '' ? {} : { caption }),
-        ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
-      };
-      const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
-
-      const label = caption && caption.trim() !== ''
-        ? caption.trim()
-        : filename || (type === 'image' ? '📷 Image' : type === 'audio' ? '🎵 Audio' : type === 'video' ? '🎬 Video' : '📄 Document');
-
-      const storedMedia: MessageMedia = {
-        id: saved.id,
-        uri: mediaUriOf(saved.id, saved.mime, saved.filename),
-        type,
-        mime: saved.mime,
-        ...(saved.filename === undefined ? {} : { filename: saved.filename }),
-        ...(caption === undefined || caption === '' ? {} : { caption }),
-        size: saved.size,
-      };
-      attachBridge(conv.sessionUri);
-      await ensureParticipant(conv.sessionUri, sender, senderName);
-      let turnId: string | undefined;
-      try {
-        turnId = await host.conversationPost(conv.sessionUri, sender, label, {
-          ...(replyTo === undefined ? {} : { replyTo }),
-          attachments: [toSessionAttachment(storedMedia)],
-          skipBridge: true,
+        const saved = await mediaStore.save({
+          bytes,
+          mime,
+          ...(filename === undefined ? {} : { filename }),
+          conversationId: conv.id,
         });
-      }
-      catch (error) {
-        host.log.warn(`messaging: failed to mirror outbound media turn to ${conv.sessionUri}: ${reason(error)}`);
-      }
 
-      const now = new Date().toISOString();
-      const record: MessageRecord = {
-        id: `m-${randomUUID().slice(0, 12)}`,
-        conversationId: conv.id,
-        connectorId: conv.connectorId,
-        platform: conv.platform,
-        externalId: sent.externalId,
-        ...(turnId === undefined ? {} : { turnId }),
-        direction: 'outbound',
-        sender,
-        senderName: senderName ?? sender.replace(/^(user:|flow:|bot:)/, ''),
-        ...(replyTo === undefined ? {} : { replyTo }),
-        text: caption ?? '',
-        messageType: type,
-        media: storedMedia,
-        status: 'sent',
-        reactions: {},
-        timestamp: now,
-      };
-      await store.saveMessage(record);
-      events.onMessageChanged(record);
+        let mediaId: string | undefined;
+        if (driver.uploadMedia !== undefined) {
+          const uploaded = await driver.uploadMedia(conv.connectorId, bytes, mime, filename);
+          mediaId = uploaded.id;
+        }
 
-      const updated: ConversationRecord = {
-        ...conv,
-        lastMessageText: label.slice(0, 200),
-        lastMessageAt: now,
-        updatedAt: now,
-      };
-      await store.saveConversation(updated);
-      cacheConversation(updated);
-      return record;
+        const outbound: OutboundMessage = {
+          kind: 'media',
+          media: type,
+          uri: mediaId ?? saved.id,
+          mime,
+          ...(filename === undefined ? {} : { filename }),
+          ...(caption === undefined || caption === '' ? {} : { caption }),
+          ...(replyToExternal === undefined ? {} : { replyTo: replyToExternal }),
+        };
+        const sent = await driver.send(conv.connectorId, addressOf(conv), outbound);
+
+        const label = caption && caption.trim() !== ''
+          ? caption.trim()
+          : filename || mediaPreviewLabel(type);
+
+        const storedMedia: MessageMedia = {
+          id: saved.id,
+          uri: mediaUriOf(saved.id, saved.mime, saved.filename),
+          type,
+          mime: saved.mime,
+          ...(saved.filename === undefined ? {} : { filename: saved.filename }),
+          ...(caption === undefined || caption === '' ? {} : { caption }),
+          size: saved.size,
+        };
+
+        const now = new Date().toISOString();
+        const record: MessageRecord = {
+          id: `m-${randomUUID().slice(0, 12)}`,
+          conversationId: conv.id,
+          connectorId: conv.connectorId,
+          platform: conv.platform,
+          externalId: sent.externalId,
+          direction: 'outbound',
+          sender,
+          senderName: senderName ?? sender.replace(/^(user:|root:|flow:|bot:)/, ''),
+          ...(replyTo === undefined ? {} : { replyTo }),
+          text: caption ?? '',
+          messageType: type,
+          media: storedMedia,
+          status: 'sent',
+          reactions: {},
+          timestamp: now,
+        };
+        await store.saveMessage(record);
+        events.onMessageChanged(record);
+
+        const updated: ConversationRecord = {
+          ...conv,
+          lastMessageText: label.slice(0, 200),
+          lastMessageAt: now,
+          updatedAt: now,
+        };
+        await store.saveConversation(updated);
+        events.onConversationChanged(updated);
+        return record;
       });
     },
 
     readMedia: async (id) => await mediaStore.read(id),
-
-    resolveSessionMeta: (sessionUri) => {
-      const conv = sessionMetaCache.get(sessionUri);
-      if (conv === undefined) return undefined;
-      return {
-        id: conv.id,
-        platform: conv.platform,
-        connectorId: conv.connectorId,
-        contactId: conv.contactId,
-        mode: conv.mode,
-        assignee: conv.assignee,
-        waitingTeam: conv.waitingTeam,
-        windowUntil: conv.windowUntil,
-        isGroup: conv.isGroup,
-      };
-    },
   };
 }

@@ -1,8 +1,9 @@
 export { apply, defaults, name, title } from './plugin.js';
-export { MESSAGING_PLATFORM_SLOT } from './contract.js';
+export { BOT_POST_TARGET_SLOT, MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT } from './contract.js';
 export type {
-  ChoiceOption, DeliveryStatus, InboundEvent, MessagingPlatform,
-  MessagingRuntime, OutboundMessage, PlatformAddress, PlatformCapabilities,
+  BotPostTarget, ChoiceOption, DeliveryStatus, InboundEvent, MessagingPlatform,
+  MessagingResponder, MessagingResponderEvent, MessagingRuntime, OutboundMessage,
+  PlatformAddress, PlatformCapabilities, ResponderRecentMessage,
 } from './contract.js';
 export { CONTACTS_CHANNEL, CONTACT_KIND, CONTACT_LIST, contactKind, contactListDeclaration } from './contacts.js';
 export {
@@ -10,7 +11,7 @@ export {
   bridgedConversationKind, canReadConversation, conversationListDeclaration, conversationToFlatRecord,
 } from './conversations-list.js';
 export { MESSAGES_CHANNEL, messagesChannel, messageToFlatRecord, messagingMethods } from './channel.js';
-export { createMessagingHub, MESSAGING_META_KEY, responderParticipantOf } from './hub.js';
+export { conversationIdOf, conversationUriOf, createMessagingHub, MESSAGING_META_KEY, responderParticipantOf } from './hub.js';
 export type { ApprovalRequest, MessagingHub, MessagingHubEvents } from './hub.js';
 export { createMessagingStore, shouldAdvanceStatus } from './store.js';
 export type { MessagingStore } from './store.js';
