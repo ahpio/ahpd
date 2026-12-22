@@ -28,6 +28,7 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `connectors` | The connectors a session of it may use, by alias: `{ "work": "connectors://ap-resend/account-123" }`. An alias is a lowercase slug, and a value names one connector. Each talk with the bot reads the map live, so an edit reaches a Back chat that is already running, and a call after an alias is taken out fails - [An action offered as a tool](PLUGINS.md#an-action-offered-as-a-tool) |
 | `tools` | The opt-in tools its Backs may use: any of `bot_create`, `bot_update`, `group_create` and `post_message`. Absent is none of the first three. `post_message` is offered to every Back, whatever the list says, so every bot can reply. A person's write sets it, and `bot_update` does not take it, so a bot cannot widen its own list - [A bot that changes bots](#a-bot-that-changes-bots) |
 | `readsGroups` | Whether its Backs read group chats: `true` where absent. The plugin copies it onto the bot's entry in each group it is in, and the host shuts a group to the bot's private session where it is `false` - [A bot in a group chat](#a-bot-in-a-group-chat) |
+| `reaches` | What the bot's private session may reach in the host's session tools, such as `list_sessions`, `get_session_context` and `send_message`, beyond its own sessions: `owner` for its owner's own sessions, and `bot:<slug>` for that bot's sessions, of the same owner. One way: what it reaches does not reach it back. Absent is nothing else. A person's write sets it, and `bot_update` does not take it, so a bot cannot widen what it reaches - [What a bot reaches](#what-a-bot-reaches) |
 | `mentionDelay` | How many seconds a call in a group chat waits before it wakes the bot, at least 1. Absent is the plugin's option |
 | `wakeMessages` | How many of a group chat's last messages a wake gives the bot, a whole number of at least 1. Absent is the plugin's option |
 | `owner` | Whose it is: `user:<id>`, `team:<team>`, `project:<team>:<project>` or `root:<host>`. A make may name the maker, or a team or project the maker belongs to; a holder of `*:*` may name any owner, this host's own `root:<host>` among them. A body naming anybody else is refused `-32009`, and an edit may not move it. Any `root:` is this host, whatever name follows it: one a make names is written under the host's name today, and a renamed machine keeps its bots. The manifest gives this host's own owner as a `const` in `owner`, so a client sends it as given |
@@ -35,7 +36,7 @@ A bot is not a backend of its own. It names whichever agent the host already has
 
 Three of the fields in that table are the `AGENTS.md`'s rather than `bot.md`'s: `name`, `description` and `instructions`. The file is their one copy, a read answers them from it, and a make or an edit writes them there - [The persona](#the-persona). A bot whose folder is inside its machine keeps the three in its record, because its file is not on this host, and so does every bot of a store the host gives no YAML parser, which writes no file. Everything else that is the bot's is in the record file. A read also answers `session`, the reader's own talk with the bot, which belongs to the reader and is not kept in the record. A body that carries `session` back is taken, and the field is not kept: an older record's name for its back session is dropped the same way.
 
-A body that names a key a bot does not have is refused `-32602`, and so is a `body` that is not a word or a `color` that is neither a name below nor `#rrggbb`. So is a `connectors` map that is not an object, an alias that is not a lowercase slug, or a value that is not `connectors://<adapter>/<id>`: those are the two checks the host makes when it reads a session's bindings, and a bot is written once and read on every message. So is a `tools` list that names a tool outside its four; an empty list clears it. So is a `readsGroups` that is not `true` or `false`, a `mentionDelay` under 1, and a `wakeMessages` that is not a whole number of at least 1; a blank clears each, and the plugin's option applies again.
+A body that names a key a bot does not have is refused `-32602`, and so is a `body` that is not a word or a `color` that is neither a name below nor `#rrggbb`. So is a `connectors` map that is not an object, an alias that is not a lowercase slug, or a value that is not `connectors://<adapter>/<id>`: those are the two checks the host makes when it reads a session's bindings, and a bot is written once and read on every message. So is a `tools` list that names a tool outside its four; an empty list clears it. So is a `reaches` entry that is not `owner` or `bot:<slug>`, a `readsGroups` that is not `true` or `false`, a `mentionDelay` under 1, and a `wakeMessages` that is not a whole number of at least 1; a blank clears each, and the plugin's option applies again.
 
 ## The record file
 
@@ -259,6 +260,21 @@ A session that a Back starts with `create_session` wakes that Back each time the
 An automation whose session template names the `bot-chat` agent and a bot, `{ "provider": "bot-chat", "config": { "bot": "motion" } }`, sends each run into that bot's private session and makes no session. The run's message is the filled `wake-automation.md`, and it goes into the private session's Front as a run with a `chat` target goes. The automation's owner has to be the bot's owner, whom the session acts for, and a run of anybody else's automation is refused as a `chat` target into their session is.
 
 The private session also speaks for the bot in a group chat: the plugin names `bot:<slug>` under `ahpd.participant` when it makes the session, beside `ahpd.actsFor` - [PLUGINS.md](PLUGINS.md#a-plugin-is-a-client-of-its-own-host).
+
+## What a bot reaches
+
+A bot's private session acts for its owner, and so do the sessions it starts. The host's session tools open a session by its owner, so without more, one owner's bots would open each other's sessions and the owner's own. They do not: the private session, and each session it starts, opens only its own sessions and what its `reaches` names.
+
+| Entry | What the bot may open, with every session tool |
+| --- | --- |
+| `owner` | The owner's own sessions: those the owner owns or is a member of, and nobody else's, whatever else the owner may open |
+| `bot:<slug>` | That bot's private session and the sessions it started, where it has the same owner |
+
+It is one way. A bot with `reaches: [owner]` can check its owner's agents from a wake or an automation, and those sessions do not reach it. A bot that names `bot:reviewer` opens the reviewer's sessions, and the reviewer opens none of its own unless it names it back. What the bot then does there is still held to its owner's grants.
+
+A session tool refused a session it named writes one `access deny` line, with `action=session:others`, the `tool`, the `session`, the `seat` the calling session speaks for, and `reason=outside-reaches`. A listing that only leaves sessions out writes none.
+
+The owner's own sessions open every bot's. A talk with a bot acts as the person talking, so the Back in it sees what that person sees. Group chats keep their `reads` rule, as [A bot in a group chat](#a-bot-in-a-group-chat) says.
 
 ## A bot in a group chat
 

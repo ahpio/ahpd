@@ -35,13 +35,13 @@ import { agentRefusal, mapAtMost, need, noProvider, pathKey, served as servedRes
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
 import { asksForTool } from './permissions.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
-import { accessLine, actorOfConnection } from './accesslines.js';
+import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { bounded } from './reach.js';
 import { HOST_ASK } from './asking.js';
 import { unattended } from './shellauth.js';
 import { preambleOf } from './preamble.js';
 import { chatFlag, readAggregate, sessionFlag, startsRead } from './chatactions.js';
-import { heldToGrants, ownAgentExcused, refusalReason } from './gate.js';
+import { heldToGrants, ownAgentExcused, refusalReason, sessionOwnerKind } from './gate.js';
 import { tokensForConnection } from './auth.js';
 import { createChatMover } from './sessionmethods.js';
 import type { Bag } from '../types/common.js';
@@ -2126,6 +2126,32 @@ export function createTooling(ctx: HostContext): Tooling {
   const actingFor = (owner: Owner | undefined): Promise<Pick<Connection, 'root' | 'principal'> | undefined> => ctx.actingFor(owner);
 
   /**
+   * Whether a call from session `from`, which speaks for the participant
+   * `speaks`, is shut out of `target`, whatever its owner may open.
+   *
+   * A session that speaks for a participant, such as a bot's private session
+   * and the sessions it starts, opens its own participant's sessions, and
+   * beyond them only what its plugin set in `HostContext.seatReach`: another
+   * participant's sessions of the same owner, and its owner's own sessions
+   * under `owner`. Two seats of one owner are one person to every other
+   * check, so this is what keeps them apart. A session that speaks for
+   * nobody, such as the owner's own, is not held here, and a conversation is
+   * held by its `reads` entries instead.
+   */
+  const seatShut = (from: string, speaks: string | undefined, target: string, person: Principal | 'nobody' | undefined): boolean => {
+    if (speaks === undefined) return false;
+    if (ctx.conversations?.isConversation(target) === true) return false;
+    const theirs = kept.participant?.(idOf(target));
+    if (theirs === speaks) return false;
+    const reach = ctx.seatReach.get(speaks);
+    if (theirs !== undefined) return reach?.has(theirs) !== true || kept.actsFor?.(idOf(target)) !== kept.actsFor?.(idOf(from));
+    if (reach?.has('owner') !== true) return true;
+    // The owner's own: what the owner owns or is a member of, and nobody else's, whatever the owner may open.
+    if (person === undefined) return false;
+    return person === 'nobody' || !ctx.ownsOrActsFor(target, person);
+  };
+
+  /**
    * The owner a session made from `uri` acts for: the one `uri` acts for, so a
    * child of a plugin's session that acts for a person acts for them too, and
    * never as the host.
@@ -2823,11 +2849,22 @@ export function createTooling(ctx: HostContext): Tooling {
       const participant = kept.participant?.(idOf(uri));
       if (participant !== undefined && ctx.conversations?.shutTo(session, participant) === true) return false;
       const person = personOf(chatUri);
+      if (seatShut(uri, participant, session, person)) return false;
       if (person === undefined || person === 'nobody') return true;
       if (person.can('session:others')) return true;
       // A plugin opens the sessions of an agent it registered, as it does on the wire.
       if (ownAgentExcused(ctx, person, session, 'session:read')) return true;
       return ctx.ownsOrActsFor(session, person);
+    },
+    refused: (session, tool) => {
+      const person = personOf(chatUri);
+      const participant = kept.participant?.(idOf(uri));
+      const actor = person !== undefined && person !== 'nobody' ? actorOf(person.id, { principal: person }) : actorOf(person === undefined ? 'root' : 'nobody');
+      const byReach = seatShut(uri, participant, session, person);
+      accessLine(ctx.log, 'deny', actor, {
+        action: 'session:others', tool, session, from: uri, seat: participant,
+        'owner-kind': sessionOwnerKind(kept.owner(idOf(session))), reason: byReach ? 'outside-reaches' : 'not-owner',
+      });
     },
     chats: chatsOf,
     multipleDirectories: () =>
@@ -3257,6 +3294,11 @@ export function createTooling(ctx: HostContext): Tooling {
         if (caller.principal.can('session:others')) return true;
         if (ownAgentExcused(ctx, caller.principal, session, 'session:read')) return true;
         return ctx.ownsOrActsFor(session, caller.principal);
+      },
+      refused: (session, tool) => {
+        accessLine(ctx.log, 'deny', actorOfConnection(caller), {
+          action: 'session:others', tool, session, 'owner-kind': sessionOwnerKind(kept.owner(idOf(session))), reason: 'not-owner',
+        });
       },
       chats: chatsOf,
       // A call with no session has no chat to keep a folder of its own.

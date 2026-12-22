@@ -1,5 +1,5 @@
 import { AGENTS_FILE, makeFolder, partsOf, readAgentsFile, withAgents, writeAgentsFile } from './folder.js';
-import { BOT_BODIES, BOT_TOOLS, folderHere, isBotColor, isSlug, withoutParts } from './record.js';
+import { BOT_BODIES, BOT_TOOLS, folderHere, isBotColor, isReach, isSlug, withoutParts } from './record.js';
 import type { AgentsParts, InstructionsIn, Yaml } from './agents.js';
 import type { BotRecord, KeptBot } from './record.js';
 import type { RecordChange, RecordCollection, StoredRecord } from '@ahpd/sdk';
@@ -106,6 +106,12 @@ const kept = (said: unknown): KeptBot | undefined => {
   }
   // A group setting edited by hand into something a write refuses is dropped, so the plugin's option applies.
   if (kept['readsGroups'] !== undefined && typeof kept['readsGroups'] !== 'boolean') delete rest['readsGroups'];
+  // A reach list edited by hand keeps the entries a write takes, and drops the rest, so a typo reaches nothing.
+  if (kept['reaches'] !== undefined) {
+    const reaches = Array.isArray(kept['reaches']) ? [...new Set((kept['reaches'] as unknown[]).filter((one): one is string => typeof one === 'string' && isReach(one)))] : [];
+    if (reaches.length === 0) delete rest['reaches'];
+    else rest['reaches'] = reaches;
+  }
   for (const key of ['mentionDelay', 'wakeMessages']) {
     const value = kept[key];
     if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || (key === 'wakeMessages' && !Number.isInteger(value)))) delete rest[key];

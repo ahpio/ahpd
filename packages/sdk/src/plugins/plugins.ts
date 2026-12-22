@@ -2020,6 +2020,13 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       if (!ownsBridge(uri)) throw new Error(`${by} does not own a bridge on ${uri}`);
       await conversationCalls().setParticipants(uri, next);
     },
+    seatReaches: async (participant, reach) => {
+      if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
+      const wrong = reach.find((one) => one !== 'owner' && !ownKind(one));
+      if (wrong !== undefined) throw new Error(`${participant} may reach owner or a participant of ${by}'s own kind, not ${wrong}`);
+      if (starts.seats === undefined) throw new Error('This host keeps no seats yet');
+      starts.seats.setReach(participant, reach);
+    },
     conversationAttachBridge: (uri, bridge: ConversationBridge) => conversationCalls().attachBridge(uri, by, bridge),
     conversationsWith: async (participant) => {
       if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s participant kinds`);

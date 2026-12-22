@@ -2041,6 +2041,13 @@ export interface ToolCall {
    * host with no users directory, where there is nobody to ask.
    */
   mayOpen(session: string): boolean;
+  /**
+   * Tell the host that `tool` was refused `session`, a session the call named
+   * and `mayOpen` shut, so the host writes one `access deny` line for it.
+   * Optional, so a host built by hand need not log. A session a listing only
+   * leaves out is not told, so a listing writes no line for each row.
+   */
+  refused?(session: string, tool: string): void;
   /** The chats of a running session, the default first. Empty for one that is not running. */
   chats(session: string): { resource: string; title: string }[];
   /**

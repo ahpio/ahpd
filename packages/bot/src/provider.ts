@@ -316,6 +316,12 @@ const manifest = (hostName: string) => ({
       description: 'The opt-in tools its Backs may use. Absent is none of bot_create, bot_update and group_create; post_message is offered to every Back.',
     },
     readsGroups: { type: 'boolean', description: 'Whether its Backs read groups whose mention did not wake it. Absent is yes.' },
+    reaches: {
+      type: 'array',
+      items: { type: 'string', pattern: '^(owner|bot:[a-z][a-z0-9-]{0,39})$' },
+      uniqueItems: true,
+      description: "What its private session may reach in the host's session tools beyond its own sessions: owner for its owner's own sessions, bot:<slug> for that bot's sessions. One way. Absent is nothing else.",
+    },
     mentionDelay: { type: 'number', minimum: 1, description: "How many seconds a mention of it in a group waits before it wakes; a new mention starts the wait again. Absent is the plugin's mentionDelay, 10 by default." },
     wakeMessages: { type: 'integer', minimum: 1, description: "How many of a group's last messages a mention's wake gives it. Absent is the plugin's wakeMessages, 20 by default." },
     owner: {
@@ -866,6 +872,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.connectors === undefined ? {} : { connectors: draft.connectors }),
         ...(draft.tools === undefined ? {} : { tools: draft.tools }),
         ...(draft.readsGroups === undefined ? {} : { readsGroups: draft.readsGroups }),
+        ...(draft.reaches === undefined ? {} : { reaches: draft.reaches }),
         ...(draft.mentionDelay === undefined ? {} : { mentionDelay: draft.mentionDelay }),
         ...(draft.wakeMessages === undefined ? {} : { wakeMessages: draft.wakeMessages }),
         owner: whose,

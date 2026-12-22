@@ -1975,6 +1975,12 @@ export function createAutomations(ctx: HostContext): Automations {
       one.startChat = (session, wanted) => startForPluginChat(session, wanted, one.by);
       one.opens = (uri) => opensSession(uri);
       if (ctx.conversations !== undefined) one.conversations = ctx.conversations.calls;
+      one.seats = {
+        setReach: (participant, reach) => {
+          if (reach.length === 0) ctx.seatReach.delete(participant);
+          else ctx.seatReach.set(participant, new Set(reach));
+        },
+      };
     }
   };
   wirePluginStarts();

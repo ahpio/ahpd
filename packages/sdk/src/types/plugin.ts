@@ -298,6 +298,12 @@ export interface PluginStarts {
    */
   slots?: Readonly<Record<string, readonly unknown[]>>;
   /**
+   * Where a plugin sets what a participant of its own kind reaches, set by
+   * the host once it exists. Absent until then, so a plugin that asks too
+   * early is told.
+   */
+  seats?: { setReach(participant: string, reach: readonly string[]): void };
+  /**
    * The folders this plugin said are its own, with `registerFolder`.
    *
    * A session of this plugin placed or started in one of them, or under it,
@@ -1431,6 +1437,16 @@ export interface PluginHost extends PluginContext {
    * `'messaging.platform'`). Returns an empty array if nothing was contributed.
    */
   contributions<T = unknown>(slot: string): readonly T[];
+  /**
+   * What the sessions that speak for one participant of this plugin's own
+   * kind may reach in the host's session tools, beyond their own sessions.
+   * Each entry is `owner`, for the owner's own sessions, or a participant of
+   * this plugin's kind of the same owner, for that participant's sessions.
+   * One way: what it reaches does not reach it back. An empty list, the
+   * default, reaches nothing else. Held in memory: set it again for each
+   * participant when the plugin starts.
+   */
+  seatReaches(participant: string, reach: readonly string[]): Promise<void>;
   /**
    * The owner a plugin's session acts for, as its plugin named it under
    * `ahpd.actsFor`, or nothing: a session that names none, and one this host
