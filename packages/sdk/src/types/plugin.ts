@@ -1407,10 +1407,10 @@ export interface PluginHost extends PluginContext {
   /**
    * Whether the sessions that speak for one participant of this plugin's own
    * kind, and the sessions that speak for any other participant, see each
-   * other in the host's session tools. `false` hides them from each other,
-   * both ways, whatever their owners may open; `true`, the default, lets the
+   * other in the host's session tools. `false`, the default, hides them from
+   * each other, both ways, whatever their owners may open; `true` lets the
    * owner's own reach apply. Held in memory: set it again for each
-   * participant when the plugin starts, before its sessions run.
+   * participant that sees when the plugin starts.
    */
   seatReads(participant: string, reads: boolean): Promise<void>;
   /**

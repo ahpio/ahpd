@@ -1977,8 +1977,8 @@ export function createAutomations(ctx: HostContext): Automations {
       if (ctx.groups !== undefined) one.groups = ctx.groups.calls;
       one.seats = {
         setReads: (participant, reads) => {
-          if (reads) ctx.blindSeats.delete(participant);
-          else ctx.blindSeats.add(participant);
+          if (reads) ctx.seeingSeats.add(participant);
+          else ctx.seeingSeats.delete(participant);
         },
       };
     }

@@ -25,9 +25,9 @@ import { clearFolder } from '../../../tools/holders.ts';
  * A bot's `readsBots`, set on the host for the participant it speaks for.
  *
  * The host keeps the sessions of a blind seat and those of its owner's other
- * bots apart in its session tools. It holds the setting in memory, so the
- * plugin sets it at load, at each edit that changes it, and back to reading
- * when the bot is removed.
+ * bots apart in its session tools, and every seat is blind until it is set to
+ * see. It holds the setting in memory, so the plugin sets each bot that sees
+ * at load, at each edit that changes it, and back to blind when it is removed.
  */
 
 const loose: string[] = [];
@@ -94,33 +94,34 @@ async function hosted(at?: { root: string; records: ReturnType<typeof memoryReco
   return { client, root, records, seats };
 }
 
-it('sets a blind bot on the host when it is made, edited and removed', async () => {
+it('sets a bot that sees on the host when it is made, edited and removed', async () => {
   const { client, seats } = await hosted();
+  // A bot that names nothing is blind, which is what the host holds already.
   await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'otto', record: { name: 'Otto' }, createOnly: true } });
-  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', readsBots: false }, createOnly: true } });
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', readsBots: true }, createOnly: true } });
   await until(async () => seats.length === 1);
-  expect(seats).toEqual([['bot:ello', false]]);
+  expect(seats).toEqual([['bot:ello', true]]);
 
   await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello 2' } } });
-  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { readsBots: true } } });
-  await until(async () => seats.length === 2);
-  expect(seats[1]).toEqual(['bot:ello', true]);
-
   await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { readsBots: false } } });
+  await until(async () => seats.length === 2);
+  expect(seats[1]).toEqual(['bot:ello', false]);
+
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { readsBots: true } } });
   await until(async () => seats.length === 3);
   await client.handle({ method: 'x-ahpd/bots/remove', params: { id: 'ello' } });
   await until(async () => seats.length === 4);
-  expect(seats.slice(2)).toEqual([['bot:ello', false], ['bot:ello', true]]);
+  expect(seats.slice(2)).toEqual([['bot:ello', true], ['bot:ello', false]]);
 });
 
-it('sets each blind bot again when the plugin loads', async () => {
+it('sets each bot that sees again when the plugin loads', async () => {
   const first = await hosted();
-  await first.client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', readsBots: false }, createOnly: true } });
+  await first.client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', readsBots: true }, createOnly: true } });
   await first.client.handle({ method: 'x-ahpd/bots/put', params: { id: 'otto', record: { name: 'Otto' }, createOnly: true } });
 
   const again = await hosted(first);
   await until(async () => again.seats.length === 1);
-  expect(again.seats).toEqual([['bot:ello', false]]);
+  expect(again.seats).toEqual([['bot:ello', true]]);
 });
 
 it('refuses a readsBots that is not true or false', async () => {

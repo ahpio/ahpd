@@ -151,9 +151,9 @@ export interface BotKept {
    */
   readsGroups?: boolean;
   /**
-   * Whether its sessions see the sessions of its owner's other bots, and they
-   * its sessions. Absent is yes; `false` hides the two from each other in the
-   * host's session tools, both ways.
+   * Whether its sessions see the sessions of its owner's other bots and of
+   * its owner, and they its sessions. Absent is no: the two are hidden from
+   * each other in the host's session tools, both ways, unless both say yes.
    */
   readsBots?: boolean;
   /** How many seconds a mention of it waits before it wakes. Absent is the plugin's `mentionDelay`. */

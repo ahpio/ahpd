@@ -14,7 +14,7 @@ A session that speaks for a blind participant and a session that speaks for anot
 
 ## Files
 
-- `UPDATE: packages/sdk/src/host/context.ts` and `packages/sdk/src/host.ts` - `blindSeats`.
+- `UPDATE: packages/sdk/src/host/context.ts` and `packages/sdk/src/host.ts` - `seeingSeats`.
 - `UPDATE: packages/sdk/src/types/plugin.ts`, `packages/sdk/src/plugins/plugins.ts` and `packages/sdk/src/host/automations.ts` - `seatReads`, of the plugin's own kind only.
 - `UPDATE: packages/sdk/src/host/tooling.ts` - `seatShut`, asked by `mayOpen`.
 - `UPDATE: packages/bot/src/record.ts`, `provider.ts`, `store.ts` and `plugin.ts` - `readsBots`, set at load, make, edit and remove.
@@ -23,10 +23,10 @@ A session that speaks for a blind participant and a session that speaks for anot
 
 ## Steps
 
-1. Add `blindSeats` to the host context, and `seatReads` to the plugin host.
+1. Add `seeingSeats` to the host context, and `seatReads` to the plugin host.
 2. Add `seatShut` to the tooling, and ask it in `mayOpen` before the owner's reach.
 3. Add `readsBots` to the bot record, its schema and its store.
-4. Set each blind bot at load before the private sessions wake, and at each change.
+4. Set each bot that sees at load before the private sessions wake, and at each change.
 5. Add the cases, and run the host's cases without the check to see them fail.
 6. Run `packages/sdk` and `packages/bot` through vitest, and run `pnpm typecheck`.
 

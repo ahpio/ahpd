@@ -106,7 +106,7 @@ const kept = (said: unknown): KeptBot | undefined => {
   }
   // A group setting edited by hand into something a write refuses is dropped, so the plugin's option applies.
   if (kept['readsGroups'] !== undefined && typeof kept['readsGroups'] !== 'boolean') delete rest['readsGroups'];
-  // A setting that is not a boolean is dropped, so the bot is not hidden from its owner's other bots.
+  // A setting that is not a boolean is dropped, so the bot stays hidden from its owner's other bots.
   if (kept['readsBots'] !== undefined && typeof kept['readsBots'] !== 'boolean') delete rest['readsBots'];
   for (const key of ['mentionDelay', 'wakeMessages']) {
     const value = kept[key];

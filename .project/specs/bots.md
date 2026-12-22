@@ -273,14 +273,16 @@ All the sessions of one owner's bots act for that owner, so every other check re
 
 WHEN a write names `readsBots`
 THEN it is `true` or `false`, or the write is refused with -32602
-AND a blank clears it, which is `true`.
-WHEN the plugin loads, a bot is made with `readsBots: false`, or an edit changes it
+AND a blank clears it, which is `false`.
+The host holds every participant as blind until its plugin sets it to see.
+WHEN the plugin loads, a bot is made with `readsBots: true`, or an edit changes it
 THEN the plugin sets it on the host for the participant `bot:<slug>` with `seatReads`
-AND a removed bot is set back to `true`.
+AND a removed bot is set back to blind.
 WHEN a session that speaks for a participant calls a session tool on another session
-AND that session speaks for a different participant, and either participant has `readsBots: false`
+AND that session speaks for a different participant, and either participant is blind
 THEN the tool does not list the session and refuses to read it or send into it, whatever the owner may open.
-A bot with `readsBots: false` also does not see its owner's sessions that speak for nobody.
+A blind bot also does not see its owner's sessions that speak for nobody.
+A session a bot's private session starts speaks for the same participant, so the bot still reads and messages it.
 A session that speaks for nobody, such as the owner's own, sees every bot's sessions as before.
 Group chats keep the rule of *A bot's group settings*.
 

@@ -1270,7 +1270,7 @@ A plugin answers for the participants of its own kind in the host's group chats 
 | `groupPost(uri, participant, text, replyTo?)` | Post as a participant of the plugin's kind that the group names, and answer the turn's id |
 | `groupSetParticipant(uri, participant, { reads?, speaks? })` | Change only `reads` and `speaks` of an entry of the plugin's kind |
 | `groupsWith(participant)` | The groups whose participants name one of the plugin's kind; none on a host with no groups |
-| `seatReads(participant, reads)` | Whether the sessions that speak for one participant of the plugin's kind and the sessions that speak for any other participant see each other in the session tools. `false` hides them from each other, both ways, whatever their owner may open. The host keeps it in memory, so set it again for each participant when the plugin starts |
+| `seatReads(participant, reads)` | Whether the sessions that speak for one participant of the plugin's kind and the sessions that speak for any other participant see each other in the session tools. `false`, the default, hides them from each other, both ways, whatever their owner may open. The host keeps it in memory, so set it again for each participant that sees when the plugin starts |
 
 Each refuses a group with no participant of the plugin's kind, and a participant of another kind, a person among them. A messaging plugin can own a group for a conversation that has several people on its side, add its contacts as its own participants with their `name`, and post each of their messages as them. The bot plugin uses the calls for its bots - [BOTS.md](BOTS.md#a-bot-in-a-group-chat).
 

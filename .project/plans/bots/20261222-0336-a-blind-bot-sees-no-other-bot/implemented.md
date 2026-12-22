@@ -8,14 +8,14 @@ refs:
   - "[code://packages/bot/test/bot-seats.test.ts](../../../../packages/bot/test/bot-seats.test.ts)"
 ---
 
-A bot with `readsBots: false` is a blind seat.
+A bot is a blind seat unless its `readsBots` is `true`.
 Its sessions and the sessions of its owner's other bots do not see each other in the session tools, whatever the owner may open.
 
 ## What was built
 
 - [`code://packages/sdk/src/host/tooling.ts`](../../../../packages/sdk/src/host/tooling.ts) - `seatShut`, which `mayOpen` asks after the group check.
-- `PluginHost.seatReads(participant, reads)`, of the plugin's own kind, which sets `HostContext.blindSeats`.
-- [`code://packages/bot/src/plugin.ts`](../../../../packages/bot/src/plugin.ts) - `seat`, called at load, at make, at each change of `readsBots` and at remove.
+- `PluginHost.seatReads(participant, reads)`, of the plugin's own kind, which sets `HostContext.seeingSeats`.
+- [`code://packages/bot/src/plugin.ts`](../../../../packages/bot/src/plugin.ts) - `seat`, called at load and at make for a bot that sees, at each change of `readsBots`, and at remove.
 - `readsBots` in the bot record, its schema and its store.
 
 ## Verified

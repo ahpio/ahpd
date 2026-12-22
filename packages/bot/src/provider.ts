@@ -316,7 +316,7 @@ const manifest = (hostName: string) => ({
       description: 'The opt-in tools its Backs may use. Absent is none of bot_create, bot_update and group_create; post_message is offered to every Back.',
     },
     readsGroups: { type: 'boolean', description: 'Whether its Backs read groups whose mention did not wake it. Absent is yes.' },
-    readsBots: { type: 'boolean', description: "Whether its sessions and the sessions of its owner's other bots see each other in the host's session tools. Absent is yes; false hides them both ways." },
+    readsBots: { type: 'boolean', description: "Whether its sessions and the sessions of its owner's other bots see each other in the host's session tools. Absent is no: they see each other only where both bots say true." },
     mentionDelay: { type: 'number', minimum: 1, description: "How many seconds a mention of it in a group waits before it wakes; a new mention starts the wait again. Absent is the plugin's mentionDelay, 10 by default." },
     wakeMessages: { type: 'integer', minimum: 1, description: "How many of a group's last messages a mention's wake gives it. Absent is the plugin's wakeMessages, 20 by default." },
     owner: {

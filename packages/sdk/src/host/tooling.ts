@@ -2127,21 +2127,22 @@ export function createTooling(ctx: HostContext): Tooling {
 
   /**
    * Whether a session the participant `speaks` for is shut out of `target` by
-   * a blind seat (`HostContext.blindSeats`), whatever its owner may open.
+   * a blind seat, whatever its owner may open.
    *
-   * A blind participant opens only sessions that speak for itself, and a
-   * session that speaks for a blind participant is opened by no session that
-   * speaks for another. Two seats of one owner are one person to every other
-   * check, so this is what keeps them apart. A session that speaks for nobody,
-   * such as the owner's own, is not held here, and a group is held by its
-   * `reads` entries instead.
+   * A participant is blind unless its plugin set it to see
+   * (`HostContext.seeingSeats`). A blind participant opens only sessions that
+   * speak for itself, and a session that speaks for a blind participant is
+   * opened by no session that speaks for another. Two seats of one owner are
+   * one person to every other check, so this is what keeps them apart. A
+   * session that speaks for nobody, such as the owner's own, is not held
+   * here, and a group is held by its `reads` entries instead.
    */
   const seatShut = (speaks: string | undefined, target: string): boolean => {
-    if (speaks === undefined || ctx.blindSeats.size === 0) return false;
+    if (speaks === undefined) return false;
     if (ctx.groups?.isGroup(target) === true) return false;
     const theirs = kept.participant?.(idOf(target));
     if (theirs === speaks) return false;
-    return ctx.blindSeats.has(speaks) || (theirs !== undefined && ctx.blindSeats.has(theirs));
+    return !ctx.seeingSeats.has(speaks) || (theirs !== undefined && !ctx.seeingSeats.has(theirs));
   };
 
   /**

@@ -25,10 +25,10 @@ beforeEach(resetSdk);
  * Seats of one owner, kept apart in the session tools.
  *
  * Two sessions that act for one owner are that owner to every other check.
- * A plugin sets `seatReads(participant, false)` on a participant of its own
- * kind, and from then on that participant's sessions and the sessions of any
- * other participant do not see each other, both ways. A session that speaks
- * for nobody, such as the owner's own, still sees them all.
+ * A participant is blind until its plugin sets `seatReads(participant, true)`:
+ * a blind participant's sessions and the sessions of any other participant
+ * do not see each other, both ways. A session that speaks for nobody, such as
+ * the owner's own, still sees them all.
  */
 
 const DIR = mkdtempSync(join(tmpdir(), 'ahpd-seats-'));
@@ -95,9 +95,11 @@ const backOf = async (conn: PluginPeer, channel: string, participant: string | u
 };
 
 
-it('lets two seats of one owner see each other where neither is blind', async () => {
+it('lets two seats of one owner see each other where both are set to see', async () => {
   const { plugin } = hosting();
   const conn = await connected(plugin);
+  await plugin.seatReads('bots:ello', true);
+  await plugin.seatReads('bots:ollo', true);
   await backOf(conn, 'ahp-session:/ello', 'bots:ello');
   await backOf(conn, 'ahp-session:/ollo', 'bots:ollo');
 
@@ -105,10 +107,10 @@ it('lets two seats of one owner see each other where neither is blind', async ()
   expect(await tool('get_session_context', { session: 'ahp-session:/ello', detail: 'full' })).toContain('look ahp-session:/ello');
 });
 
-it('hides a blind seat from another seat of its owner, and refuses a message into it', async () => {
+it('holds a seat nobody set as blind: hidden from a seat that sees, and refused a message', async () => {
   const { plugin } = hosting();
   const conn = await connected(plugin);
-  await plugin.seatReads('bots:ello', false);
+  await plugin.seatReads('bots:ollo', true);
   await backOf(conn, 'ahp-session:/ello', 'bots:ello');
   await backOf(conn, 'ahp-session:/ollo', 'bots:ollo');
 
@@ -121,7 +123,7 @@ it('hides a blind seat from another seat of its owner, and refuses a message int
 it('keeps a blind seat out of another seat and out of its owner\'s own sessions', async () => {
   const { plugin } = hosting();
   const conn = await connected(plugin);
-  await plugin.seatReads('bots:ollo', false);
+  await plugin.seatReads('bots:ello', true);
   await backOf(conn, 'ahp-session:/ello', 'bots:ello');
   await backOf(conn, 'ahp-session:/plain', undefined);
   await backOf(conn, 'ahp-session:/ollo', 'bots:ollo');
@@ -132,10 +134,10 @@ it('keeps a blind seat out of another seat and out of its owner\'s own sessions'
   expect(await tool('get_session_context', { session: 'ahp-session:/plain', detail: 'full' })).not.toContain('look ahp-session:/plain');
 });
 
-it('lets the owner\'s own session see a blind seat, and opens it again when the seat reads', async () => {
+it('lets the owner\'s own session see a blind seat, and opens it when the seat is set to see', async () => {
   const { plugin } = hosting();
   const conn = await connected(plugin);
-  await plugin.seatReads('bots:ello', false);
+  await plugin.seatReads('bots:ollo', true);
   await backOf(conn, 'ahp-session:/ello', 'bots:ello');
   await backOf(conn, 'ahp-session:/plain', undefined);
   expect(await tool('get_session_context', { session: 'ahp-session:/ello', detail: 'full' })).toContain('look ahp-session:/ello');
@@ -144,6 +146,8 @@ it('lets the owner\'s own session see a blind seat, and opens it again when the 
   expect(await tool('list_sessions', {})).not.toContain('ahp-session:/ello');
   await plugin.seatReads('bots:ello', true);
   expect(await tool('list_sessions', {})).toContain('ahp-session:/ello');
+  await plugin.seatReads('bots:ello', false);
+  expect(await tool('list_sessions', {})).not.toContain('ahp-session:/ello');
 });
 
 it('refuses a seat of another plugin\'s kind', async () => {
