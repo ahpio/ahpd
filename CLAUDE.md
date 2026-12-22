@@ -18,6 +18,9 @@ Each folder in `packages/` is published to npm.
 - `packages/push` - [`@ahpd/push`](https://www.npmjs.com/package/@ahpd/push), phone and browser notifications when a session needs you.
 - `packages/webhook` - [`@ahpd/webhook`](https://www.npmjs.com/package/@ahpd/webhook), external services that trigger bots and automations, each with its own secret.
 - `packages/tunnel-devtunnel` - [`@ahpd/tunnel-devtunnel`](https://www.npmjs.com/package/@ahpd/tunnel-devtunnel), remote access through Microsoft Dev Tunnels.
+- `packages/messaging` - [`@ahpd/messaging`](https://www.npmjs.com/package/@ahpd/messaging), contacts and conversations from WhatsApp and other platforms, in one inbox.
+- `packages/whatsapp` - [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp), WhatsApp through the WhatsApp Business Cloud API.
+- `packages/flow` - [`@ahpd/flow`](https://www.npmjs.com/package/@ahpd/flow), flows that answer conversations with no model: menus, questions, tools and handoffs.
 - `packages/activepieces` - [`@ahpd/activepieces`](https://www.npmjs.com/package/@ahpd/activepieces), Activepieces pieces as connectors and their actions as tools.
 
 ## Other folders

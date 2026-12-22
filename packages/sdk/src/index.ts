@@ -128,11 +128,14 @@ export type { EnablementStore, HeldDecisions, HeldEnablementStore } from './plug
 export { nextOccurrence, parseCron } from './automations/cron.js';
 export type { Cron } from './automations/cron.js';
 export { fileSessions, memorySessions, migrateSessions } from './sessions/sessions.js';
-export { memoryGroups } from './groups/memory.js';
-export { groupAgent, GROUP_PROVIDER } from './groups/agent.js';
-export { checkParticipants, peopleOf, PARTICIPANT_META, PARTICIPANTS_KEY, REPLY_TO_META } from './groups/participants.js';
-export { SPEAKING } from './types/groups.js';
-export type { Group, GroupHead, GroupStore, Participant, Speaks } from './types/groups.js';
+export { memoryConversations } from './conversations/memory.js';
+export { conversationAgent, CONVERSATION_PROVIDER } from './conversations/agent.js';
+export { accessMembersOf, checkParticipants, peopleOf, PARTICIPANT_META, PARTICIPANTS_KEY, REPLY_TO_META } from './conversations/participants.js';
+export { SPEAKING } from './types/conversations.js';
+export type {
+  Conversation, ConversationBridge, ConversationBridgeMessage, ConversationBridgeResult,
+  ConversationHead, ConversationPostOptions, ConversationStore, Participant, Speaks,
+} from './types/conversations.js';
 export type { FileSessionOptions } from './sessions/sessions.js';
 export { fileUsage, meteredUsage, usageMethods, usageProvider } from './usage/usage.js';
 export type { FileUsageOptions, UsageAnswers, UsageNamedGroup, UsagePeriods, UsagePool, UsageProvider, UsageProviderOptions } from './usage/usage.js';

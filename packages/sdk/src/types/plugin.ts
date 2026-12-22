@@ -12,11 +12,11 @@
  * composes several contributions into one option object.
  */
 
-import type { GroupCalls, Participant } from './groups.js';
+import type { ConversationBridge, ConversationCalls, ConversationPostOptions, Participant } from './conversations.js';
 import type { AutomationTriggerDefinition, CanvasState, ChatOrigin, ChatSummary, Icon } from '@microsoft/agent-host-protocol';
 import type { Logger } from '../log.js';
 
-import type { Agent } from './agent.js';
+import type { Agent, BoundTool } from './agent.js';
 import type { OperationChannel } from '../kinds/operations.js';
 import type { Engine, AgentOwner, ServedEngine } from './agents.js';
 import type { StartSession } from './automations.js';
@@ -288,11 +288,15 @@ export interface PluginStarts {
    */
   opens?: (uri: string) => Promise<boolean>;
   /**
-   * The host's group chats, set by the host where it serves them, and absent
-   * where it does not. `PluginHost`'s group methods end here, once each has
-   * checked the participant is of this plugin's own kind.
+   * The host's conversations, set by the host where it serves them, and absent
+   * where it does not. `PluginHost`'s conversation methods end here.
    */
-  groups?: GroupCalls;
+  conversations?: ConversationCalls;
+  /**
+   * Cross-plugin contributions folded by slot name, set by the fold so every
+   * plugin can read contributions from other plugins after `apply` finishes.
+   */
+  slots?: Readonly<Record<string, readonly unknown[]>>;
   /**
    * Where a plugin sets what a participant of its own kind reaches, set by
    * the host once it exists. Absent until then, so a plugin that asks too
@@ -381,7 +385,12 @@ export interface PluginChannel {
   /** A client stopped watching every URI on the scheme: it unsubscribed or disconnected. */
   left?(client: string): void;
   /** What a client shows for the channel, read when the host advertises it. */
-  describe?(): { title: string; description?: string };
+  describe?(): { title: string; description?: string; icon?: string };
+  /**
+   * Optional list presentation metadata (filters, search, sorts, display hints,
+   * open behaviour) advertised on `ahpd.channels` for list channels.
+   */
+  listMeta?(): Record<string, unknown>;
   /**
    * The kinds the channel holds, by name, read when the host advertises it,
    * in the reader's `locale`:
@@ -692,7 +701,7 @@ export type PortKey =
   | 'vault'
   | 'records'
   | 'commandParser'
-  | 'groups';
+  | 'conversations';
 
 /**
  * What one port key holds.
@@ -1270,6 +1279,19 @@ export interface PluginHost extends PluginContext {
    */
   ownerGrants?(owner: Owner): Promise<OwnerGrants | 'host' | undefined>;
   /**
+   * The tools work with no session behind it may run, acting for an owner.
+   *
+   * The list `/mcp` offers that owner: every tool that says `sessionless:
+   * true` and every connector action, less what the owner's grants refuse. A
+   * plugin runs a step for someone outside any session, such as a flow
+   * answering a WhatsApp conversation, and the tools act for that someone.
+   *
+   * Built for one owner and one piece of work, never kept, so a grant taken
+   * away stops the next call. Empty for an owner the host cannot answer for,
+   * as `ownerGrants` answers nothing for one, and on a host built before it.
+   */
+  toolsFor?(owner: Owner): Promise<BoundTool[]>;
+  /**
    * The hosts that joined this one, and the socket a session in one runs on.
    *
    * The daemon's own registry, read-only: which nodes exist is `ahpd node`'s
@@ -1380,30 +1402,41 @@ export interface PluginHost extends PluginContext {
    */
   sessionOwner(uri: string): Promise<Owner | undefined>;
   /**
-   * The participants of one of the host's group chats, where it has one of
-   * this plugin's own kind: an id `<plugin>:<id>`, the plugin's name before
-   * the colon. Nothing for any other session, and on a host with no groups.
+   * The participants of one of the host's conversations, where it has one of
+   * this plugin's participant kinds or this plugin owns its bridge.
    */
-  groupParticipants(uri: string): Promise<Participant[] | undefined>;
+  conversationParticipants(uri: string): Promise<Participant[] | undefined>;
   /**
-   * The last messages of a group with a participant of this plugin's kind,
-   * oldest first, each the protocol's turn with `ahpd.participant` on its
-   * message. Refused for any other group.
+   * The last messages of a conversation this plugin participates in or bridges,
+   * oldest first, each the protocol's turn with `ahpd.participant` on its message.
    */
-  groupMessages(uri: string, last?: number): Promise<Record<string, unknown>[]>;
+  conversationMessages(uri: string, last?: number): Promise<Record<string, unknown>[]>;
   /**
-   * Post into a group as one of its participants of this plugin's own kind,
-   * and answer the turn's id. `replyTo` names the turn it replies to. Refused
-   * for a participant the group does not name, and for any other kind.
+   * Post into a conversation as a participant of this plugin's kind (or any
+   * participant of a conversation this plugin bridges), and answer the turn's id.
    */
-  groupPost(uri: string, participant: string, text: string, replyTo?: string): Promise<string>;
+  conversationPost(uri: string, participant: string, text: string, options?: ConversationPostOptions): Promise<string>;
   /**
-   * Change what one of a group's participants of this plugin's own kind says
-   * of its speaking and its reading. Nothing else of the entry moves.
+   * Change what one of a conversation's participants says of its speaking and
+   * reading. Allowed for participants of this plugin's kind, or any participant
+   * in a conversation this plugin bridges.
    */
-  groupSetParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
-  /** The groups, by session URI, whose participants name this one of the plugin's own kind; none on a host with no groups. */
-  groupsWith(participant: string): Promise<string[]>;
+  conversationSetParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
+  /**
+   * Replace the full participant list of a conversation whose bridge this plugin owns.
+   */
+  conversationSetParticipants(uri: string, participants: readonly Participant[]): Promise<void>;
+  /**
+   * Attach a transport bridge to a conversation, returning a disposer that detaches it.
+   */
+  conversationAttachBridge(uri: string, bridge: ConversationBridge): () => void;
+  /** The conversations, by session URI, whose participants name this one of this plugin's kinds. */
+  conversationsWith(participant: string): Promise<string[]>;
+  /**
+   * Read all cross-plugin contributions folded into a named slot (such as
+   * `'messaging.platform'`). Returns an empty array if nothing was contributed.
+   */
+  contributions<T = unknown>(slot: string): readonly T[];
   /**
    * What the sessions that speak for one participant of this plugin's own
    * kind may reach in the host's session tools, beyond their own sessions.
@@ -1761,13 +1794,25 @@ export interface PluginHost extends PluginContext {
    */
   registerRecords(store: PortOf<'records'>, when?: 'replace'): void;
   /**
-   * Set `HostOptions.groups`, or take the daemon's over with `'replace'`.
+   * Set `HostOptions.conversations`, or take the daemon's over with `'replace'`.
    *
-   * The store a group chat's participants and messages are kept in, so a
-   * plugin over sqlite or a database several daemons share moves every group
-   * with one call - the same shape `registerUsage` is offered.
+   * The store a conversation's participants and messages are kept in, so a
+   * plugin over sqlite or a database several daemons share moves every
+   * conversation with one call.
    */
-  registerGroups(store: PortOf<'groups'>, when?: 'replace'): void;
+  registerConversations(store: PortOf<'conversations'>, when?: 'replace'): void;
+  /**
+   * Declare an additional participant kind prefix (such as `'contact'`) that
+   * this plugin answers for in conversations, besides its own plugin name.
+   * Cannot claim `'user'` or `'team'`.
+   */
+  registerParticipantKind(kind: string): void;
+  /**
+   * Contribute a typed value into a named cross-plugin slot (such as
+   * `'messaging.platform'`). Other plugins read all folded contributions for
+   * that slot via `contributions(slot)` after `apply` completes.
+   */
+  contribute<T = unknown>(slot: string, value: T): void;
   /**
    * Set `HostOptions.commandParser`, or take the daemon's over with `'replace'`.
    *
@@ -2314,6 +2359,8 @@ export interface Contribution {
    * on every tool list and every call.
    */
   bindings?: ServedBindings;
+  /** Cross-plugin values contributed via `contribute(slot, value)`, grouped by slot name. */
+  slots?: Record<string, unknown[]>;
 }
 
 /** One plugin that was resolved and imported, before or after it was applied. */

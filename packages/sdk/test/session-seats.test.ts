@@ -6,9 +6,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { memorySessions } from '../src/sessions/sessions.js';
-import { memoryGroups } from '../src/groups/memory.js';
+import { memoryConversations } from '../src/conversations/memory.js';
 import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
-import { PARTICIPANT_META } from '../src/groups/participants.js';
+import { PARTICIPANT_META } from '../src/conversations/participants.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, createHost, hostTools, machine, resetSdk, sdk } from './support/host.js';
 import { can, directory } from './users-gate-helpers.js';
@@ -53,7 +53,7 @@ beforeEach(() => { logged.length = 0; });
 function hosting(sessions: SessionStore = memorySessions()) {
   const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'chat:*'] });
   const { options } = foldHostOptions({
-    path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: hostTools(), sessions, users: users(), groups: memoryGroups(),
+    path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: hostTools(), sessions, users: users(), conversations: memoryConversations(),
     onEvent: (message) => { logged.push(message); },
   }, [contribution]);
   const host = createHost(options);

@@ -22,6 +22,18 @@ Status on 2026-12-20: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) an
 4. ahpw `0.12.0-rc.1` follows the sdk rc: `@ahpd/sdk` at `0.18.0-rc.1`, its peer `>=0.16.0 <0.19.0-0`, and `v0.12.0-rc.1` on Softov's word.
 5. 0.18.0 after a working day on the rc, as 0.17.0 did: the bump to `0.18.0`, the compose default on `0.18`, the notes' sections folded into one `## 0.18.0`, the tag on his word, and ahpw `0.12.0` right after.
 
+## The first release of messaging, whatsapp and flow
+
+Softov chose on 2026-12-21 to publish `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow` in the next release, and `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) names them.
+npm stages only a package that has a trusted publisher, and a package gets one only after it is on npm.
+On 2026-12-22 Softov published a placeholder of each, so the names exist and their trusted publishers could be added: npm serves `0.0.0-stage` and `0.0.1`, with `latest: 0.0.1`.
+
+1. Each placeholder is deprecated, so an install of `latest` before 0.18.0 says to take `@next`: `npm deprecate "@ahpd/<name>@<=0.0.1" "Placeholder, not a working package. Install @ahpd/<name>@next."`.
+   Pass: `npm view @ahpd/flow@0.0.1 deprecated` prints the message. On 2026-12-22 it printed nothing.
+2. The release run stages the three with the others. A run that fails on one of them for its trusted publisher needs `npm trust github @ahpd/<name> --file release.yml --repo ahpio/ahpd --allow-stage-publish -y` again.
+   Pass: the release says 16 packages where it said 13, and `npm view @ahpd/flow dist-tags` gives `next` at the release's version.
+3. `latest` stays on the placeholder until 0.18.0 stable moves it.
+
 ## 0.17.1
 
 ahp-desk's host list was refused by 0.17.0's origin rule, so the desk showed every host as unreachable.

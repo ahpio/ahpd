@@ -3,6 +3,7 @@ import { createWorktreeRemovalQueue, memoryWorktreeRemovals } from './worktreere
 import type { RemovalOutcome, WorktreeRemoval, WorktreeRemovalQueue } from './worktreeremovals.js';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
 import { computerId, computersFor } from '../machines/computers.js';
+import { CONVERSATION_PROVIDER } from '../conversations/agent.js';
 import { deleteNested } from '../sessions/nested.js';
 import { localPath, uriOf } from '../resources/fileuri.js';
 import { idOf, uriFor, Status } from '../sessions/catalog.js';
@@ -2930,7 +2931,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     const forOwner = who?.startsWith('plugin:') === true && owner !== undefined && owner !== who;
     const principal = principalFor(forOwner ? owner : who ?? owner);
     const store = options.policies;
-    if (options.policiesCheck !== true || store === undefined || principal === undefined) return turn();
+    if (provider === CONVERSATION_PROVIDER || options.policiesCheck !== true || store === undefined || principal === undefined) return turn();
     const held = sessions.get(session.uri);
     /*
      * The turn is charged, unlike the session, because this is where what a

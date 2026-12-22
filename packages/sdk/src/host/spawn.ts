@@ -716,14 +716,29 @@ export function createSpawn(ctx: HostContext): Spawn {
      * The MCP server the call's tool belongs to and the tool's own name on
      * it, which an `Mcp(<server>/<tool>)` rule reads. An MCP client names a
      * server's tool `mcp__<server>__<tool>`, so the tool is the name less that
-     * prefix, its own `__` kept.
+     * prefix, its own `__` kept. Lazy-MCP ACP harnesses (such as Antigravity
+     * CLI) invoke MCP tools through `call_mcp_tool` carrying `ServerName` and
+     * `ToolName` in the JSON input, so those are unwrapped here too.
      */
-    const mcpServerName = mcpServerOf(contributor, ctx.stateOf(session)?.customizations);
+    const parsedToolInput = ((): Record<string, unknown> => {
+      try {
+        const given = typeof action.toolInput === 'string' ? JSON.parse(action.toolInput) as unknown : action.toolInput;
+        return typeof given === 'object' && given !== null && !Array.isArray(given) ? given as Record<string, unknown> : {};
+      }
+      catch {
+        return {};
+      }
+    })();
+    const wrappedMcpServer = toolName === 'call_mcp_tool' && typeof parsedToolInput['ServerName'] === 'string'
+      ? parsedToolInput['ServerName'] : undefined;
+    const wrappedMcpTool = toolName === 'call_mcp_tool' && typeof parsedToolInput['ToolName'] === 'string'
+      ? parsedToolInput['ToolName'] : undefined;
+    const mcpServerName = mcpServerOf(contributor, ctx.stateOf(session)?.customizations) ?? wrappedMcpServer;
     const mcpToolName = mcpServerName === undefined || toolName === undefined ? undefined
-      : mcpToolNameOf(toolName, ctx.stateOf(session)?.customizations);
+      : (wrappedMcpTool ?? mcpToolNameOf(toolName, ctx.stateOf(session)?.customizations));
     const approval: ToolApproval = {
       request: {
-        kind: signal.permissionKind,
+        kind: wrappedMcpServer !== undefined ? 'mcp' : signal.permissionKind,
         toolName: toolName ?? '',
         ...(mcpServerName === undefined ? {} : { mcpServerName }),
         ...(mcpToolName === undefined ? {} : { mcpToolName }),
@@ -768,11 +783,18 @@ export function createSpawn(ctx: HostContext): Spawn {
      * `eligibleForAutoApproval` names.
      */
     const checked = options.managedRules !== 'handed';
+    const boundHostTools = ctx.boundTools(session, chat, serving?.provider).filter((one) => one.owner === undefined);
+    const boundHostTool = contributor?.kind === 'client' || (mcpServerName !== undefined && mcpServerName !== 'host')
+      ? undefined
+      : boundHostTools.find((one) =>
+        (wrappedMcpServer === 'host' && wrappedMcpTool === one.definition.name)
+        || (toolName !== undefined && (toolName === one.definition.name || toolName.endsWith(`__${one.definition.name}`))));
     // The operator's rule read by the call's contributor: the tools this host offered the chat and runs itself, which
     // the rule names `host/<name>`, and an MCP server's tool against the server its contributor names among the
     // session's customizations.
-    const eligible = !checked || toolName === undefined || !alwaysAsks(options.eligibleForAutoApproval, toolName,
-      ctx.boundTools(session, chat, serving?.provider).filter((one) => one.owner === undefined).map((one) => one.definition.name),
+    const eligibleName = boundHostTool?.definition.name ?? toolName;
+    const eligible = !checked || eligibleName === undefined || !alwaysAsks(options.eligibleForAutoApproval, eligibleName,
+      boundHostTools.map((one) => one.definition.name),
       contributor, ctx.stateOf(session)?.customizations);
     const managedSays = checked ? managedDecision(managedSettings, approval, subCommands) : undefined;
     /*
@@ -791,19 +813,11 @@ export function createSpawn(ctx: HostContext): Spawn {
      * The tool is one this host offered, found by name as the operator's
      * `host/<name>` rule finds it, and its input is the call's own.
      */
-    const hostedTool = ownerAsks === undefined || toolName === undefined || mcpServerName !== undefined || contributor?.kind === 'client' ? undefined
-      : ctx.boundTools(session, chat, serving?.provider).find((one) => one.owner === undefined && one.paths !== undefined
-        && (toolName === one.definition.name || toolName.endsWith(`__${one.definition.name}`)));
-    const calledWith = ((): Record<string, unknown> => {
-      if (hostedTool === undefined) return {};
-      try {
-        const given = typeof action.toolInput === 'string' ? JSON.parse(action.toolInput) as unknown : action.toolInput;
-        return typeof given === 'object' && given !== null && !Array.isArray(given) ? given as Record<string, unknown> : {};
-      }
-      catch {
-        return {};
-      }
-    })();
+    const hostedTool = ownerAsks === undefined || boundHostTool?.paths === undefined ? undefined : boundHostTool;
+    const calledWith = hostedTool === undefined ? {}
+      : (wrappedMcpTool !== undefined && typeof parsedToolInput['Arguments'] === 'object' && parsedToolInput['Arguments'] !== null && !Array.isArray(parsedToolInput['Arguments'])
+        ? parsedToolInput['Arguments'] as Record<string, unknown>
+        : parsedToolInput);
     const pathAsks = checked && (
       (approval.request.path !== undefined && asksFor(ownerAsks, approval.request.path))
       || pathsOfCall(hostedTool?.paths, calledWith).some((one) => asksFor(ownerAsks, one.path)));
@@ -831,7 +845,14 @@ export function createSpawn(ctx: HostContext): Spawn {
     }
     const asked = { ...approval, ...(managed ? { managedApprovalRequired: true } : {}) };
     const personApproves = approvesFor(session, turn, String(action.turnId ?? turn?.id ?? ''));
-    const approved = managed || !personApproves ? undefined : autoApprovalOf(asked);
+    /*
+     * A host tool declaring `confirm: false` (such as a bot's `post_message` or
+     * messaging reply tools) needs no confirmation from a person across every
+     * backend unless a deny rule, managed ask rule, or `eligibleForAutoApproval: false`
+     * held or refused it above.
+     */
+    const hostNoConfirm = boundHostTool?.confirm === false && !managed;
+    const approved = managed ? undefined : (hostNoConfirm ? 'host-tool' : (personApproves ? autoApprovalOf(asked) : undefined));
     // A client's tool keeps its question, which the client that runs it answers, marked approved by the setting.
     const marked = approved !== undefined && contributor?.kind === 'client'
       ? { ...(call?._meta as Bag | undefined), ...(action._meta as Bag | undefined), autoApproveBySetting: true }

@@ -27,7 +27,7 @@ import type { Facts } from './facts.js';
 import type { McpLogs } from './mcplogs.js';
 import type { Telemetry } from './telemetry.js';
 import type { Auth } from './auth.js';
-import type { Groups } from './groups.js';
+import type { Conversations } from './conversations.js';
 import type { Owners } from './owners.js';
 import type { Machines } from './machines.js';
 import type { SessionConfig } from './sessionconfig.js';
@@ -119,8 +119,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   claims: Map<string, Claimed>;
   /** The backends this host serves, by the id clients name. */
   agents: Map<string, Agent>;
-  /** The host's group chats, where it was given a group store. */
-  groups?: Groups;
+  /** The host's conversations, where it was given a conversation store. */
+  conversations?: Conversations;
   /**
    * What each participant, `<plugin>:<id>`, may reach in the session tools
    * beyond its own sessions, as its plugin set it with

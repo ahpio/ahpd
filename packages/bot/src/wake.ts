@@ -653,6 +653,7 @@ export function botWake(
     message: {
       text,
       origin: { kind: 'agent' },
+      ...(message.attachments === undefined || message.attachments.length === 0 ? {} : { attachments: message.attachments }),
       _meta: { 'vscode.chat.delegation': { sourceSession: message.session, sourceChat: message.chat } },
     },
   });
