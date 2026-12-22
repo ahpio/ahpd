@@ -103,6 +103,14 @@ it('makes the private session at the first wake, and the second wake uses it', a
   ]);
 });
 
+it('forwards attachments on a private wake into the Front queued message', async () => {
+  const one = await faked();
+  const sample = [{ type: 'embeddedResource', label: 'photo.jpg', contentType: 'image/jpeg', data: 'AQID' }] as unknown as import('@ahpd/sdk').MessageAttachment[];
+
+  expect(await one.privates.wake(bot(), 'with picture', sample)).toBe(true);
+  expect((one.sent[0]!.action['message'] as Bag)['attachments']).toEqual(sample);
+});
+
 it('makes one session for two wakes together', async () => {
   const one = await faked();
   one.hold();

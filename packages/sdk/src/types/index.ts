@@ -25,9 +25,9 @@ export type {
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
   LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
-  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, GroupMessageEvent, ParticipantsChangedEvent,
+  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, ConversationMessageEvent, ParticipantsChangedEvent,
 } from './events.js';
-export type { GroupCalls } from './groups.js';
+export type { ConversationCalls } from './conversations.js';
 export type { Page } from './paging.js';
 export type {
   Admission, Connected, Door, DoorOptions, NodeDoor, OnConnect, Opened, Raw, Runtime, Listener, Silent, ListenOptions, NodeRequestListener, RequestHandler, RequestsListener, RequestsOptions, StdioOptions, Tap,
@@ -72,7 +72,7 @@ export type {
 } from './connectors.js';
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {
-  ListDeclaration, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOperation, ListOperationHandle, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
+  ListDeclaration, ListDisplay, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOpen, ListOperation, ListOperationHandle, ListPlacement, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
   ProcessLifecycle, ProcessReport, ProcessWork,
   ServedList, ServedListDeclaration, ServedListKind, ServedListOperation,
 } from './lists.js';

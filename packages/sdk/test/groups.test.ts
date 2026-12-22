@@ -5,14 +5,14 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { ROOT } from '../src/host.js';
 import { fileSessions, memorySessions } from '../src/sessions/sessions.js';
-import { memoryGroups } from '../src/groups/memory.js';
+import { memoryConversations } from '../src/conversations/memory.js';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { loggerOf } from '../src/log.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, hostTools, machine, resetSdk, sdk } from './support/host.js';
 import { call, directory, host, withRole } from './users-gate-helpers.js';
 import { WORK } from './support/work.js';
-import type { GroupStore } from '../src/types/groups.js';
+import type { ConversationStore } from '../src/types/conversations.js';
 import type { SessionStore } from '../src/types/sessions.js';
 import type { LoaderContext } from '../src/types/plugin.js';
 
@@ -37,14 +37,14 @@ const PEOPLE = {
 } as const;
 
 /** A host with the people, a group store and Claude, whose host tools a case calls as a model would. */
-const hosting = (groups: GroupStore | 'none' = memoryGroups(), sessions: SessionStore = memorySessions()) => host({
+const hosting = (conversations: ConversationStore | 'none' = memoryConversations(), sessions: SessionStore = memorySessions()) => host({
   users: directory(Object.fromEntries(Object.entries(PEOPLE).map(([id, grants]) => [id, [...grants]]))),
   agents: [claude({ paths: [WORK] })],
   ...machine(),
   tools: hostTools(),
   path: WORK,
   sessions,
-  ...(groups === 'none' ? {} : { groups }),
+  ...(conversations === 'none' ? {} : { conversations }),
 });
 
 /** Wait by the clock until `check` holds. */
@@ -71,7 +71,7 @@ const listed = async (client: Awaited<ReturnType<typeof withRole>>['client']): P
 /** luiz's group "Plans", with maria in it, and its chat, kept by its first message. */
 const group = async (made: ReturnType<typeof hosting>, participants: unknown[] = [{ id: 'user:maria' }]) => {
   const luiz = await withRole(made, 'luiz');
-  expect(await call(luiz.client, 'createSession', { channel: 'group:/g1', provider: 'group', config: { title: 'Plans', participants } })).toHaveProperty('result');
+  expect(await call(luiz.client, 'createSession', { channel: 'group:/g1', provider: 'conversation', config: { title: 'Plans', participants } })).toHaveProperty('result');
   const opened = await call(luiz.client, 'subscribe', { channel: 'group:/g1' }) as { result: { snapshot: { state: { defaultChat: string } } } };
   const chat = opened.result.snapshot.state.defaultChat;
   await call(luiz.client, 'subscribe', { channel: chat });
@@ -87,7 +87,7 @@ const tool = async (name: string, input: unknown): Promise<string> => {
 };
 
 it('lets a person make a group with no plugin, add a participant, and that person write in it', async () => {
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   const made = hosting(groups);
   const { chat } = await group(made);
 
@@ -120,7 +120,7 @@ it('takes a person out of members when the owner takes them out of the participa
 });
 
 it('keeps a person who is no participant out, from a client and through a host tool', async () => {
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   const made = hosting(groups);
   const { chat } = await group(made);
 
@@ -151,17 +151,17 @@ it('lets only the owner change the participants, and no client set a group\'s me
   expect(maria.refused()).toEqual([`group:/g1: Only the session's owner changes its participants`]);
   const heard = luiz.refused().length;
   await luiz.send('group:/g1', { type: 'session/configChanged', config: { members: ['user:pedro'] } });
-  expect(luiz.refused().slice(heard)).toEqual([expect.stringContaining("A group's members follow its participants")]);
+  expect(luiz.refused().slice(heard)).toEqual([expect.stringContaining("A conversation's members follow its participants")]);
   const pedro = await withRole(made, 'pedro');
   expect(await listed(pedro.client)).not.toContain('group:/g1');
 
   // Nor at its making.
-  expect(await call(luiz.client, 'createSession', { channel: 'group:/g2', provider: 'group', config: { members: ['user:pedro'] } }))
+  expect(await call(luiz.client, 'createSession', { channel: 'group:/g2', provider: 'conversation', config: { members: ['user:pedro'] } }))
     .toMatchObject({ code: -32602, message: expect.stringContaining('follow its participants') });
 });
 
 it('lets nobody in for a participant that is no person', async () => {
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   const made = hosting(groups);
   await group(made, [{ id: 'bot:pedro', speaks: 'mention', reads: false }, { id: 'messaging:pedro', name: 'Pedro on WhatsApp' }]);
 
@@ -187,13 +187,13 @@ it('refuses participants of the wrong shape, and on a session that is no group',
     expect.stringContaining('owner is not something a participant has'),
   ]);
   expect(await call(luiz.client, 'createSession', { channel: 'claude:/c1', provider: 'claude', config: { participants: [] } }))
-    .toMatchObject({ code: -32602, message: expect.stringContaining('only of a group') });
+    .toMatchObject({ code: -32602, message: expect.stringContaining('only of a conversation') });
 });
 
 it('lists a group no message reached yet, to its participants', async () => {
   const made = hosting();
   const luiz = await withRole(made, 'luiz');
-  expect(await call(luiz.client, 'createSession', { channel: 'group:/quiet', provider: 'group', config: { participants: [{ id: 'user:maria' }] } })).toHaveProperty('result');
+  expect(await call(luiz.client, 'createSession', { channel: 'group:/quiet', provider: 'conversation', config: { participants: [{ id: 'user:maria' }] } })).toHaveProperty('result');
 
   // A group is made with its people, and is no draft that waits for a first message.
   const maria = await withRole(made, 'maria');
@@ -210,13 +210,13 @@ it('serves no group agent on a host with no group store', async () => {
   const served = hosting();
   const someone = await withRole(served, 'luiz');
   const listedThere = await call(someone.client, 'subscribe', { channel: ROOT }) as { result: { snapshot: { state: { agents: { provider: string }[] } } } };
-  expect(listedThere.result.snapshot.state.agents.map((one) => one.provider)).toEqual(['claude', 'group']);
+  expect(listedThere.result.snapshot.state.agents.map((one) => one.provider)).toEqual(['claude', 'conversation']);
 });
 
 it('keeps a group through a restart, its participants and its messages', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-groups-'));
   // One store for both hosts, as the daemon's files are.
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   const first = hosting(groups, fileSessions({ dir }));
   await group(first);
   await until(async () => (await groups.turns('g1')).length === 1);
@@ -235,10 +235,10 @@ it('keeps a group through a restart, its participants and its messages', async (
 it('takes the group store a plugin registers over the one it replaces', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-groups-plugin-'));
   const context: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
-  const store = memoryGroups();
+  const store = memoryConversations();
   const { host: plugin, contribution } = pluginHost('rows', context);
-  plugin.registerGroups(store, 'replace');
-  const { options } = foldHostOptions({ path: dir, agents: [], groups: memoryGroups() }, [contribution]);
+  plugin.registerConversations(store, 'replace');
+  const { options } = foldHostOptions({ path: dir, agents: [], conversations: memoryConversations() }, [contribution]);
 
-  expect(options.groups).toBe(store);
+  expect(options.conversations).toBe(store);
 });

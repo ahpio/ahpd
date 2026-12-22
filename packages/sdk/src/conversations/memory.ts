@@ -1,14 +1,14 @@
 import type { Bag } from '../types/common.js';
-import type { GroupHead, GroupStore, Participant } from '../types/groups.js';
+import type { ConversationHead, ConversationStore, Participant } from '../types/conversations.js';
 
 /**
- * Groups kept in memory, which a process forgets when it ends.
+ * Conversations kept in memory, which a process forgets when it ends.
  *
  * The store a host gets where it is handed none, as `memorySessions` is for
  * sessions. A daemon hands it the file store, and a plugin a database's.
  */
-export function memoryGroups(): GroupStore {
-  const held = new Map<string, { head: GroupHead; participants: Participant[]; turns: Bag[] }>();
+export function memoryConversations(): ConversationStore {
+  const held = new Map<string, { head: ConversationHead; participants: Participant[]; turns: Bag[] }>();
   return {
     list: async () => [...held.values()].map((one) => ({ ...one.head })),
     read: async (id) => {

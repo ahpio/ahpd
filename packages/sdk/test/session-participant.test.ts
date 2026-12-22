@@ -6,9 +6,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { fileSessions, memorySessions } from '../src/sessions/sessions.js';
-import { memoryGroups } from '../src/groups/memory.js';
+import { memoryConversations } from '../src/conversations/memory.js';
 import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
-import { PARTICIPANT_META } from '../src/groups/participants.js';
+import { PARTICIPANT_META } from '../src/conversations/participants.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, createHost, hostTools, machine, resetSdk, sdk } from './support/host.js';
 import { can, directory, hello, peer, signIn } from './users-gate-helpers.js';
@@ -49,7 +49,7 @@ const users = (): Users => ({
 function hosting(sessions: SessionStore = memorySessions()) {
   const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'chat:*'] });
   const { options } = foldHostOptions({
-    path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: hostTools(), sessions, users: users(), groups: memoryGroups(),
+    path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: hostTools(), sessions, users: users(), conversations: memoryConversations(),
   }, [contribution]);
   const host = createHost(options);
   for (const one of options.pluginConnects ?? []) one.host = host;
@@ -93,7 +93,7 @@ const soft = async (host: ReturnType<typeof hosting>['host']) => {
 const group = async (host: ReturnType<typeof hosting>['host'], reads: boolean | 'absent') => {
   const client = await soft(host);
   const participants = reads === 'absent' ? [] : [{ id: 'bots:ello', reads }];
-  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'group', config: { participants } } });
+  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'conversation', config: { participants } } });
   const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
   const chat = opened.snapshot.state.defaultChat;
   await client.handle({ method: 'subscribe', params: { channel: chat } });

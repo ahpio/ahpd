@@ -12,13 +12,13 @@
  */
 
 import { isAbsolute } from 'node:path';
-import type { GroupCalls, Participant } from '../types/groups.js';
-import type { Agent } from '../types/agent.js';
+import type { ConversationBridge, ConversationCalls, ConversationPostOptions, Participant } from '../types/conversations.js';
+import type { Agent, BoundTool } from '../types/agent.js';
 import type { AgentOwner, ServedEngine } from '../types/agents.js';
 import type { SessionConfigAnswerer } from '../types/completions.js';
 import type { ServedAdapter } from '../types/connectors.js';
 import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers } from '../types/events.js';
-import type { HostOptions, HostTool, NodeRegistry } from '../types/host.js';
+import type { HostOptions, HostTool, NodeRegistry, ToolCaller } from '../types/host.js';
 import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
 import type { ResourceProvider } from '../types/resources.js';
@@ -103,7 +103,7 @@ function keptTool(tool: HostTool): HostTool {
 const PORT_KEYS = [
   'resources', 'terminals', 'changes', 'directories', 'worktrees',
   'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'policies', 'vault', 'records',
-  'commandParser', 'groups',
+  'commandParser', 'conversations',
 ] as const satisfies readonly PortKey[];
 
 /*
@@ -1242,6 +1242,30 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
    * `pluginHost` built and not copies, because the host sets `start` on them and
    * each plugin's own `startSession` holds the same one.
    */
+  /*
+   * Cross-plugin slots folded across all plugins, in load order.
+   *
+   * Each plugin's `starts.slots` points at this same frozen record, so a plugin
+   * calling `host.contributions(slot)` after `apply` (e.g. in `listening` or
+   * lazily on first call) sees everything every plugin contributed regardless
+   * of load order.
+   */
+  const slotsMap: Record<string, unknown[]> = {};
+  for (const contribution of contributions) {
+    if (contribution.slots === undefined) continue;
+    for (const [slot, items] of Object.entries(contribution.slots)) {
+      (slotsMap[slot] ??= []).push(...items);
+    }
+  }
+  const frozenSlots: Record<string, readonly unknown[]> = {};
+  for (const [slot, items] of Object.entries(slotsMap)) {
+    frozenSlots[slot] = Object.freeze([...items]);
+  }
+  const readonlySlots = Object.freeze(frozenSlots);
+  for (const contribution of contributions) {
+    contribution.starts.slots = readonlySlots;
+  }
+
   const pluginStarts = contributions.map((one) => one.starts);
   if (pluginStarts.length > 0) options.pluginStarts = pluginStarts;
 
@@ -1373,6 +1397,12 @@ export interface HostRecordingOptions {
    * it does for a person whose record requires the issuer.
    */
   personKey?: (person: string) => Promise<string | undefined>;
+  /**
+   * The tools a caller with no session may run, read when `toolsFor` is
+   * called: the host's own `sessionlessTools`. A function for the reason
+   * `owners` is one. Absent, `toolsFor` answers no tools.
+   */
+  tools?: (caller: ToolCaller) => BoundTool[];
   /**
    * Where a plugin's `acceptsToken` is answered, read when it is called.
    *
@@ -1528,6 +1558,27 @@ const ownerGrantsOf = async (
 };
 
 /**
+ * The sessionless tools for whom an owner acts, as `ownerGrantsOf` answers
+ * whom that is: the host on a host with no users directory, else the person,
+ * and no tools for an owner nobody answers for or a person no longer standing.
+ */
+const toolsForOwner = async (
+  tools: HostRecordingOptions['tools'],
+  owners: HostRecordingOptions['owners'],
+  hasUsers: boolean,
+  owner: Owner,
+): Promise<BoundTool[]> => {
+  if (tools === undefined) return [];
+  if (!hasUsers) return tools({ root: true });
+  if (owners === undefined || typeof owner !== 'string') return [];
+  const acting = await owners(owner);
+  if (acting === undefined) return [];
+  if ('root' in acting) return tools({ root: true });
+  if (acting.principal.standing?.() === false) return [];
+  return tools({ principal: acting.principal });
+};
+
+/**
  * The `PluginHost` one plugin's `apply` is handed.
  *
  * Every method that contributes checks what it is given before it records it,
@@ -1562,23 +1613,30 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
   const triggers: PluginTriggers = { by, types: {} };
   const starts: PluginStarts = { by };
   /*
-   * A group's participants a plugin answers for: those of its own kind,
-   * `<plugin>:<id>`. It reads, posts and changes nothing for any other.
+   * Participant kinds this plugin answers for: its own plugin name (`<plugin>:<id>`),
+   * plus any additional kinds declared via `registerParticipantKind` (such as `contact`).
    */
-  const ownKind = (id: string): boolean => id.startsWith(`${by}:`) && id.length > by.length + 1;
-  const groupCalls = (): GroupCalls => {
-    if (starts.groups === undefined) throw new Error('This host serves no group chats');
-    return starts.groups;
+  const participantKinds = new Set<string>([by]);
+  const ownKind = (id: string): boolean => {
+    const colon = id.indexOf(':');
+    return colon > 0 && colon < id.length - 1 && participantKinds.has(id.slice(0, colon));
   };
-  /** A group's participants, where one is of this plugin's kind, or the refusal. */
-  const withOwnKind = async (uri: string): Promise<Participant[]> => {
-    const list = await groupCalls().participants(uri);
-    if (list === undefined || !list.some((one) => ownKind(one.id))) throw new Error(`${uri} is no group with a participant of ${by}'s`);
+  const conversationCalls = (): ConversationCalls => {
+    if (starts.conversations === undefined) throw new Error('This host serves no conversations');
+    return starts.conversations;
+  };
+  const ownsBridge = (uri: string): boolean => starts.conversations?.bridgeOwner(uri) === by;
+  /** A conversation's participants, where one is of this plugin's kind or this plugin owns its bridge. */
+  const withAccess = async (uri: string): Promise<Participant[]> => {
+    const list = await conversationCalls().participants(uri);
+    if (list === undefined || (!ownsBridge(uri) && !list.some((one) => ownKind(one.id)))) {
+      throw new Error(`${uri} is no conversation accessible to ${by}`);
+    }
     return list;
   };
-  /** Refuse a participant of another kind, or one the group does not name. */
+  /** Refuse a participant of another kind (unless this plugin owns the bridge), or one not in the conversation. */
   const named = (participant: string, list: readonly Participant[], uri: string): void => {
-    if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
+    if (!ownsBridge(uri) && !ownKind(participant)) throw new Error(`${participant} is not of ${by}'s participant kinds`);
     if (!list.some((one) => one.id === participant)) throw new Error(`${participant} is no participant of ${uri}`);
   };
   /*
@@ -1859,6 +1917,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // there is the daemon's own, which is what a map with no entry says.
     agentOwners: () => options.agentOwners?.() ?? new Map(),
     ownerGrants: async (owner) => await ownerGrantsOf(options.owners, given.hasUsers === true, owner),
+    toolsFor: async (owner) => await toolsForOwner(options.tools, options.owners, given.hasUsers === true, owner),
     // Read from the live port, and refused rather than answered when there is
     // none: a record that names a machine nobody checked fails later, in front
     // of somebody who did not write it.
@@ -1937,30 +1996,29 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       if (starts.opens === undefined) return acting;
       return await starts.opens(uri) ? acting : undefined;
     },
-    groupParticipants: async (uri) => {
-      const list = await starts.groups?.participants(uri);
-      return list?.some((one) => ownKind(one.id)) === true ? list : undefined;
+    conversationParticipants: async (uri) => {
+      const list = await starts.conversations?.participants(uri);
+      return list !== undefined && (ownsBridge(uri) || list.some((one) => ownKind(one.id))) ? list : undefined;
     },
-    groupMessages: async (uri, last) => {
-      await withOwnKind(uri);
-      return await groupCalls().messages(uri, last);
+    conversationMessages: async (uri, last) => {
+      await withAccess(uri);
+      return await conversationCalls().messages(uri, last);
     },
-    groupPost: async (uri, participant, text, replyTo) => {
-      const list = await withOwnKind(uri);
+    conversationPost: async (uri, participant, text, postOptions?: ConversationPostOptions) => {
+      const list = await withAccess(uri);
       named(participant, list, uri);
-      return await groupCalls().post(uri, participant, text, replyTo);
+      return await conversationCalls().post(uri, participant, text, postOptions);
     },
-    groupSetParticipant: async (uri, participant, fields) => {
-      const list = await withOwnKind(uri);
+    conversationSetParticipant: async (uri, participant, fields) => {
+      const list = await withAccess(uri);
       named(participant, list, uri);
       const extra = Object.keys(fields).find((key) => key !== 'reads' && key !== 'speaks');
       if (extra !== undefined) throw new Error(`${by} may change only reads and speaks of a participant, not ${extra}`);
-      await groupCalls().setParticipant(uri, participant, fields);
+      await conversationCalls().setParticipant(uri, participant, fields);
     },
-    groupsWith: async (participant) => {
-      if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
-      // A host that serves no group chats has no group to name.
-      return starts.groups === undefined ? [] : await starts.groups.groupsWith(participant);
+    conversationSetParticipants: async (uri, next) => {
+      if (!ownsBridge(uri)) throw new Error(`${by} does not own a bridge on ${uri}`);
+      await conversationCalls().setParticipants(uri, next);
     },
     seatReaches: async (participant, reach) => {
       if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s own kind, ${by}:<id>`);
@@ -1969,6 +2027,12 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       if (starts.seats === undefined) throw new Error('This host keeps no seats yet');
       starts.seats.setReach(participant, reach);
     },
+    conversationAttachBridge: (uri, bridge: ConversationBridge) => conversationCalls().attachBridge(uri, by, bridge),
+    conversationsWith: async (participant) => {
+      if (!ownKind(participant)) throw new Error(`${participant} is not of ${by}'s participant kinds`);
+      return starts.conversations === undefined ? [] : await starts.conversations.conversationsWith(participant);
+    },
+    contributions: <T = unknown>(slot: string): readonly T[] => (starts.slots?.[slot] ?? []) as readonly T[],
     sessionOwner: async (uri) => {
       const sessions = await options.sessions?.();
       const id = idOf(uri);
@@ -2393,7 +2457,27 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     registerComputers: (computers, when) => { setPort('computers', 'registerComputers', computers, when); },
     registerContainers: (containers, when) => { setPort('containers', 'registerContainers', containers, when); },
     registerUsage: (usage, when) => { setPort('usage', 'registerUsage', usage, when); },
-    registerGroups: (store, when) => { setPort('groups', 'registerGroups', store, when); },
+    registerConversations: (store, when) => { setPort('conversations', 'registerConversations', store, when); },
+    registerParticipantKind(kind) {
+      open();
+      const cleaned = typeof kind === 'string' ? kind.trim() : '';
+      if (!/^[a-z][a-z0-9-]*$/.test(cleaned)) {
+        throw new Error(miss(by, 'registerParticipantKind', 'kind', 'a lowercase slug such as contact'));
+      }
+      if (cleaned === 'user' || cleaned === 'team') {
+        throw new Error(miss(by, 'registerParticipantKind', cleaned, 'not a host-owned kind (user or team)'));
+      }
+      participantKinds.add(cleaned);
+    },
+    contribute<T = unknown>(slot: string, value: T) {
+      open();
+      const cleaned = typeof slot === 'string' ? slot.trim() : '';
+      if (cleaned === '') {
+        throw new Error(miss(by, 'contribute', 'slot', 'a non-empty slot name'));
+      }
+      const held = contribution.slots ??= {};
+      (held[cleaned] ??= []).push(value);
+    },
     registerPolicies: (policies, when) => { setPort('policies', 'registerPolicies', policies, when); },
     registerVault: (vault, when) => { setPort('vault', 'registerVault', vault, when); },
     registerRecords: (store, when) => { setPort('records', 'registerRecords', store, when); },

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, GROUP_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { readFile } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
+import { ACTS_FOR_META, CONVERSATION_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -33,7 +34,7 @@ import type { AskIn } from './ask.js';
 import type { BotRecord } from './record.js';
 import type { SecondSession } from './talks.js';
 import type { AgentChange, ContextIn, MainTurnAbsence } from './wake.js';
-import type { Bag, MachinePlaceAsked, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
+import type { Bag, MachinePlaceAsked, MessageAttachment, Owner, Plugin, PluginPeer, RecordCollection, TurnEndEvent } from '@ahpd/sdk';
 import type { BotSessions } from './wake.js';
 
 /**
@@ -75,6 +76,50 @@ import type { BotSessions } from './wake.js';
 
 /** The plugin's id, unique among the plugins a daemon loads. */
 export const name = 'bot';
+
+/** SDK contribution slots shared with `@ahpd/messaging` without a package dependency. */
+const MESSAGING_RESPONDER_SLOT = 'messaging.responder';
+const BOT_POST_TARGET_SLOT = 'bot.postTarget';
+
+interface BotPostTarget {
+  readonly prefix: string;
+  post(target: string, botSlug: string, text: string): Promise<string | undefined>;
+}
+
+interface MessagingMediaInfo {
+  id: string;
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  mime: string;
+  filename?: string;
+  caption?: string;
+  uri?: string;
+  filePath?: string;
+  size?: number;
+}
+
+interface MessagingResponderEvent {
+  conversationId: string;
+  conversationUri: string;
+  responderId: string;
+  owner?: string;
+  isGroup: boolean;
+  contact: { id: string; name: string };
+  message?: {
+    id: string;
+    text: string;
+    messageType: string;
+    media?: MessagingMediaInfo;
+    timestamp: string;
+  };
+  recentMessages: { sender: string; senderName?: string; text: string; media?: MessagingMediaInfo; timestamp: string }[];
+  isActive(): Promise<boolean>;
+}
+
+interface MessagingResponder {
+  readonly mode: 'flow' | 'bot';
+  onMessage(event: MessagingResponderEvent): Promise<void>;
+  onLeave?(conversationId: string, responderId: string): Promise<void>;
+}
 
 /** What a listing prints. */
 export const title = 'Bot';
@@ -386,11 +431,23 @@ export interface Holders {
  */
 export function holders(conn: PluginPeer): Holders {
   const held = new Map<string, number>();
+  // One subscribe per channel at a time: the host cancels an in-flight
+  // subscribe when another subscribe or an unsubscribe of the same channel
+  // overtakes it.
+  const subscribing = new Map<string, Promise<unknown>>();
   return {
     hold: async (channel, use) => {
       held.set(channel, (held.get(channel) ?? 0) + 1);
       try {
-        const answered = await conn.request('subscribe', { channel }) as { snapshot?: { state?: Bag } };
+        const previous = subscribing.get(channel);
+        const current = (async (): Promise<{ snapshot?: { state?: Bag } }> => {
+          if (previous !== undefined) await previous.catch(() => {});
+          return await conn.request('subscribe', { channel }) as { snapshot?: { state?: Bag } };
+        })();
+        subscribing.set(channel, current);
+        const answered = await current.finally(() => {
+          if (subscribing.get(channel) === current) subscribing.delete(channel);
+        });
         return await use(answered.snapshot?.state);
       }
       finally {
@@ -398,7 +455,12 @@ export function holders(conn: PluginPeer): Holders {
         if (left > 0) held.set(channel, left);
         else {
           held.delete(channel);
-          conn.notify('unsubscribe', { channel });
+          const pending = subscribing.get(channel);
+          const drop = (): void => {
+            if (!held.has(channel)) conn.notify('unsubscribe', { channel });
+          };
+          if (pending !== undefined) void pending.then(drop, drop);
+          else drop();
         }
       }
     },
@@ -693,9 +755,9 @@ export const apply: Plugin['apply'] = (host, options) => {
   const reading = groupReads({
     name,
     bot: (slug) => store.get(slug),
-    participants: (uri) => host.groupParticipants(uri),
-    setParticipant: (uri, participant, fields) => host.groupSetParticipant(uri, participant, fields),
-    groupsWith: (participant) => host.groupsWith(participant),
+    participants: (uri) => host.conversationParticipants(uri),
+    setParticipant: (uri, participant, fields) => host.conversationSetParticipant(uri, participant, fields),
+    groupsWith: (participant) => host.conversationsWith(participant),
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   host.on('participants_changed', (event) => {
@@ -835,6 +897,23 @@ export const apply: Plugin['apply'] = (host, options) => {
     await privates.load(store.all().map((bot) => bot.id));
   }, () => {});
   /*
+   * Whether a conversation's owner may read a bot. Shared between host group
+   * chats (`groupOwnerReads`) and bridged messaging conversations.
+   */
+  const actingOwnerReads = async (acting: string | undefined, bot: BotRecord): Promise<boolean> => {
+    if (acting === undefined || acting === 'host') return bot.owner === undefined || bot.owner.startsWith('root:') || host.hasUsers !== true;
+    if (acting.startsWith('root:')) return true;
+    if (acting.startsWith('team:') || acting.startsWith('project:')) {
+      return bot.owner === acting || bot.owner === undefined || bot.owner.startsWith('root:');
+    }
+    if (!acting.includes(':')) return false;
+    const grants = await host.ownerGrants?.(acting as Owner);
+    if (grants === undefined) return false;
+    if (grants === 'host') return true;
+    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+  };
+
+  /*
    * Whether a group's owner may read a bot: the person a plugin's group acts
    * for, read with `ownerGrants`. A bot the owner is not told of is woken by
    * nothing in the group, and posts nothing into it.
@@ -844,12 +923,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     // A host with no users has nobody but itself.
     if (owner === undefined) return host.hasUsers !== true;
     const acting = owner.startsWith('plugin:') ? await host.sessionActsFor?.(group) : owner;
-    if (acting === undefined) return false;
-    if (acting.startsWith('root:')) return true;
-    const grants = await host.ownerGrants?.(acting);
-    if (grants === undefined) return false;
-    if (grants === 'host') return true;
-    return mayRead(bot, { id: grants.id, roles: [...grants.roles], memberships: [...grants.memberships], can: (grant) => grants.can(grant) });
+    if (acting === undefined) return bot.owner === undefined || bot.owner.startsWith('root:');
+    return await actingOwnerReads(acting, bot);
   };
   /*
    * A message in a group that calls a bot wakes its private session, after
@@ -858,8 +933,8 @@ export const apply: Plugin['apply'] = (host, options) => {
   const mentions = botMentions({
     name,
     bot: (slug) => store.get(slug),
-    participants: (group) => host.groupParticipants(group),
-    messages: (group, last) => host.groupMessages(group, last),
+    participants: (group) => host.conversationParticipants(group),
+    messages: (group, last) => host.conversationMessages(group, last),
     ownerMayRead: groupOwnerReads,
     text: (words) => wakeFilled(host.configDir, WAKE_MENTION, words),
     wake: (bot, text) => privates.wake(bot, text),
@@ -867,12 +942,100 @@ export const apply: Plugin['apply'] = (host, options) => {
     wakeMessages,
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
-  host.on('group_message', (event) => {
+  host.on('conversation_message', (event) => {
     store.ready().then(() => mentions.heard(event)).catch((error: unknown) => {
       host.problem(`${name}: a message in ${event.session} was not read for a mention: ${reason(error)}`);
     });
   });
-  host.registerClose(() => { mentions.close(); });
+
+  /*
+   * Bridged messaging conversations (`@ahpd/messaging`) dispatch directly to
+   * bots assigned as responder via the `messaging.responder` contribution slot,
+   * debounced by `mentionDelay` and waking the bot's private session with
+   * `wake-mention.md` (plus any media attachments from the triggering burst) so
+   * `post_message({ chat: 'conversation://<id>' })` replies.
+   */
+  const MAX_WAKE_ATTACHMENTS = 6;
+  const MAX_WAKE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+  const messagingWaits = new Map<string, { timer: ReturnType<typeof setTimeout>; latest: MessagingResponderEvent; media: MessagingMediaInfo[] }>();
+  const clearMessagingWaits = (): void => {
+    for (const one of messagingWaits.values()) clearTimeout(one.timer);
+    messagingWaits.clear();
+  };
+  host.contribute<MessagingResponder>(MESSAGING_RESPONDER_SLOT, {
+    mode: 'bot',
+    onMessage: async (event) => {
+      await store.ready();
+      const bot = store.get(event.responderId);
+      if (bot === undefined || bot.readsGroups === false) return;
+      if (!await actingOwnerReads(event.owner, bot)) return;
+      const key = `${event.conversationId}\u0000${bot.id}`;
+      const existing = messagingWaits.get(key);
+      if (existing !== undefined) clearTimeout(existing.timer);
+      const media = existing === undefined ? [] : [...existing.media];
+      const incomingMedia = event.message?.media;
+      if (incomingMedia !== undefined && !media.some((one) => one.id === incomingMedia.id) && media.length < MAX_WAKE_ATTACHMENTS) {
+        media.push(incomingMedia);
+      }
+      const timer = setTimeout(() => {
+        const entry = messagingWaits.get(key);
+        messagingWaits.delete(key);
+        if (entry === undefined) return;
+        void (async () => {
+          const currentBot = store.get(bot.id);
+          if (currentBot === undefined) return;
+          if (!await entry.latest.isActive()) return;
+          const limit = currentBot.wakeMessages ?? wakeMessages;
+          const recent = entry.latest.recentMessages.slice(-limit);
+          const lines = recent.map((one) => {
+            const words = one.text.replace(/<(\/?)messages\s*>/gi, '&lt;$1messages&gt;').replace(/\r?\n/g, '\n  ');
+            return `${one.sender} at ${one.timestamp}: ${words}`;
+          });
+          const text = wakeFilled(host.configDir, WAKE_MENTION, {
+            group: entry.latest.conversationUri,
+            from: `contact:${entry.latest.contact.id}`,
+            time: timeWithOffset(new Date()),
+            count: String(recent.length),
+            messages: ['<messages>', ...lines, '</messages>'].join('\n'),
+          });
+          const attachments: MessageAttachment[] = [];
+          for (const item of entry.media) {
+            if (item.filePath === undefined || item.filePath === '') continue;
+            if (item.size !== undefined && item.size > MAX_WAKE_ATTACHMENT_BYTES) continue;
+            try {
+              const bytes = await readFile(item.filePath);
+              if (bytes.byteLength === 0 || bytes.byteLength > MAX_WAKE_ATTACHMENT_BYTES) continue;
+              const label = item.filename !== undefined && item.filename !== '' ? item.filename : basename(item.filePath);
+              attachments.push({
+                type: 'embeddedResource',
+                label,
+                contentType: item.mime || 'application/octet-stream',
+                data: bytes.toString('base64'),
+              } as unknown as MessageAttachment);
+            }
+            catch (error) {
+              host.problem(`${name}: attachment ${item.id} for ${bot.id} could not be read: ${reason(error)}`);
+            }
+          }
+          await privates.wake(currentBot, text, attachments.length > 0 ? attachments : undefined);
+        })().catch((error: unknown) => {
+          host.problem(`${name}: a message for ${bot.id} in ${event.conversationUri} did not wake it: ${reason(error)}`);
+        });
+      }, (bot.mentionDelay ?? mentionDelay) * 1000);
+      timer.unref?.();
+      messagingWaits.set(key, { timer, latest: event, media });
+    },
+    onLeave: async (conversationId, responderId) => {
+      const key = `${conversationId}\u0000${responderId}`;
+      const existing = messagingWaits.get(key);
+      if (existing !== undefined) {
+        clearTimeout(existing.timer);
+        messagingWaits.delete(key);
+      }
+    },
+  });
+
+  host.registerClose(() => { mentions.close(); clearMessagingWaits(); });
   /** The chat whose tool call made `chat`, read off its `tool` origin in the session's chat list. */
   const parentOf = async (session: string, chat: string): Promise<string | undefined> => {
     const { channels } = await connection();
@@ -1016,13 +1179,19 @@ export const apply: Plugin['apply'] = (host, options) => {
    * sentence for the model, as every answer of the tool is.
    */
   host.registerTool(postMessage(wake, async (group, slug, text) => {
-    const refused = `${group} is no group chat you are a participant of, so nothing was posted.`;
-    const participants = await host.groupParticipants(group);
-    if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
+    const refused = `${group} is no conversation you are a participant of, so nothing was posted.`;
     const bot = store.get(slug);
+    for (const target of host.contributions<BotPostTarget>(BOT_POST_TARGET_SLOT)) {
+      if (target !== undefined && typeof target.prefix === 'string' && group.startsWith(target.prefix)) {
+        if (bot === undefined) return refused;
+        return await target.post(group, slug, text);
+      }
+    }
+    const participants = await host.conversationParticipants(group);
+    if (participants?.some((one) => one.id === `${name}:${slug}`) !== true) return refused;
     if (bot === undefined || !await groupOwnerReads(group, bot)) return refused;
     try {
-      await host.groupPost(group, `${name}:${slug}`, text);
+      await host.conversationPost(group, `${name}:${slug}`, text);
     }
     catch (error) {
       return `Nothing was posted to ${group}: ${reason(error)}`;
@@ -1052,7 +1221,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       const uri = `ahp-session:/${randomUUID()}`;
       const { conn } = await connection();
       await conn.request('createSession', {
-        channel: uri, provider: GROUP_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
+        channel: uri, provider: CONVERSATION_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
       });
       return uri;
     },

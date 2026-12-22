@@ -104,7 +104,7 @@ import { daemonRootConfig } from '../rootconfig.js';
 import { fileRootConfigStore } from '../rootconfigstore.js';
 import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
-import { fileGroups } from '../groupstore.js';
+import { fileConversations } from '../conversationstore.js';
 import { pipesFix, pty } from '../pty.js';
 import { shellIntegrationOf } from '../shellintegration.js';
 import { screen } from '../screen.js';
@@ -990,6 +990,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * `createHost` does. Nothing until then, which a plugin refuses on.
    */
   let actingFor: Host['actingFor'] = async () => undefined;
+  /** The tools a plugin's sessionless work may run, once there is a host, as `actingFor`. None until then. */
+  let sessionlessOf: Host['sessionlessTools'] = () => [];
   /*
    * The file a plugin is configured in, which the channel edits and the live
    * apply reads back: one path for both, so a change and the load that answers
@@ -1730,9 +1732,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       folder: join(configDir(), 'annotations'),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
-    // The host's group chats, their participants and their messages, kept between restarts; a plugin's `registerGroups` takes them over.
-    groups: fileGroups({
-      folder: join(configDir(), 'groups'),
+    // The host's conversations, their participants and their messages, kept between restarts; a plugin's `registerConversations` takes them over.
+    conversations: fileConversations({
+      folder: join(configDir(), 'conversations'),
       onProblem: (message) => { stamp(message, 'warn'); },
     }),
     /*
@@ -1968,6 +1970,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     base,
     acceptsToken: tokenAcceptedBy(door),
     owners: (owner) => actingFor(owner),
+    tools: (caller) => sessionlessOf(caller),
     paths: options.paths,
     configDir: configDir(),
     hostId: hostId(),
@@ -2242,11 +2245,25 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * own port. A name a plugin announced is left out, because what a tunnel
    * forwards to is the daemon's port.
    */
+  const routesAllow = options.routes?.allow;
+  const allowedRoutes = (): Record<string, Route> => {
+    if (routesAllow === undefined || routesAllow.length === 0) return liveRoutes;
+    const filtered: Record<string, Route> = {};
+    for (const [pluginName, handler] of Object.entries(liveRoutes)) {
+      const prefix = `/plugins/${pluginName}`;
+      const matched = routesAllow.some((entry) => {
+        const clean = entry.trim().replace(/\/+$/, '');
+        return clean === pluginName || clean === prefix || prefix.startsWith(`${clean}/`);
+      });
+      if (matched) filtered[pluginName] = handler;
+    }
+    return filtered;
+  };
   let routesBoundPort = 0;
   const routesListener: ApiListener | undefined = routesPort === undefined
     ? undefined
     : await listenApi(pluginRoutes({
-      routes: () => liveRoutes,
+      routes: allowedRoutes,
       authorities: () => apiOrigins(routesHost, options.resource, routesBoundPort, options.origins).authorities,
       onProblem: stamp,
       otherwise: (request) => Promise.resolve(json(404, { message: `No plugin route at ${new URL(request.url).pathname}` })),
@@ -2316,6 +2333,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   markRestart = () => { host.markRestartNeeded(); };
   valuesMoved = () => host.daemonValuesChanged();
   actingFor = (owner) => host.actingFor(owner);
+  sessionlessOf = (caller) => host.sessionlessTools(caller);
   /*
    * The host the plugins were loaded for, handed over now that it exists.
    *
