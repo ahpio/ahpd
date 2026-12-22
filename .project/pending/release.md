@@ -25,13 +25,14 @@ Status on 2026-12-20: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) an
 ## The first release of messaging, whatsapp and flow
 
 Softov chose on 2026-12-21 to publish `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow` in the next release, and `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) names them.
-npm stages only a package that has a trusted publisher, and a package gets one only after it is on npm, so the release run fails on these three until this is done:
+npm stages only a package that has a trusted publisher, and a package gets one only after it is on npm.
+On 2026-12-22 Softov published a placeholder of each, so the names exist and their trusted publishers could be added: npm serves `0.0.0-stage` and `0.0.1`, with `latest: 0.0.1`.
 
-1. Softov publishes each of the three once with a token, at the release's version: `npm publish --access public --tag next` in `packages/<name>` after `pnpm build`.
-2. He adds the trusted publisher of each: `npm trust github @ahpd/<name> --file release.yml --repo ahpio/ahpd --allow-stage-publish -y`.
-3. The release run is run again, and stages the other packages. A package already on npm at that version is skipped.
-
-Pass: `npm view @ahpd/flow dist-tags` names the release's version, and the release says 16 packages where it said 13.
+1. Each placeholder is deprecated, so an install of `latest` before 0.18.0 says to take `@next`: `npm deprecate "@ahpd/<name>@<=0.0.1" "Placeholder, not a working package. Install @ahpd/<name>@next."`.
+   Pass: `npm view @ahpd/flow@0.0.1 deprecated` prints the message. On 2026-12-22 it printed nothing.
+2. The release run stages the three with the others. A run that fails on one of them for its trusted publisher needs `npm trust github @ahpd/<name> --file release.yml --repo ahpio/ahpd --allow-stage-publish -y` again.
+   Pass: the release says 16 packages where it said 13, and `npm view @ahpd/flow dist-tags` gives `next` at the release's version.
+3. `latest` stays on the placeholder until 0.18.0 stable moves it.
 
 ## 0.17.1
 
