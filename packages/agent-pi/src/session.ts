@@ -59,11 +59,13 @@ const EDITS = new Set(['edit', 'write']);
  *
  * `sessionDir` is not here: it is where a conversation is written, and moving
  * it under a running session would start a second file rather than continue
- * this one. `model` and `env` apply at the turn itself; `projectTrust` is read
- * where pi opens, which is when a project's resources are loaded, so an edit of
- * it applies at the next open and not to one already running.
+ * this one. `model` and `env` apply at the turn itself; `baseUrl`, `apiKey`,
+ * `hostTools` and `builtinTools` rebuild a running pi on the same file so an
+ * edit reaches the next turn; `projectTrust` is read where pi opens, which is
+ * when a project's resources are loaded, so an edit of it applies at the next
+ * open and not to one already running.
  */
-const LIVE_KEYS = ['model', 'env', 'projectTrust'] as const;
+const LIVE_KEYS = ['model', 'env', 'projectTrust', 'baseUrl', 'apiKey', 'hostTools', 'builtinTools'] as const;
 
 /**
  * How pi is opened for a session.
@@ -118,11 +120,14 @@ interface PendingTurn {
  * used costs no model runtime and reads no project resources.
  */
 export function piSession(
-  options: PiOptions,
+  initial: PiOptions,
   start: Start,
   open: OpenPi = openPi,
-  replay: ReplayPi = (id, directory) => replayed(options, id, [directory]),
+  replay: ReplayPi = (id, directory) => replayed(initial, id, [directory]),
 ): Session {
+  // Each session keeps its own copy so refreshing a live record on one session
+  // never mutates another session's options.
+  const options: PiOptions = { ...initial };
   const provider = options.provider ?? 'pi';
   const emit = start.emit;
   /*
@@ -133,6 +138,15 @@ export function piSession(
    */
   const where = start.workingDirectory ?? ensureWorkspacelessScratchDir(start.uri);
 
+  /** Key a tool list by name and owner, so a change of tools or `hostTools` is seen. */
+  const toolKey = (list: BoundTool[]): string => list
+    .map((one) => `${one.definition.name}\u0000${one.owner ?? ''}`)
+    .join('\n');
+
+  /** Key the record's endpoint, so an edit of `baseUrl` or `apiKey` rebuilds pi. */
+  const endpointKey = (opts: PiOptions): string =>
+    `${opts.baseUrl?.trim() ?? ''}\u0000${opts.apiKey ?? ''}`;
+
   /**
    * Read the record again, when this backend was opened for one.
    *
@@ -140,9 +154,10 @@ export function piSession(
    * answers, so this is what makes it the next turn's rather than the turn
    * before's. `sessionDir` and `open` are not copied - see `LIVE_KEYS`.
    *
-   * A record's key is in `env` here, already read from the vault by the
-   * channel. It goes to pi's runtime and nowhere else: nothing in this package
-   * writes the options, or an error about them, anywhere a person reads.
+   * A record's key is in `env` or `apiKey` here, already read from the vault
+   * by the channel. It goes to pi's runtime and nowhere else: nothing in this
+   * package writes the options, or an error about them, anywhere a person
+   * reads.
    */
   const refreshOptions = (): void => {
     const now = options.recordOf?.();
@@ -152,6 +167,14 @@ export function piSession(
     for (const key of LIVE_KEYS) {
       if (read[key] === undefined) delete holding[key];
       else holding[key] = read[key];
+    }
+    const kept = taken(allTools);
+    const toolsChanged = toolKey(offering) !== toolKey(kept);
+    if (toolsChanged) offering = kept;
+    if (opening !== undefined || live !== undefined) {
+      if (toolsChanged || endpointKey(options) !== builtEndpoint || (options.builtinTools !== false) !== builtBuiltinTools) {
+        stale = true;
+      }
     }
   };
 
@@ -175,9 +198,13 @@ export function piSession(
    */
   const taken = (tools: BoundTool[]): BoundTool[] =>
     options.hostTools === false ? tools.filter((one) => one.owner !== undefined) : [...tools];
-  let offering: BoundTool[] = taken(start.tools ?? []);
+  let allTools: BoundTool[] = [...(start.tools ?? [])];
+  let offering: BoundTool[] = taken(allTools);
   /** The tools the live or opening backend was built with, by their names. */
   let built: BoundTool[] = [];
+  /** The endpoint and built-in tool flag the live or opening backend was built with. */
+  let builtEndpoint = '';
+  let builtBuiltinTools = options.builtinTools !== false;
   /** Finished turns. The running one is `active` and is deliberately not here. */
   const turns: Bag[] = [...(start.seed ?? [])];
   const seeds: Bag[] = [...(start.seedCustomizations ?? [])];
@@ -1064,6 +1091,8 @@ export function piSession(
     const building = [...offering, ...mcp.tools()];
     mcpBuilt = mcp.tools().map((one) => one.definition.name).join('\n');
     built = building;
+    builtEndpoint = endpointKey(options);
+    builtBuiltinTools = options.builtinTools !== false;
     // A client's call waits for the answer its client sends.
     const tools = (await Promise.all(building.map((one) => toPiTool(one, (_bound, toolCallId) => calls.wait(toolCallId), openedFor, options.log))))
       .flatMap((tool) => (tool === undefined ? [] : [tool]));
@@ -1166,7 +1195,9 @@ export function piSession(
     // The model list is held for `Session.models()`, which the host reads for
     // a client; pi only knows it once its runtime exists.
     const available = await backend.models();
-    models = available.map((model) => listed(model, backend.levels(model), backend.startsOn(model)));
+    const nextModels = available.map((model) => listed(model, backend.levels(model), backend.startsOn(model)));
+    const modelsChanged = JSON.stringify(nextModels) !== JSON.stringify(models);
+    models = nextModels;
     if (first) {
       /*
        * The model the configuration names, when nobody has chosen one.
@@ -1195,7 +1226,12 @@ export function piSession(
         if (!moved) options.log?.(`@ahpd/agent-pi: pi refused to move the leaf back to ${start.rewindAt}`, 'warn');
       }
       // The host learns this agent's models from here; a rebuild lists the
-      // same ones, so only the first open says so.
+      // same ones unless the endpoint changed.
+      start.onHandshake?.();
+    }
+    else if (modelsChanged) {
+      // A rebuild after an endpoint edit can change what models pi offers, so
+      // tell the host when the list moved.
       start.onHandshake?.();
     }
     return backend;
@@ -1258,7 +1294,8 @@ export function piSession(
     opening = rebuilt;
     try {
       const backend = await rebuilt;
-      if (carrying !== undefined) await backend.setModel(carrying.id, carrying.config);
+      const restored = carrying !== undefined && await backend.setModel(carrying.id, carrying.config);
+      if (!restored && options.model !== undefined) await backend.setModel(options.model);
       return backend;
     }
     catch (error: unknown) {
@@ -1772,11 +1809,9 @@ export function piSession(
      * session is built.
      */
     setTools: async (next) => {
-      const key = (list: BoundTool[]): string => list
-        .map((one) => `${one.definition.name}\u0000${one.owner ?? ''}`)
-        .join('\n');
-      const kept = taken(next);
-      if (key(offering) === key(kept)) return true;
+      allTools = [...next];
+      const kept = taken(allTools);
+      if (toolKey(offering) === toolKey(kept)) return true;
       offering = kept;
       // A backend already built or being built holds the old list; the next
       // turn rebuilds it. Nothing built yet just takes the new list.

@@ -514,6 +514,16 @@ export const endpointModels = async (baseUrl: string, apiKey: string | undefined
 };
 
 /**
+ * Escape a literal key for pi's config-value resolver, which runs a leading
+ * `!` as a shell command and expands `$NAME` or `${NAME}` from the process
+ * environment (`$$` escapes `$`, `$!` escapes a leading `!`).
+ */
+const piLiteral = (value: string): string => {
+  const escaped = value.replace(/\$/gu, () => '$$');
+  return escaped.startsWith('!') ? `$!${escaped.slice(1)}` : escaped;
+};
+
+/**
  * Give a runtime the record's OpenAI-compatible endpoint.
  *
  * `ModelRegistry` is a facade over one runtime, so the provider lives only
@@ -535,20 +545,24 @@ const registerEndpoint = async (sdk: Pi, runtime: Runtime, endpoint: EndpointOpt
   new sdk.ModelRegistry(runtime).registerProvider(endpoint.provider, {
     name: endpoint.provider,
     baseUrl: endpoint.baseUrl,
-    apiKey: endpoint.apiKey ?? KEYLESS_API_KEY,
+    apiKey: endpoint.apiKey === undefined ? KEYLESS_API_KEY : piLiteral(endpoint.apiKey),
     api: 'openai-completions',
     models,
     refreshModels: () => endpointModels(endpoint.baseUrl, endpoint.apiKey),
   });
 };
 
-/** The endpoint a backend's options name, or nothing when they name none. */
-const endpointOf = (options: BackendOptions): EndpointOptions | undefined =>
-  options.baseUrl === undefined ? undefined : {
+/** The endpoint options name, or nothing when `baseUrl` is absent or blank. */
+export const endpointOf = (options: Pick<BackendOptions, 'provider' | 'baseUrl' | 'apiKey'>): EndpointOptions | undefined => {
+  const baseUrl = options.baseUrl?.trim();
+  if (baseUrl === undefined || baseUrl === '') return undefined;
+  const apiKey = options.apiKey === undefined || options.apiKey === '' ? undefined : options.apiKey;
+  return {
     provider: options.provider ?? 'pi',
-    baseUrl: options.baseUrl,
-    ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+    baseUrl,
+    ...(apiKey === undefined ? {} : { apiKey }),
   };
+};
 
 /**
  * The first user message on a branch after an entry, from its root when there
