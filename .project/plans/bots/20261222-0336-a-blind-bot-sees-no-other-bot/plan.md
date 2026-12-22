@@ -53,7 +53,7 @@ The facts were checked at `c0c4f47e6`.
 
 - After a restart, a bot set to see is blind until its store loads. - The plugin sets it before any private session wakes.
 - Existing bots lose what they could see before. - A bot meant to read or drive other sessions needs `readsBots: true`.
-- A Back in a person's talk speaks for no participant, so this check does not hold it. - It acts as that person, who is in the talk.
+- This check does not hold a Back in a person's talk. - That Back acts as the person, who is in the talk.
 - A refusal says `session:others`, which the owner may hold. - The words are the host's one refusal for a session the caller may not open.
 
 ## Resume state
