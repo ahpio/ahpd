@@ -5,7 +5,7 @@ import type { Connection } from '../types/host.js';
 import { idOf } from '../sessions/catalog.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { Owner } from '../types/usage.js';
-import { covers } from '../usage/scopes.js';
+import { covers, teamsOf } from '../usage/scopes.js';
 import { ROOT, AUTOMATIONS, SHARED_SCHEME, annotatedResourceOf, isRootChannel, schemeOf, spaceOf } from './channels.js';
 import type { HostContext } from './context.js';
 import type { ChannelKind } from './channels.js';
@@ -625,7 +625,10 @@ export const ownsSession = (owner: Owner | undefined, principal: Principal | und
  * agent declares members, which the caller checks.
  */
 export const memberOf = (members: readonly string[], principal: Principal | undefined): boolean =>
-  principal !== undefined && principal.plugin === undefined && members.includes(`user:${principal.id}`);
+  principal !== undefined
+  && principal.plugin === undefined
+  && (members.includes(`user:${principal.id}`)
+    || teamsOf(principal).some((team) => members.includes(`team:${team}`)));
 
 /** The owner's kind a refusal names: what it is, never who. */
 export const sessionOwnerKind = (owner: Owner | undefined): string => {

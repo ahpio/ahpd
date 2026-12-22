@@ -1050,6 +1050,8 @@ export interface LoadOneOptions {
    * asks `ownerGrants`. Absent, every owner is answered nothing.
    */
   owners?: Host['actingFor'];
+  /** The host's `sessionlessTools`, read when a plugin asks `toolsFor`. Absent, no tools. */
+  tools?: Host['sessionlessTools'];
   /**
    * What this host is called, for the work a plugin charges to `root:<host>`.
    *
@@ -1805,6 +1807,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
     ...(options.usage === undefined ? {} : { usage: options.usage }),
     ...(options.computers === undefined ? {} : { computers: options.computers }),
     ...(options.owners === undefined ? {} : { owners: options.owners }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),
     ...(options.personKey === undefined ? {} : { personKey: options.personKey }),
     ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
@@ -2021,6 +2024,8 @@ export interface LoadOptions {
    * answered nothing.
    */
   owners?: Host['actingFor'];
+  /** The tools a caller with no session may run, which a plugin asks through `toolsFor`: the host's `sessionlessTools`. */
+  tools?: Host['sessionlessTools'];
   /** The directory a bare spec resolves from, and where `npm i` is the install. */
   configDir: string;
   /** The directory a relative path is tried against first. */
@@ -2559,6 +2564,7 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       personKey: (person) => mintPersonKey(id, person),
       ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
       ...(options.owners === undefined ? {} : { owners: options.owners }),
+      ...(options.tools === undefined ? {} : { tools: options.tools }),
       ...(options.base.nodes === undefined ? {} : { nodes: options.base.nodes }),
       sessions: () => hosted.then((host) => host.sessions),
       records: () => hosted.then((host) => host.records),

@@ -10,7 +10,7 @@ import { appendFileSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { fileGroups } from '../src/groupstore.js';
+import { fileConversations } from '../src/conversationstore.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 let dir: string;
@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => { clearFolder(dir); });
 
 /** A store over the test's folder, which is what a daemon builds at its start. */
-const open = () => fileGroups({ folder: join(dir, 'groups'), onProblem: (message) => problems.push(message) });
+const open = () => fileConversations({ folder: join(dir, 'conversations'), onProblem: (message) => problems.push(message) });
 
 const HEAD = { id: 'g1', title: 'Plans', createdAt: '2026-12-06T10:00:00.000Z' };
 
@@ -64,8 +64,8 @@ it('reports a torn line, and keeps the lines around it', async () => {
   const store = open();
   await store.create(HEAD, [{ id: 'user:luiz' }]);
   await store.append('g1', said('t1', 'before'));
-  const [file] = readdirSync(join(dir, 'groups'));
-  appendFileSync(join(dir, 'groups', file!), '{"kind":"turn","tu\n');
+  const [file] = readdirSync(join(dir, 'conversations'));
+  appendFileSync(join(dir, 'conversations', file!), '{"kind":"turn","tu\n');
   await store.append('g1', said('t2', 'after'));
 
   expect((await store.turns('g1')).map((one) => one['id'])).toEqual(['t1', 't2']);
@@ -76,6 +76,6 @@ it('names each file by a hash, so any id makes a safe name', async () => {
   const store = open();
   await store.create({ ...HEAD, id: '../../etc/passwd' }, []);
 
-  expect(readdirSync(join(dir, 'groups'))).toEqual([expect.stringMatching(/^[0-9a-f]{32}\.jsonl$/)]);
+  expect(readdirSync(join(dir, 'conversations'))).toEqual([expect.stringMatching(/^[0-9a-f]{32}\.jsonl$/)]);
   expect((await store.read('../../etc/passwd'))?.head.id).toBe('../../etc/passwd');
 });

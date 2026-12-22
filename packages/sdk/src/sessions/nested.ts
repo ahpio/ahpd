@@ -38,7 +38,7 @@
  * resume continues the transcript the machine holds.
  */
 
-import { GROUP_PROVIDER } from '../groups/agent.js';
+import { CONVERSATION_PROVIDER } from '../conversations/agent.js';
 import { spawn as startProcess } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -1540,8 +1540,8 @@ const nestedSession = (provider: string, variant: boolean, start: Start, options
     const listed = await held.subscribe(ROOT);
     root = listed.result.snapshot?.state as RootState | undefined;
     void pumpRoot(listed.subscription);
-    // The inner host's own group agent runs no work, so it is never the agent a session runs on there.
-    innerProvider = servedAs((root?.agents ?? []).map((agent) => agent.provider).filter((one) => one !== GROUP_PROVIDER));
+    // The inner host's own conversation agent runs no model, so it is never the agent a session runs on there.
+    innerProvider = servedAs((root?.agents ?? []).map((agent) => agent.provider).filter((one) => one !== CONVERSATION_PROVIDER));
     innerSession = uriFor(sessionId);
     innerChat = defaultChatFor(innerSession);
     /*

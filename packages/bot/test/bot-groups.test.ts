@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { createHost, ROOT } from '../../sdk/src/host.js';
 import { foldHostOptions, pluginHost } from '../../sdk/src/plugins/plugins.js';
-import { memoryGroups } from '../../sdk/src/groups/memory.js';
+import { memoryConversations } from '../../sdk/src/conversations/memory.js';
 import { memoryRecords } from '../../sdk/src/resources/records.js';
 import { fileResources } from '../../sdk/src/resources/resources.js';
 import { memorySessions } from '../../sdk/src/sessions/sessions.js';
@@ -68,7 +68,7 @@ async function hosted(pluginOptions: Record<string, unknown> = {}) {
   };
   const sessions = memorySessions();
   const records = memoryRecords();
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   // Whom an owner acts for, as the daemon answers it: the host's own, once it is built.
   let built: ReturnType<typeof createHost> | undefined;
   const { host: plugin, contribution } = pluginHost('bot', context, {
@@ -79,7 +79,7 @@ async function hosted(pluginOptions: Record<string, unknown> = {}) {
   const { options } = foldHostOptions({
     path: root,
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'base', displayName: 'Base' }],
-    resources: fileResources(), sessions, records, users: directory(), groups,
+    resources: fileResources(), sessions, records, users: directory(), conversations: groups,
   }, [contribution]);
   const host = createHost(options);
   built = host;
@@ -92,7 +92,7 @@ async function hosted(pluginOptions: Record<string, unknown> = {}) {
 
 /** A group of soft's with `participants`. */
 const group = async (client: Awaited<ReturnType<typeof hosted>>['client'], channel: string, participants: unknown[]): Promise<void> => {
-  await client.handle({ method: 'createSession', params: { channel, provider: 'group', config: { participants } } });
+  await client.handle({ method: 'createSession', params: { channel, provider: 'conversation', config: { participants } } });
 };
 
 /** The entry of `bot:<slug>` in a group, as the store keeps it. */
@@ -178,11 +178,11 @@ it('posts into a group the bot is a participant of with post_message, and nowher
   const session = (await rows.get('ello'))!;
   const tool = (options.tools ?? []).find((one) => one.definition.name === 'post_message')!;
   const post = async (input: Record<string, unknown>): Promise<string> => String(await tool.run(input, { session, chat: `${session}#back` } as never));
-  await until(async () => (await post({ text: 'probe', chat: 'group:/none' })).includes('no group chat you are a participant of'));
+  await until(async () => (await post({ text: 'probe', chat: 'group:/none' })).includes('no conversation you are a participant of'));
 
   expect(await post({ text: 'Hi Soft, here is my answer.', chat: 'group:/g1' })).toBe('Posted to the group chat group:/g1.');
-  expect(await post({ text: 'sneaking in', chat: 'group:/g2' })).toBe('group:/g2 is no group chat you are a participant of, so nothing was posted.');
-  expect(await post({ text: 'into a talk', chat: 'ahp-session:/talk' })).toBe('ahp-session:/talk is no group chat you are a participant of, so nothing was posted.');
+  expect(await post({ text: 'sneaking in', chat: 'group:/g2' })).toBe('group:/g2 is no conversation you are a participant of, so nothing was posted.');
+  expect(await post({ text: 'into a talk', chat: 'ahp-session:/talk' })).toBe('ahp-session:/talk is no conversation you are a participant of, so nothing was posted.');
 
   const posted = (await groups.turns('g1')).at(-1);
   expect((posted?.['message'] as { _meta: Record<string, unknown> })._meta['ahpd.participant']).toBe('bot:ello');

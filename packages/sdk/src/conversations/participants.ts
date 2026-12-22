@@ -1,27 +1,27 @@
-import { SPEAKING } from '../types/groups.js';
-import type { Participant, Speaks } from '../types/groups.js';
+import { SPEAKING } from '../types/conversations.js';
+import type { Participant, Speaks } from '../types/conversations.js';
 
-/** The session config key a group's participants are changed through. */
+/** The session config key a conversation's participants are changed through. */
 export const PARTICIPANTS_KEY = 'participants';
 
-/** The `_meta` key on a group message that names its participant. */
+/** The `_meta` key on a conversation message that names its participant. */
 export const PARTICIPANT_META = 'ahpd.participant';
 
-/** The `_meta` key on a group message that names the turn it replies to. */
+/** The `_meta` key on a conversation message that names the turn it replies to. */
 export const REPLY_TO_META = 'ahpd.replyTo';
 
-/** The property a group offers for its participants. */
+/** The property a conversation offers for its participants. */
 export const PARTICIPANTS_PROPERTY: Record<string, unknown> = {
   type: 'array',
   title: 'Participants',
-  description: 'Who is in this group: people as user:<id>, and what a plugin answers for as <plugin>:<id>. Only the owner changes it.',
+  description: 'Who is in this conversation: people as user:<id>, teams as team:<id>, bots as bot:<slug>, flows as flow:<id>, and contacts as contact:<id>. Only the owner changes it.',
   items: {
     type: 'object',
     title: 'Participant',
     properties: {
       id: { type: 'string', title: 'Who' },
       speaks: { type: 'string', title: 'Speaks', enum: [...SPEAKING] },
-      reads: { type: 'boolean', title: 'Reads the group' },
+      reads: { type: 'boolean', title: 'Reads the conversation' },
       name: { type: 'string', title: 'Name' },
     },
     required: ['id'],
@@ -62,6 +62,9 @@ export const checkParticipants = (value: unknown): Participant[] | string => {
   return out;
 };
 
-/** The people a list names, as the session's `members` holds them. */
-export const peopleOf = (participants: readonly Participant[]): string[] =>
-  participants.filter((one) => one.id.startsWith('user:')).map((one) => one.id);
+/** The people and teams a list names, as the session's `members` holds them. */
+export const accessMembersOf = (participants: readonly Participant[]): string[] =>
+  participants.filter((one) => one.id.startsWith('user:') || one.id.startsWith('team:')).map((one) => one.id);
+
+/** Alias kept for callers that ask for access-granting members from participants. */
+export const peopleOf = accessMembersOf;

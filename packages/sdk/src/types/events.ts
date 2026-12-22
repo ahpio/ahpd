@@ -13,12 +13,12 @@
  * of a turn is a client.
  */
 
-import type { Participant } from './groups.js';
+import type { Participant } from './conversations.js';
 import type { ErrorInfo, SessionInputRequestKind } from '@microsoft/agent-host-protocol';
 import type { LogLevel } from '../log.js';
 
 import type { PluginContext } from './plugin.js';
-import type { PlanUpdate } from './session.js';
+import type { MessageAttachment, PlanUpdate } from './session.js';
 import type { Owner } from './usage.js';
 
 /**
@@ -48,7 +48,7 @@ export type EventName =
   | 'users_changed'
   | 'terminal_open'
   | 'child_finished'
-  | 'group_message'
+  | 'conversation_message'
   | 'participants_changed'
   | 'listening'
   | 'stopping'
@@ -219,29 +219,33 @@ export interface InputNeededRemovedEvent {
 }
 
 /**
- * A message kept in one of the host's group chats: a person's, or a post a
- * plugin made for one of its participants. Said once the group has kept it.
+ * A message kept in one of the host's conversations: a person's, or a post a
+ * plugin made for a participant. Said once the conversation has kept it.
  */
-export interface GroupMessageEvent {
-  type: 'group_message';
-  /** The group's session channel URI. */
+export interface ConversationMessageEvent {
+  type: 'conversation_message';
+  /** The conversation's session channel URI. */
   session: string;
-  /** The group's chat. */
+  /** The conversation's chat. */
   chat: string;
   /** The turn the message is. */
   turn: string;
   /** What was said. */
   text: string;
-  /** Who said it: a person's `user:<id>`, a plugin's `<plugin>:<id>`, or nothing on a host with no users. */
+  /** Who said it: `user:<id>`, `bot:<slug>`, `flow:<id>`, `contact:<id>`, or nothing on a host with no users. */
   participant?: string;
   /** The turn it replies to, where its message named one. */
   replyTo?: string;
+  /** Attachments carried by the message, when present. */
+  attachments?: MessageAttachment[];
+  /** Turn `_meta`, when present. */
+  meta?: Record<string, unknown>;
 }
 
-/** A group whose participants changed, or that was made with its first ones. */
+/** A conversation whose participants changed, or that was made with its first ones. */
 export interface ParticipantsChangedEvent {
   type: 'participants_changed';
-  /** The group's session channel URI. */
+  /** The conversation's session channel URI. */
   session: string;
   /** Its participants now. */
   participants: Participant[];
@@ -461,7 +465,7 @@ export type HostEvent =
   | UsersChangedEvent
   | TerminalOpenEvent
   | ChildFinishedEvent
-  | GroupMessageEvent
+  | ConversationMessageEvent
   | ParticipantsChangedEvent
   | ListeningEvent
   | StoppingEvent

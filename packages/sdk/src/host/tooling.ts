@@ -11,7 +11,7 @@ import { notServed } from '../resources/resources.js';
 import { TOOL_RESULT_RESOURCE_SCHEME } from '../resources/toolresults.js';
 import { RpcError } from '../rpc.js';
 import { BINDINGS_KEY } from '../connectors/bindings.js';
-import { actionTools } from '../connectors/actions.js';
+import { actionTools, sessionlessActionTools } from '../connectors/actions.js';
 import { CREATED_BY_META, SEND_REMOTE_MESSAGE } from '../sessions/remotesession.js';
 import { SESSION_TOOL_NAMES } from '../tools/session.js';
 import { ENABLE_CUSTOM_TERMINAL_TOOL, SHELL_TOOL_NAMES } from '../tools/shell.js';
@@ -2821,7 +2821,7 @@ export function createTooling(ctx: HostContext): Tooling {
        * with `reads` on, and none through its owner.
        */
       const participant = kept.participant?.(idOf(uri));
-      if (participant !== undefined && ctx.groups?.shutTo(session, participant) === true) return false;
+      if (participant !== undefined && ctx.conversations?.shutTo(session, participant) === true) return false;
       const person = personOf(chatUri);
       if (person === undefined || person === 'nobody') return true;
       if (person.can('session:others')) return true;
@@ -3368,8 +3368,8 @@ export function createTooling(ctx: HostContext): Tooling {
    * and not kept, because the principal is both what it is cut by and the
    * person each bound tool answers to.
    */
-  const sessionlessTools = (caller: ToolCaller): BoundTool[] =>
-    ctx.contributing.flatMap((one): BoundTool[] => {
+  const sessionlessTools = (caller: ToolCaller): BoundTool[] => {
+    const base = ctx.contributing.flatMap((one): BoundTool[] => {
       if (one.sessionless !== true || one.optIn === true) return [];
       if (one.grant !== undefined && !callerMay(caller, one.grant)) return [];
       // No session means no strategy of its own: the deferred one this host
@@ -3438,6 +3438,12 @@ export function createTooling(ctx: HostContext): Tooling {
         ...(one.deferLoading !== undefined ? { deferLoading: one.deferLoading } : {}),
       }];
     });
+    if (options.connectors === undefined || options.adapters === undefined) return base;
+    const seen = new Set(base.map((one) => one.definition.name));
+    const extras = sessionlessActionTools(options.adapters, options.connectors, caller, (message) => { ctx.log.warn(message); })
+      .filter((one) => !seen.has(one.definition.name));
+    return [...base, ...extras];
+  };
 
   /**
    * The MCP servers one plugin copy declares, by name.

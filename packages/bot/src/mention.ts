@@ -1,5 +1,5 @@
 import { PARTICIPANT_META, reason } from '@ahpd/sdk';
-import type { Bag, GroupMessageEvent, Participant, Speaks } from '@ahpd/sdk';
+import type { Bag, ConversationMessageEvent, Participant, Speaks } from '@ahpd/sdk';
 import { timeWithOffset } from './context.js';
 import type { BotRecord } from './record.js';
 
@@ -47,8 +47,8 @@ export interface MentionSeams {
 }
 
 export interface Mentions {
-  /** Hear one message a group kept, and start or restart the wait of each bot it calls. */
-  heard(message: GroupMessageEvent): Promise<void>;
+  /** Hear one message a conversation kept, and start or restart the wait of each bot it calls. */
+  heard(message: ConversationMessageEvent): Promise<void>;
   /** Clear every wait, as the plugin closes. */
   close(): void;
 }
