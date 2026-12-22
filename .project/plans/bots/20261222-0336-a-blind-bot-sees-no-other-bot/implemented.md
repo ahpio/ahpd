@@ -17,11 +17,12 @@ Its `reaches` opens more, one way: `owner` for the owner's own sessions, and `bo
 - `PluginHost.seatReaches(participant, reach)`, of the plugin's own kind, which sets `HostContext.seatReach`.
 - [`code://packages/bot/src/plugin.ts`](../../../../packages/bot/src/plugin.ts) - `seat`, called at load for each bot that reaches something, at each change of `reaches`, and at remove.
 - `reaches` in the bot record, its schema and its store. `bot_update` does not take it.
+- `ToolCall.refused`, which `opened` in the session tools calls, so the host writes one `access deny` line for a refused session the call named.
 
 ## Verified
 
 - Each rule of `seatShut` has a host case that fails without it.
-- The 10 host cases, the 3 plugin cases and the `bot_update` case pass.
+- The 11 host cases, the 3 plugin cases and the `bot_update` case pass.
 - `pnpm typecheck` passes.
 - In `packages/sdk` and `packages/bot`, 11 cases in 8 files fail on main as well, and none of them is about sessions of bots.
 

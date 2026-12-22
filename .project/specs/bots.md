@@ -277,6 +277,9 @@ THEN the tool does not list it and refuses to read it, send into it or change it
 AND `owner` in the bot's `reaches` opens the owner's own sessions
 AND `bot:<slug>` in it opens the sessions of that bot, where it has the same owner.
 `reaches` is one way: what a bot reaches does not reach it back.
+WHEN a session tool names a session and is refused it
+THEN the host writes one `access deny` line with the tool, the session, the calling seat and the reason
+AND a listing that only leaves sessions out writes none.
 A session the private session starts speaks for the same participant, so the bot reads and messages it.
 A session that speaks for nobody, such as the owner's own or a talk, is not held by this rule.
 Group chats keep the rule of *A bot's group settings*.

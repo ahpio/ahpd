@@ -35,13 +35,13 @@ import { agentRefusal, mapAtMost, need, noProvider, pathKey, served as servedRes
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
 import { asksForTool } from './permissions.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
-import { accessLine, actorOfConnection } from './accesslines.js';
+import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { bounded } from './reach.js';
 import { HOST_ASK } from './asking.js';
 import { unattended } from './shellauth.js';
 import { preambleOf } from './preamble.js';
 import { chatFlag, readAggregate, sessionFlag, startsRead } from './chatactions.js';
-import { heldToGrants, ownAgentExcused, refusalReason } from './gate.js';
+import { heldToGrants, ownAgentExcused, refusalReason, sessionOwnerKind } from './gate.js';
 import { tokensForConnection } from './auth.js';
 import { createChatMover } from './sessionmethods.js';
 import type { Bag } from '../types/common.js';
@@ -2856,6 +2856,16 @@ export function createTooling(ctx: HostContext): Tooling {
       if (ownAgentExcused(ctx, person, session, 'session:read')) return true;
       return ctx.ownsOrActsFor(session, person);
     },
+    refused: (session, tool) => {
+      const person = personOf(chatUri);
+      const participant = kept.participant?.(idOf(uri));
+      const actor = person !== undefined && person !== 'nobody' ? actorOf(person.id, { principal: person }) : actorOf(person === undefined ? 'root' : 'nobody');
+      const byReach = seatShut(uri, participant, session, person);
+      accessLine(ctx.log, 'deny', actor, {
+        action: 'session:others', tool, session, from: uri, seat: participant,
+        'owner-kind': sessionOwnerKind(kept.owner(idOf(session))), reason: byReach ? 'outside-reaches' : 'not-owner',
+      });
+    },
     chats: chatsOf,
     multipleDirectories: () =>
       (sessions.get(uri)?.agent ?? (provider === undefined ? undefined : ctx.agents.get(provider)))?.multipleDirectories === true,
@@ -3284,6 +3294,11 @@ export function createTooling(ctx: HostContext): Tooling {
         if (caller.principal.can('session:others')) return true;
         if (ownAgentExcused(ctx, caller.principal, session, 'session:read')) return true;
         return ctx.ownsOrActsFor(session, caller.principal);
+      },
+      refused: (session, tool) => {
+        accessLine(ctx.log, 'deny', actorOfConnection(caller), {
+          action: 'session:others', tool, session, 'owner-kind': sessionOwnerKind(kept.owner(idOf(session))), reason: 'not-owner',
+        });
       },
       chats: chatsOf,
       // A call with no session has no chat to keep a folder of its own.

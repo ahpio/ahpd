@@ -272,6 +272,8 @@ A bot's private session acts for its owner, and so do the sessions it starts. Th
 
 It is one way. A bot with `reaches: [owner]` can check its owner's agents from a wake or an automation, and those sessions do not reach it. A bot that names `bot:reviewer` opens the reviewer's sessions, and the reviewer opens none of its own unless it names it back. What the bot then does there is still held to its owner's grants.
 
+A session tool refused a session it named writes one `access deny` line, with `action=session:others`, the `tool`, the `session`, the `seat` the calling session speaks for, and `reason=outside-reaches`. A listing that only leaves sessions out writes none.
+
 The owner's own sessions open every bot's. A talk with a bot acts as the person talking, so the Back in it sees what that person sees. Group chats keep their `reads` rule, as [A bot in a group chat](#a-bot-in-a-group-chat) says.
 
 ## A bot in a group chat

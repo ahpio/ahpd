@@ -16,7 +16,8 @@ A session that speaks for a participant opens only its own participant's session
 
 - `UPDATE: packages/sdk/src/host/context.ts` and `packages/sdk/src/host.ts` - `seatReach`.
 - `UPDATE: packages/sdk/src/types/plugin.ts`, `packages/sdk/src/plugins/plugins.ts` and `packages/sdk/src/host/automations.ts` - `seatReaches`, of the plugin's own kind only.
-- `UPDATE: packages/sdk/src/host/tooling.ts` - `seatShut`, asked by `mayOpen`.
+- `UPDATE: packages/sdk/src/host/tooling.ts` - `seatShut`, asked by `mayOpen`, and `refused`, which writes the deny line.
+- `UPDATE: packages/sdk/src/types/host.ts` and `packages/sdk/src/tools/session.ts` - `ToolCall.refused`, called where a named session is refused.
 - `UPDATE: packages/bot/src/record.ts`, `provider.ts`, `store.ts` and `plugin.ts` - `reaches`, set at load, make, edit and remove.
 - `CREATE: packages/sdk/test/session-seats.test.ts` and `packages/bot/test/bot-seats.test.ts`.
 - `UPDATE: packages/bot/test/bot-tools.test.ts` - `bot_update` takes no `reaches`.

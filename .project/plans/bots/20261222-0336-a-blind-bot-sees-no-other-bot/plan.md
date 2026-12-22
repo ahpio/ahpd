@@ -46,6 +46,7 @@ The facts were checked at `c0c4f47e6`.
 | `bot:<slug>` opens only a bot of the same owner | (defaulted: a bot of another owner is another person's) | 01 |
 | A person's write sets `reaches`, and `bot_update` does not take it | (defaulted: a bot that widened its own reach would give itself what its owner did not) | 01 |
 | The host holds a seat as reaching nothing until its plugin sets it, and keeps what it is told in memory | (defaulted: a seat not set yet, after a restart, stays shut) | 01 |
+| A session tool refused a session it named writes one `access deny` line, for a seat and for another owner | Softov, 2026-12-22: "The access deny is interesting to have." | 01 |
 
 ## Tasks
 

@@ -46,10 +46,15 @@ const users = (): Users => ({
 });
 
 /** A host with users, groups, Claude and the plugin `bots`. */
+/** Every line the host logged, in order. */
+const logged: string[] = [];
+beforeEach(() => { logged.length = 0; });
+
 function hosting(sessions: SessionStore = memorySessions()) {
   const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'chat:*'] });
   const { options } = foldHostOptions({
     path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: hostTools(), sessions, users: users(), groups: memoryGroups(),
+    onEvent: (message) => { logged.push(message); },
   }, [contribution]);
   const host = createHost(options);
   for (const one of options.pluginConnects ?? []) one.host = host;
@@ -206,4 +211,25 @@ it('refuses a seat or a reach of another plugin\'s kind', async () => {
   await expect(plugin.seatReaches('bot:ello', ['owner'])).rejects.toThrow(/not of bots's own kind/);
   await expect(plugin.seatReaches('bots:ello', ['bot:ollo'])).rejects.toThrow(/may reach owner or a participant of bots's own kind/);
   await expect(plugin.seatReaches('bots:ello', ['user:soft'])).rejects.toThrow(/may reach owner/);
+});
+
+it('writes one access deny line for a session a tool names and is refused, and none for a listing', async () => {
+  const { plugin } = hosting();
+  const conn = await connected(plugin);
+  await backOf(conn, 'ahp-session:/ello', 'bots:ello');
+  await backOf(conn, 'ahp-session:/ollo', 'bots:ollo');
+  const before = logged.filter((line) => line.startsWith('access deny')).length;
+
+  await tool('list_sessions', {});
+  expect(logged.filter((line) => line.startsWith('access deny'))).toHaveLength(before);
+
+  await tool('get_session_context', { session: 'ahp-session:/ello', detail: 'full' });
+  const denied = logged.filter((line) => line.startsWith('access deny')).slice(before);
+  expect(denied).toHaveLength(1);
+  expect(denied[0]).toContain('actor=soft');
+  expect(denied[0]).toContain('action=session:others');
+  expect(denied[0]).toContain('tool=get_session_context');
+  expect(denied[0]).toContain('session=ahp-session:/ello');
+  expect(denied[0]).toContain('seat=bots:ollo');
+  expect(denied[0]).toContain('reason=outside-reaches');
 });
