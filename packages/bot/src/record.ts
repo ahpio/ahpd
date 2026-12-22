@@ -150,6 +150,12 @@ export interface BotKept {
    * yes; `false` keeps it to the group that woke it.
    */
   readsGroups?: boolean;
+  /**
+   * Whether its sessions see the sessions of its owner's other bots, and they
+   * its sessions. Absent is yes; `false` hides the two from each other in the
+   * host's session tools, both ways.
+   */
+  readsBots?: boolean;
   /** How many seconds a mention of it waits before it wakes. Absent is the plugin's `mentionDelay`. */
   mentionDelay?: number;
   /** How many of a group's last messages a mention's wake gives it. Absent is the plugin's `wakeMessages`. */
@@ -248,6 +254,8 @@ export interface BotDraft {
   tools?: BotTool[] | undefined;
   /** Whether it reads groups whose mention did not wake it; a blank clears it. */
   readsGroups?: boolean | undefined;
+  /** Whether its sessions and those of its owner's other bots see each other; a blank clears it. */
+  readsBots?: boolean | undefined;
   /** The seconds a mention waits; a blank clears it. */
   mentionDelay?: number | undefined;
   /** The messages a mention's wake gives; a blank clears it. */
@@ -258,7 +266,7 @@ export interface BotDraft {
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
   'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
-  'readsGroups', 'mentionDelay', 'wakeMessages',
+  'readsGroups', 'readsBots', 'mentionDelay', 'wakeMessages',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -496,6 +504,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     connectors: body['connectors'] === undefined ? existing?.connectors : aliased(body['connectors']),
     tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
     readsGroups: yesNo(body, 'readsGroups', existing?.readsGroups),
+    readsBots: yesNo(body, 'readsBots', existing?.readsBots),
     mentionDelay: counted(body, 'mentionDelay', existing?.mentionDelay, false),
     wakeMessages: counted(body, 'wakeMessages', existing?.wakeMessages, true),
   };

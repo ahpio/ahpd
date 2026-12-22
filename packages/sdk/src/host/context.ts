@@ -121,6 +121,13 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   agents: Map<string, Agent>;
   /** The host's group chats, where it was given a group store. */
   groups?: Groups;
+  /**
+   * The participants, `<plugin>:<id>`, whose sessions and the sessions of
+   * any other participant do not see each other in the session tools, as
+   * their plugin set them with `PluginHost.seatReads`. Held in memory: the
+   * plugin sets each one again when it starts.
+   */
+  blindSeats: Set<string>;
   /** The backend a client gets when it names none, which is the ordinary case; none on a host with no agent. */
   first: Agent | undefined;
   /** Every connection the host is serving right now. */

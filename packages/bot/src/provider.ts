@@ -316,6 +316,7 @@ const manifest = (hostName: string) => ({
       description: 'The opt-in tools its Backs may use. Absent is none of bot_create, bot_update and group_create; post_message is offered to every Back.',
     },
     readsGroups: { type: 'boolean', description: 'Whether its Backs read groups whose mention did not wake it. Absent is yes.' },
+    readsBots: { type: 'boolean', description: "Whether its sessions and the sessions of its owner's other bots see each other in the host's session tools. Absent is yes; false hides them both ways." },
     mentionDelay: { type: 'number', minimum: 1, description: "How many seconds a mention of it in a group waits before it wakes; a new mention starts the wait again. Absent is the plugin's mentionDelay, 10 by default." },
     wakeMessages: { type: 'integer', minimum: 1, description: "How many of a group's last messages a mention's wake gives it. Absent is the plugin's wakeMessages, 20 by default." },
     owner: {
@@ -866,6 +867,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.connectors === undefined ? {} : { connectors: draft.connectors }),
         ...(draft.tools === undefined ? {} : { tools: draft.tools }),
         ...(draft.readsGroups === undefined ? {} : { readsGroups: draft.readsGroups }),
+        ...(draft.readsBots === undefined ? {} : { readsBots: draft.readsBots }),
         ...(draft.mentionDelay === undefined ? {} : { mentionDelay: draft.mentionDelay }),
         ...(draft.wakeMessages === undefined ? {} : { wakeMessages: draft.wakeMessages }),
         owner: whose,

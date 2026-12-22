@@ -294,6 +294,12 @@ export interface PluginStarts {
    */
   groups?: GroupCalls;
   /**
+   * Where a plugin says whether a participant of its own kind sees the
+   * sessions of other participants, set by the host once it exists. Absent
+   * until then, so a plugin that asks too early is told.
+   */
+  seats?: { setReads(participant: string, reads: boolean): void };
+  /**
    * The folders this plugin said are its own, with `registerFolder`.
    *
    * A session of this plugin placed or started in one of them, or under it,
@@ -1398,6 +1404,15 @@ export interface PluginHost extends PluginContext {
   groupSetParticipant(uri: string, participant: string, fields: Pick<Participant, 'reads' | 'speaks'>): Promise<void>;
   /** The groups, by session URI, whose participants name this one of the plugin's own kind; none on a host with no groups. */
   groupsWith(participant: string): Promise<string[]>;
+  /**
+   * Whether the sessions that speak for one participant of this plugin's own
+   * kind, and the sessions that speak for any other participant, see each
+   * other in the host's session tools. `false` hides them from each other,
+   * both ways, whatever their owners may open; `true`, the default, lets the
+   * owner's own reach apply. Held in memory: set it again for each
+   * participant when the plugin starts, before its sessions run.
+   */
+  seatReads(participant: string, reads: boolean): Promise<void>;
   /**
    * The owner a plugin's session acts for, as its plugin named it under
    * `ahpd.actsFor`, or nothing: a session that names none, and one this host

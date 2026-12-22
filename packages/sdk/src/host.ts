@@ -1826,6 +1826,7 @@ export function createHost(options: HostOptions): Host {
     heldStates: states as ReadonlyMap<string, HeldState>,
     asks,
     letStateGo,
+    blindSeats: new Set<string>(),
   } as HostContext;
   // What becomes of a client silent after a ping, from the host's own option:
   // set here because `accept` is where it is read.

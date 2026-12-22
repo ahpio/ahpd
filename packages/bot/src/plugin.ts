@@ -693,10 +693,21 @@ export const apply: Plugin['apply'] = (host, options) => {
       host.problem(`${name}: the bots of ${event.session} were not read: ${reason(error)}`);
     });
   });
+  /*
+   * Each bot's `readsBots`, set on the host for the participant its sessions
+   * speak for, where the session tools check it. The host holds it in memory,
+   * so each bot's is set again at load, before any private session wakes.
+   */
+  const seat = async (bot: Pick<BotRecord, 'id' | 'readsBots'>, reads = bot.readsBots !== false): Promise<void> => {
+    try { await host.seatReads(`${name}:${bot.id}`, reads); }
+    catch (error) { host.problem(`${name}: whether ${bot.id} sees its owner's other bots was not set: ${reason(error)}`); }
+  };
   const told: BotCatalogue = {
     put: (bot, before) => {
       catalogue.put(bot, before);
       agentsFiles.follow(bot);
+      // A new bot that reads is what the host already holds, so only a blind one or a change is set.
+      if ((before === undefined ? true : before.readsBots !== false) !== (bot.readsBots !== false)) void seat(bot);
       reading.botChanged(bot, before).catch((error: unknown) => {
         host.problem(`${name}: the groups of ${bot.id} were not set: ${reason(error)}`);
       });
@@ -706,6 +717,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       agentsFiles.drop(bot.id);
       // The private session's row went with the bot's folder.
       privates.forget(bot.id);
+      void seat(bot, true);
     },
   };
   /*
@@ -801,7 +813,10 @@ export const apply: Plugin['apply'] = (host, options) => {
     send,
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
-  void store.ready().then(() => privates.load(store.all().map((bot) => bot.id)), () => {});
+  void store.ready().then(async () => {
+    await Promise.all(store.all().filter((bot) => bot.readsBots === false).map((bot) => seat(bot)));
+    await privates.load(store.all().map((bot) => bot.id));
+  }, () => {});
   /*
    * Whether a group's owner may read a bot: the person a plugin's group acts
    * for, read with `ownerGrants`. A bot the owner is not told of is woken by

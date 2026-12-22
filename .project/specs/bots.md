@@ -24,6 +24,7 @@ refs:
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create`, `bot_update` and `group_create`, the tools a Back changes bots and makes groups with"
   - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
   - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
+  - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools keep a blind seat apart"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
   - "[code://packages/sdk/src/host/sandbox.ts](../../packages/sdk/src/host/sandbox.ts) - a manager's chat sandbox, on with its folder the one writable path"
@@ -264,6 +265,24 @@ WHEN a bot joins a group chat, or an edit changes its `readsGroups`
 THEN the plugin copies it onto the bot's entry in each group it is in as `reads`, where the entry says otherwise.
 The private session reads only the bot's own groups with `reads` on, and no group its owner is in that the bot is not.
 A bot the owner adds with `speaks: observe` reads its group, and no message calls it.
+
+### A bot's sessions and its owner's other bots
+
+All the sessions of one owner's bots act for that owner, so every other check reads them as one person.
+`readsBots` keeps them apart in the host's session tools.
+
+WHEN a write names `readsBots`
+THEN it is `true` or `false`, or the write is refused with -32602
+AND a blank clears it, which is `true`.
+WHEN the plugin loads, a bot is made with `readsBots: false`, or an edit changes it
+THEN the plugin sets it on the host for the participant `bot:<slug>` with `seatReads`
+AND a removed bot is set back to `true`.
+WHEN a session that speaks for a participant calls a session tool on another session
+AND that session speaks for a different participant, and either participant has `readsBots: false`
+THEN the tool does not list the session and refuses to read it or send into it, whatever the owner may open.
+A bot with `readsBots: false` also does not see its owner's sessions that speak for nobody.
+A session that speaks for nobody, such as the owner's own, sees every bot's sessions as before.
+Group chats keep the rule of *A bot's group settings*.
 
 ### A mention wakes a bot
 
