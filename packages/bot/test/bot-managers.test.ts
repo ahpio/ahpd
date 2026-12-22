@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { createHost, ROOT } from '../../sdk/src/host.js';
 import { foldHostOptions, pluginHost } from '../../sdk/src/plugins/plugins.js';
-import { memoryGroups } from '../../sdk/src/groups/memory.js';
+import { memoryConversations } from '../../sdk/src/conversations/memory.js';
 import { memoryRecords } from '../../sdk/src/resources/records.js';
 import { fileResources } from '../../sdk/src/resources/resources.js';
 import { memorySessions } from '../../sdk/src/sessions/sessions.js';
@@ -71,7 +71,7 @@ async function hosted(at?: { root: string; records: ReturnType<typeof memoryReco
   const sessions = memorySessions();
   // A second host over the same folder and records is the daemon after a restart.
   const records = at?.records ?? memoryRecords();
-  const groups = memoryGroups();
+  const groups = memoryConversations();
   // Whom an owner acts for, as the daemon answers it: the host's own, once it is built.
   let built: ReturnType<typeof createHost> | undefined;
   const { host: plugin, contribution } = pluginHost('bot', context, {
@@ -86,7 +86,7 @@ async function hosted(at?: { root: string; records: ReturnType<typeof memoryReco
   const { options } = foldHostOptions({
     path: root,
     agents: [{ ...echo({ path: root, pace: 0 }), provider: 'base', displayName: 'Base' }],
-    resources: fileResources(), sessions, records, users: directory(), groups,
+    resources: fileResources(), sessions, records, users: directory(), conversations: groups,
   }, [contribution]);
   const host = createHost(options);
   built = host;
@@ -173,7 +173,7 @@ it('sets every manager again when the plugin loads', async () => {
 /** The private sessions of `bots`, made by a mention of each in one group, and a connection that reads their chats. */
 const privates = async (made: Awaited<ReturnType<typeof hosted>>, bots: string[]) => {
   const { client, plugin } = made;
-  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'group', config: { participants: bots.map((id) => ({ id: `bot:${id}` })) } } });
+  await client.handle({ method: 'createSession', params: { channel: 'group:/g1', provider: 'conversation', config: { participants: bots.map((id) => ({ id: `bot:${id}` })) } } });
   const opened = await client.handle({ method: 'subscribe', params: { channel: 'group:/g1' } }) as { snapshot: { state: { defaultChat: string } } };
   const chat = opened.snapshot.state.defaultChat;
   await client.handle({ method: 'subscribe', params: { channel: chat } });
