@@ -862,3 +862,95 @@ it('dispatches bridged conversations to a contributed bot responder and routes b
 
   await host.close();
 });
+
+it('wakes each flow or bot conversation once after a restart, with no message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wake-e2e-'));
+  const records = memoryRecords();
+  const fakeFetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ messages: [{ id: 'wamid.wake.out' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const ctxFor = (): LoaderContext => ({
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'softov.dev',
+    configDir: dir,
+    log: loggerOf(() => {}),
+    say: () => {},
+    parseYaml: (s) => JSON.parse(s),
+    stringifyYaml: (v) => JSON.stringify(v, null, 2),
+  });
+
+  interface Seen { kind: 'message' | 'wake'; conversationId: string; text: string; recent: number }
+  /** One daemon over `records`: messaging, WhatsApp, and a bot responder that records what it is given. */
+  const daemon = async (seen: Seen[]) => {
+    const msgPlugin = pluginHost('messaging', ctxFor(), {
+      grants: ['session:create', 'session:read', 'session:write', 'session:state', 'chat:create', 'chat:turns', 'chat:send'],
+      records: async () => records,
+    });
+    const waPlugin = pluginHost('whatsapp', ctxFor(), { records: async () => records });
+    const botPlugin = pluginHost('bot', ctxFor(), { records: async () => records });
+    applyMessaging(msgPlugin.host, {});
+    applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+    type Event = { conversationId: string; message: { text: string }; recentMessages: unknown[] };
+    const record = (kind: Seen['kind']) => async (ev: Event) => {
+      seen.push({ kind, conversationId: ev.conversationId, text: ev.message.text, recent: ev.recentMessages.length });
+    };
+    botPlugin.host.contribute('messaging.responder', { mode: 'bot', onMessage: record('message'), onWake: record('wake') });
+    const { options, routes, problems } = foldHostOptions(
+      { path: dir, agents: [], records, conversations: memoryConversations(), sessions: memorySessions(), users: testUsers() },
+      [msgPlugin.contribution, waPlugin.contribution, botPlugin.contribution],
+    );
+    expect(problems).toEqual([]);
+    const connectors = connectorsChannel({
+      collection: await records.collection('connectors'),
+      adapters: () => options.adapters ?? {},
+      vault: () => undefined,
+      check: () => {},
+      onProblem: () => {},
+    });
+    const host = createHost({ ...options, connectors });
+    for (const one of [msgPlugin, waPlugin, botPlugin]) one.contribution.connects.host = host;
+    return { routes, connectors };
+  };
+
+  // The first daemon: a contact writes, and the conversation goes to the bot
+  const before: Seen[] = [];
+  const first = await daemon(before);
+  await first.connectors.methods['x-ahpd/connectors/put']!.handle({
+    id: 'wa-wake',
+    adapter: 'whatsapp',
+    owner: 'team:support',
+    config: { phoneNumberId: '5005005', token: 'tok', appSecret: 'sec', verifyToken: 'vt', responder: 'bot://exo', simulate: false },
+  }, undefined, 'test');
+  await new Promise((r) => setTimeout(r, 30));
+  // No conversation existed when the platforms started, so nothing woke
+  expect(before).toEqual([]);
+  const body = JSON.stringify({
+    entry: [{
+      changes: [{
+        field: 'messages',
+        value: {
+          metadata: { phone_number_id: '5005005' },
+          contacts: [{ wa_id: '5511555555555', profile: { name: 'Rita' } }],
+          messages: [{ id: 'wamid.w1', from: '5511555555555', timestamp: '1700000500', type: 'text', text: { body: 'Oi' } }],
+        },
+      }],
+    }],
+  });
+  const res = await first.routes['whatsapp']!(new Request('https://host/plugins/whatsapp', {
+    method: 'POST',
+    headers: { 'x-hub-signature-256': sign(body, 'sec'), 'content-type': 'application/json' },
+    body,
+  }));
+  expect(res.status).toBe(200);
+  await until(() => before.length >= 1);
+  expect(before[0]).toMatchObject({ kind: 'message', text: 'Oi' });
+  const conversationId = before[0]!.conversationId;
+
+  // The second daemon over the same records stands for the restart: the bot is woken once, with no message
+  const after: Seen[] = [];
+  await daemon(after);
+  await until(() => after.length >= 1);
+  await new Promise((r) => setTimeout(r, 30));
+  expect(after).toEqual([{ kind: 'wake', conversationId, text: '', recent: 0 }]);
+});

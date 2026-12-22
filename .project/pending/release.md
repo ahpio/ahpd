@@ -22,6 +22,17 @@ Status on 2026-12-20: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) an
 4. ahpw `0.12.0-rc.1` follows the sdk rc: `@ahpd/sdk` at `0.18.0-rc.1`, its peer `>=0.16.0 <0.19.0-0`, and `v0.12.0-rc.1` on Softov's word.
 5. 0.18.0 after a working day on the rc, as 0.17.0 did: the bump to `0.18.0`, the compose default on `0.18`, the notes' sections folded into one `## 0.18.0`, the tag on his word, and ahpw `0.12.0` right after.
 
+## The first release of messaging, whatsapp and flow
+
+Softov chose on 2026-12-21 to publish `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow` in the next release, and `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) names them.
+npm stages only a package that has a trusted publisher, and a package gets one only after it is on npm, so the release run fails on these three until this is done:
+
+1. Softov publishes each of the three once with a token, at the release's version: `npm publish --access public --tag next` in `packages/<name>` after `pnpm build`.
+2. He adds the trusted publisher of each: `npm trust github @ahpd/<name> --file release.yml --repo ahpio/ahpd --allow-stage-publish -y`.
+3. The release run is run again, and stages the other packages. A package already on npm at that version is skipped.
+
+Pass: `npm view @ahpd/flow dist-tags` names the release's version, and the release says 16 packages where it said 13.
+
 ## 0.17.1
 
 ahp-desk's host list was refused by 0.17.0's origin rule, so the desk showed every host as unreachable.
