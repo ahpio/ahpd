@@ -229,6 +229,10 @@ THEN the agent CLI or runtime comes from `packages/computer/images/versions.json
 AND the image tag carries the version and a hash of the Dockerfile.
 A part can name environment variables in `updates`, which turn off the CLI's own self-update.
 A weekly workflow proposes a pull request when a part has a newer release.
+WHEN the weekly workflow finds a newer ahpd release on npm
+THEN it proposes the ahpd part in a pull request of its own
+AND the other parts that moved go in a second pull request.
+A pull request held back for the agent parts does not hold back the ahpd part.
 
 ### A terminal is a pseudoterminal where the runtime has one
 
