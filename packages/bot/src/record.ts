@@ -151,11 +151,12 @@ export interface BotKept {
    */
   readsGroups?: boolean;
   /**
-   * Whether its sessions see the sessions of its owner's other bots and of
-   * its owner, and they its sessions. Absent is no: the two are hidden from
-   * each other in the host's session tools, both ways, unless both say yes.
+   * What its private session may reach in the host's session tools beyond its
+   * own sessions: `owner` for its owner's own sessions, and `bot:<slug>` for
+   * that bot's sessions. One way: what it reaches does not reach it back.
+   * Absent is nothing else.
    */
-  readsBots?: boolean;
+  reaches?: string[];
   /** How many seconds a mention of it waits before it wakes. Absent is the plugin's `mentionDelay`. */
   mentionDelay?: number;
   /** How many of a group's last messages a mention's wake gives it. Absent is the plugin's `wakeMessages`. */
@@ -254,8 +255,8 @@ export interface BotDraft {
   tools?: BotTool[] | undefined;
   /** Whether it reads groups whose mention did not wake it; a blank clears it. */
   readsGroups?: boolean | undefined;
-  /** Whether its sessions and those of its owner's other bots see each other; a blank clears it. */
-  readsBots?: boolean | undefined;
+  /** What its private session reaches beyond its own sessions; an empty list clears it. */
+  reaches?: string[] | undefined;
   /** The seconds a mention waits; a blank clears it. */
   mentionDelay?: number | undefined;
   /** The messages a mention's wake gives; a blank clears it. */
@@ -266,7 +267,7 @@ export interface BotDraft {
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
   'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
-  'readsGroups', 'readsBots', 'mentionDelay', 'wakeMessages',
+  'readsGroups', 'reaches', 'mentionDelay', 'wakeMessages',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -410,6 +411,23 @@ const toolsNamed = (said: unknown): BotTool[] | undefined => {
   return named.length === 0 ? undefined : named;
 };
 
+/** Whether one entry of `reaches` is one a bot may name: `owner`, or `bot:<slug>`. */
+export const isReach = (one: string): boolean => one === 'owner' || (one.startsWith('bot:') && isSlug(one.slice('bot:'.length)));
+
+/**
+ * What a body says a bot reaches, each once, in the order given, or the
+ * refusal a wrong entry is owed. An empty list is none.
+ */
+const reachesNamed = (said: unknown): string[] | undefined => {
+  if (!Array.isArray(said) || said.some((one) => typeof one !== 'string')) {
+    throw new RpcError(INVALID_PARAMS, 'reaches is a list of owner and bot:<slug>');
+  }
+  const wrong = (said as string[]).find((one) => !isReach(one));
+  if (wrong !== undefined) throw new RpcError(INVALID_PARAMS, `${wrong} is not something a bot reaches; name owner or bot:<slug>`);
+  const named = [...new Set(said as string[])];
+  return named.length === 0 ? undefined : named;
+};
+
 /** Whether a body's value is a blank, which clears a field: an empty line or a null. */
 const blank = (said: unknown): boolean => said === null || (typeof said === 'string' && said.trim() === '');
 
@@ -504,7 +522,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     connectors: body['connectors'] === undefined ? existing?.connectors : aliased(body['connectors']),
     tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
     readsGroups: yesNo(body, 'readsGroups', existing?.readsGroups),
-    readsBots: yesNo(body, 'readsBots', existing?.readsBots),
+    reaches: body['reaches'] === undefined ? existing?.reaches : reachesNamed(body['reaches']),
     mentionDelay: counted(body, 'mentionDelay', existing?.mentionDelay, false),
     wakeMessages: counted(body, 'wakeMessages', existing?.wakeMessages, true),
   };

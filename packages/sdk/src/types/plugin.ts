@@ -294,11 +294,11 @@ export interface PluginStarts {
    */
   groups?: GroupCalls;
   /**
-   * Where a plugin says whether a participant of its own kind sees the
-   * sessions of other participants, set by the host once it exists. Absent
-   * until then, so a plugin that asks too early is told.
+   * Where a plugin sets what a participant of its own kind reaches, set by
+   * the host once it exists. Absent until then, so a plugin that asks too
+   * early is told.
    */
-  seats?: { setReads(participant: string, reads: boolean): void };
+  seats?: { setReach(participant: string, reach: readonly string[]): void };
   /**
    * The folders this plugin said are its own, with `registerFolder`.
    *
@@ -1405,14 +1405,15 @@ export interface PluginHost extends PluginContext {
   /** The groups, by session URI, whose participants name this one of the plugin's own kind; none on a host with no groups. */
   groupsWith(participant: string): Promise<string[]>;
   /**
-   * Whether the sessions that speak for one participant of this plugin's own
-   * kind, and the sessions that speak for any other participant, see each
-   * other in the host's session tools. `false`, the default, hides them from
-   * each other, both ways, whatever their owners may open; `true` lets the
-   * owner's own reach apply. Held in memory: set it again for each
-   * participant that sees when the plugin starts.
+   * What the sessions that speak for one participant of this plugin's own
+   * kind may reach in the host's session tools, beyond their own sessions.
+   * Each entry is `owner`, for the owner's own sessions, or a participant of
+   * this plugin's kind of the same owner, for that participant's sessions.
+   * One way: what it reaches does not reach it back. An empty list, the
+   * default, reaches nothing else. Held in memory: set it again for each
+   * participant when the plugin starts.
    */
-  seatReads(participant: string, reads: boolean): Promise<void>;
+  seatReaches(participant: string, reach: readonly string[]): Promise<void>;
   /**
    * The owner a plugin's session acts for, as its plugin named it under
    * `ahpd.actsFor`, or nothing: a session that names none, and one this host

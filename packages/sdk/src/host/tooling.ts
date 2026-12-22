@@ -2126,23 +2126,29 @@ export function createTooling(ctx: HostContext): Tooling {
   const actingFor = (owner: Owner | undefined): Promise<Pick<Connection, 'root' | 'principal'> | undefined> => ctx.actingFor(owner);
 
   /**
-   * Whether a session the participant `speaks` for is shut out of `target` by
-   * a blind seat, whatever its owner may open.
+   * Whether a call from session `from`, which speaks for the participant
+   * `speaks`, is shut out of `target`, whatever its owner may open.
    *
-   * A participant is blind unless its plugin set it to see
-   * (`HostContext.seeingSeats`). A blind participant opens only sessions that
-   * speak for itself, and a session that speaks for a blind participant is
-   * opened by no session that speaks for another. Two seats of one owner are
-   * one person to every other check, so this is what keeps them apart. A
-   * session that speaks for nobody, such as the owner's own, is not held
-   * here, and a group is held by its `reads` entries instead.
+   * A session that speaks for a participant, such as a bot's private session
+   * and the sessions it starts, opens its own participant's sessions, and
+   * beyond them only what its plugin set in `HostContext.seatReach`: another
+   * participant's sessions of the same owner, and its owner's own sessions
+   * under `owner`. Two seats of one owner are one person to every other
+   * check, so this is what keeps them apart. A session that speaks for
+   * nobody, such as the owner's own, is not held here, and a group is held by
+   * its `reads` entries instead.
    */
-  const seatShut = (speaks: string | undefined, target: string): boolean => {
+  const seatShut = (from: string, speaks: string | undefined, target: string, person: Principal | 'nobody' | undefined): boolean => {
     if (speaks === undefined) return false;
     if (ctx.groups?.isGroup(target) === true) return false;
     const theirs = kept.participant?.(idOf(target));
     if (theirs === speaks) return false;
-    return !ctx.seeingSeats.has(speaks) || (theirs !== undefined && !ctx.seeingSeats.has(theirs));
+    const reach = ctx.seatReach.get(speaks);
+    if (theirs !== undefined) return reach?.has(theirs) !== true || kept.actsFor?.(idOf(target)) !== kept.actsFor?.(idOf(from));
+    if (reach?.has('owner') !== true) return true;
+    // The owner's own: what the owner owns or is a member of, and nobody else's, whatever the owner may open.
+    if (person === undefined) return false;
+    return person === 'nobody' || !ctx.ownsOrActsFor(target, person);
   };
 
   /**
@@ -2842,8 +2848,8 @@ export function createTooling(ctx: HostContext): Tooling {
        */
       const participant = kept.participant?.(idOf(uri));
       if (participant !== undefined && ctx.groups?.shutTo(session, participant) === true) return false;
-      if (seatShut(participant, session)) return false;
       const person = personOf(chatUri);
+      if (seatShut(uri, participant, session, person)) return false;
       if (person === undefined || person === 'nobody') return true;
       if (person.can('session:others')) return true;
       // A plugin opens the sessions of an agent it registered, as it does on the wire.

@@ -694,21 +694,21 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   });
   /*
-   * Each bot's `readsBots`, set on the host for the participant its sessions
-   * speak for, where the session tools check it. The host holds a bot as
-   * blind until it is told otherwise, and keeps what it is told in memory, so
-   * each bot that sees is set again at load.
+   * Each bot's `reaches`, set on the host for the participant its private
+   * session speaks for, where the session tools check it. The host holds a
+   * bot as reaching nothing until it is told otherwise, and keeps what it is
+   * told in memory, so each bot that reaches something is set again at load.
    */
-  const seat = async (bot: Pick<BotRecord, 'id' | 'readsBots'>, reads = bot.readsBots === true): Promise<void> => {
-    try { await host.seatReads(`${name}:${bot.id}`, reads); }
-    catch (error) { host.problem(`${name}: whether ${bot.id} sees its owner's other bots was not set: ${reason(error)}`); }
+  const seat = async (bot: Pick<BotRecord, 'id' | 'reaches'>): Promise<void> => {
+    const reach = (bot.reaches ?? []).map((one) => (one === 'owner' ? one : `${name}:${one.slice('bot:'.length)}`));
+    try { await host.seatReaches(`${name}:${bot.id}`, reach); }
+    catch (error) { host.problem(`${name}: what ${bot.id} reaches was not set: ${reason(error)}`); }
   };
   const told: BotCatalogue = {
     put: (bot, before) => {
       catalogue.put(bot, before);
       agentsFiles.follow(bot);
-      // A new bot that is blind is what the host already holds, so only one that sees or a change is set.
-      if ((before?.readsBots === true) !== (bot.readsBots === true)) void seat(bot);
+      if (JSON.stringify(before?.reaches ?? []) !== JSON.stringify(bot.reaches ?? [])) void seat(bot);
       reading.botChanged(bot, before).catch((error: unknown) => {
         host.problem(`${name}: the groups of ${bot.id} were not set: ${reason(error)}`);
       });
@@ -718,7 +718,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       agentsFiles.drop(bot.id);
       // The private session's row went with the bot's folder.
       privates.forget(bot.id);
-      void seat(bot, false);
+      void seat({ id: bot.id });
     },
   };
   /*
@@ -815,7 +815,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(async () => {
-    await Promise.all(store.all().filter((bot) => bot.readsBots === true).map((bot) => seat(bot)));
+    await Promise.all(store.all().filter((bot) => bot.reaches !== undefined).map((bot) => seat(bot)));
     await privates.load(store.all().map((bot) => bot.id));
   }, () => {});
   /*

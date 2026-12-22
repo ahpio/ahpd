@@ -8,27 +8,28 @@ refs:
   - "[code://packages/bot/test/bot-seats.test.ts](../../../../packages/bot/test/bot-seats.test.ts)"
 ---
 
-A bot is a blind seat unless its `readsBots` is `true`.
-Its sessions and the sessions of its owner's other bots do not see each other in the session tools, whatever the owner may open.
+A bot's private session, and each session it starts, opens only its own sessions in the session tools.
+Its `reaches` opens more, one way: `owner` for the owner's own sessions, and `bot:<slug>` for a bot of the same owner.
 
 ## What was built
 
 - [`code://packages/sdk/src/host/tooling.ts`](../../../../packages/sdk/src/host/tooling.ts) - `seatShut`, which `mayOpen` asks after the group check.
-- `PluginHost.seatReads(participant, reads)`, of the plugin's own kind, which sets `HostContext.seeingSeats`.
-- [`code://packages/bot/src/plugin.ts`](../../../../packages/bot/src/plugin.ts) - `seat`, called at load and at make for a bot that sees, at each change of `readsBots`, and at remove.
-- `readsBots` in the bot record, its schema and its store.
+- `PluginHost.seatReaches(participant, reach)`, of the plugin's own kind, which sets `HostContext.seatReach`.
+- [`code://packages/bot/src/plugin.ts`](../../../../packages/bot/src/plugin.ts) - `seat`, called at load for each bot that reaches something, at each change of `reaches`, and at remove.
+- `reaches` in the bot record, its schema and its store. `bot_update` does not take it.
 
 ## Verified
 
-- Three of the five host cases fail without `seatShut`.
-- The five host cases and the three plugin cases pass.
+- Each rule of `seatShut` has a host case that fails without it.
+- The 10 host cases, the 3 plugin cases and the `bot_update` case pass.
 - `pnpm typecheck` passes.
 - In `packages/sdk` and `packages/bot`, 11 cases in 8 files fail on main as well, and none of them is about sessions of bots.
 
 ## Departures from the plan
 
-- none.
+- The first build had `readsBots`, a pool where bots saw each other both ways. Softov had not asked for it, and `reaches` replaced it.
 
 ## Left for later
 
-- A refusal names `session:others`, which does not say that a blind seat is why.
+- A manager hierarchy, as its own plan. Softov's answers of 2026-12-22: a manager does everything a session tool does to its workers' sessions, and reaches its whole subtree. How the hierarchy is written is open: Softov asked to think it through for "2 or 3 managers and workers".
+- A refusal names `session:others`, which does not say that the bot's reach is why.

@@ -1976,9 +1976,9 @@ export function createAutomations(ctx: HostContext): Automations {
       one.opens = (uri) => opensSession(uri);
       if (ctx.groups !== undefined) one.groups = ctx.groups.calls;
       one.seats = {
-        setReads: (participant, reads) => {
-          if (reads) ctx.seeingSeats.add(participant);
-          else ctx.seeingSeats.delete(participant);
+        setReach: (participant, reach) => {
+          if (reach.length === 0) ctx.seatReach.delete(participant);
+          else ctx.seatReach.set(participant, new Set(reach));
         },
       };
     }

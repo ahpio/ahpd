@@ -24,7 +24,7 @@ refs:
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create`, `bot_update` and `group_create`, the tools a Back changes bots and makes groups with"
   - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
   - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
-  - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools keep a blind seat apart"
+  - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools hold a bot to what it reaches"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
   - "[code://packages/sdk/src/host/sandbox.ts](../../packages/sdk/src/host/sandbox.ts) - a manager's chat sandbox, on with its folder the one writable path"
@@ -266,25 +266,27 @@ THEN the plugin copies it onto the bot's entry in each group it is in as `reads`
 The private session reads only the bot's own groups with `reads` on, and no group its owner is in that the bot is not.
 A bot the owner adds with `speaks: observe` reads its group, and no message calls it.
 
-### A bot's sessions and its owner's other bots
+### What a bot reaches
 
 All the sessions of one owner's bots act for that owner, so every other check reads them as one person.
-`readsBots` keeps them apart in the host's session tools.
+`reaches` says what a bot's private session opens beyond its own sessions.
 
-WHEN a write names `readsBots`
-THEN it is `true` or `false`, or the write is refused with -32602
-AND a blank clears it, which is `false`.
-The host holds every participant as blind until its plugin sets it to see.
-WHEN the plugin loads, a bot is made with `readsBots: true`, or an edit changes it
-THEN the plugin sets it on the host for the participant `bot:<slug>` with `seatReads`
-AND a removed bot is set back to blind.
 WHEN a session that speaks for a participant calls a session tool on another session
-AND that session speaks for a different participant, and either participant is blind
-THEN the tool does not list the session and refuses to read it or send into it, whatever the owner may open.
-A blind bot also does not see its owner's sessions that speak for nobody.
-A session a bot's private session starts speaks for the same participant, so the bot still reads and messages it.
-A session that speaks for nobody, such as the owner's own, sees every bot's sessions as before.
+AND that session speaks for another participant, or for nobody
+THEN the tool does not list it and refuses to read it, send into it or change it, whatever the owner may open
+AND `owner` in the bot's `reaches` opens the owner's own sessions
+AND `bot:<slug>` in it opens the sessions of that bot, where it has the same owner.
+`reaches` is one way: what a bot reaches does not reach it back.
+A session the private session starts speaks for the same participant, so the bot reads and messages it.
+A session that speaks for nobody, such as the owner's own or a talk, is not held by this rule.
 Group chats keep the rule of *A bot's group settings*.
+WHEN a write names `reaches`
+THEN each entry is `owner` or `bot:<slug>`, or the write is refused with -32602
+AND an empty list clears it.
+`bot_update` takes no `reaches`, so a bot cannot widen what it reaches.
+WHEN the plugin loads, a bot is made with `reaches`, or an edit changes it
+THEN the plugin sets it on the host with `seatReaches`
+AND a removed bot is set back to nothing.
 
 ### A mention wakes a bot
 

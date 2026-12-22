@@ -183,6 +183,16 @@ it('refuses a tool the bot no longer names, though a running Back was offered it
   expect(store.get('ello')?.tools).toEqual(['bot_update']);
 });
 
+it('takes no reaches through bot_update, so a bot cannot widen what it reaches', async () => {
+  const { provider, store, update } = await made();
+  await provider.write('bot://ello', { data: JSON.stringify({ name: 'ello', tools: ['bot_update'] }), encoding: 'utf-8' });
+
+  await update.run({ reaches: ['owner'], description: 'still ello' } as Record<string, unknown>, called('luiz-ello'));
+  expect(store.get('ello')?.description).toBe('still ello');
+  expect(store.get('ello')?.reaches).toBeUndefined();
+  expect(Object.keys(update.definition.inputSchema?.properties ?? {})).not.toContain('reaches');
+});
+
 it('refuses a bot whose owner is a team, whose grants are no one person\'s', async () => {
   const { store, create } = await made();
 
