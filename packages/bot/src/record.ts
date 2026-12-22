@@ -157,6 +157,14 @@ export interface BotKept {
    * Absent is nothing else.
    */
   reaches?: string[];
+  /**
+   * The bot this one works for, by slug, of the same owner. Its manager, and
+   * each manager above it, reaches this bot's sessions; this bot reaches none
+   * of theirs. Absent is none.
+   */
+  manager?: string;
+  /** Whether a turn its manager sent wakes the manager when it ends. Absent is yes. */
+  wakesManager?: boolean;
   /** How many seconds a mention of it waits before it wakes. Absent is the plugin's `mentionDelay`. */
   mentionDelay?: number;
   /** How many of a group's last messages a mention's wake gives it. Absent is the plugin's `wakeMessages`. */
@@ -257,6 +265,10 @@ export interface BotDraft {
   readsGroups?: boolean | undefined;
   /** What its private session reaches beyond its own sessions; an empty list clears it. */
   reaches?: string[] | undefined;
+  /** The bot this one works for; a blank clears it. */
+  manager?: string | undefined;
+  /** Whether a turn its manager sent wakes the manager when it ends; a blank clears it. */
+  wakesManager?: boolean | undefined;
   /** The seconds a mention waits; a blank clears it. */
   mentionDelay?: number | undefined;
   /** The messages a mention's wake gives; a blank clears it. */
@@ -267,7 +279,7 @@ export interface BotDraft {
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
   'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
-  'readsGroups', 'reaches', 'mentionDelay', 'wakeMessages',
+  'readsGroups', 'reaches', 'manager', 'wakesManager', 'mentionDelay', 'wakeMessages',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -428,6 +440,15 @@ const reachesNamed = (said: unknown): string[] | undefined => {
   return named.length === 0 ? undefined : named;
 };
 
+/** The manager an edit names: a slug, nothing for a blank, and the bot's own where the body leaves it out. */
+const managerNamed = (body: Bag, held: string | undefined): string | undefined => {
+  const said = body['manager'];
+  if (said === undefined) return held;
+  if (blank(said)) return undefined;
+  if (typeof said !== 'string' || !isSlug(said.trim())) throw new RpcError(INVALID_PARAMS, 'manager is the slug of the bot this one works for');
+  return said.trim();
+};
+
 /** Whether a body's value is a blank, which clears a field: an empty line or a null. */
 const blank = (said: unknown): boolean => said === null || (typeof said === 'string' && said.trim() === '');
 
@@ -523,6 +544,8 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
     readsGroups: yesNo(body, 'readsGroups', existing?.readsGroups),
     reaches: body['reaches'] === undefined ? existing?.reaches : reachesNamed(body['reaches']),
+    manager: managerNamed(body, existing?.manager),
+    wakesManager: yesNo(body, 'wakesManager', existing?.wakesManager),
     mentionDelay: counted(body, 'mentionDelay', existing?.mentionDelay, false),
     wakeMessages: counted(body, 'wakeMessages', existing?.wakeMessages, true),
   };

@@ -29,6 +29,8 @@ A bot is not a backend of its own. It names whichever agent the host already has
 | `tools` | The opt-in tools its Backs may use: any of `bot_create`, `bot_update`, `group_create` and `post_message`. Absent is none of the first three. `post_message` is offered to every Back, whatever the list says, so every bot can reply. A person's write sets it, and `bot_update` does not take it, so a bot cannot widen its own list - [A bot that changes bots](#a-bot-that-changes-bots) |
 | `readsGroups` | Whether its Backs read group chats: `true` where absent. The plugin copies it onto the bot's entry in each group it is in, and the host shuts a group to the bot's private session where it is `false` - [A bot in a group chat](#a-bot-in-a-group-chat) |
 | `reaches` | What the bot's private session may reach in the host's session tools, such as `list_sessions`, `get_session_context` and `send_message`, beyond its own sessions: `owner` for its owner's own sessions, and `bot:<slug>` for that bot's sessions, of the same owner. One way: what it reaches does not reach it back. Absent is nothing else. A person's write sets it, and `bot_update` does not take it, so a bot cannot widen what it reaches - [What a bot reaches](#what-a-bot-reaches) |
+| `manager` | The bot this one works for, by slug, of the same owner. Its manager, and each manager above it, reaches this bot's sessions; this bot reaches none of theirs. A bot cannot be its own manager or work under a bot that works under it. A person's write sets it, and `bot_update` does not take it - [A bot's manager](#a-bot-s-manager) |
+| `wakesManager` | Whether a turn its manager sent wakes the manager when it ends: `true` where absent |
 | `mentionDelay` | How many seconds a call in a group chat waits before it wakes the bot, at least 1. Absent is the plugin's option |
 | `wakeMessages` | How many of a group chat's last messages a wake gives the bot, a whole number of at least 1. Absent is the plugin's option |
 | `owner` | Whose it is: `user:<id>`, `team:<team>`, `project:<team>:<project>` or `root:<host>`. A make may name the maker, or a team or project the maker belongs to; a holder of `*:*` may name any owner, this host's own `root:<host>` among them. A body naming anybody else is refused `-32009`, and an edit may not move it. Any `root:` is this host, whatever name follows it: one a make names is written under the host's name today, and a renamed machine keeps its bots. The manifest gives this host's own owner as a `const` in `owner`, so a client sends it as given |
@@ -254,6 +256,7 @@ Three wakes reach a bot with no person behind them:
 | A session a Back started finishes | That Back, in a talk or in the private session | `wake-finished.md` |
 | An automation runs on the bot | The private session | `wake-automation.md` |
 | A message in a group chat calls the bot | The private session | `wake-mention.md` |
+| A turn the bot sent into a worker's private session ends | The private session | `wake-worker.md` |
 
 A session that a Back starts with `create_session` wakes that Back each time the session goes quiet, and once more when it ends. The plugin hears the host's [`child_finished`](PLUGINS.md#events), finds the Back from the chat that started the session, else the Back of the Front, and sends it the filled `wake-finished.md` as a queued message. The Back posts into its Front when there is news. Two sessions that finish together give two wakes.
 
@@ -275,6 +278,16 @@ It is one way. A bot with `reaches: [owner]` can check its owner's agents from a
 A session tool refused a session it named writes one `access deny` line, with `action=session:others`, the `tool`, the `session`, the `seat` the calling session speaks for, and `reason=outside-reaches`. A listing that only leaves sessions out writes none.
 
 The owner's own sessions open every bot's. A talk with a bot acts as the person talking, so the Back in it sees what that person sees. Group chats keep their `reads` rule, as [A bot in a group chat](#a-bot-in-a-group-chat) says.
+
+## A bot's manager
+
+A bot names the bot it works for in `manager`. The bots form a tree: each bot has at most one manager, a manager can have its own, and a write that would make a loop is refused. A manager has the same owner as its workers.
+
+A manager reaches every bot below it, at any depth, with every session tool, as `reaches` does for one bot: its workers' private sessions and the sessions they started. The sessions the manager starts reach the same. A worker reaches none of the bots above it, and workers do not reach each other. A worker's own `reaches` stays its own, and is not passed up.
+
+When a turn the manager sent into a worker's private session ends, the manager's private session gets the filled `wake-worker.md`, which names the worker, its session and how the turn ended. The manager reads what the worker did with `get_session_context`. A worker with `wakesManager: false` wakes nobody. A turn another bot sent wakes no manager.
+
+When a manager is removed, each of its workers moves up: its `manager` becomes the removed bot's own manager, or none at the top. A worker whose `manager` a person clears is unmanaged. Only a person's write sets `manager` and `wakesManager`; `bot_update` takes neither, so a bot cannot put itself above another.
 
 ## A bot in a group chat
 
@@ -340,6 +353,7 @@ What a Back is told at a wake with no person behind it is a template too, a file
 | `<configDir>/templates/bots/wake-automation.md` | `{{automation}}`, the automation's URI; `{{event}}`, what woke the run; `{{time}}`; `{{instructions}}`, the run's own message |
 | `<configDir>/templates/bots/wake-finished.md` | `{{session}}`, the session that finished; `{{title}}`, its title; `{{status}}`, `idle` or `ended`; `{{time}}` |
 | `<configDir>/templates/bots/wake-mention.md` | `{{group}}`, the group's URI; `{{from}}`, the participant who called last; `{{time}}`; `{{count}}`, how many messages follow; `{{messages}}`, the `<messages>` block |
+| `<configDir>/templates/bots/wake-worker.md` | `{{worker}}`, the worker's slug; `{{session}}`, its private session; `{{status}}`, how the turn ended: `success`, `error`, `cancelled` or `rejected`; `{{time}}` |
 
 A word that is not in its row is left as it was written. The shipped texts tell the Back that nobody waits for a reply in the private session, and to post into its Front only when there is news.
 

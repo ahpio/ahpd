@@ -24,7 +24,8 @@ import { botProvider, mayRead } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf, WAKE_AUTOMATION, WAKE_MENTION, wakeFilled } from './template.js';
+import { agentsTextOf, WAKE_AUTOMATION, WAKE_MENTION, WAKE_WORKER, wakeFilled } from './template.js';
+import { managers } from './managers.js';
 import { timeWithOffset } from './context.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
 import type { InstructionsIn, Yaml } from './agents.js';
@@ -426,6 +427,15 @@ const textOf = (state: unknown, turn: string): string => {
   return parts.filter((part) => part.kind === 'markdown').map((part) => String(part.content ?? '')).join('');
 };
 
+/** The session a turn's message was sent from, read off its `vscode.chat.delegation`, where it was sent from one. */
+const sourceOf = (state: unknown, turn: string): string | undefined => {
+  const turns = (state as { turns?: unknown } | undefined)?.turns;
+  if (!Array.isArray(turns)) return undefined;
+  const found = turns.find((one: unknown) => (one as { id?: unknown }).id === turn) as { message?: { _meta?: Record<string, unknown> } } | undefined;
+  const delegation = found?.message?._meta?.['vscode.chat.delegation'] as { sourceSession?: unknown } | undefined;
+  return typeof delegation?.sourceSession === 'string' ? delegation.sourceSession : undefined;
+};
+
 export const apply: Plugin['apply'] = (host, options) => {
   const asked = options.root as string | undefined;
   const chosen = expandHome(asked === undefined || asked.trim() === '' ? defaults.root : asked);
@@ -694,21 +704,27 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   });
   /*
-   * Each bot's `reaches`, set on the host for the participant its private
-   * session speaks for, where the session tools check it. The host holds a
-   * bot as reaching nothing until it is told otherwise, and keeps what it is
-   * told in memory, so each bot that reaches something is set again at load.
+   * What each bot reaches on the host, its own `reaches` and the bots below
+   * it, and the wake a manager gets when a worker finishes a turn it sent.
+   * The host holds a bot as reaching nothing until it is told otherwise, and
+   * keeps what it is told in memory, so every bot is set again at load. See
+   * `managers.ts`.
    */
-  const seat = async (bot: Pick<BotRecord, 'id' | 'reaches'>): Promise<void> => {
-    const reach = (bot.reaches ?? []).map((one) => (one === 'owner' ? one : `${name}:${one.slice('bot:'.length)}`));
-    try { await host.seatReaches(`${name}:${bot.id}`, reach); }
-    catch (error) { host.problem(`${name}: what ${bot.id} reaches was not set: ${reason(error)}`); }
-  };
+  const bosses = managers({
+    name,
+    bots: () => store.all(),
+    bot: (slug) => store.get(slug),
+    seatReaches: (participant, reach) => host.seatReaches(participant, reach),
+    wake: (bot, text) => privates.wake(bot, text),
+    text: (words) => wakeFilled(host.configDir, WAKE_WORKER, words),
+    now: () => timeWithOffset(new Date()),
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
   const told: BotCatalogue = {
     put: (bot, before) => {
       catalogue.put(bot, before);
       agentsFiles.follow(bot);
-      if (JSON.stringify(before?.reaches ?? []) !== JSON.stringify(bot.reaches ?? [])) void seat(bot);
+      if (JSON.stringify([before?.reaches, before?.manager]) !== JSON.stringify([bot.reaches, bot.manager])) void bosses.sync();
       reading.botChanged(bot, before).catch((error: unknown) => {
         host.problem(`${name}: the groups of ${bot.id} were not set: ${reason(error)}`);
       });
@@ -718,7 +734,7 @@ export const apply: Plugin['apply'] = (host, options) => {
       agentsFiles.drop(bot.id);
       // The private session's row went with the bot's folder.
       privates.forget(bot.id);
-      void seat({ id: bot.id });
+      void bosses.sync();
     },
   };
   /*
@@ -815,7 +831,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(async () => {
-    await Promise.all(store.all().filter((bot) => bot.reaches !== undefined).map((bot) => seat(bot)));
+    await bosses.sync();
     await privates.load(store.all().map((bot) => bot.id));
   }, () => {});
   /*
@@ -1072,6 +1088,23 @@ export const apply: Plugin['apply'] = (host, options) => {
    * no text, so a person waiting on it is not left waiting on an error they
    * cannot see.
    */
+  /*
+   * A turn of a worker's private session ended: where its manager sent the
+   * message, the manager is woken with `wake-worker.md`. The sender is read
+   * off the turn's delegation, which the host writes on a `send_message`.
+   */
+  host.on('turn_end', (event: TurnEndEvent) => {
+    const worker = privates.botOf(event.session);
+    if (worker === undefined || store.get(worker)?.manager === undefined) return;
+    void (async (): Promise<void> => {
+      const { channels } = await connection();
+      const source = await channels.hold(event.channel, (state) => sourceOf(state, event.turnId));
+      const sender = source === undefined ? undefined : privates.botOf(source) ?? await wake.botOf(source);
+      await bosses.turnEnded({ worker, session: event.session, sender, status: event.reason.kind });
+    })().catch((error: unknown) => {
+      host.problem(`${name}: the end of ${worker}'s turn ${event.turnId} did not reach its manager: ${reason(error)}`);
+    });
+  });
   host.on('turn_end', (event: TurnEndEvent) => {
     // A start the host refused had no `turn_start` to say which queued message
     // it took up, so its end says it, and the message waits no more.

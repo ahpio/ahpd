@@ -106,6 +106,9 @@ const kept = (said: unknown): KeptBot | undefined => {
   }
   // A group setting edited by hand into something a write refuses is dropped, so the plugin's option applies.
   if (kept['readsGroups'] !== undefined && typeof kept['readsGroups'] !== 'boolean') delete rest['readsGroups'];
+  // A manager or a wake setting edited by hand into something a write refuses is dropped.
+  if (kept['manager'] !== undefined && (typeof kept['manager'] !== 'string' || !isSlug(kept['manager']))) delete rest['manager'];
+  if (kept['wakesManager'] !== undefined && typeof kept['wakesManager'] !== 'boolean') delete rest['wakesManager'];
   // A reach list edited by hand keeps the entries a write takes, and drops the rest, so a typo reaches nothing.
   if (kept['reaches'] !== undefined) {
     const reaches = Array.isArray(kept['reaches']) ? [...new Set((kept['reaches'] as unknown[]).filter((one): one is string => typeof one === 'string' && isReach(one)))] : [];

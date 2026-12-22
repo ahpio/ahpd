@@ -25,6 +25,7 @@ refs:
   - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
   - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
   - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools hold a bot to what it reaches"
+  - "[code://packages/bot/src/managers.ts](../../packages/bot/src/managers.ts) - `managers`, each bot's reach with its subtree, and the manager's wake"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
   - "[code://packages/sdk/src/host/sandbox.ts](../../packages/sdk/src/host/sandbox.ts) - a manager's chat sandbox, on with its folder the one writable path"
@@ -290,6 +291,24 @@ AND an empty list clears it.
 WHEN the plugin loads, a bot is made with `reaches`, or an edit changes it
 THEN the plugin sets it on the host with `seatReaches`
 AND a removed bot is set back to nothing.
+
+### A bot's manager
+
+A bot names the bot it works for in `manager`, and the bots form a tree.
+
+WHEN a write names `manager`
+THEN it is another bot of this host, of the same owner, and not one below this bot, or the write is refused
+AND a blank clears it.
+`bot_update` takes neither `manager` nor `wakesManager`.
+WHEN the plugin loads, or a bot's `manager` or `reaches` changes
+THEN each bot's reach on the host is its own `reaches` and every bot below it, at any depth.
+A worker reaches none of the bots above it, and its `reaches` is not passed up.
+WHEN a manager is removed
+THEN each of its workers takes the removed bot's own manager, or none at the top.
+A worker whose `manager` a person clears is unmanaged.
+WHEN a turn ends in a worker's private session
+AND the turn's message was sent from its manager's session, and the worker's `wakesManager` is not `false`
+THEN the manager's private session gets the filled `wake-worker.md`.
 
 ### A mention wakes a bot
 

@@ -51,6 +51,8 @@ export interface PrivateSessions {
   wake(bot: BotRecord, text: string): Promise<boolean>;
   /** Whether `uri` is a bot's private session this plugin knows. */
   is(uri: string): boolean;
+  /** The bot whose private session `uri` is, where this plugin knows it. */
+  botOf(uri: string): string | undefined;
   /** Read the rows of these bots, so a session a restart left is known. */
   load(bots: readonly string[]): Promise<void>;
   /**
@@ -121,6 +123,7 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
     },
 
     is: (uri) => [...known.values()].includes(uri),
+    botOf: (uri) => [...known.entries()].find(([, one]) => one === uri)?.[0],
 
     load: async (bots) => {
       for (const bot of bots) {
