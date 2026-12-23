@@ -12,7 +12,7 @@ A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and st
 
 A new minor, from main at `74ccb3f41`, with an rc first and ahpw's rc after the sdk's.
 
-Status on 2026-12-20: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) and ahpw's `v0.12.0-rc.1` (run 50582854713) are approved and on npm under `next`. Step 5 waits for the working day on the rc.
+Status on 2026-12-23: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) and ahpw's `v0.12.0-rc.1` (run 50582854713) are approved and on npm under `next`. Softov chose on 2026-12-23 to release 0.18.0 with no rc.2, though #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, which no rc has carried. Step 5's bump is on the branch `release/0.18.0`.
 
 1. What is in it, from #752 to #773: shared account plan usage and `Session.watched` (#757), ACP usage keys (#758) and Codex quota (#759), the DeepSeek and OpenRouter templates (#761), a pull request for each session and `ahp_resource` through plugin providers (#763), `clientToolTimeoutMs` at `0` and `ask_user` cancelled on abort (#764), the refused restart as `-32009` (#769), the minute limit under a plugin usage store (#770), `ahpd join` and a 5xx (#771), `@` without ripgrep (#773), the Windows update's plugin root (#766), and `@ahpio/sandbox-runtime` 0.0.84 (#765, #767).
 2. The rc.1 bump to `0.18.0-rc.1`: every package, the sdk peer `>=0.18.0-rc.1 <0.19.0-0`, the compose file's tag and default and DOCKER.md's tag URLs on `0.18.0-rc.1`, a new page `docs/updates/v0_18.md`, and a dated `## 0.18.0-rc.1` section.
@@ -21,6 +21,8 @@ Status on 2026-12-20: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) an
    Pass: `npm view @ahpd/sdk dist-tags` gives `next: 0.18.0-rc.1`.
 4. ahpw `0.12.0-rc.1` follows the sdk rc: `@ahpd/sdk` at `0.18.0-rc.1`, its peer `>=0.16.0 <0.19.0-0`, and `v0.12.0-rc.1` on Softov's word.
 5. 0.18.0 after a working day on the rc, as 0.17.0 did: the bump to `0.18.0`, the compose default on `0.18`, the notes' sections folded into one `## 0.18.0`, the tag on his word, and ahpw `0.12.0` right after.
+   The notes add #781, #782, #783, #786 to #789 and #791, with the bots' reach in Upgrading. #777, #778 and #790 are notes only.
+   Pass: `npm view @ahpd/sdk dist-tags` gives `latest: 0.18.0`, and the release says 16 packages.
 
 ## The first release of messaging, whatsapp and flow
 

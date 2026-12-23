@@ -1,6 +1,6 @@
 {
   "name": "@ahpd/agent-pi",
-  "version": "0.18.0-rc.1",
+  "version": "0.18.0",
   "type": "module",
   "description": "Pi coding agent integration. Run pi inside the ahpd daemon as a plugin, or use it directly with @ahpd/sdk.",
   "keywords": [
@@ -61,7 +61,7 @@
     "@earendil-works/pi-coding-agent": "^1.9.1"
   },
   "peerDependencies": {
-    "@ahpd/sdk": ">=0.18.0-rc.1 <0.19.0-0"
+    "@ahpd/sdk": ">=0.18.0 <0.19.0-0"
   },
   "devDependencies": {
     "@ahpd/sdk": "workspace:*"
