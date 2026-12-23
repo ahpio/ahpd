@@ -2259,6 +2259,30 @@ export function createTooling(ctx: HostContext): Tooling {
   };
 
   /**
+   * Who a read of a plugin's scheme in one chat is checked as.
+   *
+   * The turn's person, as `personOf` answers, except for a turn a plugin sent
+   * into a session it does not own, such as a bot's message into the Back
+   * chat of a person's talk. That read is checked as the session's owner, as
+   * the turn itself is checked and charged (`beginOrRun`), so the bot opens
+   * the audio its owner may open and the plugin's own grants do not decide.
+   *
+   * Only reads ask this. Every other check in such a turn still asks
+   * `personOf`, so the plugin opens, writes and starts nothing more than it
+   * did; see `.project/problems/a-plugin-turn-in-a-persons-session-acts-as-the-plugin.md`.
+   */
+  const readerOf = (chatUri: string): Principal | 'nobody' | undefined => {
+    const person = personOf(chatUri);
+    if (person === undefined || person === 'nobody' || person.plugin === undefined) return person;
+    const session = byChat.get(chatUri)?.uri;
+    if (session === undefined) return person;
+    const owner = ctx.actingOwner(session);
+    if (owner === undefined || owner === `plugin:${person.plugin}`) return person;
+    if (owner.startsWith('root:')) return undefined;
+    return principalFor(owner) ?? 'nobody';
+  };
+
+  /**
    * Whether the call in one chat may do `grant` here.
    *
    * A call nobody is behind holds the read half and nothing else: an agent in a
@@ -3176,7 +3200,7 @@ export function createTooling(ctx: HostContext): Tooling {
         const provider = options.resourceProviders?.[scheme];
         if (provider === undefined) throw notServed(asked);
         const grant = `${scheme}:get` as Grant;
-        const who = personOf(chatUri);
+        const who = readerOf(chatUri);
         let reader: Principal | undefined;
         if (who === 'nobody') {
           throw new RpcError(-32009, refusalOf(chatUri, grant));
