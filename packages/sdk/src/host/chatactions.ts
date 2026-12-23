@@ -10,7 +10,7 @@ import { approvalSetting, filePersonRules, personOf } from '../access/personrule
 import { autoApproved, requireTrust, requireWorktreeTrust } from './trust.js';
 import { readAgentPermissionResponseMeta } from '../vscode/agentpermissionresponsemeta.js';
 import { filterChatConfigValues, validateChatConfigWrite } from './chatconfig.js';
-import { heldToGrants } from './gate.js';
+import { heldToGrants, ownAgentExcused } from './gate.js';
 import { mustReach } from './reach.js';
 import { isNestedHub, pendingId } from '../queued-standing.js';
 import type { QueuedSource } from '../queued-standing.js';
@@ -2483,7 +2483,10 @@ export function chatAction(
        * "Allow All Commands in this Session" turns on the session's
        * `autoApprove`, a change of the session's config: refused where the
        * operator took Allow All away, and from a person who may not change the
-       * session's config, and the call keeps asking.
+       * session's config, and the call keeps asking. A plugin's own connection
+       * is excused it on a session of an agent it registered, as the action
+       * gate excuses its `session/configChanged` there (`ownAgentExcused`): a
+       * bot's plugin sends on the person's Allow All from the talk.
        */
       const allowsAll = action.approved === true && action.selectedOptionId === ALLOW_ALL_SESSION_OPTION_ID;
       if (allowsAll && (approvalSetting(ctx.options, rootConfig, kept.owner(idOf(session.uri)), 'autoApprovePolicyRestricted') === true
@@ -2491,7 +2494,8 @@ export function chatAction(
         no('Allow All is turned off on this host');
         break;
       }
-      if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {
+      if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true
+        && !ownAgentExcused(ctx, connection.principal, channel, 'session:configure')) {
         no(`${connection.principal?.id ?? 'This connection'} may not session:configure here`);
         break;
       }
