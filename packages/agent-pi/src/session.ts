@@ -233,8 +233,8 @@ export function piSession(
   let opening: Promise<PiBackend> | undefined;
   /** Whether the tools changed since pi was built, so it is rebuilt next turn. */
   let stale = false;
-  /** The names of the MCP tools pi was last built with, so a change of them rebuilds pi. */
-  let mcpBuilt = '';
+  /** The MCP connection generation pi was last built with, so a start/stop rebuilds pi. */
+  let mcpBuilt = -1;
   /** Whether pi's build is connecting the servers, whose tools it takes once they answer. */
   let mcpOpening = false;
   /**
@@ -249,17 +249,21 @@ export function piSession(
     cwd: where,
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(start.mcpServerLog === undefined ? {} : { serverLog: start.mcpServerLog }),
-    changed: () => {
-      sayCustomizations();
-      if (!mcpOpening && mcp.tools().map((one) => one.definition.name).join('\n') !== mcpBuilt && (opening !== undefined || live !== undefined)) stale = true;
+    changed: (force) => {
+      sayCustomizations(force);
+      if (!mcpOpening && mcp.version() !== mcpBuilt && (opening !== undefined || live !== undefined)) stale = true;
+    },
+    stateChanged: (id, state) => {
+      emit('session', { type: 'session/mcpServerStateChanged', id, state });
     },
   });
   saidCustomizations = JSON.stringify([...seeds, ...mcp.rows()]);
-  /** Say the customizations again when the list is not the one last said. */
-  const sayCustomizations = (): void => {
+  /** Say the customizations again when the list moved, or when forced after a start request. */
+  const sayCustomizations = (force = false): void => {
     const listing = [...seeds, ...own, ...mcp.rows()];
-    if (JSON.stringify(listing) === saidCustomizations) return;
-    saidCustomizations = JSON.stringify(listing);
+    const next = JSON.stringify(listing);
+    if (!force && next === saidCustomizations) return;
+    saidCustomizations = next;
     emit('session', { type: 'session/customizationsChanged', customizations: listing });
   };
   let unsubscribe: (() => void) | undefined;
@@ -1089,7 +1093,7 @@ export function piSession(
     try { await mcp.open(); }
     finally { mcpOpening = false; }
     const building = [...offering, ...mcp.tools()];
-    mcpBuilt = mcp.tools().map((one) => one.definition.name).join('\n');
+    mcpBuilt = mcp.version();
     built = building;
     builtEndpoint = endpointKey(options);
     builtBuiltinTools = options.builtinTools !== false;
@@ -1862,8 +1866,8 @@ export function piSession(
      * The host's MCP servers this session connects. A name it does not hold is
      * not its to start or stop, and pi's own extensions' servers are theirs.
      */
-    startMcpServer: (name) => mcp.start(name),
-    stopMcpServer: (name) => mcp.stop(name),
+    startMcpServer: (id) => mcp.start(id),
+    stopMcpServer: (id) => mcp.stop(id),
 
     /*
      * A client's token for one of these servers, which its next request
