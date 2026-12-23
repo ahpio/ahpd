@@ -45,7 +45,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/automations.ts', 'if (owner === undefined && options.users !== undefined) return [];', 'identity', "which connections an owner's work may be asked of"],
   ['host/automations.ts', "if (!mayUseAgentFor(acting, ownershipOf(options.agentOwners?.(), wanted.provider), { hasDirectory: options.users !== undefined })) {", 'grant', "mayUseAgent for a run an agent's runsIn sends into its own session, which asks heldToGrants"],
   ['host/chatactions.ts', 'const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)', 'grant', 'keeping a decision, through heldToGrants'],
-  ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true) {", 'grant', 'Allow All, through heldToGrants'],
+  ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true", 'grant', 'Allow All, through heldToGrants'],
   ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) break;', 'identity', "where a person's rules are kept"],
   ['host/chatactions.ts', 'const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)', 'grant', "writing the host's rules, through heldToGrants"],
   ['host/defaultagent.ts', 'mayUseAgentFor(acting, ownershipOf(ctx.options.agentOwners?.(), provider), { hasDirectory: ctx.options.users !== undefined });', 'grant', 'mayUseAgent, which asks heldToGrants'],
