@@ -4,7 +4,7 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.17.1` is released, and npm serves the 13 packages at `latest: 0.17.1`, and `next: 0.18.0-rc.1`. Status at 2026-12-20.
+`v0.18.0` is released, and npm serves the 16 packages at `latest: 0.18.0`, and `@ahpd/web` at `latest: 0.12.0`. Status at 2026-12-23.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
 
@@ -12,7 +12,10 @@ A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and st
 
 A new minor, from main at `74ccb3f41`, with an rc first and ahpw's rc after the sdk's.
 
-Status on 2026-12-23: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) and ahpw's `v0.12.0-rc.1` (run 50582854713) are approved and on npm under `next`. Softov chose on 2026-12-23 to release 0.18.0 with no rc.2, though #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, which no rc has carried. Step 5's bump is on the branch `release/0.18.0`.
+Status on 2026-12-23: every step is done. `v0.18.0-rc.1` (run 50570987189) and ahpw's `v0.12.0-rc.1` (run 50582854713) are approved and on npm under `next`. Softov chose on 2026-12-23 to release 0.18.0 with no rc.2, though #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, which no rc has carried.
+
+- **0.18.0.** #793 merged on 2026-12-23 after dry run 51277210412 passed `parts`, `release` and `image` on its branch. `v0.18.0` is on `1d02c099c`, pushed on Softov's word. Release run 51284406886 passed `parts`, `release` and `image` and staged the 16 packages under `latest`, and Softov approved them. `npm view @ahpd/sdk dist-tags` gives `latest: 0.18.0`.
+- **ahpw 0.12.0.** ahpw #214, the notes, and #215, the bump to `@ahpd/sdk` 0.18.0, merged on 2026-12-23. `v0.12.0` is on `94b25aa`, and release run 51296708391 passed. Softov approved the staged package, and `npm view @ahpd/web dist-tags` gives `latest: 0.12.0`.
 
 1. What is in it, from #752 to #773: shared account plan usage and `Session.watched` (#757), ACP usage keys (#758) and Codex quota (#759), the DeepSeek and OpenRouter templates (#761), a pull request for each session and `ahp_resource` through plugin providers (#763), `clientToolTimeoutMs` at `0` and `ask_user` cancelled on abort (#764), the refused restart as `-32009` (#769), the minute limit under a plugin usage store (#770), `ahpd join` and a 5xx (#771), `@` without ripgrep (#773), the Windows update's plugin root (#766), and `@ahpio/sandbox-runtime` 0.0.84 (#765, #767).
 2. The rc.1 bump to `0.18.0-rc.1`: every package, the sdk peer `>=0.18.0-rc.1 <0.19.0-0`, the compose file's tag and default and DOCKER.md's tag URLs on `0.18.0-rc.1`, a new page `docs/updates/v0_18.md`, and a dated `## 0.18.0-rc.1` section.
@@ -28,10 +31,12 @@ Status on 2026-12-23: steps 1 to 4 are done. `v0.18.0-rc.1` (run 50570987189) an
 
 Softov chose on 2026-12-21 to publish `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow` in the next release, and `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) names them.
 npm stages only a package that has a trusted publisher, and a package gets one only after it is on npm.
-On 2026-12-22 Softov published a placeholder of each, so the names exist and their trusted publishers could be added: npm serves `0.0.0-stage` and `0.0.1`, with `latest: 0.0.1`.
+On 2026-12-22 Softov published a placeholder of each, so the names exist and their trusted publishers could be added: npm serves `0.0.0-stage` and `0.0.1`.
+
+Status on 2026-12-23: done. Release run 51284406886 staged the three with the others, 16 packages, and npm serves each at `latest: 0.18.0`. The placeholders' deprecation message still says to install `@next`, a tag these packages do not have.
 
 1. Each placeholder is deprecated, so an install of `latest` before 0.18.0 says to take `@next`: `npm deprecate "@ahpd/<name>@<=0.0.1" "Placeholder, not a working package. Install @ahpd/<name>@next."`.
-   Pass: `npm view @ahpd/flow@0.0.1 deprecated` prints the message. On 2026-12-22 it printed nothing.
+   Pass: `npm view @ahpd/flow@0.0.1 deprecated` prints the message. On 2026-12-23 it does.
 2. The release run stages the three with the others. A run that fails on one of them for its trusted publisher needs `npm trust github @ahpd/<name> --file release.yml --repo ahpio/ahpd --allow-stage-publish -y` again.
    Pass: the release says 16 packages where it said 13, and `npm view @ahpd/flow dist-tags` gives `next` at the release's version.
 3. `latest` stays on the placeholder until 0.18.0 stable moves it.
