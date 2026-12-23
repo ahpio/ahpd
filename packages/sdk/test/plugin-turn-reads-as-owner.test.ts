@@ -33,7 +33,7 @@ const context = (): LoaderContext => ({
 });
 
 /** hearer may read the media; deaf may not. Neither makes a chat. */
-const PEOPLE: Record<string, Grant[]> = { hearer: ['session:*', 'media:get'], deaf: ['session:*'] };
+const PEOPLE: Record<string, Grant[]> = { hearer: ['session:*', 'media:get', 'sound:get'], deaf: ['session:*'] };
 
 const users = (): Users => ({
   ...directory(PEOPLE),
@@ -44,6 +44,15 @@ const users = (): Users => ({
 const media: ResourceProvider = {
   describe: () => ({ title: 'Media' }),
   read: async () => ({ data: 'the audio', encoding: 'utf-8', contentType: 'text/plain' }),
+};
+
+/** Ogg bytes that are not UTF-8, as a voice note's are. */
+const OGG = Buffer.from([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0xff, 0xfe, 0x80, 0x13]);
+
+/** A scheme with one binary file in it. */
+const sound: ResourceProvider = {
+  describe: () => ({ title: 'Sound' }),
+  read: async () => ({ data: OGG.toString('base64'), encoding: 'base64', contentType: 'audio/ogg' }),
 };
 
 /** A tool that says whom its call is for, and whether it may write a session and make a chat. */
@@ -58,7 +67,7 @@ function hosting() {
   const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'session:others', 'chat:turns', 'chat:send'] });
   const { options } = foldHostOptions({
     path: WORK, agents: [claude({ paths: [WORK] })], ...machine(), tools: [who, ...hostTools()],
-    sessions: memorySessions(), users: users(), resourceProviders: { media },
+    sessions: memorySessions(), users: users(), resourceProviders: { media, sound },
   }, [contribution]);
   const host = createHost(options);
   for (const one of options.pluginConnects ?? []) one.host = host;
@@ -117,3 +126,12 @@ it('keeps every other check of the turn the plugin\'s', async () => {
   expect(JSON.parse(await tool('who'))).toMatchObject({ chat: false });
 });
 
+it('returns a binary file as its base64, so the bytes an agent saves are the file', async () => {
+  await pluginTurnIn('hearer');
+
+  const said = await tool('ahp_resource', { uri: 'sound://one/audio.ogg' });
+
+  expect(said).toContain('is binary (audio/ogg, 10 bytes)');
+  const body = said.slice(said.lastIndexOf('\n') + 1);
+  expect(Buffer.from(body, 'base64').equals(OGG)).toBe(true);
+});

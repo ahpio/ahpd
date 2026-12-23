@@ -3222,10 +3222,24 @@ export function createTooling(ctx: HostContext): Tooling {
         answer = await servedResource(need(provider, 'resourceRead').read, 'read', asked)(asked, undefined, reader);
       }
       const held = (typeof answer === 'object' && answer !== null ? answer : {}) as {
-        data?: unknown; encoding?: unknown;
+        data?: unknown; encoding?: unknown; contentType?: unknown;
       };
       const data = String(held.data ?? '');
-      return bodyText({ data, encoding: held.encoding === 'base64' ? 'base64' : 'utf-8' });
+      if (held.encoding !== 'base64') return bodyText({ data, encoding: 'utf-8' });
+      /*
+       * Bytes that are text are said as text. Bytes that are not - an audio,
+       * an image - are said as the base64 they came in, under one line that
+       * says so: decoded as UTF-8 they become replacement characters, and the
+       * file an agent saves from them is no longer the file.
+       */
+      const bytes = Buffer.from(data, 'base64');
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      }
+      catch {
+        const type = typeof held.contentType === 'string' && held.contentType !== '' ? held.contentType : 'application/octet-stream';
+        return `${asked} is binary (${type}, ${bytes.byteLength} bytes). Its bytes follow as base64; decode them with \`base64 -d\` to get the file.\n\n${data}`;
+      }
     },
     // The person is asked in the chat the call came from, and in the turn it
     // is running in, so the end of that turn - or the caller giving up on the
