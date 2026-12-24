@@ -93,8 +93,8 @@ The deployment's connection token may run everything. A person's token needs the
 | `team list` / `team add`, `team rm` | `team:read` / `team:write` |
 | `project list` / `project add`, `project rm` | `project:read` / `project:write` |
 | `usage` | own pools; any pool with `usage:read` |
-| `vault list` | `config:read` for `host:`; `team:write` for the team's; own |
-| `vault set`, `vault delete` | `config:write` for `host:`; `team:write` for the team's; own |
+| `vault list`, `vault bindings` | `config:read` for `host:`; `team:write` for the team's; own |
+| `vault set`, `vault delete`, `vault bind`, `vault unbind` | `config:write` for `host:`; `team:write` for the team's; own |
 | `automation export` / `automation import` | `automation:list` / `automation:create` |
 | `plugin config`, `plugin enable`, `plugin disable` | `plugin:options`, `plugin:enable`, `plugin:disable` |
 | `plugin install`, `plugin remove` | `plugin:install` |

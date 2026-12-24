@@ -12,6 +12,7 @@
 import { createRegistry } from '@cofold/commands';
 import type { Registry } from '@cofold/commands';
 import type { AutomationStore, LiveNodes, Usage, Users, Vault } from '@ahpd/sdk';
+import type { VaultBindings } from '../vault.js';
 import type { Options } from './options.js';
 import type { Held } from '../service.js';
 import { declareAutomation } from './automation.js';
@@ -81,6 +82,8 @@ export interface ServedFacts {
    * was started with none.
    */
   vault?(): Vault;
+  /** Where per-name secret bindings for `ahpd vault exec` are kept (`vault.bindings.json`). */
+  vaultBindings?(): VaultBindings;
   /**
    * Where this host's automations are kept, read per request because a plugin
    * may have replaced the store the host was built over. Absent, or answering

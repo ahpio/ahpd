@@ -339,7 +339,7 @@ Each is its own change, and each comes before the plugin that needs it.
 | Change | Brief |
 | --- | --- |
 | Unified `runtime` kind that outlives the host | [plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md](../plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md) |
-| `ahpd vault exec` | [the-vault-starts-a-program-with-its-secrets.md](the-vault-starts-a-program-with-its-secrets.md) |
+| `ahpd vault exec` | [plans/vault/20261224-0945-the-vault-starts-a-program-with-secrets/plan.md](../plans/vault/20261224-0945-the-vault-starts-a-program-with-secrets/plan.md) |
 | The caller in `invoke` | [plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) |
 | A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) |
 | An option no client can write, for `remoteCommands` | [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md) |

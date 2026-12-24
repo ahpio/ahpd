@@ -12,7 +12,7 @@ import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { fileVault } from '../src/vault.js';
+import { fileVault, fileVaultBindings } from '../src/vault.js';
 import { posix } from '../../../tools/posix.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -162,4 +162,36 @@ it('refuses a file that is not a vault, and leaves it as it was', async () => {
     await expect(vault.set('host:x', 'a-token')).rejects.toThrow(`${file} is not a vault`);
     expect(readFileSync(file, 'utf8')).toBe(held);
   }
+});
+
+it('stores vault bindings at mode 0600, enforces names, and fails closed on corrupt files', async () => {
+  const bindingsFile = join(dir, 'vault.bindings.json');
+  const bindings = fileVaultBindings({ file: bindingsFile });
+
+  expect(await bindings.list()).toEqual({});
+  expect(await bindings.get('web')).toEqual([]);
+  expect(await bindings.allows('web', 'host:db')).toBe(false);
+
+  expect(await bindings.bind('web', 'host:db')).toBe(true);
+  expect(await bindings.bind('web', 'host:db')).toBe(false); // idempotent
+  expect(await bindings.bind('web', 'host:api')).toBe(true);
+  expect(await bindings.get('web')).toEqual(['host:api', 'host:db']);
+  expect(await bindings.allows('web', 'host:db')).toBe(true);
+  expect(await bindings.allows('worker', 'host:db')).toBe(false);
+
+  if (posix) expect(statSync(bindingsFile).mode & 0o777).toBe(0o600);
+
+  expect(await bindings.unbind('web', 'host:absent')).toBe(false);
+  expect(await bindings.unbind('web', 'host:api')).toBe(true);
+  expect(await bindings.get('web')).toEqual(['host:db']);
+  expect(await bindings.unbind('web', 'host:db')).toBe(true);
+  expect(await bindings.list()).toEqual({});
+
+  await expect(bindings.bind('bad/name', 'host:db')).rejects.toThrow(/valid binding name/);
+  await expect(bindings.bind('web', 'plain')).rejects.toThrow(/host:<name>/);
+
+  writeFileSync(bindingsFile, '{"version": 2, "bindings": {}}');
+  await expect(bindings.allows('web', 'host:db')).rejects.toThrow(/not version 1/);
+  writeFileSync(bindingsFile, 'broken json');
+  await expect(bindings.list()).rejects.toThrow(/not JSON/);
 });

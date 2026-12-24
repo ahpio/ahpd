@@ -945,9 +945,12 @@ describe('what a served command says it does', () => {
       ['user.primary', 'change', { kind: 'user', key: 'id' }],
       ['user.rm', 'remove', { kind: 'user', key: 'id' }],
       ['user.token', 'change', { kind: 'user', key: 'id' }],
+      ['vault.bind', 'add', { kind: 'secret-binding' }],
+      ['vault.bindings', 'read', { kind: 'secret-binding' }],
       ['vault.delete', 'remove', { kind: 'secret', key: 'name' }],
       ['vault.list', 'read', { kind: 'secret' }],
       ['vault.set', 'add', { kind: 'secret' }],
+      ['vault.unbind', 'remove', { kind: 'secret-binding', key: 'name' }],
     ]);
   });
 });

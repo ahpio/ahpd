@@ -25,6 +25,7 @@ import { cliRegistry, remoteRegistry } from './commands/registry.js';
 import { programGlobals } from './commands/options.js';
 import { CHECK_LINE_ENV } from './commands/restart.js';
 import { optionsOfLine } from './commands/run.js';
+import { runVaultExec, wantsVaultExecHelp } from './commands/vaultexec.js';
 import { version } from './version.js';
 
 /*
@@ -91,6 +92,20 @@ if (process.env[CHECK_LINE_ENV] === '1') {
     process.exit(exitCodeFor(error));
   }
   process.exit(0);
+}
+
+/*
+ * `ahpd vault exec <name> ... -- <program> [args...]`: run standalone with no
+ * daemon, inheriting stdio and keeping all flags after `--` untouched for the
+ * child program. `--help` before `--` falls through to `Program` help.
+ */
+if (argv0[0] === 'vault' && argv0[1] === 'exec' && !wantsVaultExecHelp(argv0.slice(2))) {
+  const result = await runVaultExec(argv0.slice(2));
+  if (result.signal !== undefined) {
+    try { process.kill(process.pid, result.signal); }
+    catch { process.exit(result.code); }
+  }
+  process.exit(result.code);
 }
 
 const remoteUrl = readGlobal(argv0, '--remote');
