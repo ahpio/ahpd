@@ -17,7 +17,7 @@ refs:
   - https://github.com/ahpio/ahpd/pull/474#issuecomment-7176745512 - beorn's proposal of 2026-11-25 22:45 UTC
   - "[briefs/a-list-and-its-kinds.md](a-list-and-its-kinds.md) - lists and kinds, with *Example: a machine's services* and Softov's answers for it"
   - "[briefs/a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md) - the caller of a list operation, and a relayed person the host can verify: a requisite of this change"
-  - "[decisions/a-runtime-kind-starts-only-when-asked.md](../decisions/a-runtime-kind-starts-only-when-asked.md) - why a runtime row stops with the host and reads as stopped after a restart"
+  - "[decisions/a-runtime-kind-starts-only-when-asked.md](../decisions/a-runtime-kind-starts-only-when-asked.md) - the host starts no row by itself; the stop at close in it was defaulted"
   - "[code://packages/sdk/src/types/lists.ts#L36-L102](../../packages/sdk/src/types/lists.ts#L36-L102) - `ListPlacement`, `ListDisplay` and `ListOpen`, added with messaging"
   - "[code://packages/sdk/src/types/lists.ts#L176-L221](../../packages/sdk/src/types/lists.ts#L176-L221) - `class: 'data' | 'runtime'`, and the `start` and `stop` hooks of a runtime kind"
   - "[code://packages/sdk/src/lists/channel.ts#L53-L54](../../packages/sdk/src/lists/channel.ts#L53-L54) - `close` stops each running row of a runtime kind"
@@ -90,7 +90,7 @@ Read on their fork at `c2f41f6`. Nothing of it is in `ahpio/ahpd`.
 - **ahpw reads a list's `display` and `open`** in its generic list view, and keeps only the `open` kinds `detail` and `session`. How much of a services row it draws without new code is not checked.
 - **A kind is `data` or `runtime`.** A runtime kind has `start` and `stop` hooks, and its row's state is its process, kept in memory.
 - **A runtime row does not outlive the host.** `close` stops each running row, and after a restart every row reads as stopped.
-  [The decision](../decisions/a-runtime-kind-starts-only-when-asked.md) says why.
+  Softov chose only that the host starts no row by itself. The stop at close was defaulted, as [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md) says.
 - **A kind's operations are declared once**, at `registerKind`, each with `input`, `confirmation`, `grant`, `offered` and `long`. `offered` hides or shows one per row, but a row cannot add an operation with its own form.
 - **A long operation** answers with a process a client follows at `x-ahpd-processes://`.
 - **Host alerts, grants, tools and trigger types** exist: `alert`, `registerGrants`, `registerTool` and `registerTriggerType`.
@@ -358,7 +358,7 @@ Each is its own change, and each comes before the plugin that needs it.
 ## Open points
 
 1. **Which comes first.** The `supervised` class blocks every supervised kind, and `ahpd vault exec` blocks secrets with ahpd down. A systemd kind on `runtime` could ship first, with rows that read as stopped after a restart.
-2. **`supervised` against the decision.** [a-runtime-kind-starts-only-when-asked](../decisions/a-runtime-kind-starts-only-when-asked.md) stops every row at close. A supervised class is a second class beside it, or a runtime kind that reports a row it did not start.
+2. **A second class, or a changed `runtime`.** The stop at close is a default, not Softov's answer. Open in [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md).
 3. **Operations per row.** An SDK change other lists could use too, such as a todo row with its own buttons. Its ids must not shadow `start` or `remove`.
 4. **`apply` after every write, or on request.** A batch of edits applied together needs a pending state per row.
 5. **Restart or watch after a switch.** Restart through the kind is simpler.

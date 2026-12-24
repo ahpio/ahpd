@@ -32,4 +32,4 @@ A create or update that writes a live field is refused.
 
 ## Left for later
 
-- A restart forgets which row runs: every row reads as stopped until a person starts it, by the decision.
+- A restart forgets which row runs: every row reads as stopped until a person starts it, by the decision and the defaulted stop at close.
