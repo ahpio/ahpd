@@ -1060,6 +1060,14 @@ export const policiesPath = (dir: string = configDir()): string => join(dir, 'po
 export const vaultPath = (): string => join(configDir(), 'vault.json');
 
 /**
+ * Which secret names each named program is allowed to read via `ahpd vault exec`.
+ *
+ * Sibling file beside `vault.json`, mode 0600, so editing a service's flags
+ * cannot reach secrets outside its binding.
+ */
+export const vaultBindingsPath = (): string => join(configDir(), 'vault.bindings.json');
+
+/**
  * Where what this host adds on top of a backend is kept, one file per session.
  *
  * A folder rather than the single file beside it, and the same reasoning: what

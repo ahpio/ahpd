@@ -273,4 +273,34 @@ describe('vault, served', () => {
     expect(answered.status).toBe(400);
     expect((await answered.json() as { message: string }).message).toContain('no vault');
   });
+
+  it('binds, lists and unbinds secrets with scope checks, and never exposes vault exec over HTTP', async () => {
+    put({});
+    const { directory, ana, reader } = await people();
+
+    // Terminal bind, list, unbind.
+    expect((await run('vault.bind', { name: 'web', secret: 'host:db' })).data).toEqual({ name: 'web', secret: 'host:db', bound: true, added: true });
+    expect((await run('vault.bind', { name: 'web', secret: 'team:backend/key' })).data).toEqual({ name: 'web', secret: 'team:backend/key', bound: true, added: true });
+    expect((await run('vault.bindings', {})).data).toEqual([{ name: 'web', secrets: ['host:db', 'team:backend/key'] }]);
+    expect((await run('vault.bindings', { name: 'web' })).data).toEqual([{ name: 'web', secrets: ['host:db', 'team:backend/key'] }]);
+
+    // HTTP scope enforcement: ana (backend team:write) can bind backend + own secrets, not host: or frontend:.
+    expect((await call('/vault/bind', ana, directory, { name: 'web', secret: 'host:other' })).status).toBe(403);
+    expect((await call('/vault/bind', ana, directory, { name: 'web', secret: 'team:frontend/key' })).status).toBe(403);
+    expect((await call('/vault/bind', ana, directory, { name: 'web', secret: 'user:ana/pat' })).status).toBe(200);
+
+    // beto (config:read only) sees host: bindings only, never ana's or backend's.
+    const betoList = await call('/vault/bindings', reader, directory);
+    expect(betoList.status).toBe(200);
+    expect(await betoList.json()).toEqual([{ name: 'web', secrets: ['host:db'] }]);
+
+    // Unbind works and a second unbind returns 409 conflict.
+    expect((await call('/vault/unbind', ana, directory, { name: 'web', secret: 'user:ana/pat' })).status).toBe(200);
+    expect((await call('/vault/unbind', ana, directory, { name: 'web', secret: 'user:ana/pat' })).status).toBe(409);
+
+    // vault.exec exists on cliRegistry (for --help) and NEVER on servedRegistry / HTTP.
+    expect(cliRegistry().find('vault.exec')).toBeDefined();
+    expect(servedRegistry(facts()).find('vault.exec')).toBeUndefined();
+    expect((await call('/vault/exec', 'root-secret', undefined, {})).status).toBe(404);
+  });
 });

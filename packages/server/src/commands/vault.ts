@@ -18,8 +18,8 @@ import type { Command, CommandContext, Registry } from '@cofold/commands';
 import { HttpError } from '@cofold/remote';
 import { membership, scopeOf, secretRef } from '@ahpd/sdk';
 import type { Principal, Vault } from '@ahpd/sdk';
-import { loadConfig, vaultPath } from '../config.js';
-import { fileVault } from '../vault.js';
+import { loadConfig, vaultBindingsPath, vaultPath } from '../config.js';
+import { fileVault, fileVaultBindings, type VaultBindings } from '../vault.js';
 import { isRoot } from './authorize.js';
 import { conflict, stop, vaultAt } from './options.js';
 import type { ServedFacts } from './served.js';
@@ -39,6 +39,10 @@ const vaultOf = (served?: ServedFacts): Vault => {
   }
   return fileVault({ file: vaultPath() });
 };
+
+/** The bindings store this run reads and writes (`vault.bindings.json` beside `vault.json`). */
+const bindingsOf = (served?: ServedFacts): VaultBindings =>
+  served?.vaultBindings?.() ?? fileVaultBindings({ file: vaultBindingsPath() });
 
 /**
  * Whether this caller may write this name.
@@ -133,6 +137,14 @@ export interface SecretRow {
   set: boolean;
   /** Where the configuration names it, for one the vault does not hold. */
   referenced?: string;
+}
+
+/** One binding row answered by `ahpd vault bindings`. */
+export interface VaultBindingRow {
+  /** The program or service name the secrets are bound to. */
+  name: string;
+  /** The secret names this program is allowed to read via `ahpd vault exec`. */
+  secrets: string[];
 }
 
 export const declareVault = (registry: Registry<object>, served?: ServedFacts): Command[] => {
@@ -246,5 +258,107 @@ export const declareVault = (registry: Registry<object>, served?: ServedFacts): 
     },
   });
 
-  return [set, remove, list];
+  const bind = registry.action({
+    id: 'vault.bind',
+    summary: 'Allow a named program to read a vault secret via vault exec',
+    description: 'Records <secret> in <name>\'s binding in vault.bindings.json so `ahpd vault exec <name>` may inject it.',
+    surfaces: { cli: { pattern: ['vault', 'bind', ':name', ':secret'] }, http: { method: 'POST', path: '/vault/bind' } },
+    effect: 'add',
+    resource: { kind: 'secret-binding' },
+    input: {
+      name: { type: 'string', description: 'The program or service label passed to `ahpd vault exec <name>`.' },
+      secret: { type: 'string', description: 'The vault secret name to allow, as host:<name>, team:<team>/<name> or user:<id>/<name>.' },
+    },
+    required: ['name', 'secret'],
+    scopes: [],
+    run: async (context) => {
+      bounded(context, []);
+      const name = context.value<string>('name');
+      const secret = context.value<string>('secret');
+      mayWrite(context, secret);
+      const added = await bindingsOf(served).bind(name, secret);
+      return output(
+        { name, secret, bound: true, added },
+        added ? `Bound ${secret} to ${name}.\n` : `${secret} is already bound to ${name}.\n`,
+      );
+    },
+  });
+
+  const unbind = registry.action({
+    id: 'vault.unbind',
+    summary: 'Revoke a named program\'s binding to a vault secret',
+    description: 'Removes <secret> from <name>\'s binding in vault.bindings.json. Refuses with a conflict if not bound.',
+    surfaces: { cli: { pattern: ['vault', 'unbind', ':name', ':secret'] }, http: { method: 'POST', path: '/vault/unbind' } },
+    effect: 'remove',
+    resource: { kind: 'secret-binding', key: 'name' },
+    input: {
+      name: { type: 'string', description: 'The program or service label.' },
+      secret: { type: 'string', description: 'The vault secret name to revoke.' },
+    },
+    required: ['name', 'secret'],
+    scopes: [],
+    run: async (context) => {
+      bounded(context, []);
+      const name = context.value<string>('name');
+      const secret = context.value<string>('secret');
+      mayWrite(context, secret);
+      if (!await bindingsOf(served).unbind(name, secret)) {
+        conflict(`${name} is not bound to ${secret}.`);
+      }
+      return output({ name, secret, bound: false }, `Unbound ${secret} from ${name}.\n`);
+    },
+  });
+
+  const bindings = registry.action({
+    id: 'vault.bindings',
+    summary: 'List secret bindings for vault exec',
+    description: 'Shows each binding name and the secret names it may read. Never prints secret values.',
+    surfaces: { cli: { pattern: ['vault', 'bindings'] }, http: { method: 'GET', path: '/vault/bindings' } },
+    effect: 'read',
+    resource: { kind: 'secret-binding' },
+    input: {
+      name: { type: 'string', cli: { flag: '--name', value: '<name>' }, description: 'Show only the binding for this program name.' },
+    },
+    scopes: [],
+    run: async (context) => {
+      bounded(context, []);
+      const filter = context.input['name'];
+      const store = bindingsOf(served);
+      const all = typeof filter === 'string' && filter !== ''
+        ? { [filter]: await store.get(filter) }
+        : await store.list();
+      const rows: VaultBindingRow[] = [];
+      for (const [name, secrets] of Object.entries(all)) {
+        const visible = secrets.filter((secret) => !refused(context, secret));
+        if (visible.length === 0) continue;
+        rows.push({ name, secrets: visible });
+      }
+      return output(
+        rows,
+        rows.length === 0
+          ? 'no bindings\n'
+          : `${rows.map((one) => `${one.name}  ${one.secrets.join(', ')}\n`).join('')}`,
+      );
+    },
+  });
+
+  const commands: Command[] = [set, remove, list, bind, unbind, bindings];
+  if (served === undefined) {
+    commands.push(registry.action({
+      id: 'vault.exec',
+      summary: 'Run a program with vault secrets in its environment (CLI only, no daemon needed)',
+      description: 'Usage: ahpd vault exec <name> [--env KEY=<ref> ...] [--clear-env] -- <program> [args...]. Reads vault.json directly with no daemon running, enforces vault.bindings.json fail-closed, injects secrets into the child environment only, and executes <program> directly without a shell.',
+      surfaces: { cli: { pattern: ['vault', 'exec', ':name'] } },
+      effect: 'read',
+      input: {
+        name: { type: 'string', description: 'Binding label checked against vault.bindings.json.' },
+        env: { type: 'string', cli: { flag: '--env', value: 'KEY=<ref>' }, description: 'Inject vault secret <ref> as environment variable KEY (repeatable).' },
+        clearEnv: { type: 'boolean', cli: { flag: '--clear-env' }, description: 'Start the child with a clean environment instead of inheriting process.env.' },
+      },
+      scopes: [],
+      run: () => stop('vault exec requires -- <program> [args...]. Run `ahpd vault exec --help` for usage.'),
+    }));
+  }
+
+  return commands;
 };
