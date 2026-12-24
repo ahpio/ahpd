@@ -138,6 +138,35 @@ Root config, `GET /api/config`, `GET /api/plugin/list` and `POST /api/plugin/con
 
 A plugin that marks nothing is one whose options are all shown to a client holding `config:read` or `plugin:list`, so a credential it does not mark is a credential that leaks. The other way round is a plugin whose manifest declares no schema at all: nothing is known of which of its options are credentials, so all of them are answered `<set>` until it declares one.
 
+### Marking a read-only option
+
+Some options control what a client may run on the machine and should only be changed by editing `config.json` directly on disk. Mark such an option `readOnly: true` in `optionsSchema`:
+
+```json
+{
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "supervisor": { "type": "string", "description": "Process manager to use." },
+        "remoteCommands": {
+          "type": "boolean",
+          "readOnly": true,
+          "description": "Allow remote clients to run commands on the machine."
+        }
+      }
+    }
+  }
+}
+```
+
+Any option marked `readOnly: true` (at the top level or nested under `properties`, `patternProperties`, `additionalProperties`, `items`, `allOf`, `anyOf`, `oneOf`, or a local JSON Pointer `$ref`) is shown to clients as read-only and refused by every write surface: `ahpd plugin config <name> <key> <value>`, `ahpd plugin config unset`, `POST /api/plugin/config/set`, `POST /api/plugin/config/unset`, `x-ahpd/plugins/options` and `root/configChanged`. An unresolvable `$ref` fails closed so a schema the daemon cannot follow never allows writes. Only editing `config.json` on disk changes a read-only option.
+
+The check reads the manifest even when the plugin is switched off, so disabling a plugin cannot bypass `readOnly: true`, and remote writes fail closed when a plugin's manifest cannot be read. In `root/configChanged`, saving sibling options on the same plugin still succeeds as long as every `readOnly: true` option stays unchanged (and under `rootConfigWrite: "replaced"`, omitted `readOnly: true` options are preserved rather than cleared).
+
+`readOnly: true` blocks callers holding `plugin:options` or `config:write` (`config:change`). It does not stop someone holding `plugin:install` (`install`, `update`, or `x-ahpd/plugins/write`), because installing or rewriting a plugin already runs code on the host and can replace its manifest.
+
 ### Naming a secret instead of holding one
 
 An option can name a secret in the host's vault rather than carry its value, and then the value never sits in `config.json`:

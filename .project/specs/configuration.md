@@ -133,3 +133,15 @@ This is the merge VS Code makes, and the daemon reads the set again at each spaw
 
 WHEN a client writes `mcpServers` back with an env entry or a header as `<set>`
 THEN the daemon keeps the stored value of that entry.
+
+### A read-only plugin option
+
+WHEN a plugin's `optionsSchema` marks an option `readOnly: true`, at the top level or nested inside an object or array
+THEN `plugin config set`, `plugin config unset`, `x-ahpd/plugins/options` and `root/configChanged` refuse to add, change or remove it, even when the plugin is switched off
+AND clients read `readOnly: true` in both `x-ahpd-plugins` and root config so they do not offer to edit it.
+
+WHEN a client saves sibling options through `root/configChanged` without changing a `readOnly: true` option
+THEN the daemon writes the sibling options and keeps the `readOnly: true` option as stored, including when `rootConfigWrite` is `replaced`.
+
+WHEN a remote client writes a plugin option whose manifest cannot be read
+THEN the daemon refuses the write rather than writing unchecked.

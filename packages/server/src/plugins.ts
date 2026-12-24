@@ -1337,6 +1337,22 @@ function locate(resolved: Resolved, version: string): Located | { refused: strin
 }
 
 /**
+ * Synchronous manifest read for `optionsSchemaOf`.
+ *
+ * `locate` and `resolvePlugin` read only the manifest on disk and import
+ * nothing, so callers on synchronous paths such as root config schema building
+ * can read the same `optionsSchema` without running plugin code.
+ */
+export function optionsSchemaOfSync(
+  spec: PluginSpec,
+  options: Where,
+): Record<string, unknown> | undefined {
+  const found = locate(resolvePlugin(spec, options), sdkVersion());
+  if ('refused' in found) throw new Error(found.refused);
+  return found.manifest?.optionsSchema;
+}
+
+/**
  * The options schema the manifest of the spec names declares, or nothing when
  * it declares none.
  *
@@ -1350,9 +1366,7 @@ export async function optionsSchemaOf(
   spec: PluginSpec,
   options: Where,
 ): Promise<Record<string, unknown> | undefined> {
-  const found = locate(resolvePlugin(spec, options), sdkVersion());
-  if ('refused' in found) throw new Error(found.refused);
-  return found.manifest?.optionsSchema;
+  return optionsSchemaOfSync(spec, options);
 }
 
 /**
