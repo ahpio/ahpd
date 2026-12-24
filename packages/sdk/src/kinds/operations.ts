@@ -30,10 +30,11 @@ import { refusalReason } from '../host/gate.js';
 import { listedOperations } from '../plugins/validate.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
-import { reason } from '../utils/values.js';
+import { ownerOfPrincipal, reason } from '../utils/values.js';
 import type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from '../types/kinds.js';
 import type { RecordsChannel } from '../resources/recordschannel.js';
 import type { ChannelHandle, PluginChannel, PluginMethod } from '../types/plugin.js';
+import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
 
 /**
@@ -243,7 +244,9 @@ export interface OperationChannel {
    * Do what the operation says, and answer the caller with the record or `{}`.
    *
    * `client` is the id the caller's connection gave, for work that opens
-   * something the caller holds, such as a terminal.
+   * something the caller holds, such as a terminal. `owner` is whose work the
+   * call is (`user:<id>`, `plugin:<name>` or `root:<host>`), or undefined on a
+   * host with no users directory.
    */
   run(
     operation: ChannelOperation,
@@ -251,6 +254,7 @@ export interface OperationChannel {
     input: Record<string, unknown> | undefined,
     reader: Principal | undefined,
     client?: string,
+    owner?: Owner,
   ): Promise<unknown>;
 }
 
@@ -374,7 +378,7 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
     title: 'Invoke an operation',
     description: 'Runs one operation a channel offers now, with the input it asks for.',
   }),
-  handle: async (params, reader, client) => {
+  handle: async (params, reader, client, owner) => {
     const uri = typeof params.channel === 'string' ? params.channel : '';
     const channel = options.channels()[uri];
     if (channel === undefined) throw new RpcError(-32001, `No channel with operations at ${uri}`);
@@ -392,9 +396,10 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);
     }
     const input = inputOf(operation, params.input, options.check);
+    const resolvedOwner = owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader));
     channel.begin(operationId, target);
     try {
-      const answer = await channel.run(operation, target, input, reader, client);
+      const answer = await channel.run(operation, target, input, reader, client, resolvedOwner);
       channel.settle(operationId, target);
       return answer;
     } catch (error) {
@@ -459,7 +464,7 @@ export const pluginOperationChannels = (
       begin: (operationId, target) => { tell('begin', () => side.begin?.(operationId, target)); },
       settle: (operationId, target, error) => { tell('settle', () => side.settle?.(operationId, target, error)); },
       ...(side.offers === undefined ? {} : { offers: (target: string, operationId: string, reader?: Principal) => side.offers!(target, operationId, reader) }),
-      run: (operation, target, input, reader, client) => side.run(operation, target, input, reader, client),
+      run: (operation, target, input, reader, client, owner) => side.run(operation, target, input, reader, client, owner),
     };
   }
   return served;

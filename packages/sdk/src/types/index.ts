@@ -73,7 +73,7 @@ export type {
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {
   ListDeclaration, ListDisplay, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOpen, ListOperation, ListOperationHandle, ListPlacement, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
-  ProcessLifecycle, ProcessReport, ProcessWork,
+  OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork,
   ServedList, ServedListDeclaration, ServedListKind, ServedListOperation,
 } from './lists.js';
 export type {

@@ -13,7 +13,25 @@
 
 import type { Catalogs } from '../i18n.js';
 import type { KindOperation } from './kinds.js';
-import type { Principal } from './users.js';
+import type { Owner } from './usage.js';
+import type { Grant, Principal } from './users.js';
+
+/**
+ * Who asked the host to run a list operation.
+ *
+ * A frozen projection matching `OwnerGrants` and carrying no raw `Principal`
+ * (no token id, key scope, key limits, folders, ask rules, teams or projects).
+ * `owner` is whose work the call is (`user:<id>`, `plugin:<name>` or
+ * `root:<host>`). `id`, `roles`, `memberships` and `can` come from the
+ * signed-in principal when there is one, and are absent on the root connection.
+ */
+export interface OperationCaller {
+  readonly owner?: Owner;
+  readonly id?: string;
+  readonly roles?: readonly string[];
+  readonly memberships?: readonly string[];
+  can?(grant: Grant): boolean;
+}
 
 /**
  * How a filter matches a kind's field.
@@ -203,6 +221,7 @@ export interface ListKind {
     row: ListRow | undefined,
     input?: Record<string, unknown>,
     process?: ProcessWork,
+    caller?: OperationCaller,
   ): string | void | Promise<string | void>;
   /**
    * The processes the kind ran or runs: a service it started, a deploy, a CI
@@ -216,9 +235,9 @@ export interface ListKind {
    * such as when the service exits, and stop when `process.signal` aborts.
    * The kind keeps the process under `process.id`.
    */
-  start?(row: ListRow, process: ProcessWork): void | Promise<void>;
+  start?(row: ListRow, process: ProcessWork, caller?: OperationCaller): void | Promise<void>;
   /** Bring one running row of a runtime kind down, such as `systemctl stop`. Called beside the abort of its process. */
-  stop?(row: ListRow): void | Promise<void>;
+  stop?(row: ListRow, caller?: OperationCaller): void | Promise<void>;
 }
 
 /** How a process is going: `running` is a resting state for a service and a passing one for a job. */
@@ -232,6 +251,8 @@ export interface ListProcess {
   title?: string;
   /** The row it runs for, and the operation that started it, where it has them. */
   origin?: { row?: string; operation?: string };
+  /** Who started this process (`user:<id>`, `plugin:<name>` or `root:<host>`), where known. */
+  startedBy?: Owner;
   lifecycle: ProcessLifecycle;
   /** When it started and ended, as ISO dates. */
   startedAt?: string;
@@ -272,6 +293,8 @@ export interface ProcessWork {
   id: string;
   report(report: ProcessReport): void;
   signal: AbortSignal;
+  /** Who asked the host to start this process, when the host knows. */
+  readonly caller?: OperationCaller;
 }
 
 /** What `registerKind` answers: how the kind tells the host a row changed. */
@@ -302,7 +325,12 @@ export interface ListOperation {
   /** The operation, as a kind's own is declared. Its `offered` narrows it to some rows. */
   operation: KindOperation;
   /** Run it on the row it was pointed at, or on the list when it has none. A long one gets its process. */
-  invoke(row: ListRow | undefined, input?: Record<string, unknown>, process?: ProcessWork): void | Promise<void>;
+  invoke(
+    row: ListRow | undefined,
+    input?: Record<string, unknown>,
+    process?: ProcessWork,
+    caller?: OperationCaller,
+  ): void | Promise<void>;
   /** The processes it ran, which this plugin keeps. Required when the operation is long. */
   processes?: ListProcesses;
 }

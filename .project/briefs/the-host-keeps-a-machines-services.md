@@ -340,7 +340,7 @@ Each is its own change, and each comes before the plugin that needs it.
 | --- | --- |
 | The `supervised` kind class | [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md) |
 | `ahpd vault exec` | [the-vault-starts-a-program-with-its-secrets.md](the-vault-starts-a-program-with-its-secrets.md) |
-| The caller in `invoke` | [a-list-operation-hands-its-kind-the-caller.md](a-list-operation-hands-its-kind-the-caller.md) |
+| The caller in `invoke` | [plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) |
 | A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md) |
 | An option no client can write, for `remoteCommands` | [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md) |
 | Operations per row, for actions | [a-row-has-operations-of-its-own.md](a-row-has-operations-of-its-own.md) |
