@@ -18,8 +18,8 @@ The host never calls a runtime kind's `start` by itself. A row starts when a per
 
 ## Consequences
 
-- The host also calls `stop` on each running row when it closes. That is a default of the plan, "(defaulted: a process the host started does not outlive it)", not part of this decision. It is open in [a-supervised-kind-outlives-the-host.md](../briefs/a-supervised-kind-outlives-the-host.md).
-- With that default, after a daemon restart no runtime row runs until a person starts it.
+- By default, running rows of a runtime kind outlive the host (`stopOnClose` defaults to `false`), and `close` stops only watches unless a kind explicitly opts into `stopOnClose: true`, as planned in [20261224-0808-a-runtime-kind-outlives-the-host](../plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md).
+- After a daemon restart, the host starts nothing by itself and reads what is already running from the kind's `state`/`states` hooks.
 - Nothing runs that nobody asked for, and a kind with many rows does not start them all at once.
 - A host that starts rows by itself, as it does tunnels, can come later. Softov, 2026-11-26: "not by itself. but can change on the future".
 

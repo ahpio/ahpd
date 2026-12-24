@@ -90,7 +90,7 @@ Read on their fork at `c2f41f6`. Nothing of it is in `ahpio/ahpd`.
 - **ahpw reads a list's `display` and `open`** in its generic list view, and keeps only the `open` kinds `detail` and `session`. How much of a services row it draws without new code is not checked.
 - **A kind is `data` or `runtime`.** A runtime kind has `start` and `stop` hooks, and its row's state is its process, kept in memory.
 - **A runtime row does not outlive the host.** `close` stops each running row, and after a restart every row reads as stopped.
-  Softov chose only that the host starts no row by itself. The stop at close was defaulted, as [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md) says.
+  Softov chose that the host starts no row by itself, and unified runtime kinds so running rows outlive the host by default (`stopOnClose: false`) in [plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md](../plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md).
 - **A kind's operations are declared once**, at `registerKind`, each with `input`, `confirmation`, `grant`, `offered` and `long`. `offered` hides or shows one per row, but a row cannot add an operation with its own form.
 - **A long operation** answers with a process a client follows at `x-ahpd-processes://`.
 - **Host alerts, grants, tools and trigger types** exist: `alert`, `registerGrants`, `registerTool` and `registerTriggerType`.
@@ -338,7 +338,7 @@ Each is its own change, and each comes before the plugin that needs it.
 
 | Change | Brief |
 | --- | --- |
-| The `supervised` kind class | [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md) |
+| Unified `runtime` kind that outlives the host | [plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md](../plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md) |
 | `ahpd vault exec` | [the-vault-starts-a-program-with-its-secrets.md](the-vault-starts-a-program-with-its-secrets.md) |
 | The caller in `invoke` | [plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) |
 | A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) |
@@ -358,7 +358,7 @@ Each is its own change, and each comes before the plugin that needs it.
 ## Open points
 
 1. **Which comes first.** The `supervised` class blocks every supervised kind, and `ahpd vault exec` blocks secrets with ahpd down. A systemd kind on `runtime` could ship first, with rows that read as stopped after a restart.
-2. **A second class, or a changed `runtime`.** The stop at close is a default, not Softov's answer. Open in [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md).
+2. **A second class, or a changed `runtime`.** Decided: unify into `runtime` with `state`/`states`, `stopOnClose` defaulting to `false`, and optional `close()`, in [plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md](../plans/plugin/20261224-0808-a-runtime-kind-outlives-the-host/plan.md).
 3. **Operations per row.** An SDK change other lists could use too, such as a todo row with its own buttons. Its ids must not shadow `start` or `remove`.
 4. **`apply` after every write, or on request.** A batch of edits applied together needs a pending state per row.
 5. **Restart or watch after a switch.** Restart through the kind is simpler.

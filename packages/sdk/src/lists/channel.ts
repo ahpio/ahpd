@@ -20,12 +20,13 @@
 
 import { kindOffers, kindOperations, type OperationRelayContext } from '../kinds/operations.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
-import type { ProcessesServing } from './processes.js';
+import { processUri, type ProcessesServing } from './processes.js';
 import { absentResource, asFile } from '../resources/records.js';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { ownerOfPrincipal, reason } from '../utils/values.js';
-import type { ChannelOperation, Operation, OperationStatus } from '../types/kinds.js';
-import type { ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
+import type { RuntimeStateChangedEvent } from '../types/events.js';
+import type { ChannelOperation, KindOperation, Operation, OperationStatus } from '../types/kinds.js';
+import type { ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, RuntimeState, RuntimeStatus, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
 import { onTeam } from '../channels/owners.js';
 import type { PluginChannel, ServedChannel } from '../types/plugin.js';
 import type { Read, ResourceProvider } from '../types/resources.js';
@@ -37,8 +38,10 @@ export interface ServedRow extends ListRow {
   kind: string;
   operations: string[];
   operation?: { id: string; status: OperationStatus; error?: string };
-  /** For a row of a runtime kind, its current process and how it is going. */
+  /** For a row of a runtime kind exposing processes, its linked process URI and lifecycle. */
   process?: { uri: string; lifecycle?: ProcessLifecycle };
+  /** For a row of a runtime kind, its current live status. */
+  live?: { status: RuntimeStatus };
 }
 
 /** What `listChannel` builds: the channel the fold serves, the scheme of one row, and how a later fold hands it the list again. */
@@ -50,8 +53,8 @@ export interface ListServing {
    * provider and what each watched URI was sent: a host refuses a live fold
    * that moves a resource scheme, and a subscriber keeps its view.
    */
-  update(list: ServedList): void;
-  /** Stop each running row of a runtime kind, as the host closes. */
+  update(list: ServedList, onStateChanged?: (event: RuntimeStateChangedEvent) => void): void;
+  /** Stop active rows of runtime kinds that opted into `stopOnClose: true`, as the host closes. */
   close(): Promise<void>;
 }
 
@@ -149,8 +152,14 @@ const compare = (left: unknown, right: unknown): number => {
  * `onProblem` is told of a kind that throws while it answers rows, with the
  * plugin that registered it; its rows are left out and the others answered.
  */
-export function listChannel(initial: ServedList, onProblem: (message: string) => void = () => {}, processes?: ProcessesServing): ListServing {
+export function listChannel(
+  initial: ServedList,
+  onProblem: (message: string) => void = () => {},
+  processes?: ProcessesServing,
+  initialOnStateChanged?: (event: RuntimeStateChangedEvent) => void,
+): ListServing {
   let list = initial;
+  let onStateChanged = initialOnStateChanged;
   const scheme = list.channel;
   const root = `${scheme}://`;
   const kinds = (): ServedListKind[] => Object.values(list.kinds);
@@ -198,32 +207,133 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
   const addedOnto = (kind: ServedListKind): ServedListOperation[] => (list.operations ?? []).filter((one) => one.onto?.includes(kind.name) === true);
   /** The operations other plugins added onto the list as a whole. */
   const addedOnList = (): ServedListOperation[] => (list.operations ?? []).filter((one) => one.kinds === undefined);
-  /** The current process of each running row of a runtime kind, by `<kind> <row>`. */
-  const runs = new Map<string, string>();
-  const runKey = (kind: ServedListKind, id: string): string => `${kind.name} ${id}`;
-  /** Whether a row of a runtime kind runs now: it has a process that has not ended. */
-  const runsNow = (kind: ServedListKind, id: string): boolean => {
-    const uri = runs.get(runKey(kind, id));
-    const lifecycle = uri === undefined ? undefined : processes?.lifecycleOf(uri);
-    return lifecycle === 'pending' || lifecycle === 'running';
+  /** The last observed live status of each runtime row, by `<kind> <rowKey>`, to detect transitions. */
+  const lastStatus = new Map<string, RuntimeStatus>();
+  const RUNTIME_STATUSES = new Set<RuntimeStatus>(['running', 'starting', 'backoff', 'stopped', 'failed', 'completed', 'unreachable']);
+  const RUNTIME_ACTIVE = new Set<RuntimeStatus>(['running', 'starting', 'backoff']);
+  const RUNTIME_STARTABLE = new Set<RuntimeStatus>(['stopped', 'failed', 'completed']);
+  const normalizeLive = (state: RuntimeState | undefined): RuntimeState => {
+    if (state === undefined) return { status: 'stopped' };
+    return RUNTIME_STATUSES.has(state.status) ? state : { status: 'unreachable' };
   };
-  /** The start and stop a runtime kind offers, beside its own operations. */
-  const RUNTIME_OPERATIONS = [
-    { id: 'start', label: 'Start', icon: 'play' },
-    { id: 'stop', label: 'Stop', icon: 'debug-stop' },
+  const lifecycleOfStatus = (status: RuntimeStatus): ProcessLifecycle | undefined => {
+    if (status === 'running' || status === 'starting' || status === 'backoff') return 'running';
+    if (status === 'stopped') return 'stopped';
+    if (status === 'failed') return 'failed';
+    if (status === 'completed') return 'completed';
+    return undefined;
+  };
+  /** Record the observed live status of a runtime row and emit `runtime_state_changed` on transitions. */
+  const observeLive = (kind: ServedListKind, row: ListRow, live: RuntimeState): void => {
+    const key = `${kind.name} ${keyOf(row)}`;
+    const previous = lastStatus.get(key);
+    lastStatus.set(key, live.status);
+    if (previous !== undefined && previous !== live.status) {
+      onStateChanged?.({
+        type: 'runtime_state_changed',
+        list: list.name,
+        channel: list.channel,
+        kind: kind.name,
+        id: row.id,
+        ...(row.instance === undefined ? {} : { instance: row.instance }),
+        previousStatus: previous,
+        status: live.status,
+      });
+    }
+  };
+  /** Read live state for one row of a runtime kind, degrading thrown errors to `unreachable`. */
+  const readLive = async (kind: ServedListKind, row: ListRow, record = true): Promise<RuntimeState | undefined> => {
+    if (kind.class !== 'runtime' || kind.state === undefined) return undefined;
+    let live: RuntimeState;
+    try {
+      live = normalizeLive(await kind.state(row));
+    }
+    catch (error) {
+      warn(kind, `kind ${kind.name} could not read live state of ${list.name} ${keyOf(row)}: ${reason(error)}`);
+      live = { status: 'unreachable' };
+    }
+    if (record) observeLive(kind, row, live);
+    return live;
+  };
+  /** Read live state for a batch of runtime rows, using `states` when provided. */
+  const readLiveBatch = async (
+    kind: ServedListKind,
+    listRows: readonly ListRow[],
+    instance: string | undefined,
+    record = true,
+  ): Promise<Map<string, RuntimeState>> => {
+    const out = new Map<string, RuntimeState>();
+    if (kind.class !== 'runtime' || kind.state === undefined || listRows.length === 0) return out;
+    if (kind.states !== undefined) {
+      try {
+        const batch = await kind.states(listRows, instance);
+        for (const row of listRows) {
+          const raw = batch instanceof Map ? batch.get(row.id) : batch[row.id];
+          const live = normalizeLive(raw);
+          out.set(row.id, live);
+          if (record) observeLive(kind, row, live);
+        }
+      }
+      catch (error) {
+        warn(kind, `kind ${kind.name} could not read live state of ${list.name}${instance === undefined ? '' : ` in ${instance}`}: ${reason(error)}`);
+        for (const row of listRows) {
+          const live: RuntimeState = { status: 'unreachable' };
+          out.set(row.id, live);
+          if (record) observeLive(kind, row, live);
+        }
+      }
+      return out;
+    }
+    await Promise.all(listRows.map(async (row) => {
+      out.set(row.id, (await readLive(kind, row, record)) ?? { status: 'stopped' });
+    }));
+    return out;
+  };
+  /** Merge runtime live fields into a fresh copy of `row.record` for properties marked `x-ahpd-live: true`. */
+  const withLiveFields = (kind: ServedListKind, row: ListRow, live: RuntimeState | undefined): ListRow => {
+    if (live === undefined) return row;
+    const allowed = liveFields(kind);
+    if (allowed.length === 0) return row;
+    const allowedSet = new Set(allowed);
+    const record: Record<string, unknown> = { ...row.record };
+    if (allowedSet.has('status')) record['status'] = live.status;
+    if (live.fields !== undefined) {
+      for (const [field, value] of Object.entries(live.fields)) {
+        if (allowedSet.has(field) && value !== undefined) record[field] = value;
+      }
+    }
+    return { ...row, record };
+  };
+  /** Whether a runtime row satisfies query filters targeting `x-ahpd-live: true` fields. */
+  const matchesLiveFilters = (kind: ServedListKind, row: ListRow, query: ListQuery): boolean => {
+    const allowed = new Set(liveFields(kind));
+    for (const [field, values] of Object.entries(query.filters)) {
+      if (!allowed.has(field) || values.length === 0) continue;
+      if (!values.includes(String(row.record[field]))) return false;
+    }
+    return true;
+  };
+  /** The host-owned start and stop a runtime kind offers, using its optional `controlGrant`. */
+  const runtimeOperations = (grant?: Grant): KindOperation[] => [
+    { id: 'start', label: 'Start', icon: 'play', ...(grant === undefined ? {} : { grant }) },
+    { id: 'stop', label: 'Stop', icon: 'debug-stop', ...(grant === undefined ? {} : { grant }) },
   ];
   /** A kind with the operations added onto it beside its own. */
   const withAdded = (kind: ServedListKind): ServedListKind => {
     const added = addedOnto(kind);
-    const runtime = kind.class === 'runtime' ? RUNTIME_OPERATIONS : [];
+    const runtime = kind.class === 'runtime' ? runtimeOperations(kind.controlGrant) : [];
     return added.length === 0 && runtime.length === 0 ? kind : { ...kind, operations: [...runtime, ...(kind.operations ?? []), ...added.map((one) => one.operation)] };
   };
-  /** The operations one row offers now: a runtime row offers start when it does not run, and stop when it does. */
-  const offersOf = (kind: ServedListKind, row: ListRow): string[] => {
+  /** The operations one row offers now: a runtime row offers start/stop according to its live status. */
+  const offersOf = (kind: ServedListKind, row: ListRow, live?: RuntimeState): string[] => {
     const ids = kindOffers(withAdded(kind), row.record, true);
     if (kind.class !== 'runtime') return ids;
-    const drop = `${kind.name}/${runsNow(kind, keyOf(row)) ? 'start' : 'stop'}`;
-    return ids.filter((one) => one !== drop);
+    const current = live?.status ?? 'stopped';
+    return ids.filter((one) => {
+      if (one === `${kind.name}/start`) return RUNTIME_STARTABLE.has(current);
+      if (one === `${kind.name}/stop`) return RUNTIME_ACTIVE.has(current);
+      return true;
+    });
   };
 
   const status = (id: string): { status: OperationStatus; error?: string } => listed.get(id) ?? { status: 'idle' };
@@ -259,20 +369,25 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
   ];
 
   /** One row as a client reads it. */
-  const served = (kind: ServedListKind, row: ListRow): ServedRow => {
+  const served = (kind: ServedListKind, row: ListRow, live?: RuntimeState): ServedRow => {
     const key = keyOf(row);
     const operation = running.get(key);
-    const run = runs.get(runKey(kind, key));
-    const lifecycle = run === undefined ? undefined : processes?.lifecycleOf(run);
+    const processId = kind.class === 'runtime' && kind.processes !== undefined && live?.processId !== undefined && live.processId !== '' ? live.processId : undefined;
+    const processRef = processId === undefined ? undefined : (() => {
+      const uri = processUri(list.channel, kind.name, processId);
+      const lifecycle = processes?.lifecycleOf(uri) ?? lifecycleOfStatus(live!.status);
+      return { uri, ...(lifecycle === undefined ? {} : { lifecycle }) };
+    })();
     return {
       id: row.id,
       ...(row.instance === undefined ? {} : { instance: row.instance }),
       kind: kind.name,
       ...(row.owner === undefined ? {} : { owner: row.owner }),
       record: row.record,
-      operations: offersOf(kind, row),
+      operations: offersOf(kind, row, live),
       ...(operation === undefined ? {} : { operation }),
-      ...(kind.class === 'runtime' && run !== undefined ? { process: { uri: run, ...(lifecycle === undefined ? {} : { lifecycle }) } } : {}),
+      ...(processRef === undefined ? {} : { process: processRef }),
+      ...(kind.class === 'runtime' && live !== undefined ? { live: { status: live.status } } : {}),
     };
   };
 
@@ -282,8 +397,17 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
       .flatMap((kind) => instancesOf(kind, reader, query.instances).map((instance) => ({ kind, instance })));
     const answers = await Promise.all(asked.map(async ({ kind, instance }) => {
       try {
-        return (await kind.rows.list(query, instance?.id, reader))
-          .map((row) => served(kind, instance === undefined ? row : { ...row, instance: instance.id }));
+        const listedRows = (await kind.rows.list(query, instance?.id, reader))
+          .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }));
+        if (kind.class !== 'runtime') return listedRows.map((row) => served(kind, row));
+        const liveById = await readLiveBatch(kind, listedRows, instance?.id);
+        return listedRows
+          .map((row) => {
+            const live = liveById.get(row.id) ?? { status: 'stopped' };
+            return { row: withLiveFields(kind, row, live), live };
+          })
+          .filter(({ row }) => matchesLiveFilters(kind, row, query))
+          .map(({ row, live }) => served(kind, row, live));
       }
       catch (error) {
         warn(kind, `kind ${kind.name} could not list its rows of ${list.name}${instance === undefined ? '' : ` in ${instance.id}`}: ${reason(error)}`);
@@ -303,7 +427,7 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
    * key, asked of each kind in turn; nothing when none does, or when the
    * reader may not read its instance.
    */
-  const find = async (key: string, reader: Principal | undefined): Promise<{ kind: ServedListKind; row: ListRow } | undefined> => {
+  const find = async (key: string, reader: Principal | undefined): Promise<{ kind: ServedListKind; row: ListRow; live?: RuntimeState } | undefined> => {
     const { instance, id } = partsOf(key);
     for (const kind of kinds()) {
       const held = instance === undefined ? undefined : kind.instances?.get(instance);
@@ -314,7 +438,11 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         warn(kind, `kind ${kind.name} could not read ${list.name} ${key}: ${reason(error)}`);
         continue;
       }
-      if (row !== undefined) return { kind, row: instance === undefined ? row : { ...row, instance } };
+      if (row !== undefined) {
+        const withInstance = instance === undefined ? row : { ...row, instance };
+        const live = await readLive(kind, withInstance);
+        return { kind, row: withLiveFields(kind, withInstance, live), ...(live === undefined ? {} : { live }) };
+      }
     }
     return undefined;
   };
@@ -345,6 +473,9 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
    */
   const changed = async (key: string): Promise<void> => {
     const found = await find(key, undefined);
+    if (found === undefined) {
+      for (const kind of kinds()) lastStatus.delete(`${kind.name} ${key}`);
+    }
     const { instance, id } = partsOf(key);
     const held = instance === undefined ? undefined : found?.kind.instances?.get(instance);
     for (const uri of watched()) {
@@ -356,7 +487,7 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
       if (belongs) {
         const type = ids.has(key) ? 'changed' : 'added';
         ids.add(key);
-        send(uri, { type: `${scheme}/${type}`, ...served(found.kind, found.row) }, held);
+        send(uri, { type: `${scheme}/${type}`, ...served(found.kind, found.row, found.live) }, held);
       }
       else if (ids.has(key)) {
         ids.delete(key);
@@ -401,10 +532,15 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         warn(kind, `kind ${kind.name} could not list its rows of ${list.name} in ${id}: ${reason(error)}`);
         continue;
       }
-      for (const row of rows) {
+      const withInstance = rows.map((row) => ({ ...row, instance: id }));
+      const liveById = kind.class === 'runtime' ? await readLiveBatch(kind, withInstance, id) : undefined;
+      for (const row of withInstance) {
+        const live = liveById?.get(row.id);
+        const enriched = withLiveFields(kind, row, live);
+        if (kind.class === 'runtime' && !matchesLiveFilters(kind, enriched, query)) continue;
         const key = `${id}/${row.id}`;
         ids.add(key);
-        send(uri, { type: `${scheme}/added`, ...served(kind, { ...row, instance: id }) }, instance);
+        send(uri, { type: `${scheme}/added`, ...served(kind, enriched, live) }, instance);
       }
     }
   };
@@ -525,7 +661,7 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
       operations: () => operations(),
       offers: async (target, operationId, reader) => {
         const found = await find(target, reader);
-        return found !== undefined && offersOf(found.kind, found.row).includes(operationId);
+        return found !== undefined && offersOf(found.kind, found.row, found.live).includes(operationId);
       },
       begin: (operationId, target) => {
         if (target === undefined) {
@@ -575,27 +711,9 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
           await added.invoke(found?.row, input, undefined, caller);
           if (target === undefined) return {};
           const after = await find(target, reader);
-          return after === undefined ? {} : served(after.kind, after.row);
+          return after === undefined ? {} : served(after.kind, after.row, after.live);
         }
-        // A runtime row starts as a process, and stops by its abort and the kind's stop.
-        if (kind!.class === 'runtime' && (name === 'start' || name === 'stop') && found !== undefined) {
-          const rowKey = keyOf(found.row);
-          const key = runKey(kind!, rowKey);
-          if (name === 'start') {
-            if (processes === undefined) throw new RpcError(INVALID_PARAMS, `${list.name} cannot run processes on this host`);
-            const row = found.row;
-            const uri = processes.start(list, kind!.name, async (work) => { await kind!.start!(row, work, caller); }, () => { void changed(rowKey); }, caller);
-            runs.set(key, uri);
-            void changed(rowKey);
-            return { process: uri };
-          }
-          const uri = runs.get(key);
-          if (uri !== undefined) processes?.abort(uri);
-          await kind!.stop!(found.row, caller);
-          void changed(rowKey);
-          return {};
-        }
-        // A field the kind says is live is the process's to set, never a form's.
+        // A field the kind says is live is the runtime's to set, never a form's.
         if ((name === 'create' || name === 'update') && input !== undefined) {
           const live = liveFields(kind!).filter((field) => field in input);
           if (live.length > 0) throw new RpcError(INVALID_PARAMS, `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} live, set by what runs; a ${name} may not write ${live.length === 1 ? 'it' : 'them'}`);
@@ -610,7 +728,7 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         const id = typeof made === 'string' && made !== '' ? made : target;
         if (id === undefined) return {};
         const after = await find(id, reader);
-        return after === undefined ? {} : served(after.kind, after.row);
+        return after === undefined ? {} : served(after.kind, after.row, after.live);
       },
     },
   };
@@ -623,24 +741,39 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
       if (key === '' || (list.instances !== true && key.includes('/'))) throw absentResource(list.name, uri);
       const found = await find(key, reader);
       if (found === undefined) throw absentResource(list.name, uri);
-      return asFile(JSON.stringify(served(found.kind, found.row), null, 2));
+      return asFile(JSON.stringify(served(found.kind, found.row, found.live), null, 2));
     },
   };
 
-  const update = (next: ServedList): void => {
+  const update = (next: ServedList, nextOnStateChanged?: (event: RuntimeStateChangedEvent) => void): void => {
     list = next;
     servedChannel.by = next.by;
+    if (nextOnStateChanged !== undefined) onStateChanged = nextOnStateChanged;
     wire();
   };
 
   const close = async (): Promise<void> => {
     for (const kind of kinds()) {
-      if (kind.class !== 'runtime') continue;
-      for (const [key, uri] of runs) {
-        if (!key.startsWith(`${kind.name} `) || !runsNow(kind, key.slice(kind.name.length + 1))) continue;
-        processes?.abort(uri);
-        const row = await find(key.slice(kind.name.length + 1), undefined);
-        if (row !== undefined) await Promise.resolve(kind.stop?.(row.row)).catch((error: unknown) => { warn(kind, `kind ${kind.name} could not stop ${row.row.id}: ${reason(error)}`); });
+      if (kind.class !== 'runtime' || kind.stopOnClose !== true) continue;
+      for (const instance of instancesOf(kind, undefined)) {
+        let listRows: ListRow[];
+        try {
+          listRows = (await kind.rows.list({ filters: {} }, instance?.id, undefined))
+            .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }));
+        }
+        catch (error) {
+          warn(kind, `kind ${kind.name} could not list rows of ${list.name} to stop on close: ${reason(error)}`);
+          continue;
+        }
+        const liveById = await readLiveBatch(kind, listRows, instance?.id, false);
+        for (const row of listRows) {
+          const live = liveById.get(row.id);
+          if (live === undefined || !RUNTIME_ACTIVE.has(live.status)) continue;
+          const enriched = withLiveFields(kind, row, live);
+          await Promise.resolve(kind.invoke('stop', enriched, undefined, undefined, undefined)).catch((error: unknown) => {
+            warn(kind, `kind ${kind.name} could not stop ${keyOf(row)}: ${reason(error)}`);
+          });
+        }
       }
     }
   };
@@ -656,7 +789,13 @@ const servings = new WeakMap<object, Map<string, ListServing>>();
  * the same base built, handed the list again, or a new one. A list that moved
  * to another channel is a new one.
  */
-export function servedList(base: object, list: ServedList, onProblem?: (message: string) => void, processes?: ProcessesServing): ListServing {
+export function servedList(
+  base: object,
+  list: ServedList,
+  onProblem?: (message: string) => void,
+  processes?: ProcessesServing,
+  onStateChanged?: (event: RuntimeStateChangedEvent) => void,
+): ListServing {
   let held = servings.get(base);
   if (held === undefined) {
     held = new Map();
@@ -664,10 +803,10 @@ export function servedList(base: object, list: ServedList, onProblem?: (message:
   }
   const before = held.get(list.name);
   if (before !== undefined && before.served.scheme === list.channel) {
-    before.update(list);
+    before.update(list, onStateChanged);
     return before;
   }
-  const made = listChannel(list, onProblem, processes);
+  const made = listChannel(list, onProblem, processes, onStateChanged);
   held.set(list.name, made);
   return made;
 }

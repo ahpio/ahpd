@@ -1329,10 +1329,25 @@ export const checkListKind = (value: unknown, by: string): { channel: string; na
     throw new Error(miss(by, method, 'class', 'data, runtime or nothing'));
   }
   if (object.class === 'runtime') {
-    for (const member of ['start', 'stop']) {
-      if (typeof object[member] !== 'function') throw new Error(miss(by, method, member, 'a function the host calls, because the kind is runtime'));
+    if (typeof object.state !== 'function') {
+      throw new Error(miss(by, method, 'state', 'a function the host calls, because the kind is runtime'));
     }
-    if (object.processes === undefined) throw new Error(miss(by, method, 'processes', 'list and read, because a runtime kind runs each row as a process'));
+    if (object.states !== undefined && typeof object.states !== 'function') {
+      throw new Error(miss(by, method, 'states', 'a function, or nothing'));
+    }
+    if (object.controlGrant !== undefined && (typeof object.controlGrant !== 'string' || !isGrant(object.controlGrant))) {
+      throw new Error(miss(by, method, 'controlGrant', `a grant, <subject>:<operation>, and ${String(object.controlGrant)} is not one`));
+    }
+    if (object.stopOnClose !== undefined && typeof object.stopOnClose !== 'boolean') {
+      throw new Error(miss(by, method, 'stopOnClose', 'true, false or nothing'));
+    }
+  }
+  else {
+    for (const member of ['state', 'states', 'controlGrant', 'stopOnClose']) {
+      if (object[member] !== undefined) {
+        throw new Error(miss(by, method, member, 'only on a kind with class runtime'));
+      }
+    }
   }
   if (!right(object.schema, 'object')) {
     throw new Error(miss(by, method, 'schema', 'an object, the JSON Schema a client draws the form from'));

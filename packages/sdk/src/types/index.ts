@@ -25,7 +25,7 @@ export type {
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
   LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
-  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, ConversationMessageEvent, ParticipantsChangedEvent,
+  ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, ConversationMessageEvent, ParticipantsChangedEvent, RuntimeStateChangedEvent,
 } from './events.js';
 export type { ConversationCalls } from './conversations.js';
 export type { Page } from './paging.js';
@@ -73,7 +73,7 @@ export type {
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {
   ListDeclaration, ListDisplay, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOpen, ListOperation, ListOperationHandle, ListPlacement, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
-  OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork,
+  OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork, RuntimeState, RuntimeStatus,
   ServedList, ServedListDeclaration, ServedListKind, ServedListOperation,
 } from './lists.js';
 export type {

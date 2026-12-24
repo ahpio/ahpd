@@ -192,6 +192,34 @@ export interface ListRelation {
   many?: string;
 }
 
+/**
+ * Live status of a row of a `class: 'runtime'` kind (managed by an external
+ * supervisor such as systemd, launchd or process-compose, or by the plugin
+ * itself).
+ *
+ * - `stopped`, `failed` and `completed` offer host `<kind>/start` and hide `<kind>/stop`.
+ * - `running`, `starting` and `backoff` offer host `<kind>/stop` and hide `<kind>/start`.
+ * - `unreachable` means the supervisor or runtime cannot be reached; the host
+ *   hides both `<kind>/start` and `<kind>/stop` and the kind may refuse writes.
+ */
+export type RuntimeStatus = 'running' | 'starting' | 'backoff' | 'stopped' | 'failed' | 'completed' | 'unreachable';
+
+/**
+ * Live state read from a `class: 'runtime'` kind for one row.
+ *
+ * `status` drives host `start`/`stop` offers and is surfaced on `ServedRow.live`
+ * and on `record.status` whenever the schema marks `status` with `x-ahpd-live: true`.
+ * `processId` optionally links `ServedRow.process` to `x-ahpd-processes://` when
+ * the kind exposes `processes`. `fields` carries additional live values (such as
+ * `pid`, `restarts`, `startedAt`, `health`) merged onto `record` for schema
+ * properties marked `x-ahpd-live: true`.
+ */
+export interface RuntimeState {
+  status: RuntimeStatus;
+  processId?: string;
+  fields?: Record<string, unknown>;
+}
+
 /** What `registerKind` is given. */
 export interface ListKind {
   /** The channel of the list it joins, such as `x-ahpd-todos`. */
@@ -203,10 +231,12 @@ export interface ListKind {
   description?: string;
   icon?: string;
   /**
-   * `data`, a record a person reads and changes, or `runtime`, a record of
-   * something that runs, such as a service. A runtime kind gives `start` and
-   * `stop`, and a person starts and stops each row; the host never starts one
-   * by itself.
+   * - `data` (default): a record a person reads and changes.
+   * - `runtime`: a record of something that runs (such as a systemd unit,
+   *   process-compose service or local child process). Gives `state` (and
+   *   optional batch `states`), handles host-owned `<kind>/start` and
+   *   `<kind>/stop` through `invoke`, never starts by itself, and outlives the
+   *   host by default unless `stopOnClose: true`.
    */
   class?: 'data' | 'runtime';
   /** The fields a row has, as JSON Schema with AHP's `enumLabels`. Create and update take it as their form. */
@@ -218,14 +248,17 @@ export interface ListKind {
   /** Where the kind's rows are. */
   rows: ListRows;
   /**
-   * Run one operation on the kind: `create`, `update`, `remove` or one of its
-   * own, by the id after the kind's name.
+   * Run one operation on the kind: `create`, `update`, `remove`, host-owned
+   * `start` and `stop` for `class: 'runtime'`, or one of the kind's own
+   * operations, by the id after the kind's name.
    *
    * `row` is the row it was pointed at, read with `rows.read`, and undefined
    * for an operation on the list as a whole, such as `create`. `input` is what
-   * the host checked against the schema. A create answers the id of the row it
-   * made, so the host can answer the caller with it: in a list with instances,
-   * `<instance>/<id>`. A throw fails the call
+   * the host checked against the schema. For a runtime kind, `start` and `stop`
+   * return as soon as the command finishes (they do not stay open while the
+   * service runs); live status is read through `state`/`states`. A create
+   * answers the id of the row it made, so the host can answer the caller with
+   * it: in a list with instances, `<instance>/<id>`. A throw fails the call
    * with its message. A row that changed is said with the handle's `changed`.
    */
   invoke(
@@ -236,20 +269,36 @@ export interface ListKind {
     caller?: OperationCaller,
   ): string | void | Promise<string | void>;
   /**
-   * The processes the kind ran or runs: a service it started, a deploy, a CI
-   * job. The kind answers them from where the work lives - its own store, the
-   * system that runs it, the CI's API - and the host keeps none. Required
-   * when an operation is `long`.
+   * The processes the kind ran or runs: a service it exposes logs for, a
+   * deploy, a CI job. The kind answers them from where the work lives - its
+   * own store, journalctl, the CI's API - and the host keeps none. Required
+   * when an operation is `long`; optional on `runtime` kinds.
    */
   processes?: ListProcesses;
+  /** Read current live state for one row of a `runtime` kind. Required when `class === 'runtime'`. */
+  state?(row: ListRow): RuntimeState | undefined | Promise<RuntimeState | undefined>;
   /**
-   * Run one row of a runtime kind, as a process: answer when what runs ends,
-   * such as when the service exits, and stop when `process.signal` aborts.
-   * The kind keeps the process under `process.id`.
+   * Optional batch read of live state for listed rows (keyed by `row.id`),
+   * avoiding N+1 supervisor calls on subscribe/snapshot. Falls back to `state`
+   * per row when omitted.
    */
-  start?(row: ListRow, process: ProcessWork, caller?: OperationCaller): void | Promise<void>;
-  /** Bring one running row of a runtime kind down, such as `systemctl stop`. Called beside the abort of its process. */
-  stop?(row: ListRow, caller?: OperationCaller): void | Promise<void>;
+  states?(
+    rows: readonly ListRow[],
+    instance: string | undefined,
+  ): Record<string, RuntimeState> | Map<string, RuntimeState> | Promise<Record<string, RuntimeState> | Map<string, RuntimeState>>;
+  /**
+   * Optional permission grant required for host-owned `<kind>/start` and
+   * `<kind>/stop` on a `runtime` kind (defaults to `<list>:put`, e.g.
+   * `service:control`).
+   */
+  controlGrant?: Grant;
+  /**
+   * Whether the host stops active rows (calling `invoke('stop', row)`) when it
+   * closes. Defaults to `false` so externally supervised programs outlive the
+   * host; set `true` for host-owned child processes. Use `host.registerClose`
+   * to close watch sockets or timers on shutdown.
+   */
+  stopOnClose?: boolean;
 }
 
 /** How a process is going: `running` is a resting state for a service and a passing one for a job. */
