@@ -17,7 +17,7 @@ import type { Agent, BoundTool } from '../types/agent.js';
 import type { AgentOwner, ServedEngine } from '../types/agents.js';
 import type { SessionConfigAnswerer } from '../types/completions.js';
 import type { ServedAdapter } from '../types/connectors.js';
-import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers } from '../types/events.js';
+import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers, RuntimeStateChangedEvent } from '../types/events.js';
 import type { HostOptions, HostTool, NodeRegistry, ToolCaller } from '../types/host.js';
 import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
@@ -880,6 +880,9 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
    * plugin or the daemon serves is a clash: the list is reported and not
    * served, as a second provider of one scheme is.
    */
+  const onRuntimeStateChanged = (event: RuntimeStateChangedEvent): void => {
+    void raise(options.events, event, (line) => { base.onEvent?.(line); });
+  };
   for (const [name, list] of Object.entries(lists)) {
     const held = schemes.get(name);
     if (held !== undefined) {
@@ -887,9 +890,11 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
       delete lists[name];
       continue;
     }
-    const { served, provider, close } = servedList(base, list, undefined, servedProcesses(base));
-    // A runtime row the host started does not outlive the host.
-    if (Object.values(list.kinds).some((kind) => kind.class === 'runtime')) listClosers.push({ by: list.by, close });
+    const { served, provider, close } = servedList(base, list, undefined, servedProcesses(base), onRuntimeStateChanged);
+    // By default runtime rows outlive the host; only kinds opting into `stopOnClose: true` stop active rows at close.
+    if (Object.values(list.kinds).some((kind) => kind.class === 'runtime' && kind.stopOnClose === true)) {
+      listClosers.push({ by: list.by, close });
+    }
     channels[list.channel] = served;
     schemes.set(name, list.by);
     resourceProviders[name] = provider as Schemes[string];

@@ -57,7 +57,7 @@ function served() {
   ]);
   const deployProcesses = new Map<string, ListProcess>();
   const rows: ListRow[] = [{ id: 'web', record: { name: 'web' } }];
-  let stopRuntime: (() => void) | undefined;
+  let webRunning = false;
 
   const { host: svcHost, contribution: svcContribution } = pluginHost('svc', context());
   svcHost.registerList({ name: 'service', channel: 'x-ahpd-services', title: 'Services' });
@@ -66,6 +66,7 @@ function served() {
     name: 'compose',
     title: 'process-compose',
     class: 'runtime',
+    stopOnClose: true,
     schema: { type: 'object', properties: { name: { type: 'string' } } },
     operations: [
       { id: 'reload', label: 'Reload' },
@@ -73,25 +74,24 @@ function served() {
     ],
     rows: { list: () => rows, read: (id) => rows.find((one) => one.id === id) },
     processes: { list: () => [...kindProcesses.values()], read: (id) => kindProcesses.get(id) },
+    state: () => ({ status: webRunning ? 'running' : 'stopped', ...(webRunning ? { processId: 'web' } : {}) }),
     invoke: async (operation, row, _input, work, caller) => {
       calls.push({ where: `kind:${operation}`, caller, ...(work === undefined ? {} : { workCaller: work.caller }) });
+      if (operation === 'start' && row !== undefined) {
+        webRunning = true;
+        kindProcesses.set('web', {
+          id: 'web', origin: { row: row.id, operation: 'start' }, lifecycle: 'running', startedAt: '2026-12-23T02:00:00Z',
+          ...(caller?.owner === undefined ? {} : { startedBy: caller.owner }),
+        });
+      }
+      if (operation === 'stop') {
+        webRunning = false;
+      }
       if (operation === 'check' && work !== undefined) {
         // Deliberately omit `startedBy` on the kind's record to verify the host supplies it.
         kindProcesses.set(work.id, { id: work.id, origin: { row: row!.id, operation: 'check' }, lifecycle: 'completed', startedAt: '2026-12-23T01:00:00Z' });
       }
       return undefined;
-    },
-    start: async (row, work, caller) => {
-      calls.push({ where: 'kind:start', caller, workCaller: work.caller });
-      kindProcesses.set(work.id, { id: work.id, origin: { row: row.id, operation: 'start' }, lifecycle: 'running', startedAt: '2026-12-23T02:00:00Z' });
-      await new Promise<void>((done) => {
-        stopRuntime = done;
-        work.signal.addEventListener('abort', () => { done(); });
-      });
-    },
-    stop: (_row, caller) => {
-      calls.push({ where: 'kind:stop', caller });
-      stopRuntime?.();
     },
   });
 
@@ -200,14 +200,15 @@ it('passes caller into long kind and added operations, exposes it on ProcessWork
   expect(all.processes.find((one) => one.id === 'external-1')?.startedBy).toBe('user:bo');
 });
 
-it('passes caller to runtime start and stop, and passes undefined when the host closes', async () => {
+it('passes caller to runtime start and stop via invoke, and passes undefined when the host closes with stopOnClose', async () => {
   const { folded, invoke, processes, calls, settle } = served();
   const ana = user('ana', ['service:put']);
 
-  const { process: runUri } = await invoke('compose/start', { target: { id: 'web' } }, ana) as { process: string };
+  const startedRow = await invoke('compose/start', { target: { id: 'web' } }, ana) as { process?: { uri: string } };
   await settle();
-  expect(await processes.channel.snapshot(runUri, undefined, 'c1')).toMatchObject({
-    process: { uri: runUri, startedBy: 'user:ana' },
+  expect(startedRow.process?.uri).toBe('x-ahpd-processes://x-ahpd-services/compose/web');
+  expect(await processes.channel.snapshot(startedRow.process!.uri, undefined, 'c1')).toMatchObject({
+    process: { uri: startedRow.process!.uri, startedBy: 'user:ana' },
   });
 
   await invoke('compose/stop', { target: { id: 'web' } }, undefined, 'root:box-1');
@@ -218,15 +219,14 @@ it('passes caller to runtime start and stop, and passes undefined when the host 
   await settle();
   for (const one of folded.options.closers ?? []) await one.close();
 
-  expect(calls.map(({ where, caller, workCaller }) => ({
+  expect(calls.map(({ where, caller }) => ({
     where,
     owner: caller?.owner,
     id: caller?.id,
-    ...(workCaller === undefined ? {} : { sameWorkCaller: workCaller === caller }),
   }))).toEqual([
-    { where: 'kind:start', owner: 'user:ana', id: 'ana', sameWorkCaller: true },
+    { where: 'kind:start', owner: 'user:ana', id: 'ana' },
     { where: 'kind:stop', owner: 'root:box-1', id: undefined },
-    { where: 'kind:start', owner: 'user:ana', id: 'ana', sameWorkCaller: true },
+    { where: 'kind:start', owner: 'user:ana', id: 'ana' },
     { where: 'kind:stop', owner: undefined, id: undefined },
   ]);
 });

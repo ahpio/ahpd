@@ -116,8 +116,9 @@ describe('registerKind', () => {
     const { host } = pluginHost('alpha', context());
     expect(() => host.registerKind(todoKind({ rows: { list: () => [] } as never }))).toThrow(/registerKind.*rows\.read/);
     expect(() => host.registerKind(todoKind({ invoke: undefined as never }))).toThrow(/registerKind.*invoke/);
-    // A runtime kind needs start, stop and processes, which this todo kind lacks.
-    expect(() => host.registerKind(todoKind({ class: 'runtime' }))).toThrow(/registerKind.*start/);
+    // A runtime kind needs state, and unknown classes are refused.
+    expect(() => host.registerKind(todoKind({ class: 'runtime' }))).toThrow(/registerKind.*state/);
+    expect(() => host.registerKind(todoKind({ class: 'other' as never }))).toThrow(/registerKind.*class/);
   });
 
   it('refuses an operation the host serves for every kind, and a relation with neither one nor many', () => {

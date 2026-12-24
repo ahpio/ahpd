@@ -14,6 +14,7 @@
  */
 
 import type { Participant } from './conversations.js';
+import type { RuntimeStatus } from './lists.js';
 import type { ErrorInfo, SessionInputRequestKind } from '@microsoft/agent-host-protocol';
 import type { LogLevel } from '../log.js';
 
@@ -50,6 +51,7 @@ export type EventName =
   | 'child_finished'
   | 'conversation_message'
   | 'participants_changed'
+  | 'runtime_state_changed'
   | 'listening'
   | 'stopping'
   | 'log';
@@ -436,6 +438,28 @@ export interface ChildFinishedEvent {
   ended: boolean;
 }
 
+/**
+ * A row of a `class: 'runtime'` list kind transitioned to a new live status
+ * (for example, `running` -> `completed`, `failed`, `stopped`, or `unreachable`).
+ */
+export interface RuntimeStateChangedEvent {
+  type: 'runtime_state_changed';
+  /** The list's name (row scheme), such as `service`. */
+  list: string;
+  /** The list's channel scheme, such as `x-ahpd-services`. */
+  channel: string;
+  /** The kind's name within the list, such as `systemd`. */
+  kind: string;
+  /** The row's id. */
+  id: string;
+  /** In an instance list, the instance id the row belongs to. */
+  instance?: string;
+  /** The previous observed status of this row. */
+  previousStatus: RuntimeStatus;
+  /** The new live status of this row. */
+  status: RuntimeStatus;
+}
+
 /** One line the host already writes to its own log. */
 export interface LogEvent {
   type: 'log';
@@ -467,6 +491,7 @@ export type HostEvent =
   | ChildFinishedEvent
   | ConversationMessageEvent
   | ParticipantsChangedEvent
+  | RuntimeStateChangedEvent
   | ListeningEvent
   | StoppingEvent
   | LogEvent;
