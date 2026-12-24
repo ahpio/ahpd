@@ -17,7 +17,7 @@ refs:
   - "[briefs/tool-policy.md](tool-policy.md) - Softov's answer of 2026-12-22: \"The host trusts no plugin's word on who answered\""
   - "[briefs/plugin-runtimes-external.md](plugin-runtimes-external.md) - a plugin is loaded into the daemon's process today"
   - "[briefs/the-host-keeps-a-machines-services.md](the-host-keeps-a-machines-services.md) - the services change log needs who ran an operation, and for whom"
-  - "[briefs/a-list-operation-hands-its-kind-the-caller.md](a-list-operation-hands-its-kind-the-caller.md) - the caller the host already knows, which needs no proof"
+  - "[plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) - the caller the host already knows, which needs no proof"
   - "[code://packages/bot/src/plugin.ts#L904-L907](../../packages/bot/src/plugin.ts#L904-L907) - a bot's owner may be `root:`"
   - "[code://docs/plugins/BOTS.md](../../docs/plugins/BOTS.md) - `ahpd.actsFor`, documented for bots"
   - "[code://docs/updates/v0_17.md](../../docs/updates/v0_17.md) - `ahpd.actsFor` in the 0.17 notes"
@@ -32,7 +32,7 @@ The host must not take the plugin's word for it.
 Softov set this as a requisite of the services plugins on 2026-12-23: the change log names who ran an operation, and for whom.
 Today one path relays a person, `ahpd.actsFor`, and the host believes any name a plugin gives it.
 This brief sets out how a relayed person could be proven, so Softov can choose.
-The caller of a list operation, which the host already knows, is [a brief of its own](a-list-operation-hands-its-kind-the-caller.md).
+The caller of a list operation, which the host already knows, is [a plan of its own](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md).
 
 ## What others do
 

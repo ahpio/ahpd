@@ -23,12 +23,13 @@ import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import type { ProcessesServing } from './processes.js';
 import { absentResource, asFile } from '../resources/records.js';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
-import { reason } from '../utils/values.js';
+import { ownerOfPrincipal, reason } from '../utils/values.js';
 import type { ChannelOperation, Operation, OperationStatus } from '../types/kinds.js';
-import type { ListInstance, ListQuery, ListRow, ProcessLifecycle, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
+import type { ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
 import { onTeam } from '../channels/owners.js';
 import type { PluginChannel, ServedChannel } from '../types/plugin.js';
 import type { Read, ResourceProvider } from '../types/resources.js';
+import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
 
 /** One row as a client reads it: the kind's row, with its kind, its operations and the call running on it. */
@@ -544,16 +545,28 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         running.set(target, { id: operationId, status: error === undefined ? 'idle' : 'error', ...(error === undefined ? {} : { error }) });
         void changed(target);
       },
-      run: async (operation, target, input, reader) => {
+      run: async (operation, target, input, reader, _client, owner?: Owner) => {
         const { kind, added, name } = operationOf(operation);
         const found = target === undefined ? undefined : await find(target, reader);
         if (target !== undefined && found === undefined) throw absentResource(list.name, `${list.name}://${target}`);
+        const callerOwner = owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader));
+        const caller: OperationCaller | undefined = reader === undefined && callerOwner === undefined
+          ? undefined
+          : Object.freeze({
+            ...(callerOwner === undefined ? {} : { owner: callerOwner }),
+            ...(reader === undefined ? {} : {
+              id: reader.id,
+              roles: Object.freeze([...reader.roles]),
+              memberships: Object.freeze([...(reader.memberships ?? [])]),
+              can: (grant: Grant) => reader.can(grant),
+            }),
+          });
         // An added operation runs the adding plugin's invoke, and its processes are that plugin's.
         if (added !== undefined) {
           if (added.operation.long === true && processes !== undefined) {
-            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work); }) };
+            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work, caller); }, undefined, caller) };
           }
-          await added.invoke(found?.row, input);
+          await added.invoke(found?.row, input, undefined, caller);
           if (target === undefined) return {};
           const after = await find(target, reader);
           return after === undefined ? {} : served(after.kind, after.row);
@@ -565,14 +578,14 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
           if (name === 'start') {
             if (processes === undefined) throw new RpcError(INVALID_PARAMS, `${list.name} cannot run processes on this host`);
             const row = found.row;
-            const uri = processes.start(list, kind!.name, async (work) => { await kind!.start!(row, work); }, () => { void changed(rowKey); });
+            const uri = processes.start(list, kind!.name, async (work) => { await kind!.start!(row, work, caller); }, () => { void changed(rowKey); }, caller);
             runs.set(key, uri);
             void changed(rowKey);
             return { process: uri };
           }
           const uri = runs.get(key);
           if (uri !== undefined) processes?.abort(uri);
-          await kind!.stop!(found.row);
+          await kind!.stop!(found.row, caller);
           void changed(rowKey);
           return {};
         }
@@ -583,10 +596,10 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         }
         // A long call answers with its process at once; its work runs in it.
         if (kind!.operations?.find((one) => one.id === name)?.long === true && processes !== undefined) {
-          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work); });
+          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller);
           return { process };
         }
-        const made = await kind!.invoke(name, found?.row, input);
+        const made = await kind!.invoke(name, found?.row, input, undefined, caller);
         // In an instance list a create answers its row as `<instance>/<id>`, as the row is named.
         const id = typeof made === 'string' && made !== '' ? made : target;
         if (id === undefined) return {};

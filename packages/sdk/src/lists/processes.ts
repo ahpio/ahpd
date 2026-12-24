@@ -19,8 +19,9 @@
 import { randomUUID } from 'node:crypto';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { reason } from '../utils/values.js';
-import type { ListProcess, ListProcesses, ProcessLifecycle, ProcessReport, ProcessWork, ServedList } from '../types/lists.js';
+import type { ListProcess, ListProcesses, OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork, ServedList } from '../types/lists.js';
 import type { PluginChannel, PluginMethod, ServedChannel, ServedMethod } from '../types/plugin.js';
+import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
 
 export const PROCESSES_SCHEME = 'x-ahpd-processes';
@@ -47,7 +48,7 @@ export interface ProcessesServing {
   update(lists: Record<string, ServedList>): void;
   /** Run `work` as a new process of a kind, and answer its URI at once. */
   /** `source` is the kind, or the plugin that added the operation, whose processes it is. */
-  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void): string;
+  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void, caller?: OperationCaller): string;
   /** How a process the host runs is going, by its last report, or nothing for one it does not run. */
   lifecycleOf(uri: string): ProcessLifecycle | undefined;
   /** Abort one process the host runs. */
@@ -79,6 +80,8 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   const running = new Map<string, AbortController>();
   /** The last lifecycle each process the host started reported, by URI. */
   const lifecycles = new Map<string, ProcessLifecycle>();
+  /** Who asked the host to start each process, by URI, while this host holds it. */
+  const starters = new Map<string, Owner>();
 
   /** What keeps the processes a path names: a kind of the list, or a plugin that added an operation onto it. */
   interface Source { name: string; by: string; processes: ListProcesses; operations: readonly { id: string; grant?: string }[]; problem?: (line: string) => void }
@@ -106,7 +109,11 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     return list !== undefined && reader.can(`${list.name}:get` as Grant);
   };
 
-  const served = (channel: string, kind: string, process: ListProcess): ServedProcess => ({ ...process, uri: processUri(channel, kind, process.id), channel, kind });
+  const served = (channel: string, kind: string, process: ListProcess): ServedProcess => {
+    const uri = processUri(channel, kind, process.id);
+    const startedBy = process.startedBy ?? starters.get(uri);
+    return { ...process, ...(startedBy === undefined ? {} : { startedBy }), uri, channel, kind };
+  };
 
   const read = async (uri: string, reader: Principal | undefined): Promise<ServedProcess> => {
     const parts = partsOf(uri);
@@ -194,18 +201,19 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     },
   };
 
-  const start: ProcessesServing['start'] = (list, source, work, onReport) => {
+  const start: ProcessesServing['start'] = (list, source, work, onReport, caller) => {
     const id = randomUUID();
     const uri = processUri(list.channel, source, id);
     const abort = new AbortController();
     running.set(uri, abort);
+    if (caller?.owner !== undefined) starters.set(uri, caller.owner);
     const report = (said: ProcessReport): void => {
       if (said.lifecycle !== undefined) lifecycles.set(uri, said.lifecycle);
       send(uri, { type: `${PROCESSES_SCHEME}/reported`, ...said }, list.channel);
       onReport?.();
     };
     report({ lifecycle: 'running' });
-    void work({ id, report, signal: abort.signal })
+    void work({ id, report, signal: abort.signal, ...(caller === undefined ? {} : { caller }) })
       .then(() => { report({ lifecycle: abort.signal.aborted ? 'stopped' : 'completed' }); })
       .catch((error: unknown) => {
         report(abort.signal.aborted ? { lifecycle: 'stopped' } : { lifecycle: 'failed', error: reason(error) });
