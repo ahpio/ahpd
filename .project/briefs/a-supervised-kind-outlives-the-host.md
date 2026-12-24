@@ -7,7 +7,8 @@ refs:
   - "[code://packages/sdk/src/plugins/validate.ts#L1313-L1329](../../packages/sdk/src/plugins/validate.ts#L1313-L1329) - the host refuses a `class` other than `data` or `runtime`"
   - "[code://packages/sdk/src/lists/channel.ts#L200-L201](../../packages/sdk/src/lists/channel.ts#L200-L201) - the current process of each running row, kept in memory"
   - "[code://packages/sdk/src/lists/channel.ts#L617-L628](../../packages/sdk/src/lists/channel.ts#L617-L628) - `close` stops each running row of a runtime kind"
-  - "[decisions/a-runtime-kind-starts-only-when-asked.md](../decisions/a-runtime-kind-starts-only-when-asked.md) - the host starts no row by itself, and stops every running row when it closes"
+  - "[decisions/a-runtime-kind-starts-only-when-asked.md](../decisions/a-runtime-kind-starts-only-when-asked.md) - the host starts no row by itself; its *Decision* also holds the stop at close, which was defaulted"
+  - "[plans/plugin/20261126-0538-a-list-holds-runtime-kinds/plan.md](../plans/plugin/20261126-0538-a-list-holds-runtime-kinds/plan.md) - *Answers*: Softov chose \"not by itself\"; the stop at close is `(defaulted: ...)`"
   - "[plans/plugin/20261126-0538-a-list-holds-runtime-kinds/implemented.md](../plans/plugin/20261126-0538-a-list-holds-runtime-kinds/implemented.md) - after a restart every row reads as stopped"
   - file:///github/ahp-review/ahpd-forks/beorn-ahpd/services-and-deploy/INTENT.md - section 7, services outlive the daemon
 ---
@@ -26,7 +27,9 @@ The services plugins need this for every kind they add.
 
 - **A kind is `data` or `runtime`.** The host refuses any other `class` at registration.
 - **A runtime row's state is its process**, which the host keeps in memory while it runs.
-- **`close` stops every running row** of a runtime kind, and after a restart every row reads as stopped. [The decision](../decisions/a-runtime-kind-starts-only-when-asked.md) says why.
+- **`close` stops every running row** of a runtime kind, and after a restart every row reads as stopped.
+- **Softov chose only that the host starts no row by itself**, on 2026-11-26: "not by itself. but can change on the future".
+- **The stop at close was defaulted** by the plan, "(defaulted: a process the host started does not outlive it)". The decision file states it as part of its *Decision*.
 - **Released surface:** `class` shipped in `v0.16.0`.
 
 ## Who writes
@@ -44,7 +47,8 @@ The services plugins need this for every kind they add.
 
 ## Open points
 
-1. **A new class, or a runtime kind that reports rows it did not start.** The second changes what `runtime` means, which the decision records.
+1. **A new class, or a runtime kind that reports rows it did not start.**
+   The stop at close is a default, so changing `runtime` goes against no answer of Softov's.
 2. **What the kind gives.** A read of live state per row, and a way to say it changed. Whether `start` and `stop` keep their names and ids.
 3. **A supervisor that is down.** Whether the host marks every row unreachable, or the kind does.
-4. **A decision file.** Whether the second class needs one beside the runtime decision.
+4. **The decision file.** It records the defaulted stop at close as decided. Whether it is corrected to hold only Softov's answer.

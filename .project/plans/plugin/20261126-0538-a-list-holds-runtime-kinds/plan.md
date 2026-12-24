@@ -49,7 +49,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 
 ## Risks and tradeoffs
 
-- A daemon restart leaves every runtime row stopped until a person starts it, by the decision.
+- A daemon restart leaves every runtime row stopped until a person starts it, by the decision and the defaulted stop at close.
 
 ## Resume state
 
