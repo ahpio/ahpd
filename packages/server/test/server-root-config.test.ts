@@ -54,6 +54,8 @@ const withPlugins = async (entries: unknown[], load = entries as PluginSpec[], c
 const SCHEMA = './fixtures/plugin-schema/index.ts';
 /** A plugin whose `apiKey` is `writeOnly` and whose `region` is an ordinary option. */
 const SECRET = './fixtures/plugin-secret/index.ts';
+/** A plugin with `readOnly: true` options at top-level, nested, array, map, and secret positions. */
+const READONLY = './fixtures/plugin-readonly/index.ts';
 /** A plugin whose options carry item bounds, on an array and on a string. */
 const BOUNDED = './fixtures/plugin-bounded/index.ts';
 /** A plugin that keeps the host it was handed and the schema it exported. */
@@ -594,5 +596,122 @@ describe('one Claude entry', () => {
     const root = await withPlugins([{ name: CLAUDE, options: {} }], undefined, repo);
     await expect(root.write({ [`plugins.${pluginIdOf(CLAUDE)}#gemini`]: { enabled: false } }))
       .rejects.toThrow(`plugins.${pluginIdOf(CLAUDE)}#gemini is not in plugins`);
+  });
+});
+
+describe('read-only plugin options in root config', () => {
+  it('exposes readOnly: true on option properties in the root schema', async () => {
+    const root = await withPlugins([{ source: READONLY, options: { remoteCommands: true, region: 'eu' } }]);
+    const key = `plugins.${pluginIdOf(READONLY)}`;
+    const options = keySchema(root, key)['options'] as {
+      properties: Record<string, Record<string, unknown>>;
+    };
+    expect(options.properties['remoteCommands']).toMatchObject({ type: 'boolean', readOnly: true });
+    expect(options.properties['region']).not.toHaveProperty('readOnly');
+    const remoteProps = (options.properties['remote'] as { properties: Record<string, Record<string, unknown>> }).properties;
+    expect(remoteProps['enabled']).toMatchObject({ type: 'boolean', readOnly: true });
+  });
+
+  it('refuses adding, changing or removing a readOnly option while allowing unchanged sibling saves', async () => {
+    const root = await withPlugins([{ source: READONLY, options: { remoteCommands: true, region: 'eu', remote: { enabled: true, label: 'a' }, hooks: ['h1'], env: { FOO: 'bar' }, token: 'sec-1' } }]);
+    const key = `plugins.${pluginIdOf(READONLY)}`;
+
+    // Changing a top-level readOnly option is refused and leaves the file untouched.
+    await expect(root.write({ [key]: { options: { remoteCommands: false } } }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only; edit the configuration file directly.`);
+    // Removing a top-level readOnly option via null is refused.
+    await expect(root.write({ [key]: { options: { remoteCommands: null } } }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only`);
+    // Clearing the entire options object via null is refused when a readOnly option is stored.
+    await expect(root.write({ [key]: { options: null } }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only`);
+    // Changing a nested readOnly option or removing its parent object is refused.
+    await expect(root.write({ [key]: { options: { remote: { enabled: false } } } }))
+      .rejects.toThrow(`${key}.options.remote.enabled is read-only`);
+    await expect(root.write({ [key]: { options: { remote: null } } }))
+      .rejects.toThrow(`${key}.options.remote.enabled is read-only`);
+    // Changing readOnly array items, map entries, or readOnly secret is refused.
+    await expect(root.write({ [key]: { options: { hooks: ['h1', 'h2'] } } }))
+      .rejects.toThrow(`${key}.options.hooks[1] is read-only`);
+    await expect(root.write({ [key]: { options: { env: { FOO: 'baz' } } } }))
+      .rejects.toThrow(`${key}.options.env.FOO is read-only`);
+    await expect(root.write({ [key]: { options: { token: 'sec-2' } } }))
+      .rejects.toThrow(`${key}.options.token is read-only`);
+
+    // Sending back the whole form with readOnly options unchanged (and readOnly secret as `<set>`) succeeds.
+    await root.write({
+      [key]: {
+        options: {
+          remoteCommands: true,
+          region: 'us',
+          remote: { enabled: true, label: 'b' },
+          hooks: ['h1'],
+          env: { FOO: 'bar' },
+          token: '<set>',
+        },
+      },
+    });
+    expect(held().plugins).toEqual([{
+      source: READONLY,
+      options: {
+        remoteCommands: true,
+        region: 'us',
+        remote: { enabled: true, label: 'b' },
+        hooks: ['h1'],
+        env: { FOO: 'bar' },
+        token: 'sec-1',
+      },
+    }]);
+  });
+
+  it('preserves omitted readOnly options under rootConfigWrite replaced while still refusing explicit null or edits', async () => {
+    const abs = join(fixtures, 'plugin-readonly', 'index.ts');
+    put({
+      rootConfigWrite: 'replaced',
+      plugins: [{ source: abs, options: { remoteCommands: true, region: 'eu', remote: { enabled: true, label: 'old' } } }],
+    });
+    const root = daemonRootConfig(optionsFrom({ configFile: config }));
+    const key = 'plugins.readonly';
+
+    // Omitting readOnly fields preserves them while replacing non-readOnly siblings.
+    await root.write({ [key]: { options: { region: 'us', remote: { label: 'new' } } } });
+    expect(held().plugins).toEqual([{
+      source: abs,
+      options: { remoteCommands: true, region: 'us', remote: { enabled: true, label: 'new' } },
+    }]);
+
+    // Explicitly sending null for a readOnly key is still refused.
+    await expect(root.write({ [key]: { options: { region: 'us', remoteCommands: null } } }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only`);
+    await expect(root.write({ [key]: { options: { region: 'us', remote: { enabled: null, label: 'new' } } } }))
+      .rejects.toThrow(`${key}.options.remote.enabled is read-only`);
+  });
+
+  it('enforces readOnly and exposes it in schema even when the plugin is switched off', async () => {
+    const abs = join(fixtures, 'plugin-readonly', 'index.ts');
+    put({ plugins: [{ source: abs, enabled: false, options: { remoteCommands: true, token: 'sec-1' } }] });
+    const root = daemonRootConfig(optionsFrom({ configFile: config }));
+    const key = 'plugins.readonly';
+
+    const options = keySchema(root, key)['options'] as { properties: Record<string, Record<string, unknown>> };
+    expect(options.properties['remoteCommands']).toMatchObject({ type: 'boolean', readOnly: true });
+    // Values follow the manifest schema: credentials stay masked while typed booleans keep their type.
+    expect((await root.values())[key]).toEqual({
+      enabled: false,
+      options: { remoteCommands: true, token: '<set>' },
+    });
+    await expect(root.write({ [key]: { options: { remoteCommands: false } } }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only`);
+    // Turning the plugin on without touching options still works.
+    await root.write({ [key]: { enabled: true } });
+    expect(held().plugins).toEqual([{ source: abs, enabled: true, options: { remoteCommands: true, token: 'sec-1' } }]);
+  });
+
+  it('fails closed when writing options for a plugin whose manifest cannot be read', async () => {
+    put({ plugins: ['not-installed-anywhere'] });
+    const root = daemonRootConfig(optionsFrom({ configFile: config }));
+    await expect(root.write({ 'plugins.not-installed-anywhere': { options: { remoteCommands: true } } }))
+      .rejects.toThrow("Could not read not-installed-anywhere's options schema");
+    expect(held().plugins).toEqual(['not-installed-anywhere']);
   });
 });

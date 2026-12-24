@@ -23,6 +23,8 @@ import { clearFolder } from '../../../tools/holders.ts';
 
 /** A plugin whose `apiKey` is write-only, `region` is not, and `retries` is bounded. */
 const SECRET = join(import.meta.dirname, 'fixtures', 'plugin-secret', 'index.ts');
+/** A plugin with `readOnly: true` options at the top level and nested inside an object. */
+const READONLY = join(import.meta.dirname, 'fixtures', 'plugin-readonly', 'index.ts');
 const AUTHORITY = '127.0.0.1:9350';
 /** A plugin that writes the file `AHPD_MARKER` names when it is imported. */
 const MARKER = join(import.meta.dirname, 'fixtures', 'plugin-marker', 'index.ts');
@@ -142,6 +144,7 @@ describe('plugin config at the terminal', () => {
     put({ plugins: ['not-installed-anywhere'] });
     const set = await run('plugin.config.set', { name: 'not-installed-anywhere', key: 'mode', value: 'fast' });
     expect(read().plugins).toEqual([{ source: 'not-installed-anywhere', options: { mode: 'fast' } }]);
+    expect(set.said).toContain('readOnly options were not checked');
     expect(set.said).toContain('checked at the next start');
   });
 
@@ -550,5 +553,89 @@ describe('a plugin switched off', () => {
     finally {
       if (had === undefined) delete process.env['AHPD_MARKER']; else process.env['AHPD_MARKER'] = had;
     }
+  });
+});
+
+describe('read-only plugin options', () => {
+  const post = async (path: string, body: unknown): Promise<Response> => {
+    const facts: ServedFacts = {
+      options: {} as Options,
+      configFile: config,
+      running: () => ({ pid: process.pid, url: `ws://${AUTHORITY}`, host: '127.0.0.1', port: 9350, paths: [], startedAt: '' }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+    };
+    const handler = apiHandler({
+      registry: servedRegistry(facts),
+      token: 'root-secret',
+      program: { name: 'ahpd', version: '0.0.0' },
+      origins: () => apiOrigins('127.0.0.1', undefined, 9350),
+    });
+    return handler(new Request(`http://${AUTHORITY}/api${path}`, {
+      method: 'POST',
+      headers: { host: AUTHORITY, 'content-type': 'application/json', authorization: 'Bearer root-secret' },
+      body: JSON.stringify(body),
+    }));
+  };
+
+  it('refuses setting or unsetting a readOnly option at the terminal and over HTTP, while allowing ordinary options', async () => {
+    put({ plugins: [{ source: READONLY, options: { remoteCommands: true, region: 'eu' } }] });
+
+    await expect(run('plugin.config.set', { name: READONLY, key: 'remoteCommands', value: 'false' }))
+      .rejects.toThrow('plugins.readonly.options.remoteCommands is read-only; edit the configuration file directly.');
+    await expect(run('plugin.config.set', { name: READONLY, key: 'remoteCommands', value: 'true' }))
+      .rejects.toThrow('plugins.readonly.options.remoteCommands is read-only');
+    await expect(run('plugin.config.unset', { name: READONLY, key: 'remoteCommands' }))
+      .rejects.toThrow('plugins.readonly.options.remoteCommands is read-only');
+
+    const httpSet = await post('/plugin/config/set', { name: READONLY, key: 'remoteCommands', value: 'false' });
+    expect(httpSet.status).toBe(400);
+    expect((await httpSet.json() as { message: string }).message).toContain('plugins.readonly.options.remoteCommands is read-only');
+
+    const httpUnset = await post('/plugin/config/unset', { name: READONLY, key: 'remoteCommands' });
+    expect(httpUnset.status).toBe(400);
+    expect((await httpUnset.json() as { message: string }).message).toContain('plugins.readonly.options.remoteCommands is read-only');
+
+    // Ordinary options on the same plugin remain editable.
+    const ok = await post('/plugin/config/set', { name: READONLY, key: 'region', value: 'us' });
+    expect(ok.status).toBe(200);
+    expect(read().plugins).toEqual([{ source: READONLY, options: { remoteCommands: true, region: 'us' } }]);
+  });
+
+  it('refuses changing or wiping a nested readOnly option through its parent object', async () => {
+    put({ plugins: [{ source: READONLY, options: { remote: { enabled: true, label: 'a' } } }] });
+
+    // Changing nested `enabled` is refused.
+    await expect(run('plugin.config.set', { name: READONLY, key: 'remote', value: '{"enabled":false,"label":"a"}' }))
+      .rejects.toThrow('plugins.readonly.options.remote.enabled is read-only');
+    // Replacing `remote` without `enabled` would wipe it, so it is refused too.
+    const wipe = await post('/plugin/config/set', { name: READONLY, key: 'remote', value: '{"label":"b"}' });
+    expect(wipe.status).toBe(400);
+    expect((await wipe.json() as { message: string }).message).toContain('plugins.readonly.options.remote.enabled is read-only');
+    // Unsetting `remote` would wipe `enabled`, so it is refused.
+    const unset = await post('/plugin/config/unset', { name: READONLY, key: 'remote' });
+    expect(unset.status).toBe(400);
+    expect((await unset.json() as { message: string }).message).toContain('plugins.readonly.options.remote.enabled is read-only');
+    // Keeping `enabled` identical while changing `label` succeeds.
+    const sibling = await post('/plugin/config/set', { name: READONLY, key: 'remote', value: '{"enabled":true,"label":"b"}' });
+    expect(sibling.status).toBe(200);
+    expect(read().plugins).toEqual([{ source: READONLY, options: { remote: { enabled: true, label: 'b' } } }]);
+  });
+
+  it('refuses a readOnly option even when the plugin is switched off', async () => {
+    put({ plugins: [{ source: READONLY, enabled: false }] });
+    await expect(run('plugin.config.set', { name: READONLY, key: 'remoteCommands', value: 'true' }))
+      .rejects.toThrow('plugins.readonly.options.remoteCommands is read-only');
+    const httpSet = await post('/plugin/config/set', { name: READONLY, key: 'remoteCommands', value: 'true' });
+    expect(httpSet.status).toBe(400);
+    expect(read().plugins).toEqual([{ source: READONLY, enabled: false }]);
+  });
+
+  it('fails closed over HTTP when the plugin manifest cannot be read', async () => {
+    put({ plugins: ['not-installed-anywhere'] });
+    const refused = await post('/plugin/config/set', { name: 'not-installed-anywhere', key: 'remoteCommands', value: 'true' });
+    expect(refused.status).toBe(400);
+    expect((await refused.json() as { message: string }).message).toContain("Could not read not-installed-anywhere's options schema");
+    expect(read().plugins).toEqual(['not-installed-anywhere']);
   });
 });

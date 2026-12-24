@@ -28,6 +28,7 @@ import {
 } from './install.js';
 import type { Moved, Runner } from './install.js';
 import { describePlugin, grantsOfSpec, sourceOf, loadProblemOf, optionsSchemaLoaded, optionsSchemaOf, packageDirOf, pluginIdOf, runPlugins, ungrantedOf } from './plugins.js';
+import { readOnlyPathForKey } from './readonly.js';
 import type { Where } from './plugins.js';
 import type { Fetch } from './update.js';
 import { availableAnswer } from './commands/plugin.js';
@@ -771,6 +772,26 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
       if (spec === undefined) throw new RpcError(INVALID_PARAMS, `${id} is not in plugins in ${configFile}.`);
       const value = params.value;
 
+      /*
+       * Read the schema fail-closed before mutating: a plugin whose manifest
+       * cannot be read cannot verify which options are `readOnly: true`, so a
+       * client cannot bypass the mark by targeting a broken or disabled entry.
+       */
+      let schema = optionsSchemaLoaded(id);
+      if (schema === undefined) {
+        try {
+          schema = await optionsSchemaOf(spec, where);
+        }
+        catch (error) {
+          throw new RpcError(INVALID_PARAMS, `Could not read ${id}'s options schema (${reason(error)}); refusing to change ${key}.`);
+        }
+      }
+      const held = typeof spec === 'string' ? undefined : spec.options?.[key];
+      const readOnlyAt = readOnlyPathForKey(schema, key, held, value);
+      if (readOnlyAt !== undefined) {
+        throw new RpcError(REFUSED, `plugins.${id}.options.${readOnlyAt} is read-only; edit the configuration file directly.`);
+      }
+
       if (value !== undefined) {
         /*
          * The same check `plugin config set` runs: a value the plugin's schema
@@ -781,7 +802,6 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
          * are checked all the same; a plugin whose manifest declares no schema
          * has nothing to check it against.
          */
-        const schema = await schemaFor(spec, id);
         const properties = schema?.['properties'];
         const known = typeof properties === 'object' && properties !== null && !Array.isArray(properties)
           ? properties as Record<string, unknown>
@@ -811,7 +831,7 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
        * `<set>` for a value the schema marks, as every answer about an option
        * says: a write is not the place a secret is handed back.
        */
-      const masked = written && value !== undefined ? maskOption(await schemaFor(spec, id), key, value) : undefined;
+      const masked = written && value !== undefined ? maskOption(schema, key, value) : undefined;
       return {
         id,
         key,

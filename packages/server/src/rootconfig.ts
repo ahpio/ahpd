@@ -21,11 +21,12 @@ import type { Field, JsonSchema } from '@cofold/commands';
 import { check } from '@cofold/commands';
 import type { PluginSpec, RootConfigPort } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
-import { asSpec, configPath, oldNameOf } from './config.js';
+import { asSpec, configDir, configPath, oldNameOf } from './config.js';
 import { SET, keyed, maskValue } from './commands/config.js';
 import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
-import { optionsSchemaLoaded } from './plugins.js';
+import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
+import { preserveReadOnly, readOnlyChangeIn } from './readonly.js';
 
 /**
  * The keys a client may edit.
@@ -291,13 +292,30 @@ export function daemonRootConfig(
     return keyed(specs.map(({ spec }) => spec)).map(({ key, spec }, index) =>
       ({ key, name: key.slice('plugins.'.length), spec, at: (specs[index] as { at: number }).at }));
   };
+  /** Where a plugin spec is resolved when its schema is not already loaded. */
+  const where = (): { configDir: string; cwd: string } => ({ configDir: configDir(), cwd: process.cwd() });
+
+  /** The schema for a plugin entry, from the loaded copy or its manifest on disk. */
+  const manifestSchemaOf = (name: string, spec: PluginSpec): Record<string, unknown> | undefined => {
+    const loaded = optionsSchemaLoaded(name);
+    if (loaded !== undefined) return loaded;
+    try {
+      return optionsSchemaOfSync(spec, where());
+    }
+    catch {
+      return undefined;
+    }
+  };
+
   /** One plugin key, as a schema and a value. */
   const pluginKey = (name: string, spec: PluginSpec) => {
     const off = typeof spec !== 'string' && spec.enabled === false;
-    // A plugin switched off was never loaded, so nothing marks a credential
-    // in it and every value it holds answers `<set>`, the same as one whose
-    // module does not import at all.
-    const schema = off ? undefined : optionsSchemaLoaded(name);
+    // A plugin switched off was never loaded, so nothing masks its values as
+    // credentials and every value it holds still answers `<set>`. Its manifest
+    // schema is still read without importing so clients see `readOnly: true`
+    // options even while the plugin is disabled.
+    const loaded = off ? undefined : optionsSchemaLoaded(name);
+    const schema = loaded ?? manifestSchemaOf(name, spec);
     const options = (typeof spec === 'string' ? {} : spec.options) ?? {};
     return {
       schema: {
@@ -306,15 +324,15 @@ export function daemonRootConfig(
         description: 'Whether this plugin is loaded at the next start, and the options it is loaded with.',
         properties: {
           enabled: { type: 'boolean', title: 'Enabled', description: `Load ${name} at the next start.` },
-          // No schema for a plugin that did not load: its own is in a module
-          // that was never loaded, and a form that guessed one would refuse
-          // values the plugin would have taken. An object with nothing in it
-          // is a shape a client can draw, and no promise about its keys.
+          // No schema for a plugin whose manifest declares none: an object with
+          // nothing in it is a shape a client can draw, and no promise about its keys.
           options: schema ?? { type: 'object', title: 'Options' },
         },
       },
       // The same mask every served answer uses: a credential is never sent
       // back, only whether it is set, wherever in the plugin's options it is.
+      // Using the manifest schema when available keeps values aligned with the
+      // declared types (while a plugin with no schema still masks every value).
       value: { enabled: !off, options: maskValue(schema, options) },
     };
   };
@@ -417,8 +435,37 @@ export function daemonRootConfig(
         // that is asking for no change: the name stays a name, as
         // `plugin enable` leaves it.
         if (typeof spec === 'string' && asked.enabled !== false && asked.options === undefined) continue;
-        const known = optionsSchemaLoaded(name)?.['properties'];
-        const given = (askedOf(asked.options) ?? {}) as Record<string, unknown>;
+        let schema = optionsSchemaLoaded(name);
+        if (asked.options !== undefined && schema === undefined) {
+          try {
+            schema = optionsSchemaOfSync(spec, where());
+          }
+          catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            throw new Error(`Could not read ${name}'s options schema (${why}); refusing to change ${key}.options.`);
+          }
+        }
+        const known = schema?.['properties'];
+        const cleaned = askedOf(asked.options);
+        const given = (cleaned !== null && typeof cleaned === 'object' && !Array.isArray(cleaned) ? cleaned : {}) as Record<string, unknown>;
+        let merged: unknown;
+        if (asked.options !== undefined) {
+          // Over what the entry holds rather than instead of it: a client that
+          // was never shown a credential sends it back as `<set>`, and an
+          // option it did not name is not one it decided to remove. Under
+          // `rootConfigWrite` `replaced` what was sent is the options whole,
+          // except omitted `readOnly: true` options which are kept as stored.
+          merged = cleaned === null
+            ? undefined
+            : options.rootConfigWrite === 'replaced'
+              ? preserveReadOnly(schema, entry.options, given, mergedWith({}, given))
+              : mergedWith(entry.options, given);
+          const readOnlyAt = readOnlyChangeIn(schema, entry.options, merged);
+          if (readOnlyAt !== undefined) {
+            const atPath = readOnlyAt === '' ? `${key}.options` : `${key}.options.${readOnlyAt}`;
+            throw new Error(`${atPath} is read-only; edit the configuration file directly.`);
+          }
+        }
         for (const [option, one] of Object.entries(given)) {
           // A null takes the option back, as it does everywhere else here, and
           // there is nothing left of it to check.
@@ -444,11 +491,6 @@ export function daemonRootConfig(
           entry.enabled = asked.enabled === true;
         }
         if (asked.options !== undefined) {
-          // Over what the entry holds rather than instead of it: a client that
-          // was never shown a credential sends it back as `<set>`, and an
-          // option it did not name is not one it decided to remove. Under
-          // `rootConfigWrite` `replaced` what was sent is the options whole.
-          const merged = options.rootConfigWrite === 'replaced' ? mergedWith({}, given) : mergedWith(entry.options, given);
           if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete entry.options;
           else entry.options = merged;
         }

@@ -38,6 +38,8 @@ const fixtures = join(here, 'fixtures');
 const DECLARED = './fixtures/plugin-declared';
 /** The file plugin whose `apiKey` is write-only. */
 const SECRET = './fixtures/plugin-secret/index.ts';
+/** The file plugin whose options include `readOnly: true` fields. */
+const READONLY = './fixtures/plugin-readonly/index.ts';
 /** The plugin whose `apply` throws, quoting its write-only option. */
 const THROWS = './fixtures/plugin-throws-secret/index.ts';
 /** The plugin that says a warning and logs a line, both quoting its credential options. */
@@ -2185,5 +2187,57 @@ it('answers a reload and an install with what the plugin asks for and its entry 
     result: { id: 'asker', restart: false, ungranted: ['chat:send'] },
   });
   expect(held().plugins).toEqual([ASKS, 'asker']);
+  await close();
+});
+
+it('refuses setting or unsetting a readOnly option over x-ahpd/plugins/options, including nested, disabled and unreadable plugins', async () => {
+  writeFileSync(config, JSON.stringify({
+    plugins: [
+      { source: READONLY, options: { remoteCommands: true, region: 'eu', remote: { enabled: true, label: 'a' } } },
+      'not-installed-anywhere',
+    ],
+  }));
+  const { host, users, close } = await served();
+  const ana = await as(host, users, 'ana');
+  const cy = await as(host, users, 'cy');
+
+  const row = (await ana.rows())['readonly'];
+  expect((row?.optionsSchema as Bag)?.properties?.remoteCommands).toMatchObject({ type: 'boolean', readOnly: true });
+
+  // Direct readOnly set and unset are refused with -32009 and leave the file alone.
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remoteCommands', value: false }))
+    .toMatchObject({ code: -32009, message: 'plugins.readonly.options.remoteCommands is read-only; edit the configuration file directly.' });
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remoteCommands' }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.remoteCommands is read-only') });
+
+  // Nested readOnly option cannot be changed or wiped through its parent object.
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remote', value: { enabled: false, label: 'a' } }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.remote.enabled is read-only') });
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remote', value: { label: 'b' } }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.remote.enabled is read-only') });
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remote' }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.remote.enabled is read-only') });
+
+  // Ordinary sibling option still writes cleanly.
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'region', value: 'us' }))
+    .toEqual({ result: { id: 'readonly', key: 'region', value: 'us', restart: true } });
+
+  // Keeping the nested readOnly field unchanged while editing its sibling succeeds.
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remote', value: { enabled: true, label: 'b' } }))
+    .toEqual({ result: { id: 'readonly', key: 'remote', value: { enabled: true, label: 'b' }, restart: true } });
+
+  // Unreadable manifest fails closed.
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'not-installed-anywhere', key: 'mode', value: 'fast' }))
+    .toMatchObject({ code: -32602, message: expect.stringContaining("Could not read not-installed-anywhere's options schema") });
+
+  // Switching the plugin off still enforces readOnly via the manifest.
+  await cy.call('x-ahpd/plugins/disable', { id: 'readonly' });
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'remoteCommands', value: false }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.remoteCommands is read-only') });
+
+  expect(held().plugins).toEqual([
+    { source: READONLY, enabled: false, options: { remoteCommands: true, region: 'us', remote: { enabled: true, label: 'b' } } },
+    'not-installed-anywhere',
+  ]);
   await close();
 });

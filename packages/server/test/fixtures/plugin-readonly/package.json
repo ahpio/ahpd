@@ -1,0 +1,57 @@
+{
+  "name": "readonly",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "ahpd": {
+    "entry": "./index.ts",
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "remoteCommands": {
+          "type": "boolean",
+          "readOnly": true,
+          "description": "Allow remote clients to run commands on the machine."
+        },
+        "region": {
+          "type": "string",
+          "description": "Ordinary editable option."
+        },
+        "remote": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "readOnly": true,
+              "description": "Nested read-only switch."
+            },
+            "label": {
+              "type": "string",
+              "description": "Editable sibling beside a read-only field."
+            }
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "readOnly": true
+          }
+        },
+        "token": {
+          "type": "string",
+          "secret": true,
+          "readOnly": true,
+          "description": "Read-only secret."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "readOnly": true
+          }
+        }
+      }
+    }
+  }
+}

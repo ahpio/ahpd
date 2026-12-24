@@ -21,6 +21,7 @@ import {
 } from '../install.js';
 import type { Moved, UpdateReport } from '../install.js';
 import { describePlugin, sourceOf, optionsSchemaOf, pluginIdOf, pluginIdsOf, pluginLine } from '../plugins.js';
+import { readOnlyPathForKey } from '../readonly.js';
 import { availablePlugins, configuredMarketplaces } from '../pluginlist.js';
 import type { Available, InstalledRow } from '../pluginlist.js';
 import type { Where } from '../plugins.js';
@@ -536,13 +537,14 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
     const id = pluginIdOf(entry);
 
     /*
-     * The plugin's schema, from the module a load would import. Needed to
-     * check a value, and served to know which values are write-only; a module
-     * that cannot be imported is `undefined` with the reason beside it. A
-     * plugin switched off is not checked, since it is not loaded.
+     * The plugin's schema, from its manifest without importing the module.
+     * Needed to refuse `readOnly: true` options on set and unset (even when the
+     * plugin is switched off), to check values, and served to know which values
+     * are write-only; a manifest that cannot be read is `undefined` with the
+     * reason beside it.
      */
     const disabled = typeof entry !== 'string' && entry.enabled === false;
-    const schemaNeeded = !disabled && (served !== undefined || typed !== undefined);
+    const schemaNeeded = doing !== 'show' || (!disabled && served !== undefined);
     let schema: Record<string, unknown> | undefined;
     let unreadable: string | undefined;
     if (schemaNeeded) {
@@ -574,19 +576,31 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
     }
 
     const option = key as string;
+    if (unreadable !== undefined && served !== undefined) {
+      stop(`Could not read ${name}'s options schema (${unreadable}); refusing to change ${option}.`);
+    }
+    const nextValue = doing === 'unset' ? undefined : typedValue(typed as string);
+    const readOnlyAt = readOnlyPathForKey(schema, option, options[option], nextValue);
+    if (readOnlyAt !== undefined) {
+      stop(`plugins.${id}.options.${readOnlyAt} is read-only; edit the configuration file directly.`);
+    }
+
     if (doing === 'unset') {
       if (!setPluginOption(file, name, option, undefined)) {
         say(`${name} sets no ${option} in ${file}.`);
         return output({ name, key: option }, '');
       }
+      if (unreadable !== undefined) {
+        say(`Could not read ${name}'s manifest (${unreadable}); readOnly options were not checked.`);
+      }
       say(`Unset ${name} ${option}.`);
     }
     else {
-      const value = typedValue(typed as string);
+      const value = nextValue;
       const properties = schema?.['properties'];
       const known = typeof properties === 'object' && properties !== null ? properties as Record<string, unknown> : undefined;
       if (disabled) say(`${name} is switched off, so ${option} is written unchecked; it is checked when the plugin is enabled and loads.`);
-      else if (unreadable !== undefined) say(`Could not import ${name} to check it (${unreadable}); it is checked at the next start.`);
+      else if (unreadable !== undefined) say(`Could not read ${name}'s manifest (${unreadable}); readOnly options were not checked, and it is checked at the next start.`);
       else if (known !== undefined && Object.hasOwn(known, option)) {
         try {
           // A reference is held to the name rule rather than to the option's
@@ -617,7 +631,7 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
     return output({
       name,
       key: option,
-      ...(doing === 'unset' ? {} : { value: shown(option, typedValue(typed as string)) }),
+      ...(doing === 'unset' ? {} : { value: shown(option, nextValue) }),
       ...(restart ? { restart: true } : {}),
       ...(override ? { overriddenBy: `--plugin-option ${name}.${option}`, words: overridden(name, option) } : {}),
     }, '');
