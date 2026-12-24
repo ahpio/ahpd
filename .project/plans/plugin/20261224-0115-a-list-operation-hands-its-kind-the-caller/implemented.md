@@ -35,4 +35,4 @@ Kinds that do not read the extra parameter continue running unchanged.
 
 ## Left for later
 
-- Relayed person identity (`actsFor`) in `OperationCaller`, covered by [a-plugin-relays-the-person-it-acts-for.md](../../../briefs/a-plugin-relays-the-person-it-acts-for.md).
+- Relayed person identity (`actsFor`) in `OperationCaller`, covered by [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md).

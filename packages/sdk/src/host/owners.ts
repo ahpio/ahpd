@@ -1,6 +1,7 @@
 import { namesOf, scopeFor, scopeName } from '../usage/scopes.js';
 import { chargeFor, countCall } from '../usage/charge.js';
 import { decide } from '../access/decide.js';
+import { createRelayAuthority, type RelayAsk, type RelayOutcome } from '../access/relay.js';
 import { idOf } from '../sessions/catalog.js';
 import { zoneOf } from '../usage/periods.js';
 import { ownerOfPrincipal } from '../utils/values.js';
@@ -47,6 +48,8 @@ export interface Owners {
   takesMembers(uri: string): boolean;
   ownerOrActsFor(uri: string, principal: Principal | undefined): boolean;
   actsForChecked(owner: unknown): Promise<{ owner: Owner; principal?: Principal } | string>;
+  resolveRelay(ask: RelayAsk): Promise<RelayOutcome>;
+  mintRelayProof(plugin: string, owner: Owner): string | undefined;
   warmActing(uri: string): Promise<void>;
   forWhom(owner: Owner | undefined, principal?: Principal): { owner: Owner; principal?: Principal } | undefined;
   senders: Map<string, Owner>;
@@ -443,8 +446,20 @@ export function createOwners(ctx: HostContext): Owners {
     if (where !== undefined && facts?.refreshProject !== undefined && await facts.refreshProject(where).catch(() => false)) ctx.metaChanged(where);
   };
 
+  const relay = createRelayAuthority({
+    users: {
+      delegationOf: (id) => ctx.options.users?.delegationOf?.(id),
+      delegations: (filter) => ctx.options.users?.delegations?.(filter) ?? Promise.resolve([]),
+    },
+  });
+
+  const resolveRelay = (ask: RelayAsk): Promise<RelayOutcome> => relay.resolve(ask);
+
+  const mintRelayProof = (plugin: string, owner: Owner): string | undefined =>
+    relay.mint(plugin, owner);
+
   return {
-    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, ownerOrActsFor, takesMembers, actsForChecked, warmActing, forWhom, senders, senderOf, sentBy,
+    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, ownerOrActsFor, takesMembers, actsForChecked, resolveRelay, mintRelayProof, warmActing, forWhom, senders, senderOf, sentBy,
     forgetSender, forgetSendersIn, charge, checked, scoping, resolveCreatedSessionConfig,
     keysOf, keepKeys, forgetKeys,
   };

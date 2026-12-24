@@ -2368,6 +2368,8 @@ export function createHost(options: HostOptions): Host {
     whose: (token) => ctx.sessionTokens.whose(token),
     // The one answer the host gives for an owner, asked again at each call.
     actingFor: (owner) => ctx.actingFor(owner),
+    resolveRelay: (ask) => ctx.resolveRelay(ask),
+    mintRelayProof: (plugin, owner) => ctx.mintRelayProof(plugin, owner),
     replace: (folded) => {
       /*
        * A port or a scheme the host was built over is not swapable while
@@ -2900,7 +2902,11 @@ export function createHost(options: HostOptions): Host {
               ? undefined
               : async (params: Record<string, unknown> | undefined, _defer?: Defer) => {
                 try {
-                  return await served.method.handle(params ?? {}, connection.principal, connection.clientId, ownerFor(connection));
+                  const callerOwner = ownerFor(connection);
+                  const proof = served.by !== 'ahpd' && callerOwner !== undefined
+                    ? ctx.mintRelayProof(served.by, callerOwner)
+                    : undefined;
+                  return await served.method.handle(params ?? {}, connection.principal, connection.clientId, callerOwner, proof);
                 } catch (error) {
                   // A grant the served command's own check refuses is one more refusal, said as the gate's are.
                   if (error instanceof RpcError && error.code === -32009) {

@@ -16,7 +16,7 @@ refs:
   - file:///github/ahp-review/ahpd-forks/beorn-ahpd/services-and-deploy/config/README.md - one `config.json` example per plugin, and all three together
   - https://github.com/ahpio/ahpd/pull/474#issuecomment-7176745512 - beorn's proposal of 2026-11-25 22:45 UTC
   - "[briefs/a-list-and-its-kinds.md](a-list-and-its-kinds.md) - lists and kinds, with *Example: a machine's services* and Softov's answers for it"
-  - "[briefs/a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md) - the caller of a list operation, and a relayed person the host can verify: a requisite of this change"
+  - "[plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) - the caller of a list operation, and a relayed person the host can verify: a requisite of this change"
   - "[decisions/a-runtime-kind-starts-only-when-asked.md](../decisions/a-runtime-kind-starts-only-when-asked.md) - the host starts no row by itself; the stop at close in it was defaulted"
   - "[code://packages/sdk/src/types/lists.ts#L36-L102](../../packages/sdk/src/types/lists.ts#L36-L102) - `ListPlacement`, `ListDisplay` and `ListOpen`, added with messaging"
   - "[code://packages/sdk/src/types/lists.ts#L176-L221](../../packages/sdk/src/types/lists.ts#L176-L221) - `class: 'data' | 'runtime'`, and the `start` and `stop` hooks of a runtime kind"
@@ -101,7 +101,7 @@ Read on their fork at `c2f41f6`. Nothing of it is in `ahpio/ahpd`.
 - **There is no `ahpd cgroup exec`.**
 - **A kind does not know who ran an operation.** `ListKind.invoke` and `ListOperation.invoke` take no caller, not a person and not a plugin. `ListRows.list` and `read` do take the reader.
 - **A served command's `owner`** is `user:<id>` or `plugin:<name>`. When a plugin relays a call, the owner is the plugin.
-- **A plugin names a person only through `ahpd.actsFor`**, on `createSession`, and the host believes any name it gives. [a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md) has the facts.
+- **A plugin names a person only through `ahpd.actsFor`**, on `createSession`, and the host believes any name it gives. [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) has the facts.
 - **`ownerGrants`** tells a plugin what a record's owner may do, so a plugin can check before it acts for them.
 - **The list's name** is `service`, on the channel `x-ahpd-services`. Softov chose "services" on 2026-11-25 in [a-list-and-its-kinds.md](a-list-and-its-kinds.md). `ahpd service` still names the daemon's own unit.
 - **A deploy declaration has its own grant**, which no default role holds. Softov chose it on 2026-11-25, in the same brief.
@@ -341,7 +341,7 @@ Each is its own change, and each comes before the plugin that needs it.
 | The `supervised` kind class | [a-supervised-kind-outlives-the-host.md](a-supervised-kind-outlives-the-host.md) |
 | `ahpd vault exec` | [the-vault-starts-a-program-with-its-secrets.md](the-vault-starts-a-program-with-its-secrets.md) |
 | The caller in `invoke` | [plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) |
-| A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md) |
+| A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) |
 | An option no client can write, for `remoteCommands` | [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md) |
 | Operations per row, for actions | [a-row-has-operations-of-its-own.md](a-row-has-operations-of-its-own.md) |
 | Grants narrowed to rows | [a-grant-narrows-to-rows.md](a-grant-narrows-to-rows.md) |
@@ -365,7 +365,7 @@ Each is its own change, and each comes before the plugin that needs it.
    beorn's landing watch also sees a row started by hand, or edited to point at another link.
 6. **Grants narrowed to rows.** The nine `service:*` grants fit as operation grants. A grant over some rows only needs a host change, or is dropped.
 7. **A file-only option.** Open in [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md).
-8. **The caller of a list operation.** Open in [a-plugin-relays-the-person-it-acts-for.md](a-plugin-relays-the-person-it-acts-for.md).
+8. **The caller of a list operation.** Open in [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md).
 9. **The deploy declaration's grant.** Softov chose on 2026-11-25 that it is written under its own grant, which no default role holds, in [a-list-and-its-kinds.md](a-list-and-its-kinds.md). The review puts it under `service:command`. The two disagree.
 10. **Deploying ahpd itself.** `ahpd update` exists. Whether ahpd is a row of its own list is open.
 11. **One machine or many.** A list across machines needs the hub to read a joined node's lists, which `ahpd join` does not give.

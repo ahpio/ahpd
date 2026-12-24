@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { fileSessions, memorySessions } from '../src/sessions/sessions.js';
-import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META } from '../src/sessions/actsfor.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, createHost, hostTools, machine, resetSdk, sdk } from './support/host.js';
 import { can, directory, hello, peer, signIn } from './users-gate-helpers.js';
@@ -96,19 +96,19 @@ const until = async (check: () => boolean): Promise<void> => {
 };
 
 it('checks a tool call in the session with the named person\'s grants and no more', async () => {
-  const { plugin } = hosting();
+  const { host, plugin } = hosting();
   const conn = await connected(plugin);
 
-  await conn.request('createSession', { channel: 'ahp-session:/acts', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/acts', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
 
   // soft makes no chat, though the plugin's own grants would.
   expect(await asked()).toEqual({ person: 'soft', write: true, chat: false });
 });
 
 it('checks a turn the plugin sent in the session as the named person', async () => {
-  const { plugin } = hosting();
+  const { host, plugin } = hosting();
   const conn = await connected(plugin);
-  await conn.request('createSession', { channel: 'ahp-session:/turn', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/turn', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
   const opened = await conn.request('subscribe', { channel: 'ahp-session:/turn' }) as { snapshot: { state: { defaultChat: string } } };
   const chat = opened.snapshot.state.defaultChat;
   await conn.request('subscribe', { channel: chat });
@@ -159,7 +159,7 @@ it('keeps the owner it acts for with the session, so a restart acts for the same
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-acts-for-store-'));
   const first = hosting(fileSessions({ dir }));
   const conn = await connected(first.plugin);
-  await conn.request('createSession', { channel: 'ahp-session:/kept', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/kept', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: first.host.mintRelayProof('bots', 'user:soft') } });
   expect(first.sessions.owner('kept')).toBe('plugin:bots');
   expect(first.sessions.actsFor?.('kept')).toBe('user:soft');
   await first.host.close();
@@ -185,9 +185,9 @@ it('keeps the owner it acts for with the session, so a restart acts for the same
 });
 
 it('makes a session from it that acts for the same person, and never as the host', async () => {
-  const { plugin, sessions } = hosting();
+  const { host, plugin, sessions } = hosting();
   const conn = await connected(plugin);
-  await conn.request('createSession', { channel: 'ahp-session:/parent', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:maker' } });
+  await conn.request('createSession', { channel: 'ahp-session:/parent', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:maker', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:maker') } });
 
   const said = await tool('create_session', { relationship: 'independent', workspace: WORK, title: 'Child', prompt: 'go', worktree: false });
   const child = /ahp-session:\/([0-9a-f-]+)|claude\/([0-9a-f-]+)/.exec(said);
@@ -199,15 +199,15 @@ it('makes a session from it that acts for the same person, and never as the host
 });
 
 it('asks the named owner\'s session:create, and not the plugin\'s', async () => {
-  const { plugin, sessions } = hosting(memorySessions(), []);
+  const { host, plugin, sessions } = hosting(memorySessions(), []);
   const conn = await connected(plugin);
 
   // A plugin with no grants makes a session for soft, who may make one.
-  await conn.request('createSession', { channel: 'ahp-session:/granted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/granted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
   expect(sessions.actsFor?.('granted')).toBe('user:soft');
 
   // And none for a person who may not, whatever the plugin holds.
-  const said = await outcome(conn.request('createSession', { channel: 'ahp-session:/ungranted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:reader' } }));
+  const said = await outcome(conn.request('createSession', { channel: 'ahp-session:/ungranted', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:reader', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:reader') } }));
   expect(said).toMatchObject({ refused: 'reader may not session:create here' });
   // A plugin with no grants makes no session that acts as the host.
   const plain = await outcome(conn.request('createSession', { channel: 'ahp-session:/plain', provider: 'claude' }));

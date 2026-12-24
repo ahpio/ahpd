@@ -25,12 +25,15 @@
  * record, or `{}` for an operation that removed it.
  */
 
+import { narrowPrincipal, type RelayAsk, type RelayOutcome } from '../access/relay.js';
 import { secretFields } from '../channels/owners.js';
 import { refusalReason } from '../host/gate.js';
 import { listedOperations } from '../plugins/validate.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
-import { ownerOfPrincipal, reason } from '../utils/values.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META, DELEGATION_META } from '../sessions/actsfor.js';
+import { PARTICIPANT_META } from '../conversations/participants.js';
+import { bag, ownerOfPrincipal, reason } from '../utils/values.js';
 import type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from '../types/kinds.js';
 import type { RecordsChannel } from '../resources/recordschannel.js';
 import type { ChannelHandle, PluginChannel, PluginMethod } from '../types/plugin.js';
@@ -215,6 +218,18 @@ export const kindOffers = (kind: KindShape, row: Record<string, unknown>, update
 export const OPERATION_COMMAND = 'x-ahpd/invokeOperation';
 export const OPERATION_GRANT = 'operation:invoke' as Grant;
 
+/** Relay provenance and per-call proof minting passed into `OperationChannel.run`. */
+export interface OperationRelayContext {
+  /** The plugin relaying this operation on `owner`'s behalf, when verified. */
+  readonly actor?: `plugin:${string}`;
+  /** The specific actor subject inside the relaying plugin, when delegated. */
+  readonly subject?: string;
+  /** The standing delegation id (`dlg_...`) authorizing this call, when delegated. */
+  readonly delegationId?: string;
+  /** Mint a short-lived per-call relay proof bound to `(plugin, owner)`. */
+  readonly mintProof?: (plugin: string, owner: Owner) => string | undefined;
+}
+
 /**
  * One channel that lists operations, as the command reads it.
  *
@@ -246,7 +261,8 @@ export interface OperationChannel {
    * `client` is the id the caller's connection gave, for work that opens
    * something the caller holds, such as a terminal. `owner` is whose work the
    * call is (`user:<id>`, `plugin:<name>` or `root:<host>`), or undefined on a
-   * host with no users directory.
+   * host with no users directory. `relay` carries the relaying plugin's `actor`
+   * name and per-call proof minter when present.
    */
   run(
     operation: ChannelOperation,
@@ -255,6 +271,7 @@ export interface OperationChannel {
     reader: Principal | undefined,
     client?: string,
     owner?: Owner,
+    relay?: OperationRelayContext,
   ): Promise<unknown>;
 }
 
@@ -271,6 +288,15 @@ export interface InvokeOperationOptions {
   check(value: unknown, schema: Record<string, unknown>, label: string): void;
   /** Where a failed operation is said, as one line. */
   onProblem?(message: string): void;
+  /**
+   * Host relay hooks used to verify `ahpd.actsFor` on a plugin's relayed
+   * operation and to mint per-call proofs for receiving list kinds.
+   */
+  relay?: {
+    resolve(ask: RelayAsk): Promise<RelayOutcome>;
+    actingFor(owner: Owner): Promise<{ root: true } | { principal: Principal } | undefined>;
+    mint?(plugin: string, owner: Owner): string | undefined;
+  };
 }
 
 /**
@@ -361,59 +387,157 @@ const takes = (field: Record<string, unknown>, check: InvokeOperationOptions['ch
  * awaited, and its status is `running` from the moment it starts to the moment
  * it answers, or to `error` with its message when it throws.
  */
-export const invokeOperation = (options: InvokeOperationOptions): PluginMethod => ({
-  grant: OPERATION_GRANT,
-  authorize: async (params, reader) => {
-    const uri = typeof params.channel === 'string' ? params.channel : '';
-    const channel = options.channels()[uri];
-    if (channel === undefined) return false;
-    const operationId = typeof params.operationId === 'string' ? params.operationId : '';
-    let offered: ChannelOperation | undefined;
-    // A list that cannot be read lets nobody in. The channel has said why.
-    try { offered = channel.operations().find((one) => one.id === operationId); }
-    catch { return false; }
-    return offered !== undefined && reader.can(offered.grant as Grant);
-  },
-  describe: () => ({
-    title: 'Invoke an operation',
-    description: 'Runs one operation a channel offers now, with the input it asks for.',
-  }),
-  handle: async (params, reader, client, owner) => {
-    const uri = typeof params.channel === 'string' ? params.channel : '';
-    const channel = options.channels()[uri];
-    if (channel === undefined) throw new RpcError(-32001, `No channel with operations at ${uri}`);
-    const operationId = typeof params.operationId === 'string' ? params.operationId : '';
-    const operation = channel.operations().find((one) => one.id === operationId);
-    if (operation === undefined) {
-      throw new RpcError(INVALID_PARAMS, `No operation called ${operationId} on ${uri}; one the list offers now can be run`);
+export const invokeOperation = (options: InvokeOperationOptions): PluginMethod => {
+  /**
+   * Resolve and verify `ahpd.actsFor` on a plugin's relayed operation.
+   *
+   * Returns `undefined` when no relay was requested. Throws when a non-plugin
+   * names `ahpd.actsFor`, when the owner is invalid, when neither a valid
+   * per-call proof nor a standing delegation authorizes the plugin, or when
+   * the named person does not stand on this host.
+   */
+  const resolveRelay = async (
+    params: Record<string, unknown>,
+    reader: Principal | undefined,
+    grant: Grant,
+  ): Promise<{
+    owner: Owner;
+    reader: Principal | undefined;
+    actor: `plugin:${string}`;
+    subject?: string;
+    delegationId?: string;
+    isDelegated: boolean;
+  } | undefined> => {
+    const meta = bag(params._meta);
+    const named = meta[ACTS_FOR_META];
+    const delegationId = meta[DELEGATION_META];
+    if (named === undefined && delegationId === undefined) return undefined;
+    if (reader?.plugin === undefined) {
+      throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection may relay an operation (${ACTS_FOR_META} / ${DELEGATION_META}).`);
     }
-    // The gate admitted the command; the operation is checked here. No reader
-    // is the root connection, or a host with no users directory.
-    const grant = operation.grant as Grant;
-    if (reader !== undefined && !reader.can(grant)) throw new RpcError(-32009, refusalReason(reader.id, grant), {});
-    const target = targetOf(operation, params.target);
-    if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operationId, reader))) {
-      throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);
+    if (options.relay === undefined) {
+      throw new RpcError(-32009, `This host cannot verify relayed operations (${ACTS_FOR_META} / ${DELEGATION_META}).`);
     }
-    const input = inputOf(operation, params.input, options.check);
-    const resolvedOwner = owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader));
-    channel.begin(operationId, target);
-    try {
-      const answer = await channel.run(operation, target, input, reader, client, resolvedOwner);
-      channel.settle(operationId, target);
-      return answer;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      channel.settle(operationId, target, message);
-      options.onProblem?.(`${operationId} on ${uri} failed: ${message}`);
-      // With the channel's code and data when it chose them: a refusal a
-      // client branches on is more than its message.
-      const chosen = error as { code?: unknown; data?: unknown };
-      if (typeof chosen.code === 'number') throw new RpcError(chosen.code, message, chosen.data);
-      throw new RpcError(INTERNAL_ERROR, message);
+    const proof = meta[ACTS_FOR_PROOF_META];
+    const subject = typeof meta[PARTICIPANT_META] === 'string' && meta[PARTICIPANT_META] !== '' ? meta[PARTICIPANT_META] : undefined;
+    const outcome = await options.relay.resolve({
+      plugin: reader.plugin,
+      ...(delegationId === undefined ? {} : { delegationId }),
+      ...(named === undefined ? {} : { owner: named }),
+      ...(proof === undefined ? {} : { proof }),
+      subject,
+      grant,
+    });
+    if (!outcome.ok) {
+      throw new RpcError(-32009, outcome.reason);
     }
-  },
-});
+    const targetOwner = outcome.relay.owner;
+    const acting = await options.relay.actingFor(targetOwner);
+    if (acting === undefined) {
+      throw new RpcError(-32009, `${targetOwner} is not in this host's users directory, so no operation may act for them.`);
+    }
+    if ('principal' in acting && acting.principal.standing?.() === false) {
+      throw new RpcError(-32009, `${targetOwner} no longer stands on this host, so no operation may act for them.`);
+    }
+    const rawPrincipal = 'principal' in acting ? acting.principal : undefined;
+    if (outcome.relay.mode === 'delegation') {
+      const del = outcome.relay.delegation;
+      return {
+        owner: targetOwner,
+        reader: narrowPrincipal(rawPrincipal, del),
+        actor: outcome.relay.actor,
+        subject: del.subject,
+        delegationId: del.id,
+        isDelegated: true,
+      };
+    }
+    return {
+      owner: targetOwner,
+      reader: rawPrincipal,
+      actor: outcome.relay.actor,
+      isDelegated: false,
+    };
+  };
+
+  return {
+    grant: OPERATION_GRANT,
+    authorize: async (params, reader) => {
+      const uri = typeof params.channel === 'string' ? params.channel : '';
+      const channel = options.channels()[uri];
+      if (channel === undefined) return false;
+      const operationId = typeof params.operationId === 'string' ? params.operationId : '';
+      let offered: ChannelOperation | undefined;
+      // A list that cannot be read lets nobody in. The channel has said why.
+      try { offered = channel.operations().find((one) => one.id === operationId); }
+      catch { return false; }
+      if (offered === undefined) return false;
+      const meta = bag(params._meta);
+      if (meta[ACTS_FOR_META] !== undefined || meta[DELEGATION_META] !== undefined) {
+        try {
+          const relayed = await resolveRelay(params, reader, offered.grant as Grant);
+          if (relayed === undefined) return false;
+          return relayed.reader === undefined ? true : relayed.reader.can(offered.grant as Grant);
+        } catch {
+          return false;
+        }
+      }
+      return reader.can(offered.grant as Grant);
+    },
+    describe: () => ({
+      title: 'Invoke an operation',
+      description: 'Runs one operation a channel offers now, with the input it asks for.',
+    }),
+    handle: async (params, reader, client, owner) => {
+      const uri = typeof params.channel === 'string' ? params.channel : '';
+      const channel = options.channels()[uri];
+      if (channel === undefined) throw new RpcError(-32001, `No channel with operations at ${uri}`);
+      const operationId = typeof params.operationId === 'string' ? params.operationId : '';
+      const operation = channel.operations().find((one) => one.id === operationId);
+      if (operation === undefined) {
+        throw new RpcError(INVALID_PARAMS, `No operation called ${operationId} on ${uri}; one the list offers now can be run`);
+      }
+      const grant = operation.grant as Grant;
+      const relayed = await resolveRelay(params, reader, grant);
+      const effectiveReader = relayed !== undefined ? relayed.reader : reader;
+      const resolvedOwner = relayed !== undefined
+        ? relayed.owner
+        : (owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader)));
+      // The gate admitted the command; the operation is checked here. No reader
+      // is the root connection or a host with no users directory.
+      if (effectiveReader !== undefined && !effectiveReader.can(grant)) throw new RpcError(-32009, refusalReason(effectiveReader.id, grant), {});
+      const target = targetOf(operation, params.target);
+      if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operationId, effectiveReader))) {
+        throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);
+      }
+      const input = inputOf(operation, params.input, options.check);
+      // Never mint an un-narrowed per-call user proof from a narrowed standing delegation.
+      const allowMint = relayed === undefined || !relayed.isDelegated;
+      const relayContext: OperationRelayContext | undefined = relayed !== undefined || (allowMint && options.relay?.mint !== undefined)
+        ? {
+          ...(relayed === undefined ? {} : { actor: relayed.actor }),
+          ...(relayed?.subject === undefined ? {} : { subject: relayed.subject }),
+          ...(relayed?.delegationId === undefined ? {} : { delegationId: relayed.delegationId }),
+          ...(allowMint && options.relay?.mint !== undefined ? { mintProof: options.relay.mint } : {}),
+        }
+        : undefined;
+      channel.begin(operationId, target);
+      try {
+        const answer = await channel.run(operation, target, input, effectiveReader, client, resolvedOwner, relayContext);
+        channel.settle(operationId, target);
+        return answer;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        channel.settle(operationId, target, message);
+        options.onProblem?.(`${operationId} on ${uri} failed: ${message}`);
+        // With the channel's code and data when it chose them: a refusal a
+        // client branches on is more than its message.
+        const chosen = error as { code?: unknown; data?: unknown };
+        if (typeof chosen.code === 'number') throw new RpcError(chosen.code, message, chosen.data);
+        throw new RpcError(INTERNAL_ERROR, message);
+      }
+    },
+  };
+};
 
 /**
  * The plugin channels that offer operations, as `invokeOperation` reads them.
@@ -464,7 +588,7 @@ export const pluginOperationChannels = (
       begin: (operationId, target) => { tell('begin', () => side.begin?.(operationId, target)); },
       settle: (operationId, target, error) => { tell('settle', () => side.settle?.(operationId, target, error)); },
       ...(side.offers === undefined ? {} : { offers: (target: string, operationId: string, reader?: Principal) => side.offers!(target, operationId, reader) }),
-      run: (operation, target, input, reader, client, owner) => side.run(operation, target, input, reader, client, owner),
+      run: (operation, target, input, reader, client, owner, relay) => side.run(operation, target, input, reader, client, owner, relay),
     };
   }
   return served;

@@ -18,7 +18,7 @@
  * kind's `invoke` with the row it read.
  */
 
-import { kindOffers, kindOperations } from '../kinds/operations.js';
+import { kindOffers, kindOperations, type OperationRelayContext } from '../kinds/operations.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import type { ProcessesServing } from './processes.js';
 import { absentResource, asFile } from '../resources/records.js';
@@ -545,15 +545,21 @@ export function listChannel(initial: ServedList, onProblem: (message: string) =>
         running.set(target, { id: operationId, status: error === undefined ? 'idle' : 'error', ...(error === undefined ? {} : { error }) });
         void changed(target);
       },
-      run: async (operation, target, input, reader, _client, owner?: Owner) => {
+      run: async (operation, target, input, reader, _client, owner?: Owner, relay?: OperationRelayContext) => {
         const { kind, added, name } = operationOf(operation);
         const found = target === undefined ? undefined : await find(target, reader);
         if (target !== undefined && found === undefined) throw absentResource(list.name, `${list.name}://${target}`);
         const callerOwner = owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader));
+        const targetPlugin = added !== undefined ? added.by : kind!.by;
+        const proof = callerOwner !== undefined ? relay?.mintProof?.(targetPlugin, callerOwner) : undefined;
         const caller: OperationCaller | undefined = reader === undefined && callerOwner === undefined
           ? undefined
           : Object.freeze({
             ...(callerOwner === undefined ? {} : { owner: callerOwner }),
+            ...(relay?.actor === undefined ? {} : { actor: relay.actor }),
+            ...(relay?.subject === undefined ? {} : { subject: relay.subject }),
+            ...(relay?.delegationId === undefined ? {} : { delegationId: relay.delegationId }),
+            ...(proof === undefined ? {} : { proof }),
             ...(reader === undefined ? {} : {
               id: reader.id,
               roles: Object.freeze([...reader.roles]),

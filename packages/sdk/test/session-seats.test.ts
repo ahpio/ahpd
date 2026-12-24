@@ -7,7 +7,7 @@ import { WAIT_MS } from '../../../tools/wait.ts';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { memoryConversations } from '../src/conversations/memory.js';
-import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META } from '../src/sessions/actsfor.js';
 import { PARTICIPANT_META } from '../src/conversations/participants.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, createHost, hostTools, machine, resetSdk, sdk } from './support/host.js';
@@ -43,6 +43,9 @@ const PEOPLE: Record<string, Grant[]> = { soft: ['session:read', 'session:write'
 const users = (): Users => ({
   ...directory(PEOPLE),
   principalOf: async (id: string) => (PEOPLE[id] === undefined ? undefined : { id, roles: ['r'], can: can(PEOPLE[id]) }),
+  delegations: async (filter) => (filter?.plugin === 'bots' && filter.owner?.startsWith('user:') && filter.subject !== undefined
+    ? [{ id: 'dlg_test', owner: filter.owner, plugin: 'bots', subject: filter.subject, grants: ['session:create'], created: 0 }]
+    : []),
 });
 
 /** A host with users, groups, Claude and the plugin `bots`. */
@@ -50,6 +53,7 @@ const users = (): Users => ({
 const logged: string[] = [];
 beforeEach(() => { logged.length = 0; });
 
+let lastHost: ReturnType<typeof createHost> | undefined;
 function hosting(sessions: SessionStore = memorySessions()) {
   const { host: plugin, contribution } = pluginHost('bots', context(), { grants: ['session:*', 'chat:*'] });
   const { options } = foldHostOptions({
@@ -57,6 +61,7 @@ function hosting(sessions: SessionStore = memorySessions()) {
     onEvent: (message) => { logged.push(message); },
   }, [contribution]);
   const host = createHost(options);
+  lastHost = host;
   for (const one of options.pluginConnects ?? []) one.host = host;
   return { host, plugin, sessions };
 }
@@ -87,8 +92,8 @@ const tool = async (name: string, input: unknown = {}): Promise<string> => {
 };
 
 /** The plugin's session for `owner`, soft by default, speaking for `participant` (none where `null`), with a turn of its own so its tools are called as soft. */
-const backOf = async (conn: PluginPeer, channel: string, participant: string | null = 'bots:ello', owner = 'user:soft') => {
-  const speaks = participant === null ? {} : { [PARTICIPANT_META]: participant };
+const backOf = async (conn: PluginPeer, channel: string, participant: string | null = 'bots:ello', owner: `user:${string}` = 'user:soft') => {
+  const speaks = participant === null ? { [ACTS_FOR_PROOF_META]: lastHost!.mintRelayProof('bots', owner) } : { [PARTICIPANT_META]: participant };
   await conn.request('createSession', { channel, provider: 'claude', _meta: { [ACTS_FOR_META]: owner, ...speaks } });
   const opened = await conn.request('subscribe', { channel }) as { snapshot: { state: { defaultChat: string } } };
   await conn.request('subscribe', { channel: opened.snapshot.state.defaultChat });

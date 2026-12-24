@@ -54,7 +54,7 @@ export interface BotToolSeams {
    * with these participants and this title, and answer its URI. Absent on a
    * host that serves no group chats.
    */
-  makeGroup?(owner: Owner, title: string | undefined, participants: { id: string }[]): Promise<string>;
+  makeGroup?(owner: Owner, title: string | undefined, participants: { id: string }[], proof?: string, subject?: string): Promise<string>;
 }
 
 /** A refusal, said to the model as text: a call it can recover from, not a failure of the tool. */
@@ -302,7 +302,7 @@ export function groupCreate(seams: BotToolSeams): HostTool {
       if (seams.makeGroup === undefined) throw new Refused('This host serves no group chats.');
       const title = typeof input['title'] === 'string' && input['title'].trim() !== '' ? input['title'].trim() : undefined;
       const people = ((asked ?? []) as string[]).map((id) => ({ id }));
-      const group = await seams.makeGroup(bot.owner, title, [{ id: `bot:${bot.id}` }, ...people]);
+      const group = await seams.makeGroup(bot.owner, title, [{ id: `bot:${bot.id}` }, ...people], at.proof, `bot:${bot.id}`);
       said.resource = group;
       return `Made the group chat ${group} for ${bot.owner}, with you in it. Post into it with post_message and chat set to ${group}.`;
     }),

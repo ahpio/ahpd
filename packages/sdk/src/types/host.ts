@@ -43,6 +43,7 @@ import type { ManagedSettingsPermissions } from './permissions.js';
 import type { SessionSandboxPolicy } from './sandbox.js';
 import type { Opened, Silent } from './listen.js';
 import type { Summary } from './catalog.js';
+import type { RelayAsk, RelayOutcome } from '../access/relay.js';
 import type { Bag } from './common.js';
 import type { SessionConfigAnswerer } from './completions.js';
 import type { ShellEnv } from '../machines/shellenv.js';
@@ -1613,6 +1614,8 @@ export interface ToolSession {
 interface HostToolCommon {
   /** What the model is offered. `name` is the id it calls. */
   definition: ToolDefinition;
+  /** The plugin that registered this tool, set by `pluginHost.registerTool`. */
+  readonly by?: string;
   /**
    * What running this tool does to the world.
    *
@@ -1956,6 +1959,11 @@ export interface ToolCall {
   turn(): string | undefined;
   /** The call's own id, as its `chat/toolCallStart` carried it, when the backend named it. */
   toolCallId?: string;
+  /**
+   * Short-lived host-signed relay proof bound to this tool's plugin and the
+   * call's acting `user:<id>` owner, when the tool was registered by a plugin.
+   */
+  readonly proof?: string;
   /**
    * Told the terminal as soon as a host tool opens one for this call.
    *
@@ -2742,6 +2750,20 @@ export interface Host {
    * a project - is nothing, which every caller refuses on.
    */
   actingFor(owner: Owner | undefined): Promise<{ root: true } | { principal: Principal } | undefined>;
+  /**
+   * Resolve and verify a plugin relay claim, either via an explicit
+   * `delegationId` (`dlg_...`), a host-signed per-call proof (`user:` only),
+   * or a matching subject-scoped standing delegation.
+   */
+  resolveRelay(ask: RelayAsk): Promise<RelayOutcome>;
+  /**
+   * Mint a short-lived per-call relay proof bound to `(plugin, owner)`.
+   *
+   * Returns `undefined` for non-`user:` owners (including `root:`). Intended
+   * for the host and daemon to hand to a plugin on an incoming user call,
+   * never exposed on `PluginHost`.
+   */
+  mintRelayProof(plugin: string, owner: Owner): string | undefined;
   /**
    * Take a new fold of the options, keeping every open session.
    *

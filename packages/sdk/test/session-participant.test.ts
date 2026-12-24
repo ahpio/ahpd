@@ -7,7 +7,7 @@ import { WAIT_MS } from '../../../tools/wait.ts';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { fileSessions, memorySessions } from '../src/sessions/sessions.js';
 import { memoryConversations } from '../src/conversations/memory.js';
-import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META } from '../src/sessions/actsfor.js';
 import { PARTICIPANT_META } from '../src/conversations/participants.js';
 import { sdkVersion } from '../src/version.js';
 import { builtServer, claude, createHost, hostTools, machine, resetSdk, sdk } from './support/host.js';
@@ -43,6 +43,9 @@ const PEOPLE: Record<string, Grant[]> = { soft: ['session:read', 'session:write'
 const users = (): Users => ({
   ...directory(PEOPLE),
   principalOf: async (id: string) => (PEOPLE[id] === undefined ? undefined : { id, roles: ['r'], can: can(PEOPLE[id]) }),
+  delegations: async (filter) => (filter?.plugin === 'bots' && filter.owner === 'user:soft' && filter.subject !== undefined
+    ? [{ id: 'dlg_test', owner: 'user:soft', plugin: 'bots', subject: filter.subject, grants: ['session:create'], created: 0 }]
+    : []),
 });
 
 /** A host with users, groups, Claude and the plugin `bots`. */
@@ -159,7 +162,7 @@ it('shuts a group its owner is in and its participant is not, whatever its owner
   expect(await tool('get_session_context', { session: 'group:/g1', detail: 'full' })).not.toContain('secret plan');
   expect(await tool('list_sessions', {})).not.toContain('group:/g1');
   // The same group, read by a session of Soft's that speaks for nobody.
-  await conn.request('createSession', { channel: 'ahp-session:/plain', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/plain', provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
   const opened = await conn.request('subscribe', { channel: 'ahp-session:/plain' }) as { snapshot: { state: { defaultChat: string } } };
   await conn.request('subscribe', { channel: opened.snapshot.state.defaultChat });
   conn.notify('dispatchAction', {

@@ -67,6 +67,7 @@ import {
   shellTerminals,
   summaryChannel,
   signInRecord,
+  delegationMethods,
   meMethods,
   tokenMethods,
   toolServers,
@@ -990,6 +991,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * `createHost` does. Nothing until then, which a plugin refuses on.
    */
   let actingFor: Host['actingFor'] = async () => undefined;
+  /** Resolve and verify a plugin relay claim, once there is a host. */
+  let resolveRelay: Host['resolveRelay'] = async () => ({ ok: false, reason: 'host is not ready' });
+  /** Mint a short-lived per-call relay proof for a plugin, once there is a host. */
+  let mintRelayProof: Host['mintRelayProof'] = () => undefined;
   /** The tools a plugin's sessionless work may run, once there is a host, as `actingFor`. None until then. */
   let sessionlessOf: Host['sessionlessTools'] = () => [];
   /*
@@ -1185,6 +1190,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     channels: () => ({ ...pluginOperations.channels(), ...daemonOperations() }),
     check: (value, schema, label) => { check(value, schema as JsonSchema, label); },
     onProblem: listProblem,
+    relay: {
+      resolve: (ask) => resolveRelay(ask),
+      actingFor: (owner) => actingFor(owner),
+      mint: (plugin, owner) => mintRelayProof(plugin, owner),
+    },
   });
   /*
    * The engines the load folds in, and the agents the records opened.
@@ -1899,6 +1909,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     ...(users === undefined
       ? {}
       : Object.fromEntries(Object.entries(meMethods(users)).map(([name, method]) => [name, { by: 'ahpd', name, method }]))),
+    // Standing delegations for plugins acting for owners, served whenever a users directory exists.
+    ...(users === undefined
+      ? {}
+      : Object.fromEntries(Object.entries(delegationMethods(users)).map(([name, method]) => [name, { by: 'ahpd', name, method }]))),
     /*
      * The update the desk asks for over AHP: the command's own steps, served by
      * this daemon so the restart is its own and waits for the answer to go.
@@ -1970,6 +1984,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     base,
     acceptsToken: tokenAcceptedBy(door),
     owners: (owner) => actingFor(owner),
+    resolveRelay: (ask) => resolveRelay(ask),
     tools: (caller) => sessionlessOf(caller),
     paths: options.paths,
     configDir: configDir(),
@@ -2333,6 +2348,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   markRestart = () => { host.markRestartNeeded(); };
   valuesMoved = () => host.daemonValuesChanged();
   actingFor = (owner) => host.actingFor(owner);
+  resolveRelay = (ask) => host.resolveRelay(ask);
+  mintRelayProof = (plugin, owner) => host.mintRelayProof(plugin, owner);
   sessionlessOf = (caller) => host.sessionlessTools(caller);
   /*
    * The host the plugins were loaded for, handed over now that it exists.

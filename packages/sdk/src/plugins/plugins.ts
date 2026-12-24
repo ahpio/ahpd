@@ -42,7 +42,9 @@ import { createPair } from '../utils/pair.js';
 import { isRecordPath, isRecordSlug, RECORD_PATH, RECORD_SLUG } from '../resources/records.js';
 import type { Pair } from '../utils/pair.js';
 import { reason } from '../utils/values.js';
-import { readSecret } from '../access/vault.js';
+import { onTeam } from '../channels/owners.js';
+import type { RelayAsk, RelayOutcome } from '../access/relay.js';
+import { mayRead as mayReadSecret, readSecret, scopeOf } from '../access/vault.js';
 import { checkAdapter, checkAgent, checkEngine, checkChannel, checkChatRequest, checkGrants, checkMethod, checkPort, checkResourceProvider, checkRoute, checkScheme, checkSessionRequest, checkTool, listedOperations, checkTriggerType, checkTunnelKind, checkList, checkListKind, checkListOperation, declared, miss, reservedName, type CheckedSchema } from './validate.js';
 import { checkView, VIEW_SURFACES } from './view.js';
 import { gapLine, schemaGaps } from './schemagaps.js';
@@ -1389,6 +1391,12 @@ export interface HostRecordingOptions {
    */
   owners?: (owner: Owner) => Promise<{ root: true } | { principal: Principal } | undefined>;
   /**
+   * Resolve and verify a plugin relay claim (`delegationId`, per-call `proof`
+   * or subject-bound delegation): the host's own `resolveRelay`. Asked before
+   * `secret` reads a `user:` or `team:` secret on a host with users.
+   */
+  resolveRelay?: (ask: RelayAsk) => Promise<RelayOutcome>;
+  /**
    * Where a plugin's `personKey` is minted, read when it is called.
    *
    * The daemon keeps the key in its own memory and answers it at the door as
@@ -1950,6 +1958,52 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     secret: async (name, work) => {
       const vault = options.vault?.();
       if (vault === undefined) throw new Error(`${name} cannot be read: this host has no vault`);
+      const scope = scopeOf(name);
+      if (given.hasUsers === true && scope.scope !== 'host') {
+        if (options.resolveRelay === undefined) {
+          throw new Error(`plugin ${by} cannot read ${name}: this host cannot verify relay proofs or delegations`);
+        }
+        const resolved = await options.resolveRelay({
+          plugin: by,
+          ...(work?.delegationId === undefined ? {} : { delegationId: work.delegationId }),
+          ...(work?.owner === undefined ? {} : { owner: work.owner }),
+          ...(work?.proof === undefined ? {} : { proof: work.proof }),
+          subject: work?.subject,
+          grant: 'vault:read',
+        });
+        if (!resolved.ok) {
+          throw new Error(`plugin ${by} cannot read ${name}: ${resolved.reason}`);
+        }
+        const effectiveOwner = resolved.relay.owner;
+        if (scope.scope === 'user' && effectiveOwner !== `user:${scope.user}`) {
+          throw new Error(`${name} is not a secret this work may read`);
+        }
+        if (scope.scope === 'team') {
+          if (work?.team !== scope.team) throw new Error(`${name} is not a secret this work may read`);
+          if (resolved.relay.mode === 'delegation' && resolved.relay.delegation.scope !== undefined) {
+            const delScope = resolved.relay.delegation.scope;
+            if (delScope !== scope.team && !delScope.startsWith(`${scope.team}:`)) {
+              throw new Error(`${name} is outside delegation ${resolved.relay.delegation.id} scope ${delScope}`);
+            }
+          }
+          if (effectiveOwner.startsWith('user:')) {
+            const acting = await options.owners?.(effectiveOwner);
+            if (acting === undefined || !('principal' in acting) || acting.principal.standing?.() === false || !onTeam(acting.principal, scope.team)) {
+              throw new Error(`${name} is not a secret ${effectiveOwner} may read`);
+            }
+            if (resolved.relay.mode === 'delegation' && !acting.principal.can('vault:read')) {
+              throw new Error(`${name} is not a secret ${effectiveOwner} may read`);
+            }
+          }
+        } else if (resolved.relay.mode === 'delegation' && effectiveOwner.startsWith('user:')) {
+          const acting = await options.owners?.(effectiveOwner);
+          if (acting === undefined || !('principal' in acting) || acting.principal.standing?.() === false || !acting.principal.can('vault:read')) {
+            throw new Error(`${name} is not a secret ${effectiveOwner} may read`);
+          }
+        }
+        return readSecret(vault, name, { ...work, owner: effectiveOwner });
+      }
+      if (!mayReadSecret(name, work)) throw new Error(`${name} is not a secret this work may read`);
       return readSecret(vault, name, work);
     },
     /*
@@ -2178,7 +2232,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
         throw new Error(miss(by, 'registerTool', name, 'a name no other tool in this plugin uses'));
       }
       tools.add(name);
-      contribution.tools.push(tool);
+      contribution.tools.push({ ...tool, by });
     },
     registerSessionConfig(key, schema, completions) {
       open();

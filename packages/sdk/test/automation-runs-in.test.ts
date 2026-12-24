@@ -8,7 +8,7 @@ import { createHost, ROOT } from '../src/host.js';
 import { AUTOMATIONS } from '../src/host/channels.js';
 import { memoryAutomations } from '../src/automations/automations.js';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
-import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META } from '../src/sessions/actsfor.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { sdkVersion } from '../src/version.js';
 import { echo } from '../../../examples/echo/agent.js';
@@ -175,12 +175,12 @@ async function people(into: () => { session: string; chat: string } | undefined)
   };
   const conn = plugin.connect();
   await conn.request('initialize', { clientId: 'bots', protocolVersions: ['0.9.0'] });
-  return { as, conn };
+  return { as, conn, host };
 }
 
 it('refuses a run into a session its owner neither owns nor is acted for by, and sends one into a session that acts for its owner', async () => {
   let into: { session: string; chat: string } | undefined;
-  const { as, conn } = await people(() => into);
+  const { as, conn, host } = await people(() => into);
   const soft = await as('soft');
   const ana = await as('ana');
   await write(soft, DEFINITION);
@@ -199,7 +199,7 @@ it('refuses a run into a session its owner neither owns nor is acted for by, and
   expect(await said(ana, into.chat)).toEqual([]);
 
   // A plugin's session that acts for soft: soft's automation runs there.
-  await conn.request('createSession', { channel: 'ahp-session:/softs', provider: 'held', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: 'ahp-session:/softs', provider: 'held', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
   into = { session: 'ahp-session:/softs', chat: await chatOf(soft, 'ahp-session:/softs') };
   const run = await press(soft, 'r2');
   await until(async () => (await said(soft, into!.chat)).length > 0);
