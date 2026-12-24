@@ -8,7 +8,8 @@ import { checkKeyLimits } from './policies.js';
 import { checkMeta } from './meta.js';
 import { covers, membership, scopeFor } from '../usage/scopes.js';
 import type { PolicyLimit } from '../types/policies.js';
-import type { Grant, Issuer, IssuerVerify, MintedToken, Named, Principal, Role, TokenRecord, UserFile, UserRecord, Users } from '../types/users.js';
+import type { Owner } from '../types/usage.js';
+import type { Delegation, Grant, Issuer, IssuerVerify, MintedToken, Named, Principal, Role, TokenRecord, UserFile, UserRecord, Users } from '../types/users.js';
 import { strings } from '../utils/values.js';
 
 /**
@@ -536,6 +537,14 @@ export interface FileUserOptions {
    * change to who somebody is lands without touching their tokens.
    */
   tokensPath?: string;
+  /**
+   * The file standing delegations are kept in.
+   *
+   * Defaults to the users file with `.delegations.json` in place of `.json`:
+   * `users.json` beside `users.delegations.json`, separate from `users.json`
+   * so adding or revoking a delegation never rewrites user records.
+   */
+  delegationsPath?: string;
   /** One line for a role a record names and nothing defines. */
   onProblem?(message: string): void;
 }
@@ -559,6 +568,10 @@ export function fileUsers(options: FileUserOptions): Users {
   /** Where the tokens live: the users file with its extension changed. */
   const tokensFile = options.tokensPath
     ?? `${options.path.endsWith('.json') ? options.path.slice(0, -'.json'.length) : options.path}.tokens.json`;
+
+  /** Where standing delegations live: beside `users.json` as `users.delegations.json`. */
+  const delegationsFile = options.delegationsPath
+    ?? `${options.path.endsWith('.json') ? options.path.slice(0, -'.json'.length) : options.path}.delegations.json`;
 
   /**
    * Said once, however often the file is read.
@@ -1171,6 +1184,76 @@ export function fileUsers(options: FileUserOptions): Users {
     // hashes of secrets that sign in as somebody.
     writeJsonAtomic(tokensFile, { tokens });
     // A watcher that hears a users-file write should hear this one too.
+    for (const poke of pokes) poke();
+  };
+
+  /**
+   * What the delegations file says, failing closed to empty on a broken file
+   * so corrupt JSON never breaks sign-in in `users.json` and never grants
+   * unintended authority.
+   */
+  const readDelegations = (): { delegations: Delegation[]; broken: boolean } => {
+    const outcome = readJson(delegationsFile);
+    if (!outcome.ok && outcome.kind !== 'not-json') return { delegations: [], broken: false };
+    if (!outcome.ok) {
+      let text = '';
+      try { text = readFileSync(delegationsFile, 'utf8'); }
+      catch { /* gone between reads */ }
+      if (text.trim() === '') return { delegations: [], broken: false };
+      once(`${delegationsFile} is not a delegations file (${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}); no standing delegations are active`);
+      return { delegations: [], broken: true };
+    }
+    try {
+      const parsed = outcome.value;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
+      const held = (parsed as { delegations?: unknown }).delegations;
+      if (held === undefined) return { delegations: [], broken: false };
+      if (!Array.isArray(held)) throw new Error('delegations is not a list');
+      const delegations = held.map((one): Delegation => {
+        if (typeof one !== 'object' || one === null || Array.isArray(one)) throw new Error('a delegation is not an object');
+        const entry = one as Partial<Delegation>;
+        if (typeof entry.id !== 'string' || entry.id === '') throw new Error('a delegation has no id');
+        if (typeof entry.owner !== 'string' || !(entry.owner.startsWith('user:') || entry.owner.startsWith('root:')) || entry.owner.length <= entry.owner.indexOf(':') + 1) {
+          throw new Error(`delegation ${entry.id} has invalid owner`);
+        }
+        if (typeof entry.plugin !== 'string' || entry.plugin === '') throw new Error(`delegation ${entry.id} has no plugin`);
+        if (typeof entry.subject !== 'string' || entry.subject === '') throw new Error(`delegation ${entry.id} has no subject`);
+        if (!Array.isArray(entry.grants) || entry.grants.length === 0 || entry.grants.some((g) => typeof g !== 'string' || grantProblem(g) !== undefined)) {
+          throw new Error(`delegation ${entry.id} has invalid grants`);
+        }
+        if (typeof entry.created !== 'number' || !Number.isFinite(entry.created)) throw new Error(`delegation ${entry.id} has no created timestamp`);
+        if (entry.expiresAt !== undefined && (typeof entry.expiresAt !== 'number' || !Number.isFinite(entry.expiresAt))) {
+          throw new Error(`delegation ${entry.id} has invalid expiresAt`);
+        }
+        if (entry.scope !== undefined && (typeof entry.scope !== 'string' || entry.scope === '')) {
+          throw new Error(`delegation ${entry.id} has invalid scope`);
+        }
+        if (entry.agents !== undefined && (!Array.isArray(entry.agents) || entry.agents.some((a) => typeof a !== 'string' || a === ''))) {
+          throw new Error(`delegation ${entry.id} has invalid agents`);
+        }
+        return {
+          id: entry.id,
+          owner: entry.owner,
+          plugin: entry.plugin,
+          subject: entry.subject,
+          grants: [...entry.grants],
+          ...(entry.scope === undefined ? {} : { scope: entry.scope }),
+          ...(entry.agents === undefined ? {} : { agents: [...entry.agents] }),
+          created: entry.created,
+          ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }),
+        };
+      });
+      return { delegations, broken: false };
+    }
+    catch (error) {
+      once(`${delegationsFile} is not a delegations file (${error instanceof Error ? error.message : String(error)}); no standing delegations are active`);
+      return { delegations: [], broken: true };
+    }
+  };
+
+  const writeDelegations = (delegations: Delegation[]): void => {
+    if (readDelegations().broken) throw new Error(`${delegationsFile} is not a delegations file; fix it before changing delegations`);
+    writeJsonAtomic(delegationsFile, { delegations });
     for (const poke of pokes) poke();
   };
 
@@ -1931,13 +2014,17 @@ export function fileUsers(options: FileUserOptions): Users {
       const left = users.filter((one) => one.id !== id);
       if (left.length === users.length) return false;
       write({ ...file, users: left });
-      // Their tokens go with them, so adding the id back does not bring the
-      // old credentials with it. A broken tokens file reads as no tokens and
-      // is left for its owner to fix rather than written over.
+      // Their tokens and standing delegations go with them, so re-adding the
+      // id later does not resurrect old credentials or grants.
       const tokens = readTokens();
       if (!tokens.broken) {
         const kept = tokens.tokens.filter((one) => one.user !== id);
         if (kept.length !== tokens.tokens.length) writeTokens(kept);
+      }
+      const dels = readDelegations();
+      if (!dels.broken) {
+        const kept = dels.delegations.filter((one) => one.owner !== `user:${id}`);
+        if (kept.length !== dels.delegations.length) writeDelegations(kept);
       }
       return true;
     },
@@ -2124,6 +2211,103 @@ export function fileUsers(options: FileUserOptions): Users {
       const { tokens } = readTokens();
       if (!tokens.some((one) => one.id === id)) return false;
       writeTokens(tokens.filter((one) => one.id !== id));
+      return true;
+    },
+
+    delegationOf: (id) => {
+      if (typeof id !== 'string' || id === '') return undefined;
+      const now = Date.now();
+      const found = readDelegations().delegations.find((one) => one.id === id);
+      if (found === undefined) return undefined;
+      if (found.expiresAt !== undefined && found.expiresAt <= now) return undefined;
+      return { ...found, grants: [...found.grants], ...(found.agents === undefined ? {} : { agents: [...found.agents] }) };
+    },
+
+    delegations: async (filter) => {
+      const now = Date.now();
+      return readDelegations().delegations
+        .filter((one) => (one.expiresAt === undefined || one.expiresAt > now))
+        .filter((one) => filter?.owner === undefined || one.owner === filter.owner)
+        .filter((one) => filter?.plugin === undefined || one.plugin === filter.plugin)
+        .filter((one) => filter?.subject === undefined || one.subject === filter.subject)
+        .map((one) => ({ ...one, grants: [...one.grants], ...(one.agents === undefined ? {} : { agents: [...one.agents] }) }));
+    },
+
+    addDelegation: async (given) => {
+      const { delegations, broken } = readDelegations();
+      if (broken) throw new Error(`${delegationsFile} is not a delegations file; fix it before adding a delegation`);
+      const { owner, plugin, subject, grants, scope, agents, expiresAt } = given;
+      if (typeof plugin !== 'string' || plugin.trim() === '' || plugin !== plugin.trim()) {
+        throw new Error('a delegation names a non-empty plugin id');
+      }
+      if (typeof subject !== 'string' || subject.trim() === '' || subject !== subject.trim()) {
+        throw new Error('a delegation names a non-empty subject');
+      }
+      const isUser = owner.startsWith('user:') && owner.length > 'user:'.length;
+      const isRoot = owner.startsWith('root:') && owner.length > 'root:'.length;
+      if (!isUser && !isRoot) {
+        throw new Error(`a delegation owner must be user:<id> or root:<host>, not ${owner}`);
+      }
+      if (!Array.isArray(grants) || grants.length === 0) {
+        throw new Error('a delegation must name at least one grant');
+      }
+      for (const grant of grants) {
+        const problem = grantProblem(grant);
+        if (problem !== undefined) throw new Error(problem);
+      }
+      const now = Date.now();
+      if (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= now)) {
+        throw new Error('delegation expiresAt must be a future timestamp in epoch milliseconds');
+      }
+      if (agents !== undefined && (!Array.isArray(agents) || agents.some((one) => typeof one !== 'string' || one.trim() === ''))) {
+        throw new Error('delegation agents must be non-empty provider names');
+      }
+      const { file } = read();
+      if (isUser) {
+        const userId = owner.slice('user:'.length);
+        const held = (file.users ?? []).find((one) => one.id === userId);
+        if (held === undefined) throw new Error(`no user called ${userId}`);
+        const person = grantsOf(held.roles, file);
+        for (const grant of grants) {
+          if (!holds(person, grant)) {
+            throw new Error(`user ${userId} does not hold ${grant}; a delegation may not hold what its owner does not`);
+          }
+        }
+        if (scope !== undefined) {
+          const parsed = typeof scope === 'string' ? membership(scope) : undefined;
+          if (parsed === undefined || parsed.project === '*') {
+            throw new Error(`${String(scope)} is not a scope: a scope is team or team:project`);
+          }
+          const answer = scopeFor(principalOf(held), scope);
+          if (answer === undefined) throw new Error('this host names no team, so a delegation has no scope to carry');
+          if (answer.refusal !== undefined) throw new Error(answer.refusal);
+        }
+      } else if (scope !== undefined) {
+        const parsed = typeof scope === 'string' ? membership(scope) : undefined;
+        if (parsed === undefined || parsed.project === '*') {
+          throw new Error(`${String(scope)} is not a scope: a scope is team or team:project`);
+        }
+      }
+      const record: Delegation = {
+        id: `dlg_${randomBytes(8).toString('hex')}`,
+        owner,
+        plugin,
+        subject,
+        grants: [...new Set(grants)],
+        ...(scope === undefined ? {} : { scope }),
+        ...(agents === undefined ? {} : { agents: [...new Set(agents)] }),
+        created: now,
+        ...(expiresAt === undefined ? {} : { expiresAt }),
+      };
+      writeDelegations([...delegations, record]);
+      return { ...record, grants: [...record.grants], ...(record.agents === undefined ? {} : { agents: [...record.agents] }) };
+    },
+
+    removeDelegation: async (id) => {
+      const { delegations } = readDelegations();
+      const left = delegations.filter((one) => one.id !== id);
+      if (left.length === delegations.length) return false;
+      writeDelegations(left);
       return true;
     },
 

@@ -51,4 +51,16 @@ export interface SecretWork {
   owner?: Owner;
   /** The team it is charged under. */
   team?: string;
+  /**
+   * Host-issued per-call relay proof when a plugin reads a `user:` or `team:`
+   * secret on a host with users during a live user call.
+   */
+  proof?: string | undefined;
+  /**
+   * Standing delegation id (`dlg_...`) authorizing this plugin actor to read
+   * secrets (`vault:read`) for `owner` without a live per-call proof.
+   */
+  delegationId?: string | undefined;
+  /** Specific actor subject (e.g. `bot:nightly-review`) bound to a standing delegation. */
+  subject?: string | undefined;
 }

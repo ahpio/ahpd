@@ -7,7 +7,7 @@ import { WAIT_MS } from '../../../tools/wait.ts';
 import { ROOT } from '../src/host.js';
 import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
 import { memorySessions } from '../src/sessions/sessions.js';
-import { ACTS_FOR_META } from '../src/sessions/actsfor.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META } from '../src/sessions/actsfor.js';
 import { Status } from '../src/sessions/catalog.js';
 import { sdkVersion } from '../src/version.js';
 import { claude, createHost, machine, resetSdk, sdk } from './support/host.js';
@@ -58,7 +58,7 @@ async function hosting() {
   for (const one of options.pluginConnects ?? []) one.host = host;
   const conn: PluginPeer = plugin.connect();
   await conn.request('initialize', { clientId: 'bots', protocolVersions: ['0.9.0'] });
-  await conn.request('createSession', { channel: SESSION, provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft' } });
+  await conn.request('createSession', { channel: SESSION, provider: 'claude', _meta: { [ACTS_FOR_META]: 'user:soft', [ACTS_FOR_PROOF_META]: host.mintRelayProof('bots', 'user:soft') } });
   const opened = await conn.request('subscribe', { channel: SESSION }) as { snapshot: { state: { defaultChat: string } } };
   const chat = opened.snapshot.state.defaultChat;
   await conn.request('subscribe', { channel: chat });

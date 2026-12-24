@@ -628,9 +628,12 @@ export interface PluginMethod {
    * `reconnect`. `owner` is whose work the request is, as a resource write
    * records it: `user:<id>` or `plugin:<name>` for a signed-in caller,
    * `root:<host>` for the root connection, and nobody on a host with no users
-   * directory. An `RpcError` thrown here is what the caller is told.
+   * directory. `proof` is a short-lived host-signed relay proof bound to this
+   * plugin and `owner` when `owner` is a `user:`, so the plugin can prove it
+   * acts for them on downstream host calls. An `RpcError` thrown here is what
+   * the caller is told.
    */
-  handle(params: Record<string, unknown>, reader: Principal | undefined, client: string, owner?: Owner): unknown;
+  handle(params: Record<string, unknown>, reader: Principal | undefined, client: string, owner?: Owner, proof?: string): unknown;
   /** What a client shows for the command, read when the host advertises it. */
   describe?(): { title: string; description?: string };
 }

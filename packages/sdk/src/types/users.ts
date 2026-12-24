@@ -11,6 +11,7 @@
  */
 
 import type { PolicyLimit } from './policies.js';
+import type { Owner } from './usage.js';
 
 /**
  * The two names that group a subject's operations rather than being one.
@@ -488,6 +489,37 @@ export interface Issuer {
   verify?(token: string, audience: string): Promise<IssuerAnswer | undefined>;
 }
 
+/**
+ * One standing delegation granting a specific plugin actor (`plugin` +
+ * `subject`, such as `bot` + `bot:nightly-review`) narrowed authority to act
+ * on `owner`'s behalf without a live per-call proof.
+ *
+ * Stored in `users.delegations.json` beside `users.json`. Effective grants are
+ * computed live at execution time as the intersection of `owner`'s current
+ * grants and `grants`, so revoking a role from `owner` shrinks the delegation
+ * immediately.
+ */
+export interface Delegation {
+  /** Unique delegation id (`dlg_<hex>`), used for revocation and audit logs. */
+  id: string;
+  /** Who authorized it: `user:<id>` or `root:<host>`. */
+  owner: Owner;
+  /** The plugin id holding the actor, e.g. `bot`. */
+  plugin: string;
+  /** The specific actor inside the plugin, e.g. `bot:nightly-review`. */
+  subject: string;
+  /** Explicit grant subset this delegation confers (intersected live with `owner`). */
+  grants: Grant[];
+  /** Optional charge/membership scope lock (`team` or `team:project`). */
+  scope?: string;
+  /** Optional allowlist of agent providers permitted for `createSession`. */
+  agents?: string[];
+  /** When the delegation was created, in epoch milliseconds. */
+  created: number;
+  /** Optional expiry in epoch milliseconds. */
+  expiresAt?: number;
+}
+
 /** What the file holds: the roles this install defines, and the people. */
 export interface UserFile {
   /** The roles, each overriding a built-in of the same id. */
@@ -697,6 +729,22 @@ export interface Users {
   tokens?(user?: string): Promise<Omit<TokenRecord, 'token'>[]>;
   /** Take a token out. `true` when one was there. */
   revokeToken?(id: string): Promise<boolean>;
+  /** Look up one active, unexpired standing delegation by its `dlg_` id. */
+  delegationOf?(id: string): Delegation | undefined | Promise<Delegation | undefined>;
+  /** Active, unexpired standing delegations matching optional owner, plugin or subject filters. */
+  delegations?(filter?: { owner?: Owner; plugin?: string; subject?: string }): Promise<Delegation[]>;
+  /** Record a new scoped standing delegation and return it with its generated `dlg_` id. */
+  addDelegation?(input: {
+    owner: Owner;
+    plugin: string;
+    subject: string;
+    grants: readonly Grant[];
+    scope?: string;
+    agents?: readonly string[];
+    expiresAt?: number;
+  }): Promise<Delegation>;
+  /** Revoke one standing delegation by id. `true` when one was there. */
+  removeDelegation?(id: string): Promise<boolean>;
   /**
    * Call `onChange` each time the directory changes: a person edits the file,
    * or this directory writes it.

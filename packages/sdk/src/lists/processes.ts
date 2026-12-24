@@ -82,6 +82,11 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   const lifecycles = new Map<string, ProcessLifecycle>();
   /** Who asked the host to start each process, by URI, while this host holds it. */
   const starters = new Map<string, Owner>();
+  /** The relaying plugin that started each process, by URI, while this host holds it. */
+  const actors = new Map<string, `plugin:${string}`>();
+  /** The delegated subject and delegation id for each process, by URI. */
+  const subjects = new Map<string, string>();
+  const delegationIds = new Map<string, string>();
 
   /** What keeps the processes a path names: a kind of the list, or a plugin that added an operation onto it. */
   interface Source { name: string; by: string; processes: ListProcesses; operations: readonly { id: string; grant?: string }[]; problem?: (line: string) => void }
@@ -112,7 +117,19 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   const served = (channel: string, kind: string, process: ListProcess): ServedProcess => {
     const uri = processUri(channel, kind, process.id);
     const startedBy = process.startedBy ?? starters.get(uri);
-    return { ...process, ...(startedBy === undefined ? {} : { startedBy }), uri, channel, kind };
+    const actor = process.actor ?? actors.get(uri);
+    const subject = process.subject ?? subjects.get(uri);
+    const delegationId = process.delegationId ?? delegationIds.get(uri);
+    return {
+      ...process,
+      ...(startedBy === undefined ? {} : { startedBy }),
+      ...(actor === undefined ? {} : { actor }),
+      ...(subject === undefined ? {} : { subject }),
+      ...(delegationId === undefined ? {} : { delegationId }),
+      uri,
+      channel,
+      kind,
+    };
   };
 
   const read = async (uri: string, reader: Principal | undefined): Promise<ServedProcess> => {
@@ -207,6 +224,9 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     const abort = new AbortController();
     running.set(uri, abort);
     if (caller?.owner !== undefined) starters.set(uri, caller.owner);
+    if (caller?.actor !== undefined) actors.set(uri, caller.actor);
+    if (caller?.subject !== undefined) subjects.set(uri, caller.subject);
+    if (caller?.delegationId !== undefined) delegationIds.set(uri, caller.delegationId);
     const report = (said: ProcessReport): void => {
       if (said.lifecycle !== undefined) lifecycles.set(uri, said.lifecycle);
       send(uri, { type: `${PROCESSES_SCHEME}/reported`, ...said }, list.channel);

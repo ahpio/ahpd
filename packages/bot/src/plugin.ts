@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
-import { ACTS_FOR_META, CONVERSATION_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META, CONVERSATION_PROVIDER, PARTICIPANT_META, RpcError, expandHome, fileResources, mayUseAgentFor, ownershipOf, reason, Status } from '@ahpd/sdk';
 import { AhpErrorCodes, SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { botAsk } from './ask.js';
 import { botCatalogue, CATALOGUE_SCHEME } from './catalogue.js';
@@ -1217,11 +1217,16 @@ export const apply: Plugin['apply'] = (host, options) => {
      * owner: the host asks that owner's session:create, writes them in as its
      * first participant, and lets them change who is in it.
      */
-    makeGroup: async (owner: Owner, title: string | undefined, participants: { id: string }[]) => {
+    makeGroup: async (owner: Owner, title: string | undefined, participants: { id: string }[], proof?: string, subject?: string) => {
       const uri = `ahp-session:/${randomUUID()}`;
       const { conn } = await connection();
       await conn.request('createSession', {
-        channel: uri, provider: CONVERSATION_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants }, _meta: { [ACTS_FOR_META]: owner },
+        channel: uri, provider: CONVERSATION_PROVIDER, config: { ...(title === undefined ? {} : { title }), participants },
+        _meta: {
+          [ACTS_FOR_META]: owner,
+          ...(proof === undefined ? {} : { [ACTS_FOR_PROOF_META]: proof }),
+          ...(proof === undefined && subject !== undefined ? { [PARTICIPANT_META]: subject } : {}),
+        },
       });
       return uri;
     },

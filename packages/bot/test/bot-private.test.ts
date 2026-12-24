@@ -183,6 +183,9 @@ const directory = (): Users => ({
   resource: RECORD,
   verify: async (token) => (PEOPLE[token] === undefined ? undefined : { id: token, roles: ['r'], can: (one) => holds(new Set<string>(PEOPLE[token]), one) }),
   principalOf: async (id) => (PEOPLE[id] === undefined ? undefined : { id, roles: ['r'], can: (one) => holds(new Set<string>(PEOPLE[id]), one) }),
+  delegations: async (filter) => (filter?.plugin === 'bot' && filter.owner?.startsWith('user:') && filter.subject !== undefined
+    ? [{ id: 'dlg_bot', owner: filter.owner, plugin: 'bot', subject: filter.subject, grants: ['session:create'], created: 0 }]
+    : []),
   list: async () => [], grantsOfRoles: async () => [], grantsOfPerson: async () => undefined, add: async () => {},
   roles: async () => [], addRole: async () => {}, removeRole: async () => false, teams: async () => [], projects: async () => [],
   addTeam: async () => {}, addProject: async () => {}, removeTeam: async () => false, removeProject: async () => false,
@@ -244,7 +247,7 @@ async function hosted() {
     rows,
     exists: async (uri) => await plugin.sessionOwner(uri) !== undefined,
     create: async (uri, one, owner) => {
-      await conn.request('createSession', { channel: uri, provider: 'bot-chat', config: { bot: one }, _meta: { 'ahpd.actsFor': owner } });
+      await conn.request('createSession', { channel: uri, provider: 'bot-chat', config: { bot: one }, _meta: { 'ahpd.actsFor': owner, 'ahpd.participant': `bot:${one}` } });
     },
     front: async (uri) => {
       const front = await channels.hold(uri, (state) => state?.['defaultChat']);

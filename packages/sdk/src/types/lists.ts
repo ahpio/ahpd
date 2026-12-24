@@ -31,6 +31,18 @@ export interface OperationCaller {
   readonly roles?: readonly string[];
   readonly memberships?: readonly string[];
   can?(grant: Grant): boolean;
+  /** The plugin that relayed this call on `owner`'s behalf, when verified. */
+  readonly actor?: `plugin:${string}`;
+  /** The specific actor subject inside the relaying plugin (e.g. `bot:nightly-review`), when delegated. */
+  readonly subject?: string;
+  /** The standing delegation id (`dlg_...`) authorizing this call, when delegated. */
+  readonly delegationId?: string;
+  /**
+   * Short-lived host-signed relay proof bound to this operation's plugin and
+   * `owner`, when the call arrived from a live `user:` caller (never minted
+   * from a narrowed standing delegation so downstream calls cannot escalate).
+   */
+  readonly proof?: string;
 }
 
 /**
@@ -253,6 +265,12 @@ export interface ListProcess {
   origin?: { row?: string; operation?: string };
   /** Who started this process (`user:<id>`, `plugin:<name>` or `root:<host>`), where known. */
   startedBy?: Owner;
+  /** The plugin that relayed the operation starting this process, when acting for `startedBy`. */
+  actor?: `plugin:${string}`;
+  /** The specific actor subject inside the relaying plugin, when delegated. */
+  subject?: string;
+  /** The standing delegation id (`dlg_...`) authorizing this process, when delegated. */
+  delegationId?: string;
   lifecycle: ProcessLifecycle;
   /** When it started and ended, as ISO dates. */
   startedAt?: string;

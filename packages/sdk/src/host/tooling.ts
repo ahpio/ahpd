@@ -2831,12 +2831,21 @@ export function createTooling(ctx: HostContext): Tooling {
     }
     return undefined;
   };
-  const toolContext = (uri: string, chatUri: string, provider?: string, call?: ToolCallFacts): ToolCall => ({
+  const toolContext = (uri: string, chatUri: string, provider?: string, call?: ToolCallFacts, toolPlugin?: string): ToolCall => ({
     session: uri,
     chat: chatUri,
     ...(() => { const from = workerOfCall(uri, call?.toolCallId); return from === undefined ? {} : { from }; })(),
     ...providerOf(uri, provider),
     ...(call?.toolCallId === undefined ? {} : { toolCallId: call.toolCallId }),
+    ...(() => {
+      if (toolPlugin === undefined) return {};
+      // Only a session directly owned by a person mints a per-call relay proof;
+      // a plugin-owned delegated session must not mint an un-narrowed proof for
+      // the person it acts for.
+      const directOwner = kept.owner(idOf(uri));
+      const proof = directOwner === undefined ? undefined : ctx.mintRelayProof(toolPlugin, directOwner);
+      return proof === undefined ? {} : { proof };
+    })(),
     ...(call?.opened === undefined ? {} : { opened: call.opened }),
     turn: () => activeTurnOf(chatUri),
     reach: async (path) => {
@@ -3314,12 +3323,14 @@ export function createTooling(ctx: HostContext): Tooling {
    * is counted against a budget, because a person with no session spends
    * none.
    */
-  const sessionlessContext = (caller: ToolCaller): SessionlessToolCall => {
+  const sessionlessContext = (caller: ToolCaller, toolPlugin?: string): SessionlessToolCall => {
     const sender = ownerOfCaller(caller);
     const person = callerPerson(caller);
+    const proof = toolPlugin === undefined || sender === undefined ? undefined : ctx.mintRelayProof(toolPlugin, sender);
     /** Who the turn a tool begins was sent by, written under the id it will carry. */
     const sent = (turnId: string): void => { if (sender !== undefined) senders.set(turnId, sender); };
     return {
+      ...(proof === undefined ? {} : { proof }),
       turn: () => undefined,
       reach: (path) => reachFor(caller, undefined, path),
       person: () => person,
@@ -3490,7 +3501,7 @@ export function createTooling(ctx: HostContext): Tooling {
               throw new Error(`${definition.name} asks every time: eligibleForAutoApproval names host/${definition.name}, and /mcp has no session to ask in`);
             }
             await holdCallToFolders(options, caller, definition.name, one.paths, input, ctx.log, one.namesFolders);
-            const answer = await one.run(input, sessionlessContext(caller));
+            const answer = await one.run(input, sessionlessContext(caller, one.by));
             void fire({ type: 'tool_call', tool: definition.name, ok: true, ...(person === undefined ? {} : { person }) });
             return answer;
           }
@@ -3697,7 +3708,7 @@ export function createTooling(ctx: HostContext): Tooling {
                 throw new Error(`${definition.name} acts for ${owner ?? 'nobody'}, whom this host's users file does not name, so it reaches no folder.`);
               }
             }
-            const answer = await one.run(input, toolContext(uri, chatUri, provider, call));
+            const answer = await one.run(input, toolContext(uri, chatUri, provider, call, one.by));
             void fire({ type: 'tool_call', session: uri, chat: chatUri, tool: definition.name, ok: true });
             return answer;
           }

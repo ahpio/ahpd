@@ -9,7 +9,8 @@ import { namesOf } from '../usage/scopes.js';
 import { localPath } from '../resources/fileuri.js';
 import { bag, ownerFilter } from '../utils/values.js';
 import { configOf } from '../sessions/remotesession.js';
-import { ACTS_FOR_META } from '../sessions/actsfor.js';
+import { narrowPrincipal } from '../access/relay.js';
+import { ACTS_FOR_META, ACTS_FOR_PROOF_META, DELEGATION_META } from '../sessions/actsfor.js';
 import { checkMembers, MEMBERS_KEY } from '../sessions/members.js';
 import { CONVERSATION_PROVIDER } from '../conversations/agent.js';
 import { accessMembersOf, checkParticipants, PARTICIPANT_META, PARTICIPANTS_KEY } from '../conversations/participants.js';
@@ -1516,6 +1517,8 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
          * person's grants this way and nothing reaches the host's.
          */
         const namedActing = bag(params._meta)[ACTS_FOR_META];
+        const actingProof = bag(params._meta)[ACTS_FOR_PROOF_META];
+        const namedDelegation = bag(params._meta)[DELEGATION_META];
         /*
          * The group participant the session speaks for, named by the plugin
          * that makes it on its own connection, and only one of that plugin's
@@ -1536,27 +1539,74 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
           participant = namedParticipant;
         }
         let actsFor: { owner: Owner; principal?: Principal } | undefined;
-        if (namedActing !== undefined) {
+        let delegationScope: string | undefined;
+        if (namedActing !== undefined || namedDelegation !== undefined) {
           if (connection.principal?.plugin === undefined) {
             accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: 'not-a-plugin' });
-            throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection names an owner a session acts for (${ACTS_FOR_META}).`);
+            throw new RpcError(INVALID_PARAMS, `Only a plugin's own connection names an owner or delegation a session acts for (${ACTS_FOR_META} / ${DELEGATION_META}).`);
           }
-          const checked = await ctx.actsForChecked(namedActing);
-          if (typeof checked === 'string') {
-            accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: checked });
-            throw new RpcError(-32009, `This session cannot be made: ${checked}.`);
-          }
-          // A host with no users directory acts for nobody but itself.
-          if (options.users !== undefined) actsFor = checked;
-          /*
-           * The owner's own `session:create`, as a plugin's `startSession`
-           * asks it: a plugin makes no session for a person that the person
-           * could not have made. The agent is asked of the owner below.
-           */
-          const person = actsFor?.principal;
-          if (person !== undefined && !person.can('session:create')) {
-            accessLine(log, 'deny', actorOf(person.id, { principal: person }), { action: 'session:create', method: 'createSession', provider, rule: 'grant', grant: 'session:create', reason: refusalReason(person.id, 'session:create') });
-            throw new RpcError(-32009, refusalReason(person.id, 'session:create'), {});
+          const plugin = connection.principal.plugin;
+          if (options.users !== undefined) {
+            const resolved = await ctx.resolveRelay({
+              plugin,
+              ...(namedDelegation === undefined ? {} : { delegationId: namedDelegation }),
+              ...(namedActing === undefined ? {} : { owner: namedActing }),
+              ...(actingProof === undefined ? {} : { proof: actingProof }),
+              subject: participant,
+              grant: 'session:create',
+              agent: provider,
+            });
+            if (!resolved.ok) {
+              accessLine(log, 'deny', actorOfConnection(connection), {
+                action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: resolved.reason,
+                ...(typeof namedDelegation === 'string' ? { delegation: namedDelegation } : {}),
+                ...(participant === undefined ? {} : { subject: participant }),
+              });
+              throw new RpcError(-32009, `This session cannot be made: ${resolved.reason}.`);
+            }
+            const checked = await ctx.actsForChecked(resolved.relay.owner);
+            if (typeof checked === 'string') {
+              accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: checked });
+              throw new RpcError(-32009, `This session cannot be made: ${checked}.`);
+            }
+            if (resolved.relay.mode === 'delegation') {
+              const del = resolved.relay.delegation;
+              // Bind participant to the delegation's subject when it names one of this plugin's participants.
+              if (participant === undefined && del.subject.startsWith(`${plugin}:`) && del.subject.length > plugin.length + 1) {
+                participant = del.subject;
+              }
+              delegationScope = del.scope;
+              const narrowed = narrowPrincipal(checked.principal, del);
+              if (!narrowed.can('session:create')) {
+                accessLine(log, 'deny', actorOf(narrowed.id, { principal: narrowed }), {
+                  action: 'session:create', method: 'createSession', provider, rule: 'grant', grant: 'session:create',
+                  delegation: del.id, subject: del.subject, 'authorized-by': del.owner, reason: refusalReason(narrowed.id, 'session:create'),
+                });
+                throw new RpcError(-32009, refusalReason(narrowed.id, 'session:create'), {});
+              }
+              actsFor = checked;
+              accessLine(log, 'allow', actorOfConnection(connection), {
+                action: 'session:create', method: 'createSession', provider,
+                'authorized-by': del.owner, delegation: del.id, subject: del.subject,
+              });
+            } else {
+              actsFor = checked;
+              const person = actsFor.principal;
+              if (person !== undefined && !person.can('session:create')) {
+                accessLine(log, 'deny', actorOf(person.id, { principal: person }), { action: 'session:create', method: 'createSession', provider, rule: 'grant', grant: 'session:create', reason: refusalReason(person.id, 'session:create') });
+                throw new RpcError(-32009, refusalReason(person.id, 'session:create'), {});
+              }
+              accessLine(log, 'allow', actorOfConnection(connection), {
+                action: 'session:create', method: 'createSession', provider,
+                'authorized-by': resolved.relay.owner, proof: 'per-call',
+              });
+            }
+          } else if (namedActing !== undefined) {
+            const checked = await ctx.actsForChecked(namedActing);
+            if (typeof checked === 'string') {
+              accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', method: 'createSession', provider, rule: 'actsFor', reason: checked });
+              throw new RpcError(-32009, `This session cannot be made: ${checked}.`);
+            }
           }
         }
         /*
@@ -1730,6 +1780,14 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
            * none, against the computer the client asked for and the scope the
            * session is charged to.
            */
+          if (delegationScope !== undefined) {
+            if (config.scope !== undefined && config.scope !== '' && config.scope !== delegationScope) {
+              accessLine(log, 'deny', actorOfConnection(connection), { action: 'session:create', resource: uri, rule: 'scope', reason: `delegation locked to ${delegationScope}` });
+              throw new RpcError(-32009, `This session cannot use scope ${config.scope}: the delegation is locked to ${delegationScope}.`);
+            }
+            config.scope = delegationScope;
+            ctx.charge(uri, actsFor?.principal, delegationScope);
+          }
           const refused = actsFor === undefined
             ? await admitted(connection.principal, charged.get(uri)?.scope, config, provider, uri, ownerFor(connection))
             : await admitted(actsFor.principal, charged.get(uri)?.scope, config, provider, uri, actsFor.owner);
