@@ -28,7 +28,8 @@ import {
 } from './install.js';
 import type { Moved, Runner } from './install.js';
 import { describePlugin, grantsOfSpec, sourceOf, loadProblemOf, optionsSchemaLoaded, optionsSchemaOf, packageDirOf, pluginIdOf, runPlugins, ungrantedOf } from './plugins.js';
-import { readOnlyPathForKey } from './readonly.js';
+import { deploymentOnly } from './commands/scopes.js';
+import { readOnlyPathForKey, rootOnlyPathForKey } from './readonly.js';
 import type { Where } from './plugins.js';
 import type { Fetch } from './update.js';
 import { availableAnswer } from './commands/plugin.js';
@@ -474,7 +475,7 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
       title: `${enabled ? 'Enable' : 'Disable'} a plugin`,
       description: `Turns a configured plugin ${enabled ? 'on' : 'off'}, keeping its entry and its options. The daemon loads or unloads it at once, unless it holds a port or a URI scheme.`,
     }),
-    handle: (params) => changed(async () => {
+    handle: (params, reader, _client, owner) => changed(async () => {
       const id = idParam(`${DOMAIN}/${enabled ? 'enable' : 'disable'}`, params);
       try {
         setPluginEnabled(configFile, id, enabled);
@@ -761,7 +762,7 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
       title: "Write one of a plugin's options",
       description: 'Takes `id`, `key` and a `value` checked against the plugin\'s own schema, and writes it as `ahpd plugin config set` does. The daemon applies it at once, unless the plugin holds a port. A `value` left out takes the option out, as `unset` does.',
     }),
-    handle: (params) => changed(async () => {
+    handle: (params, reader, _client, owner) => changed(async () => {
       const name = `${DOMAIN}/options`;
       const id = idParam(name, params);
       const key = params.key;
@@ -790,6 +791,13 @@ export const pluginsChannel = (options: PluginsChannelOptions): PluginsChannel =
       const readOnlyAt = readOnlyPathForKey(schema, key, held, value);
       if (readOnlyAt !== undefined) {
         throw new RpcError(REFUSED, `plugins.${id}.options.${readOnlyAt} is read-only; edit the configuration file directly.`);
+      }
+      const nonRoot = reader !== undefined || (owner !== undefined && !owner.startsWith('root:'));
+      if (nonRoot) {
+        const rootOnlyAt = rootOnlyPathForKey(schema, key, held, value);
+        if (rootOnlyAt !== undefined) {
+          throw new RpcError(REFUSED, deploymentOnly(reader?.id ?? owner ?? 'This caller', `change plugins.${id}.options.${rootOnlyAt}`));
+        }
       }
 
       if (value !== undefined) {

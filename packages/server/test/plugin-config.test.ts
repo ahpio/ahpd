@@ -18,6 +18,7 @@ import { programGlobals } from '../src/commands/options.js';
 import { cliRegistry } from '../src/commands/registry.js';
 import { apiOrigins } from '../src/commands/run.js';
 import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
+import { fileUsers } from '@ahpd/sdk';
 import { apiHandler } from '../src/http.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -637,5 +638,108 @@ describe('read-only plugin options', () => {
     expect(refused.status).toBe(400);
     expect((await refused.json() as { message: string }).message).toContain("Could not read not-installed-anywhere's options schema");
     expect(read().plugins).toEqual(['not-installed-anywhere']);
+  });
+});
+
+describe('root-only plugin options', () => {
+  const send = async (
+    path: string,
+    body: unknown,
+    auth: { token?: string; users?: ReturnType<typeof fileUsers>; bearer: string },
+  ): Promise<Response> => {
+    const facts: ServedFacts = {
+      options: {} as Options,
+      configFile: config,
+      running: () => ({ pid: process.pid, url: `ws://${AUTHORITY}`, host: '127.0.0.1', port: 9350, paths: [], startedAt: '' }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+    };
+    const handler = apiHandler({
+      registry: servedRegistry(facts),
+      ...(auth.token === undefined ? {} : { token: auth.token }),
+      ...(auth.users === undefined ? {} : { users: auth.users }),
+      program: { name: 'ahpd', version: '0.0.0' },
+      origins: () => apiOrigins('127.0.0.1', undefined, 9350),
+    });
+    return handler(new Request(`http://${AUTHORITY}/api${path}`, {
+      method: 'POST',
+      headers: { host: AUTHORITY, 'content-type': 'application/json', authorization: `Bearer ${auth.bearer}` },
+      body: JSON.stringify(body),
+    }));
+  };
+
+  it('allows CLI, deployment token, and no-users HTTP, while refusing non-root plugin:options and *:* users over HTTP', async () => {
+    const usersFile = join(home, 'users.json');
+    writeFileSync(usersFile, JSON.stringify({
+      roles: {
+        opts: ['plugin:options'],
+        super: ['*:*'],
+      },
+      users: [
+        { id: 'ops', roles: ['opts'] },
+        { id: 'star', roles: ['super'] },
+      ],
+    }));
+    const users = fileUsers({ path: usersFile });
+    const opsToken = await users.mint('ops');
+    const starToken = await users.mint('star');
+
+    put({
+      plugins: [{
+        source: READONLY,
+        options: { remoteCommands: true, plainEnv: ['LOG_LEVEL'], region: 'eu', systemd: { prefix: 'ahpd-', label: 'a' }, rootViaAllOf: 'v1' },
+      }],
+    });
+
+    // Local CLI is allowed to set and unset rootOnly options (while readOnly stays refused).
+    await run('plugin.config.set', { name: READONLY, key: 'plainEnv', value: '["PORT"]' });
+    expect((read().plugins as { options: Record<string, unknown> }[])[0]?.options['plainEnv']).toEqual(['PORT']);
+    await run('plugin.config.unset', { name: READONLY, key: 'rootViaAllOf' });
+    expect((read().plugins as { options: Record<string, unknown> }[])[0]?.options['rootViaAllOf']).toBeUndefined();
+
+    // Non-root users (`plugin:options` and `*:*`) are refused with 403 and deploymentOnly message.
+    for (const [id, bearer] of [['ops', opsToken], ['star', starToken]] as const) {
+      const top = await send('/plugin/config/set', { name: READONLY, key: 'plainEnv', value: '["NODE_OPTIONS"]' }, { token: 'root-secret', users, bearer });
+      expect(top.status).toBe(403);
+      expect((await top.json() as { message: string }).message)
+        .toBe(`${id} may not change plugins.readonly.options.plainEnv here; only the deployment token may`);
+
+      const unsetTop = await send('/plugin/config/unset', { name: READONLY, key: 'plainEnv' }, { token: 'root-secret', users, bearer });
+      expect(unsetTop.status).toBe(403);
+      expect((await unsetTop.json() as { message: string }).message).toContain('only the deployment token may');
+
+      const nested = await send('/plugin/config/set', { name: READONLY, key: 'systemd', value: '{"prefix":"","label":"a"}' }, { token: 'root-secret', users, bearer });
+      expect(nested.status).toBe(403);
+      expect((await nested.json() as { message: string }).message).toContain('plugins.readonly.options.systemd.prefix');
+
+      const viaAllOf = await send('/plugin/config/set', { name: READONLY, key: 'rootViaAllOf', value: 'v2' }, { token: 'root-secret', users, bearer });
+      expect(viaAllOf.status).toBe(403);
+      expect((await viaAllOf.json() as { message: string }).message).toContain('plugins.readonly.options.rootViaAllOf');
+    }
+
+    // Non-root users can still save sibling options (and nested siblings keeping rootOnly unchanged).
+    const sib = await send('/plugin/config/set', { name: READONLY, key: 'region', value: 'us' }, { token: 'root-secret', users, bearer: opsToken });
+    expect(sib.status).toBe(200);
+    const nestedSib = await send('/plugin/config/set', { name: READONLY, key: 'systemd', value: '{"prefix":"ahpd-","label":"b"}' }, { token: 'root-secret', users, bearer: opsToken });
+    expect(nestedSib.status).toBe(200);
+
+    // Deployment token is allowed over HTTP with a users directory, and on a no-users host.
+    const rootOk = await send('/plugin/config/set', { name: READONLY, key: 'plainEnv', value: '["LOG_LEVEL","PORT"]' }, { token: 'root-secret', users, bearer: 'root-secret' });
+    expect(rootOk.status).toBe(200);
+    const noUsersOk = await send('/plugin/config/set', { name: READONLY, key: 'rootViaAllOf', value: 'v3' }, { token: 'root-secret', bearer: 'root-secret' });
+    expect(noUsersOk.status).toBe(200);
+    expect((read().plugins as { options: Record<string, unknown> }[])[0]?.options).toEqual({
+      remoteCommands: true,
+      plainEnv: ['LOG_LEVEL', 'PORT'],
+      region: 'us',
+      systemd: { prefix: 'ahpd-', label: 'b' },
+      rootViaAllOf: 'v3',
+    });
+
+    // Disabled plugin still enforces rootOnly for non-root HTTP callers.
+    put({ plugins: [{ source: READONLY, enabled: false, options: { plainEnv: ['LOG_LEVEL'] } }] });
+    const disabledRefused = await send('/plugin/config/set', { name: READONLY, key: 'plainEnv', value: '["X"]' }, { token: 'root-secret', users, bearer: starToken });
+    expect(disabledRefused.status).toBe(403);
+    expect((await disabledRefused.json() as { message: string }).message).toContain('only the deployment token may');
   });
 });

@@ -7,8 +7,8 @@ import { loadPlugins, optionsSchemaLoaded, pluginIdOf } from '../src/plugins.js'
 import { fileRootConfigStore } from '../src/rootconfigstore.js';
 import { optionsFrom } from '../src/commands/options.js';
 import { echo } from '../../../examples/echo/agent.js';
-import type { PluginHost, PluginSpec, RootConfigStore } from '@ahpd/sdk';
-import type { RootConfigPort } from '@ahpd/sdk';
+import { createHost, fileUsers, ROOT } from '@ahpd/sdk';
+import type { PluginHost, PluginSpec, Principal, RootConfigPort, RootConfigStore } from '@ahpd/sdk';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -713,5 +713,224 @@ describe('read-only plugin options in root config', () => {
     await expect(root.write({ 'plugins.not-installed-anywhere': { options: { remoteCommands: true } } }))
       .rejects.toThrow("Could not read not-installed-anywhere's options schema");
     expect(held().plugins).toEqual(['not-installed-anywhere']);
+  });
+});
+
+describe('root-only plugin options in root config', () => {
+  const nonRootUser = (id: string, grants: string[]): Principal => ({
+    id,
+    roles: [],
+    memberships: [],
+    can: (g) => grants.includes('*:*') || grants.includes(g),
+  });
+
+  it('refuses rootOnly changes for non-root callers (including *:*), allows sibling saves and replaced preservation, and allows root and no-users callers', async () => {
+    const abs = join(fixtures, 'plugin-readonly', 'index.ts');
+    put({
+      plugins: [{
+        source: abs,
+        options: {
+          remoteCommands: true,
+          plainEnv: ['LOG_LEVEL'],
+          region: 'eu',
+          systemd: { prefix: 'ahpd-', label: 'a' },
+          rootViaAllOf: 'v1',
+        },
+      }],
+    });
+    const root = daemonRootConfig(optionsFrom({ configFile: config }));
+    const key = 'plugins.readonly';
+    const writer = { principal: nonRootUser('cfg', ['config:write']) };
+    const star = { principal: nonRootUser('star', ['*:*']) };
+
+    for (const [id, caller] of [['cfg', writer], ['star', star]] as const) {
+      await expect(root.write({ [key]: { options: { plainEnv: ['NODE_OPTIONS'] } } }, caller))
+        .rejects.toThrow(`${id} may not change ${key}.options.plainEnv here; only the deployment token may`);
+      await expect(root.write({ [key]: { options: { plainEnv: null } } }, caller))
+        .rejects.toThrow(`${id} may not change ${key}.options.plainEnv here; only the deployment token may`);
+      await expect(root.write({ [key]: { options: { systemd: { prefix: '' } } } }, caller))
+        .rejects.toThrow(`${id} may not change ${key}.options.systemd.prefix here; only the deployment token may`);
+      await expect(root.write({ [key]: { options: { rootViaAllOf: 'v2' } } }, caller))
+        .rejects.toThrow(`${id} may not change ${key}.options.rootViaAllOf here; only the deployment token may`);
+    }
+
+    // Clearing the entire options object via null when only rootOnly options are stored is refused for non-root.
+    put({ plugins: [{ source: abs, options: { plainEnv: ['LOG_LEVEL'], region: 'eu' } }] });
+    await expect(root.write({ [key]: { options: null } }, writer))
+      .rejects.toThrow(`cfg may not change ${key}.options.plainEnv here; only the deployment token may`);
+
+    // Restore full fixture options for sibling and root checks.
+    put({
+      plugins: [{
+        source: abs,
+        options: {
+          remoteCommands: true,
+          plainEnv: ['LOG_LEVEL'],
+          region: 'eu',
+          systemd: { prefix: 'ahpd-', label: 'a' },
+          rootViaAllOf: 'v1',
+        },
+      }],
+    });
+
+    // Non-root can save sibling options while keeping rootOnly fields untouched.
+    await root.write({ [key]: { options: { region: 'us', systemd: { prefix: 'ahpd-', label: 'b' } } } }, writer);
+    expect(held().plugins).toEqual([{
+      source: abs,
+      options: {
+        remoteCommands: true,
+        plainEnv: ['LOG_LEVEL'],
+        region: 'us',
+        systemd: { prefix: 'ahpd-', label: 'b' },
+        rootViaAllOf: 'v1',
+      },
+    }]);
+
+    // Deployment token (`root: true`) and no-users host (`{}`) may change rootOnly options, while readOnly stays refused.
+    await root.write({ [key]: { options: { plainEnv: ['PORT'], rootViaAllOf: 'v2' } } }, { root: true });
+    await root.write({ [key]: { options: { systemd: { prefix: 'custom-' } } } }, {});
+    await expect(root.write({ [key]: { options: { remoteCommands: false } } }, { root: true }))
+      .rejects.toThrow(`${key}.options.remoteCommands is read-only`);
+    expect(held().plugins).toEqual([{
+      source: abs,
+      options: {
+        remoteCommands: true,
+        plainEnv: ['PORT'],
+        region: 'us',
+        systemd: { prefix: 'custom-', label: 'b' },
+        rootViaAllOf: 'v2',
+      },
+    }]);
+  });
+
+  it('preserves omitted rootOnly options for non-root callers under rootConfigWrite replaced while refusing explicit null', async () => {
+    const abs = join(fixtures, 'plugin-readonly', 'index.ts');
+    put({
+      rootConfigWrite: 'replaced',
+      plugins: [{
+        source: abs,
+        options: { plainEnv: ['LOG_LEVEL'], region: 'eu', systemd: { prefix: 'ahpd-', label: 'old' } },
+      }],
+    });
+    const root = daemonRootConfig(optionsFrom({ configFile: config }));
+    const key = 'plugins.readonly';
+    const writer = { principal: nonRootUser('cfg', ['config:write']) };
+
+    // Non-root omitting rootOnly fields keeps them while replacing non-rootOnly siblings.
+    await root.write({ [key]: { options: { region: 'us', systemd: { label: 'new' } } } }, writer);
+    expect(held().plugins).toEqual([{
+      source: abs,
+      options: { plainEnv: ['LOG_LEVEL'], region: 'us', systemd: { prefix: 'ahpd-', label: 'new' } },
+    }]);
+
+    // Explicit null on a rootOnly field is still refused for non-root.
+    await expect(root.write({ [key]: { options: { region: 'us', plainEnv: null } } }, writer))
+      .rejects.toThrow(`cfg may not change ${key}.options.plainEnv here; only the deployment token may`);
+
+    // Root in replaced mode CAN remove omitted rootOnly fields intentionally.
+    await root.write({ [key]: { options: { region: 'ap' } } }, { root: true });
+    expect(held().plugins).toEqual([{ source: abs, options: { region: 'ap' } }]);
+  });
+
+  it('passes connection caller from createHost root/configChanged to RootConfigPort.write', async () => {
+    const abs = join(fixtures, 'plugin-readonly', 'index.ts');
+    const usersFile = join(home, 'users.json');
+    writeFileSync(usersFile, JSON.stringify({
+      roles: { super: ['*:*'] },
+      users: [{ id: 'star', roles: ['super'] }],
+    }));
+    put({ plugins: [{ source: abs, options: { plainEnv: ['LOG_LEVEL'], region: 'eu' } }] });
+
+    const rootPort = daemonRootConfig(optionsFrom({ configFile: config }));
+    const users = fileUsers({ path: usersFile });
+    const host = createHost({
+      path: home,
+      agents: [echo({ path: home, pace: 0 })],
+      rootConfig: rootPort,
+      users,
+    });
+    const key = 'plugins.readonly';
+    try {
+      // Signed-in `*:*` user is refused on root/configChanged for rootOnly option (delivered as rejectionReason).
+      const starToken = await users.mint('star');
+      const starSeen: { method: string; params: Record<string, unknown> }[] = [];
+      const starConn = host.accept({
+        send: () => {}, request: async () => ({}), answered: () => {}, close: () => {},
+        notify: (method, params) => { starSeen.push({ method, params: params as Record<string, unknown> }); },
+      });
+      await starConn.handle({ method: 'initialize', params: { clientId: 'star', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+      await starConn.handle({ method: 'authenticate', params: { channel: ROOT, resource: users.resource.resource, token: starToken } });
+      await starConn.handle({
+        method: 'dispatchAction',
+        params: {
+          channel: ROOT,
+          clientSeq: 1,
+          action: { type: 'root/configChanged', config: { [key]: { options: { plainEnv: ['NODE_OPTIONS'] } } } },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(starSeen.some((m) => m.method === 'action'
+        && typeof m.params['rejectionReason'] === 'string'
+        && m.params['rejectionReason'].includes('star may not change plugins.readonly.options.plainEnv here; only the deployment token may'))).toBe(true);
+      expect(held().plugins).toEqual([{ source: abs, options: { plainEnv: ['LOG_LEVEL'], region: 'eu' } }]);
+
+      // Sibling write by `*:*` user succeeds.
+      await starConn.handle({
+        method: 'dispatchAction',
+        params: {
+          channel: ROOT,
+          clientSeq: 2,
+          action: { type: 'root/configChanged', config: { [key]: { options: { region: 'us' } } } },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(held().plugins).toEqual([{ source: abs, options: { plainEnv: ['LOG_LEVEL'], region: 'us' } }]);
+      starConn.close();
+
+      // Deployment token (`root: true`) succeeds on root/configChanged for rootOnly option.
+      const rootConn = host.accept({
+        send: () => {}, request: async () => ({}), answered: () => {}, close: () => {}, notify: () => {},
+      }, undefined, true);
+      await rootConn.handle({ method: 'initialize', params: { clientId: 'root', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+      await rootConn.handle({
+        method: 'dispatchAction',
+        params: {
+          channel: ROOT,
+          clientSeq: 1,
+          action: { type: 'root/configChanged', config: { [key]: { options: { plainEnv: ['PORT'] } } } },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      rootConn.close();
+      expect(held().plugins).toEqual([{ source: abs, options: { plainEnv: ['PORT'], region: 'us' } }]);
+    } finally {
+      await host.close();
+    }
+
+    // Host with NO users directory allows root/configChanged on rootOnly option.
+    const noUsersHost = createHost({
+      path: home,
+      agents: [echo({ path: home, pace: 0 })],
+      rootConfig: daemonRootConfig(optionsFrom({ configFile: config })),
+    });
+    try {
+      const openConn = noUsersHost.accept({
+        send: () => {}, request: async () => ({}), answered: () => {}, close: () => {}, notify: () => {},
+      });
+      await openConn.handle({ method: 'initialize', params: { clientId: 'open', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+      await openConn.handle({
+        method: 'dispatchAction',
+        params: {
+          channel: ROOT,
+          clientSeq: 1,
+          action: { type: 'root/configChanged', config: { [key]: { options: { plainEnv: ['LOG_LEVEL', 'PORT'] } } } },
+        },
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      openConn.close();
+      expect(held().plugins).toEqual([{ source: abs, options: { plainEnv: ['LOG_LEVEL', 'PORT'], region: 'us' } }]);
+    } finally {
+      await noUsersHost.close();
+    }
   });
 });

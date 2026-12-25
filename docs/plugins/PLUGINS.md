@@ -167,6 +167,36 @@ The check reads the manifest even when the plugin is switched off, so disabling 
 
 `readOnly: true` blocks callers holding `plugin:options` or `config:write` (`config:change`). It does not stop someone holding `plugin:install` (`install`, `update`, or `x-ahpd/plugins/write`), because installing or rewriting a plugin already runs code on the host and can replace its manifest.
 
+### Marking a root-only option
+
+Some options should stay changeable over AHP, HTTP, or the terminal by the host's own root (deployment token or local CLI), without letting a signed-in person or plugin holding `plugin:options` or `config:write` edit them. Mark such an option `rootOnly: true` in `optionsSchema` — `rootOnly` is an ahpd keyword read the same way as `readOnly`:
+
+```json
+{
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "checkEvery": { "type": "string", "description": "Editable by plugin:options." },
+        "plainEnv": {
+          "type": "array",
+          "items": { "type": "string" },
+          "rootOnly": true,
+          "description": "Plain environment names allowed without vault storage."
+        }
+      }
+    }
+  }
+}
+```
+
+Any option marked `rootOnly: true` (at the top level or nested under `properties`, `patternProperties`, `additionalProperties`, `items`, `allOf`, `anyOf`, `oneOf`, or a local JSON Pointer `$ref`) is enforced on every remote write surface: `POST /api/plugin/config/set`, `POST /api/plugin/config/unset`, `x-ahpd/plugins/options`, and `root/configChanged`. An unresolvable `$ref` fails closed, and the check reads the manifest even when the plugin is switched off; an unreadable manifest fails closed on every remote write.
+
+Only the deployment connection token and the local terminal (`ahpd plugin config <name> <key> <value>` / `unset`) count as root. Any signed-in person (even holding `*:*`, `plugin:options`, or `config:write`) and any plugin connection is refused. On a host with no users directory, every connection is the deployment token and may change `rootOnly: true` options, matching `x-ahpd/update` and `x-ahpd/restart`.
+
+Non-root callers can still edit sibling options on the same plugin, and in `root/configChanged` under `rootConfigWrite: "replaced"`, omitted `rootOnly: true` options are carried forward rather than cleared. As with `readOnly: true`, `rootOnly: true` does not stop a holder of `plugin:install`, because installing or rewriting a plugin already runs code on the host.
+
 ### Naming a secret instead of holding one
 
 An option can name a secret in the host's vault rather than carry its value, and then the value never sits in `config.json`:

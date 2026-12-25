@@ -1,19 +1,22 @@
 /**
- * Generic JSON Schema `readOnly: true` helpers.
+ * Generic JSON Schema `readOnly: true` and `rootOnly: true` helpers.
  *
  * Works against any JSON Schema object (top-level or nested through
  * `properties`, `patternProperties`, `additionalProperties`, `items`, `allOf`,
  * `anyOf`, `oneOf` and local JSON Pointer `$ref`). An unresolvable `$ref`
- * fails closed (treated as `readOnly: true`) so an unfollowable schema never
- * silently permits writes. Returns plain offending paths rather than formatted
- * error sentences, so each caller decides how to present a refusal.
+ * fails closed (treated as both `readOnly: true` and `rootOnly: true`) so an
+ * unfollowable schema never silently permits writes. Returns plain offending
+ * paths rather than formatted error sentences, so each caller decides how to
+ * present a refusal.
  */
 
 import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from '@ahpd/sdk';
 
+type SchemaFlag = 'readOnly' | 'rootOnly';
+
 /** Sentinel schema used to fail closed when a `$ref` cannot be resolved locally. */
-const UNRESOLVABLE_REF: Record<string, unknown> = Object.freeze({ readOnly: true });
+const UNRESOLVABLE_REF: Record<string, unknown> = Object.freeze({ readOnly: true, rootOnly: true });
 
 /** One path below another, with a dot only when there is a parent. */
 const under = (base: string, tail: string): string => (base === '' ? tail : `${base}.${tail}`);
@@ -114,24 +117,35 @@ const itemSchemasOf = (
   return found;
 };
 
-/** Whether a schema node itself is marked `readOnly: true` (including via `$ref`, `allOf`, `anyOf` or `oneOf`). */
-export const isReadOnlySchema = (
+/** Whether a schema node itself carries `<flag>: true` (including via `$ref`, `allOf`, `anyOf` or `oneOf`). */
+const hasFlag = (
+  flag: SchemaFlag,
   schema: Record<string, unknown> | undefined,
   root: Record<string, unknown> | undefined = schema,
 ): boolean => {
   if (schema === undefined || root === undefined) return false;
-  return expandNodes(schema, root).some((node) => node['readOnly'] === true);
+  return expandNodes(schema, root).some((node) => node[flag] === true);
 };
 
+/** Whether a schema node itself is marked `readOnly: true` (including via `$ref`, `allOf`, `anyOf` or `oneOf`). */
+export const isReadOnlySchema = (
+  schema: Record<string, unknown> | undefined,
+  root: Record<string, unknown> | undefined = schema,
+): boolean => hasFlag('readOnly', schema, root);
+
+/** Whether a schema node itself is marked `rootOnly: true` (including via `$ref`, `allOf`, `anyOf` or `oneOf`). */
+export const isRootOnlySchema = (
+  schema: Record<string, unknown> | undefined,
+  root: Record<string, unknown> | undefined = schema,
+): boolean => hasFlag('rootOnly', schema, root);
+
 /**
- * The first path whose schema marks `readOnly: true` and whose value changed
- * between `held` and `next`, or `undefined` when every read-only field is
+ * The first path whose schema marks `<flag>: true` and whose value changed
+ * between `held` and `next`, or `undefined` when every marked field is
  * untouched.
- *
- * Returns `""` when the root schema itself is `readOnly: true` and the value
- * changed.
  */
-export const readOnlyChangeIn = (
+const flaggedChangeIn = (
+  flag: SchemaFlag,
   schema: Record<string, unknown> | undefined,
   held: unknown,
   next: unknown,
@@ -142,7 +156,7 @@ export const readOnlyChangeIn = (
   const walking = new Set<string>();
   const walk = (node: Record<string, unknown>, before: unknown, after: unknown, at: string): string | undefined => {
     if (isDeepStrictEqual(before, after)) return undefined;
-    if (isReadOnlySchema(node, root)) return at;
+    if (hasFlag(flag, node, root)) return at;
     // Guard against cyclic schemas paired with cyclic/deep paths at the same node.
     const mark = at;
     if (walking.has(mark)) return undefined;
@@ -180,6 +194,60 @@ export const readOnlyChangeIn = (
 };
 
 /**
+ * The first path whose schema marks `readOnly: true` and whose value changed
+ * between `held` and `next`, or `undefined` when every read-only field is
+ * untouched.
+ *
+ * Returns `""` when the root schema itself is `readOnly: true` and the value
+ * changed.
+ */
+export const readOnlyChangeIn = (
+  schema: Record<string, unknown> | undefined,
+  held: unknown,
+  next: unknown,
+  path = '',
+  root: Record<string, unknown> | undefined = schema,
+): string | undefined => flaggedChangeIn('readOnly', schema, held, next, path, root);
+
+/**
+ * The first path whose schema marks `rootOnly: true` and whose value changed
+ * between `held` and `next`, or `undefined` when every root-only field is
+ * untouched.
+ *
+ * Returns `""` when the root schema itself is `rootOnly: true` and the value
+ * changed.
+ */
+export const rootOnlyChangeIn = (
+  schema: Record<string, unknown> | undefined,
+  held: unknown,
+  next: unknown,
+  path = '',
+  root: Record<string, unknown> | undefined = schema,
+): string | undefined => flaggedChangeIn('rootOnly', schema, held, next, path, root);
+
+/**
+ * The offending marked path for a single-key write on an object schema, or
+ * `undefined` when the write touches no `<flag>: true` field.
+ */
+const flaggedPathForKey = (
+  flag: SchemaFlag,
+  schema: Record<string, unknown> | undefined,
+  key: string,
+  held: unknown,
+  next: unknown,
+): string | undefined => {
+  if (schema === undefined) return undefined;
+  if (hasFlag(flag, schema, schema)) return key;
+  const subs = propertySchemasOf(schema, key, schema);
+  if (subs.some((sub) => hasFlag(flag, sub, schema))) return key;
+  for (const sub of subs) {
+    const hit = flaggedChangeIn(flag, sub, held, next, key, schema);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+};
+
+/**
  * The offending read-only path for a single-key write on an object schema, or
  * `undefined` when the write touches no `readOnly: true` field.
  *
@@ -193,19 +261,20 @@ export const readOnlyPathForKey = (
   key: string,
   held: unknown,
   next: unknown,
-): string | undefined => {
-  if (schema === undefined) return undefined;
-  if (isReadOnlySchema(schema, schema)) return key;
-  const subs = propertySchemasOf(schema, key, schema);
-  if (subs.some((sub) => isReadOnlySchema(sub, schema))) return key;
-  for (const sub of subs) {
-    const hit = readOnlyChangeIn(sub, held, next, key, schema);
-    if (hit !== undefined) return hit;
-  }
-  return undefined;
-};
+): string | undefined => flaggedPathForKey('readOnly', schema, key, held, next);
 
-/** Deeply merge preserved read-only values from `addition` into `target`. */
+/**
+ * The offending root-only path for a single-key write on an object schema, or
+ * `undefined` when the write touches no `rootOnly: true` field.
+ */
+export const rootOnlyPathForKey = (
+  schema: Record<string, unknown> | undefined,
+  key: string,
+  held: unknown,
+  next: unknown,
+): string | undefined => flaggedPathForKey('rootOnly', schema, key, held, next);
+
+/** Deeply merge preserved values from `addition` into `target`. */
 const mergePreserved = (target: unknown, addition: unknown): unknown => {
   if (addition === undefined) return target;
   if (target === undefined) return addition;
@@ -219,15 +288,16 @@ const mergePreserved = (target: unknown, addition: unknown): unknown => {
   return target;
 };
 
-/** The subset of `held` that lives under `readOnly: true` nodes of `schema`, or `undefined` when none does. */
-const readOnlyOnly = (
+/** The subset of `held` that lives under `<flag>: true` nodes of `schema`, or `undefined` when none does. */
+const flaggedOnly = (
+  flag: SchemaFlag,
   schema: Record<string, unknown> | undefined,
   held: unknown,
   root: Record<string, unknown>,
   walking = new Set<object>(),
 ): unknown => {
   if (schema === undefined || held === undefined) return undefined;
-  if (isReadOnlySchema(schema, root)) return held;
+  if (hasFlag(flag, schema, root)) return held;
   if (walking.has(schema)) return undefined;
   walking.add(schema);
   try {
@@ -236,7 +306,7 @@ const readOnlyOnly = (
       const kept = held.map((one, index) => {
         let part: unknown;
         for (const sub of itemSchemasOf(schema, index, root)) {
-          part = mergePreserved(part, readOnlyOnly(sub, one, root, walking));
+          part = mergePreserved(part, flaggedOnly(flag, sub, one, root, walking));
         }
         if (part !== undefined) any = true;
         return part;
@@ -248,7 +318,7 @@ const readOnlyOnly = (
       for (const [key, value] of Object.entries(held)) {
         let kept: unknown;
         for (const sub of propertySchemasOf(schema, key, root)) {
-          kept = mergePreserved(kept, readOnlyOnly(sub, value, root, walking));
+          kept = mergePreserved(kept, flaggedOnly(flag, sub, value, root, walking));
         }
         if (kept !== undefined) out[key] = kept;
       }
@@ -259,6 +329,35 @@ const readOnlyOnly = (
   finally {
     walking.delete(schema);
   }
+};
+
+/** Carry forward stored `<flag>: true` values that a replacement payload omitted, leaving explicit `null` removals untouched. */
+const preserveFlagged = (
+  flag: SchemaFlag,
+  schema: Record<string, unknown> | undefined,
+  held: unknown,
+  asked: unknown,
+  next: unknown,
+  root: Record<string, unknown> | undefined = schema,
+): unknown => {
+  if (schema === undefined || root === undefined || held === undefined) return next;
+  if (asked === null) return next;
+  if (asked === undefined) {
+    const kept = flaggedOnly(flag, schema, held, root);
+    return mergePreserved(next, kept);
+  }
+  if (isRecord(held) && isRecord(asked)) {
+    const base: Record<string, unknown> = isRecord(next) ? { ...next } : {};
+    for (const [key, heldValue] of Object.entries(held)) {
+      const childAsked = Object.hasOwn(asked, key) ? asked[key] : undefined;
+      for (const sub of propertySchemasOf(schema, key, root)) {
+        const preserved = preserveFlagged(flag, sub, heldValue, childAsked, base[key], root);
+        if (preserved !== undefined) base[key] = preserved;
+      }
+    }
+    return Object.keys(base).length === 0 && next === undefined ? undefined : base;
+  }
+  return next;
 };
 
 /**
@@ -272,23 +371,17 @@ export const preserveReadOnly = (
   asked: unknown,
   next: unknown,
   root: Record<string, unknown> | undefined = schema,
-): unknown => {
-  if (schema === undefined || root === undefined || held === undefined) return next;
-  if (asked === null) return next;
-  if (asked === undefined) {
-    const kept = readOnlyOnly(schema, held, root);
-    return mergePreserved(next, kept);
-  }
-  if (isRecord(held) && isRecord(asked)) {
-    const base: Record<string, unknown> = isRecord(next) ? { ...next } : {};
-    for (const [key, heldValue] of Object.entries(held)) {
-      const childAsked = Object.hasOwn(asked, key) ? asked[key] : undefined;
-      for (const sub of propertySchemasOf(schema, key, root)) {
-        const preserved = preserveReadOnly(sub, heldValue, childAsked, base[key], root);
-        if (preserved !== undefined) base[key] = preserved;
-      }
-    }
-    return Object.keys(base).length === 0 && next === undefined ? undefined : base;
-  }
-  return next;
-};
+): unknown => preserveFlagged('readOnly', schema, held, asked, next, root);
+
+/**
+ * Carry forward stored `rootOnly: true` values that a replacement payload
+ * omitted, while leaving explicit `null` removals untouched so
+ * `rootOnlyChangeIn` refuses them.
+ */
+export const preserveRootOnly = (
+  schema: Record<string, unknown> | undefined,
+  held: unknown,
+  asked: unknown,
+  next: unknown,
+  root: Record<string, unknown> | undefined = schema,
+): unknown => preserveFlagged('rootOnly', schema, held, asked, next, root);

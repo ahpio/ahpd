@@ -249,6 +249,14 @@ it('enforces architecture invariants: core never names a kind, services never im
   expect(pkg.ahpd.callerGrants).not.toContain('service:secrets');
   expect(pkg.ahpd.optionsSchema.properties['remoteCommands']?.['readOnly']).toBe(true);
   expect(pkg.ahpd.optionsSchema.properties['allowedUsers']?.['readOnly']).toBe(true);
+  expect(pkg.ahpd.optionsSchema.properties['plainEnv']?.['rootOnly']).toBe(true);
+  expect(pkg.ahpd.optionsSchema.properties['changeLog']?.['rootOnly']).toBe(true);
+  const systemdProps = (pkg.ahpd.optionsSchema.properties['systemd']?.['properties'] ?? {}) as Record<string, Record<string, unknown>>;
+  expect(systemdProps['prefix']?.['rootOnly']).toBe(true);
+  expect(systemdProps['unitDir']?.['rootOnly']).toBe(true);
+  expect(pkg.ahpd.optionsSchema.properties['machine']?.['rootOnly']).toBeUndefined();
+  expect(pkg.ahpd.optionsSchema.properties['kinds']?.['rootOnly']).toBeUndefined();
+  expect(pkg.ahpd.optionsSchema.properties['checkEvery']?.['rootOnly']).toBeUndefined();
 });
 
 it('blocks command writes for every caller including root when remoteCommands is false, naming both alternatives', async () => {
