@@ -12,6 +12,26 @@ export const SERVICE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/u;
 /** Valid environment variable name. */
 export const ENV_VAR_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
+/** Valid POSIX signal name (e.g. `TERM`, `SIGTERM`, `HUP`, `USR1`, `RTMIN+1`). */
+export const SIGNAL_PATTERN = '^(SIG)?[A-Z0-9+]{1,16}$';
+export const SIGNAL_RE = /^(SIG)?[A-Z0-9+]{1,16}$/u;
+
+/** Conservative cron / calendar expression pattern (no control characters). */
+export const SCHEDULE_CRON_PATTERN = '^[0-9A-Za-z*/,:@._~ +-]{1,128}$';
+export const SCHEDULE_CRON_RE = /^[0-9A-Za-z*/,:@._~ +-]{1,128}$/u;
+
+/** Conservative interval duration pattern (e.g. `5m`, `1h 30m`, `500ms`; no control characters). */
+export const SCHEDULE_INTERVAL_PATTERN = '^[0-9A-Za-z. +-]{1,64}$';
+export const SCHEDULE_INTERVAL_RE = /^[0-9A-Za-z. +-]{1,64}$/u;
+
+/** Conservative IANA timezone pattern (e.g. `UTC`, `America/Sao_Paulo`, `Etc/GMT+3`). */
+export const SCHEDULE_TIMEZONE_PATTERN = '^[A-Za-z0-9_/+.-]{1,64}$';
+export const SCHEDULE_TIMEZONE_RE = /^[A-Za-z0-9_/+.-]{1,64}$/u;
+
+/** Absolute filesystem path with no ASCII control characters. */
+export const ABSOLUTE_PATH_PATTERN = '^/[^\\u0000-\\u001f\\u007f]+$';
+export const ABSOLUTE_PATH_RE = /^\/[^\u0000-\u001f\u007f]+$/u;
+
 const execSchema: Record<string, unknown> = {
   type: 'object',
   description: 'Program to run: argv array by default, or explicit shell string.',
@@ -48,7 +68,7 @@ const dependsOnSchema: Record<string, unknown> = {
   items: {
     type: 'object',
     properties: {
-      name: { type: 'string', minLength: 1 },
+      name: { type: 'string', pattern: SERVICE_NAME_PATTERN },
       condition: { type: 'string', enum: ['started', 'ready', 'completed'] },
     },
     required: ['name', 'condition'],
@@ -80,9 +100,9 @@ const healthSchema: Record<string, unknown> = {
 const scheduleSchema: Record<string, unknown> = {
   type: 'object',
   properties: {
-    cron: { type: 'string', minLength: 1 },
-    interval: { type: 'string', minLength: 1 },
-    timezone: { type: 'string' },
+    cron: { type: 'string', pattern: SCHEDULE_CRON_PATTERN },
+    interval: { type: 'string', pattern: SCHEDULE_INTERVAL_PATTERN },
+    timezone: { type: 'string', pattern: SCHEDULE_TIMEZONE_PATTERN },
     runOnStart: { type: 'boolean' },
   },
 };
@@ -98,7 +118,7 @@ const memorySchema: Record<string, unknown> = {
 const stopSchema: Record<string, unknown> = {
   type: 'object',
   properties: {
-    signal: { type: 'string', minLength: 1 },
+    signal: { type: 'string', pattern: SIGNAL_PATTERN },
     timeoutSeconds: { type: 'number', exclusiveMinimum: 0 },
   },
 };
@@ -106,7 +126,7 @@ const stopSchema: Record<string, unknown> = {
 const reloadSchema: Record<string, unknown> = {
   type: 'object',
   properties: {
-    signal: { type: 'string', minLength: 1 },
+    signal: { type: 'string', pattern: SIGNAL_PATTERN },
     argv: { type: 'array', items: { type: 'string' }, minItems: 1 },
   },
 };
@@ -173,7 +193,7 @@ export const SERVICE_RECORD_SCHEMA: Record<string, unknown> = {
   properties: {
     name: { type: 'string', pattern: SERVICE_NAME_PATTERN, title: 'Name' },
     exec: execSchema,
-    cwd: { type: 'string', title: 'Working directory' },
+    cwd: { type: 'string', pattern: ABSOLUTE_PATH_PATTERN, title: 'Working directory' },
     user: { type: 'string', title: 'OS user' },
     env: envSecretsSchema,
     plainEnv: plainEnvSchema,
@@ -243,7 +263,7 @@ export const CONFIGURE_INPUT_SCHEMA: Record<string, unknown> = {
     stop: stopSchema,
     reload: {
       type: 'object',
-      properties: { signal: { type: 'string', minLength: 1 } },
+      properties: { signal: { type: 'string', pattern: SIGNAL_PATTERN } },
       required: ['signal'],
     },
     boot: { type: 'boolean' },
@@ -264,7 +284,7 @@ export const SET_COMMAND_INPUT_SCHEMA: Record<string, unknown> = {
   properties: {
     ifVersion: { type: 'string', title: 'If version' },
     exec: execSchema,
-    cwd: { type: 'string' },
+    cwd: { type: 'string', pattern: ABSOLUTE_PATH_PATTERN },
     user: { type: 'string' },
     type: { type: 'string', enum: ['simple', 'notify', 'oneshot'] },
     env: envSecretsSchema,

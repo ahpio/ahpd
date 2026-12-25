@@ -28,7 +28,7 @@ Operators can list, inspect, adopt, configure, control, audit, and run row actio
 
 ## Verified
 
-- `vitest run` passed across `services-core.test.ts` (5 tests), `services-systemd.test.ts` (4 tests), `list-secrets.test.ts` (10 tests), `plugin-contracts.test.ts` (12 tests), `plugin-icons.test.ts` (43 tests), and `plugin-compat.test.ts`.
+- `vitest run` passed across `services-core.test.ts` (5 tests), `services-systemd.test.ts` (7 tests), `list-secrets.test.ts` (10 tests), `plugin-contracts.test.ts` (12 tests), `plugin-icons.test.ts` (43 tests), and `plugin-compat.test.ts`.
 - `node scripts/boundary.mjs`, `node scripts/sdk-range.mjs`, `node tools/i18n-check.mjs`, `tsc -p packages/services`, `tsc -p tsconfig.json --noEmit`, `vitepress build docs`, `pnpm install --frozen-lockfile --offline`, and `pnpm --filter @ahpd/services pack` all passed.
 - `node .agents/skills/do-spec/scripts/lint-prose.mjs` and `plans.mjs --all` passed with zero findings.
 

@@ -20,15 +20,25 @@ export {
 export { registerServiceKind } from './core/register.js';
 export type { RegisteredServiceKind } from './core/register.js';
 export {
+  ABSOLUTE_PATH_PATTERN,
+  ABSOLUTE_PATH_RE,
   ACCEPT_INPUT_SCHEMA,
   CONFIGURE_INPUT_SCHEMA,
   ENV_VAR_RE,
   LOGS_INPUT_SCHEMA,
+  SCHEDULE_CRON_PATTERN,
+  SCHEDULE_CRON_RE,
+  SCHEDULE_INTERVAL_PATTERN,
+  SCHEDULE_INTERVAL_RE,
+  SCHEDULE_TIMEZONE_PATTERN,
+  SCHEDULE_TIMEZONE_RE,
   SERVICE_NAME_PATTERN,
   SERVICE_NAME_RE,
   SERVICE_RECORD_SCHEMA,
   serviceSecretPaths,
   SET_COMMAND_INPUT_SCHEMA,
+  SIGNAL_PATTERN,
+  SIGNAL_RE,
 } from './core/schema.js';
 export { createServicesTools } from './core/tools.js';
 export { toRuntimeState } from './core/types.js';

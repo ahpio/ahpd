@@ -20,7 +20,25 @@ import type {
 } from '../core/types.js';
 
 const INVALID_PARAMS = -32602;
+const INI_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
 export const DEFAULT_SYSTEMD_PREFIX = 'ahpd-';
+
+/** Format one INI `Key=Value` directive, refusing any newline or control character. */
+const formatIniDirective = (key: string, value: string): string => {
+  if (INI_CONTROL_CHAR_RE.test(key)) {
+    throw new RpcError(INVALID_PARAMS, 'systemd unit directive key contains a control character');
+  }
+  if (INI_CONTROL_CHAR_RE.test(value)) {
+    throw new RpcError(INVALID_PARAMS, `systemd unit directive ${key}= contains a newline or control character`);
+  }
+  return `${key}=${value}`;
+};
+
+/** Escape systemd `%` specifiers in a single value (e.g. `WorkingDirectory=`). */
+const escapeSystemdSpecifiers = (value: string): string => value.replace(/%/gu, '%%');
+
+/** Decode escaped systemd `%%` specifiers back to `%`. */
+const unescapeSystemdSpecifiers = (value: string): string => value.replace(/%%/gu, '%');
 
 /** Compute sha256 hex digest for unit file revisions. */
 export const sha256 = (text: string): string =>
@@ -44,7 +62,8 @@ export const systemdQuoteArg = (arg: string): string => {
   const escaped = arg
     .replace(/\\/gu, '\\\\')
     .replace(/"/gu, '\\"')
-    .replace(/\$/gu, '$$')
+    .replace(/\$/gu, '$$$$')
+    .replace(/%/gu, '%%')
     .replace(/\n/gu, '\\n')
     .replace(/\r/gu, '\\r')
     .replace(/\t/gu, '\\t');
@@ -70,6 +89,9 @@ export const systemdParseArgv = (line: string): string[] => {
       } else if (ch === '$' && line[i + 1] === '$') {
         current += '$';
         i++;
+      } else if (ch === '%' && line[i + 1] === '%') {
+        current += '%';
+        i++;
       } else if (ch === quote) {
         quote = undefined;
       } else {
@@ -89,6 +111,12 @@ export const systemdParseArgv = (line: string): string[] => {
     }
     if (ch === '$' && line[i + 1] === '$') {
       current += '$';
+      inToken = true;
+      i++;
+      continue;
+    }
+    if (ch === '%' && line[i + 1] === '%') {
+      current += '%';
       inToken = true;
       i++;
       continue;
@@ -257,7 +285,8 @@ export const parseServiceUnit = (text: string, prefix: string): ParsedUnit => {
     if (parsed !== undefined) plainEnv[parsed[0]] = parsed[1];
   }
 
-  const cwd = lastOf('Service', 'WorkingDirectory');
+  const rawCwd = lastOf('Service', 'WorkingDirectory');
+  const cwd = rawCwd === undefined ? undefined : unescapeSystemdSpecifiers(rawCwd);
   const rawType = lastOf('Service', 'Type');
   const type = rawType === 'simple' || rawType === 'notify' || rawType === 'oneshot' ? rawType : undefined;
 
@@ -395,7 +424,7 @@ const buildManagedSections = (
     service.push({ key: 'NotifyAccess', value: 'all' });
   }
   if (record.cwd !== undefined) {
-    service.push({ key: 'WorkingDirectory', value: record.cwd });
+    service.push({ key: 'WorkingDirectory', value: escapeSystemdSpecifiers(record.cwd) });
   }
 
   const { secretRefs, plainEntries } = collectUnitEnv(record);
@@ -467,7 +496,7 @@ export const renderServiceUnit = (
     const blocks: string[] = [];
     for (const sec of ['Unit', 'Service', 'Install'] as const) {
       if (managed[sec].length === 0) continue;
-      blocks.push([`[${sec}]`, ...managed[sec].map(({ key, value }) => `${key}=${value}`)].join('\n'));
+      blocks.push([`[${sec}]`, ...managed[sec].map(({ key, value }) => formatIniDirective(key, value))].join('\n'));
     }
     return `${blocks.join('\n\n')}\n`;
   }
@@ -529,7 +558,7 @@ export const renderServiceUnit = (
       if (!managedKeys.has(key)) preserved.push(line);
     }
 
-    const bodyLines = [...preserved, ...nextManaged.map(({ key, value }) => `${key}=${value}`)];
+    const bodyLines = [...preserved, ...nextManaged.map(({ key, value }) => formatIniDirective(key, value))];
     if (bodyLines.length > 0) {
       outBlocks.push([sec.header!, ...bodyLines].join('\n'));
     }
@@ -537,7 +566,7 @@ export const renderServiceUnit = (
 
   for (const sec of ['Unit', 'Service', 'Install'] as const) {
     if (seenSections.has(sec) || managed[sec].length === 0) continue;
-    outBlocks.push([`[${sec}]`, ...managed[sec].map(({ key, value }) => `${key}=${value}`)].join('\n'));
+    outBlocks.push([`[${sec}]`, ...managed[sec].map(({ key, value }) => formatIniDirective(key, value))].join('\n'));
   }
 
   return `${outBlocks.join('\n\n')}\n`;
@@ -547,20 +576,20 @@ export const renderServiceUnit = (
 export const renderTimerUnit = (name: string, prefix: string, schedule: ServiceSchedule): string => {
   const unitLines = [
     '[Unit]',
-    `Description=Timer for ahpd service ${name}`,
+    formatIniDirective('Description', `Timer for ahpd service ${name}`),
     '',
     '[Timer]',
-    `Unit=${unitFileName(prefix, name)}`,
+    formatIniDirective('Unit', unitFileName(prefix, name)),
   ];
   if (schedule.cron !== undefined) {
     const spec = schedule.timezone === undefined ? schedule.cron : `${schedule.cron} ${schedule.timezone}`;
-    unitLines.push(`OnCalendar=${spec}`);
+    unitLines.push(formatIniDirective('OnCalendar', spec));
   } else if (schedule.interval !== undefined) {
-    unitLines.push(`OnUnitActiveSec=${schedule.interval}`);
+    unitLines.push(formatIniDirective('OnUnitActiveSec', schedule.interval));
   }
   if (schedule.runOnStart === true) {
-    unitLines.push('Persistent=true');
+    unitLines.push(formatIniDirective('Persistent', 'true'));
   }
-  unitLines.push('', '[Install]', 'WantedBy=timers.target', '');
+  unitLines.push('', '[Install]', formatIniDirective('WantedBy', 'timers.target'), '');
   return unitLines.join('\n');
 };

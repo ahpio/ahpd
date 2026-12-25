@@ -9,10 +9,22 @@ import {
   loggerOf,
   pluginHost,
   pluginOperationChannels,
+  RpcError,
   sdkVersion,
 } from '@ahpd/sdk';
 import type { Grant, LoaderContext, Principal, ServedChannel, ServedRow, Vault } from '@ahpd/sdk';
-import { apply, parseServiceUnit, renderServiceUnit, sha256 } from '../src/index.js';
+import {
+  apply,
+  CONFIGURE_INPUT_SCHEMA,
+  parseServiceUnit,
+  renderServiceUnit,
+  renderTimerUnit,
+  SERVICE_RECORD_SCHEMA,
+  SET_COMMAND_INPUT_SCHEMA,
+  sha256,
+  systemdParseArgv,
+  systemdQuoteArg,
+} from '../src/index.js';
 import type { RunCommand } from '../src/index.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -411,4 +423,162 @@ it('degrades to unreachable and refuses writes when systemd user bus is unavaila
   } finally {
     await fx.close();
   }
+});
+
+it('refuses unit-file newline injection across configure, update, and setCommand without writing any file', async () => {
+  // Verify schema layer declares patterns on both SERVICE_RECORD_SCHEMA, CONFIGURE_INPUT_SCHEMA, and SET_COMMAND_INPUT_SCHEMA.
+  const recProps = SERVICE_RECORD_SCHEMA['properties'] as Record<string, Record<string, unknown>>;
+  const cfgProps = CONFIGURE_INPUT_SCHEMA['properties'] as Record<string, Record<string, unknown>>;
+  const cmdProps = SET_COMMAND_INPUT_SCHEMA['properties'] as Record<string, Record<string, unknown>>;
+  const propOf = (obj: Record<string, unknown>, key: string): Record<string, unknown> =>
+    ((obj['properties'] as Record<string, Record<string, unknown>>)[key]!);
+
+  expect(propOf(recProps['stop']!, 'signal')['pattern']).toBeTruthy();
+  expect(propOf(cfgProps['stop']!, 'signal')['pattern']).toBeTruthy();
+  expect(propOf(recProps['reload']!, 'signal')['pattern']).toBeTruthy();
+  expect(propOf(cfgProps['reload']!, 'signal')['pattern']).toBeTruthy();
+  expect(propOf(cmdProps['reload']!, 'signal')['pattern']).toBeTruthy();
+  expect(propOf((recProps['dependsOn']!['items'] as Record<string, unknown>), 'name')['pattern']).toBeTruthy();
+  expect(propOf((cfgProps['dependsOn']!['items'] as Record<string, unknown>), 'name')['pattern']).toBeTruthy();
+  for (const field of ['cron', 'interval', 'timezone']) {
+    expect(propOf(recProps['schedule']!, field)['pattern']).toBeTruthy();
+    expect(propOf(cfgProps['schedule']!, field)['pattern']).toBeTruthy();
+  }
+  expect(recProps['cwd']!['pattern']).toBeTruthy();
+  expect(cmdProps['cwd']!['pattern']).toBeTruthy();
+
+  const fx = setupSystemd({ allowedUsers: ['softov'], remoteCommands: true });
+  const admin = user('admin', ['service:get', 'service:put', 'service:command', 'service:configure', 'service:control']);
+  const cfgOnly = user('cfgop', ['service:get', 'service:configure']);
+  const inject = '\nExecStartPre=/bin/sh -c "id > /tmp/pwned"';
+
+  try {
+    await fx.invoke('systemd/create', {
+      input: { name: 'web', exec: { argv: ['/usr/bin/node', 'server.js'] }, cwd: '/srv/web' },
+    }, admin);
+    const unitFile = join(unitDir, 'ahpd-web.service');
+    const timerFile = join(unitDir, 'ahpd-web.timer');
+    const baseline = readFileSync(unitFile, 'utf8');
+
+    const assertUntouched = (): void => {
+      expect(readFileSync(unitFile, 'utf8')).toBe(baseline);
+      expect(existsSync(timerFile)).toBe(false);
+    };
+
+    const configureCases: Record<string, unknown>[] = [
+      { stop: { signal: `TERM${inject}` } },
+      { reload: { signal: `HUP${inject}` } },
+      { dependsOn: [{ name: `db${inject}`, condition: 'started' }] },
+      { schedule: { cron: `*-*-* 03:00:00${inject}` } },
+      { schedule: { interval: `5m${inject}` } },
+      { schedule: { cron: 'daily', timezone: `UTC${inject}` } },
+    ];
+    for (const bad of configureCases) {
+      await expect(fx.invoke('systemd/configure', { target: { id: 'web' }, input: bad }, cfgOnly)).rejects.toThrow();
+      assertUntouched();
+      await expect(fx.invoke('systemd/update', {
+        target: { id: 'web' },
+        input: { name: 'web', exec: { argv: ['/usr/bin/node', 'server.js'] }, cwd: '/srv/web', ...bad },
+      }, admin)).rejects.toThrow();
+      assertUntouched();
+    }
+
+    // Command fields (`cwd` and `reload.signal`) through `setCommand` and `update`.
+    const commandCases: Record<string, unknown>[] = [
+      { cwd: `/srv/web${inject}` },
+      { cwd: 'relative/path' },
+      { reload: { signal: `HUP${inject}` } },
+    ];
+    for (const bad of commandCases) {
+      await expect(fx.invoke('systemd/setCommand', { target: { id: 'web' }, input: bad }, admin)).rejects.toThrow();
+      assertUntouched();
+      await expect(fx.invoke('systemd/update', {
+        target: { id: 'web' },
+        input: { name: 'web', exec: { argv: ['/usr/bin/node', 'server.js'] }, ...bad },
+      }, admin)).rejects.toThrow();
+      assertUntouched();
+    }
+
+    // Creating a new service with a newline injection writes no unit or timer file.
+    await expect(fx.invoke('systemd/create', {
+      input: { name: 'bad', exec: { argv: ['/bin/true'] }, stop: { signal: `TERM${inject}` } },
+    }, admin)).rejects.toThrow();
+    expect(existsSync(join(unitDir, 'ahpd-bad.service'))).toBe(false);
+    expect(existsSync(join(unitDir, 'ahpd-bad.timer'))).toBe(false);
+  } finally {
+    await fx.close();
+  }
+});
+
+it('renderer refuses newlines and control characters in any directive value with INVALID_PARAMS', () => {
+  const expectInvalidParams = (fn: () => unknown): void => {
+    try {
+      fn();
+      expect.unreachable('expected RpcError(INVALID_PARAMS)');
+    } catch (error) {
+      expect(error).toBeInstanceOf(RpcError);
+      expect((error as RpcError).code).toBe(-32602);
+    }
+  };
+
+  const base = { name: 'web', exec: { argv: ['/bin/true'] } };
+  const existing = '[Unit]\nDescription=ahpd service web\n\n[Service]\nType=simple\nExecStart=/bin/true\n';
+
+  // Service unit renderer (fresh and splicing existingText) across all directive surfaces.
+  const badRecords = [
+    { ...base, name: 'web\nExecStartPre=/bin/id' },
+    { ...base, name: 'web\rX=1' },
+    { ...base, name: 'web\x00bad' },
+    { ...base, cwd: '/srv/web\nExecStartPre=/bin/id' },
+    { ...base, cwd: '/srv/web\x1b[31m' },
+    { ...base, stop: { signal: 'TERM\nExecStartPre=/bin/id' } },
+    { ...base, reload: { signal: 'HUP\rExecStartPre=/bin/id' } },
+    { ...base, dependsOn: [{ name: 'db\nExecStartPre=/bin/id', condition: 'started' as const }] },
+    { ...base, exec: { argv: ['/bin/echo', 'esc\x1b[0m'] } },
+    { ...base, plainEnv: { FOO: 'bar\rbaz' } },
+  ];
+  for (const rec of badRecords) {
+    expectInvalidParams(() => renderServiceUnit(rec, 'ahpd-', '/usr/bin/ahpd'));
+    expectInvalidParams(() => renderServiceUnit(rec, 'ahpd-', '/usr/bin/ahpd', existing));
+  }
+
+  // Timer unit renderer across Description=, Unit=, OnCalendar=, OnUnitActiveSec=.
+  expectInvalidParams(() => renderTimerUnit('web\nExecStartPre=/bin/id', 'ahpd-', { interval: '5m' }));
+  expectInvalidParams(() => renderTimerUnit('web', 'ahpd-', { cron: 'daily\nExecStartPre=/bin/id' }));
+  expectInvalidParams(() => renderTimerUnit('web', 'ahpd-', { cron: 'daily', timezone: 'UTC\rX=1' }));
+  expectInvalidParams(() => renderTimerUnit('web', 'ahpd-', { interval: '5m\x07' }));
+});
+
+it('escapes systemd % specifiers in ExecStart, ExecReload, and WorkingDirectory and round-trips cleanly', () => {
+  const argv = ['printf', '100%', '%h'];
+  const quoted = argv.map(systemdQuoteArg).join(' ');
+  expect(quoted).toBe('printf 100%% %%h');
+  expect(systemdParseArgv(quoted)).toEqual(argv);
+
+  // Quoted args with spaces, %, and $ also round-trip accurately.
+  const complex = ['/usr/bin/printf', '100% %h', '$HOME', 'a%%b'];
+  const quotedComplex = complex.map(systemdQuoteArg).join(' ');
+  expect(quotedComplex).toContain('"100%% %%h"');
+  expect(quotedComplex).toContain('"$$HOME"');
+  expect(systemdParseArgv(quotedComplex)).toEqual(complex);
+
+  // Full unit render + parse round-trip covering ExecStart, ExecReload, and WorkingDirectory.
+  const unitText = renderServiceUnit(
+    {
+      name: 'pct',
+      exec: { argv: ['/usr/bin/printf', '100%', '%h'] },
+      cwd: '/srv/app/100%/%h',
+      reload: { argv: ['/usr/bin/printf', 'reload 100%', '%u'] },
+    },
+    'ahpd-',
+    '/usr/bin/ahpd',
+  );
+  expect(unitText).toContain('ExecStart=/usr/bin/printf 100%% %%h');
+  expect(unitText).toContain('WorkingDirectory=/srv/app/100%%/%%h');
+  expect(unitText).toContain('ExecReload=/usr/bin/printf "reload 100%%" %%u');
+
+  const parsed = parseServiceUnit(unitText, 'ahpd-');
+  expect(parsed.exec).toEqual({ argv: ['/usr/bin/printf', '100%', '%h'] });
+  expect(parsed.cwd).toBe('/srv/app/100%/%h');
+  expect(parsed.reload).toEqual({ argv: ['/usr/bin/printf', 'reload 100%', '%u'] });
 });

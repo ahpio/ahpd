@@ -8,7 +8,15 @@
 
 import { fromEnvRef, isRecord, RpcError, secretRef } from '@ahpd/sdk';
 import type { Grant, OperationCaller } from '@ahpd/sdk';
-import { ENV_VAR_RE, SERVICE_NAME_RE } from './schema.js';
+import {
+  ABSOLUTE_PATH_RE,
+  ENV_VAR_RE,
+  SCHEDULE_CRON_RE,
+  SCHEDULE_INTERVAL_RE,
+  SCHEDULE_TIMEZONE_RE,
+  SERVICE_NAME_RE,
+  SIGNAL_RE,
+} from './schema.js';
 import type {
   ServiceAction,
   ServiceHealth,
@@ -249,6 +257,9 @@ export const validateCapabilities = (
   if (hasShell && !capabilities.execModes.includes('shell')) {
     throw new RpcError(INVALID_PARAMS, `kind ${kindName} does not support exec.shell`);
   }
+  if (record.cwd !== undefined && (typeof record.cwd !== 'string' || !ABSOLUTE_PATH_RE.test(record.cwd))) {
+    throw new RpcError(INVALID_PARAMS, 'cwd must be an absolute path with no control characters');
+  }
   if (record.user !== undefined) {
     if (!capabilities.supportsUser) {
       throw new RpcError(
@@ -266,6 +277,12 @@ export const validateCapabilities = (
   }
   if (record.dependsOn !== undefined) {
     for (const dep of record.dependsOn) {
+      if (typeof dep.name !== 'string' || !SERVICE_NAME_RE.test(dep.name)) {
+        throw new RpcError(
+          INVALID_PARAMS,
+          `dependsOn name ${JSON.stringify(dep.name)} is not a valid service name`,
+        );
+      }
       if (!capabilities.dependsOnConditions.includes(dep.condition)) {
         throw new RpcError(
           INVALID_PARAMS,
@@ -282,6 +299,15 @@ export const validateCapabilities = (
     const hasInterval = typeof record.schedule.interval === 'string' && record.schedule.interval.length > 0;
     if (hasCron === hasInterval) {
       throw new RpcError(INVALID_PARAMS, 'schedule must set exactly one of cron or interval');
+    }
+    if (record.schedule.cron !== undefined && !SCHEDULE_CRON_RE.test(record.schedule.cron)) {
+      throw new RpcError(INVALID_PARAMS, 'schedule.cron contains invalid characters');
+    }
+    if (record.schedule.interval !== undefined && !SCHEDULE_INTERVAL_RE.test(record.schedule.interval)) {
+      throw new RpcError(INVALID_PARAMS, 'schedule.interval contains invalid characters');
+    }
+    if (record.schedule.timezone !== undefined && !SCHEDULE_TIMEZONE_RE.test(record.schedule.timezone)) {
+      throw new RpcError(INVALID_PARAMS, 'schedule.timezone contains invalid characters');
     }
   }
   if (record.memory !== undefined && !capabilities.supportsMemory) {
@@ -305,11 +331,17 @@ export const validateCapabilities = (
       }
     }
   }
+  if (record.stop?.signal !== undefined && (typeof record.stop.signal !== 'string' || !SIGNAL_RE.test(record.stop.signal))) {
+    throw new RpcError(INVALID_PARAMS, `stop.signal ${JSON.stringify(record.stop.signal)} is not a valid signal name`);
+  }
   if (record.reload !== undefined) {
     const hasSig = typeof record.reload.signal === 'string' && record.reload.signal.length > 0;
     const hasReloadArgv = Array.isArray(record.reload.argv) && record.reload.argv.length > 0;
     if (hasSig === hasReloadArgv) {
       throw new RpcError(INVALID_PARAMS, 'reload must set exactly one of signal or argv');
+    }
+    if (hasSig && !SIGNAL_RE.test(record.reload.signal!)) {
+      throw new RpcError(INVALID_PARAMS, `reload.signal ${JSON.stringify(record.reload.signal)} is not a valid signal name`);
     }
   }
   validateActions(record.actions);
