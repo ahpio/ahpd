@@ -763,7 +763,8 @@ export interface Users {
   removeDelegation?(id: string): Promise<boolean>;
   /**
    * Call `onChange` each time the directory changes: a person edits the file,
-   * or this directory writes it.
+   * or this directory writes it. The file's tokens and standing delegations
+   * are part of the directory, so a change to either is one too.
    *
    * Optional, because a directory that is not a file may have no way to know.
    * Several changes close together are one call. `close` stops the calls.

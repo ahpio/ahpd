@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -589,6 +589,38 @@ describe('end-to-end host enforcement on lists, operations, delegations, process
       ben.close();
       carol.close();
       dan.close();
+      await fx.host.close();
+    }
+  });
+
+  it('removes rows live when the tokens file is narrowed outside this process', async () => {
+    const fx = await buildFixture();
+    // A key kept in the tokens file, which is the file narrowed below.
+    const minted = await fx.users.mintToken!('ana');
+    const ana = await fx.connectAs('c-ana', minted.secret);
+    try {
+      const snap = await ana.call('subscribe', { channel: 'x-ahpd-services://' }) as { snapshot: { state: { records: { id: string }[] } } };
+      expect(snap.snapshot.state.records.map((r) => r.id).sort()).toEqual(['postgres', 'redis', 'web-api', 'web-frontend']);
+      // Let the watch settle in before the edit.
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      ana.events.length = 0;
+      // What another process, such as the CLI, writes: Ana's token narrowed to `web*`.
+      const file = join(fx.dir, 'users.tokens.json');
+      const held = JSON.parse(readFileSync(file, 'utf8')) as { tokens: { id: string; grants?: string[] }[] };
+      for (const one of held.tokens) {
+        if (one.id === minted.id) one.grants = ['service:get:web*'];
+      }
+      writeFileSync(file, JSON.stringify(held));
+      await waitFor(() => {
+        const removed = ana.events
+          .filter((e) => e.action['type'] === 'x-ahpd-services/removed')
+          .map((e) => e.action['id'])
+          .sort();
+        return removed.length === 2 && removed[0] === 'postgres' && removed[1] === 'redis';
+      });
+    }
+    finally {
+      ana.close();
       await fx.host.close();
     }
   });

@@ -2567,6 +2567,10 @@ export function fileUsers(options: FileUserOptions): Users {
     /*
      * The folder rather than the file: a write replaces the file by a rename,
      * and a watch on the file itself follows the old one away.
+     *
+     * The tokens and delegations files are watched too, because each narrows
+     * what a person's call may do. A write from this process already pokes;
+     * the watch hears another process, such as the CLI, or a hand edit.
      */
     watch: (onChange) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2574,19 +2578,26 @@ export function fileUsers(options: FileUserOptions): Users {
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => { timer = undefined; onChange(); }, SETTLE);
       };
-      const name = basename(options.path);
-      let watcher: ReturnType<typeof watchPath> | undefined;
-      try {
-        watcher = watchPath(dirname(options.path), (_event, changed) => {
-          if (changed === null || String(changed) === name) poke();
-        });
-        watcher.on('error', (error) => { once(`users file watch stopped: ${error.message}`); });
-        // The host's listener is what keeps a daemon running, not this.
-        watcher.unref?.();
+      const names = new Map<string, Set<string>>();
+      for (const file of [options.path, tokensFile, delegationsFile]) {
+        const folder = dirname(file);
+        names.set(folder, (names.get(folder) ?? new Set()).add(basename(file)));
       }
-      catch (error) {
-        // A folder that cannot be watched still hears this directory's own writes.
-        once(`users file cannot be watched: ${(error as Error).message}`);
+      const watchers: ReturnType<typeof watchPath>[] = [];
+      for (const [folder, wanted] of names) {
+        try {
+          const watcher = watchPath(folder, (_event, changed) => {
+            if (changed === null || wanted.has(String(changed))) poke();
+          });
+          watcher.on('error', (error) => { once(`users file watch stopped: ${error.message}`); });
+          // The host's listener is what keeps a daemon running, not this.
+          watcher.unref?.();
+          watchers.push(watcher);
+        }
+        catch (error) {
+          // A folder that cannot be watched still hears this directory's own writes.
+          once(`users file cannot be watched: ${(error as Error).message}`);
+        }
       }
       pokes.add(poke);
       return {
@@ -2594,7 +2605,7 @@ export function fileUsers(options: FileUserOptions): Users {
           pokes.delete(poke);
           if (timer !== undefined) clearTimeout(timer);
           timer = undefined;
-          watcher?.close();
+          for (const watcher of watchers) watcher.close();
         },
       };
     },

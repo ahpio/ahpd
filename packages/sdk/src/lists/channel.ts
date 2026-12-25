@@ -609,10 +609,22 @@ export function listChannel(
     servedChannel.publish?.(uri, action, instance === undefined ? {} : { visible: (reader) => mayRead(instance, reader) });
   };
 
-  /** The URIs a subscriber is on now; one nobody watches any more is forgotten. */
+  /**
+   * The URIs a subscriber is on now. A URI nobody watches any more is
+   * forgotten, and so is what was sent to a subscriber that left one URI while
+   * others still watch it.
+   */
   const watched = (): string[] => {
-    for (const uri of [...shown.keys()]) {
-      if ((servedChannel.subscribers?.(uri) ?? []).length === 0) shown.delete(uri);
+    for (const [uri, bySub] of [...shown]) {
+      const subs = servedChannel.subscribers?.(uri) ?? [];
+      if (subs.length === 0) {
+        shown.delete(uri);
+        continue;
+      }
+      const live = new Set(subs.map((one) => subKey(one.client, one.reader)));
+      for (const key of [...bySub.keys()]) {
+        if (!live.has(key)) bySub.delete(key);
+      }
     }
     return [...shown.keys()];
   };

@@ -1627,7 +1627,8 @@ dedupes by `id` rather than counting.
 that a session needs a person, and `input_needed_removed` to forget the wait.
 
 `users_changed` says the users file changed: a person edited it, or the host
-wrote it. It carries nothing, so a handler reads the principals it holds again;
+wrote it. An edit of the tokens file or the delegations file beside it is one
+too, because each narrows what a person's call may do. It carries nothing, so a handler reads the principals it holds again;
 their memberships and grants are read from the file at each question. The host
 watches the file only while a plugin listens, and a save that touches it twice
 in a moment is one event.
