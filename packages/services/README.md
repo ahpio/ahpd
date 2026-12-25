@@ -21,11 +21,19 @@ Enable `@ahpd/services` in `config.json`:
 }
 ```
 
-### Opting in to `systemd --user`
+### Opting in to `systemd --user` and macOS `launchd`
 
-> **Security notice:** A `systemd --user` unit runs as `ahpd`'s own OS user. Any service started under that user can read `vault.json`, users token files, and the daemon connection token in `ahpd`'s configuration directory.
+> **Security notice:** Both `systemd --user` units and macOS `launchd` LaunchAgents (`~/Library/LaunchAgents`) run as `ahpd`'s own OS user. Any service started under that user can read `vault.json`, users token files, and the daemon connection token in `ahpd`'s configuration directory.
 
-Because of that trust boundary, the `systemd` kind refuses to create, start, or adopt services until the file-only (`readOnly: true`) `allowedUsers` option in `config.json` explicitly names `ahpd`'s own OS user. Until then, existing units are listed read-only. Explicit `user` fields on `systemd --user` rows are always refused because user managers cannot switch OS users.
+Because of that trust boundary, both kinds refuse to create, start, adopt, or run actions on services until the file-only (`readOnly: true`) `allowedUsers` option in `config.json` explicitly names `ahpd`'s own OS user (stopping an already-running service remains allowed). Until then, existing prefixed units/plists are listed read-only. Explicit `user` fields are refused by name on both user-session kinds.
+
+### Saving vs applying on `launchd` (`pendingApply`)
+
+Editing a service never restarts a running program implicitly:
+
+- On `systemd` (`editTakesEffect: "apply"`), saving writes the unit file and runs `systemctl --user daemon-reload`.
+- On `launchd` (`editTakesEffect: "apply-and-restart"`), applying a plist requires `launchctl bootout` + `bootstrap`. Saving writes the `.plist` and marks a loaded agent `pendingApply: true` (showing saved `version` alongside loaded `appliedVersion`). Run `apply` or `restart` explicitly under `service:control` to reload it. `apply` is offered only on loaded agents so it never starts a stopped service; stopped agents offer `start`, which bootstraps the saved plist.
+- `launchd` writes stdout and stderr to one combined `<launchd.logDir>/<name>.log` file (default `<configDir>/services/logs/<name>.log`) and refuses unsupported fields by name (`dependsOn`, `memory`, `schedule.timezone`, cron ranges/steps/lists, custom `stop.signal`, `type: "notify"`, and `reload.argv`).
 
 ### Disk-first workflow while `remoteCommands` is off
 
@@ -33,11 +41,15 @@ Because of that trust boundary, the `systemd` kind refuses to create, start, or 
 
 To create or change a service command with `remoteCommands: false`:
 
-1. Write or edit `<prefix><name>.service` (default prefix `ahpd-`) directly in `systemd.unitDir` (`$XDG_CONFIG_HOME/systemd/user`).
-2. A new prefixed unit with no sidecar appears as `provenance: "owned"` with a drift alert (`services-drift:<name>`).
-3. Run the row's `accept` operation with the exact drifted revision (`ifVersion`) under `service:command` (which does not require `remoteCommands: true`) to adopt the unit and write its sidecar.
+1. Write or edit `<prefix><name>.service` in `systemd.unitDir` (default prefix `ahpd-`) or `<labelPrefix><name>.plist` in `launchd.agentDir` (default prefix `dev.ahpd.svc.`).
+2. A new prefixed unit/plist with no sidecar appears as `provenance: "owned"` with a drift alert (`services-drift:<name>`).
+3. Run the row's `accept` operation with the exact drifted revision (`ifVersion`) under `service:command` (which does not require `remoteCommands: true`) to adopt it and write its sidecar.
 
 Alternatively, set `"remoteCommands": true` in `config.json` and restart `ahpd`.
+
+### Root-only plugin options (`rootOnly: true`)
+
+`plainEnv`, `changeLog`, `systemd.prefix`, `systemd.unitDir`, `launchd.labelPrefix`, `launchd.agentDir`, and `launchd.logDir` are marked `rootOnly: true`: only the deployment connection token or local CLI may change them (`machine`, `kinds`, and `checkEvery` stay editable by `plugin:options`).
 
 ## Secrets
 

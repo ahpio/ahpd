@@ -82,6 +82,7 @@ export type { CommandResult, RunCommand, SystemctlClient } from './systemd/syste
 export {
   collectUnitEnv,
   DEFAULT_SYSTEMD_PREFIX,
+  hasUnescapedSystemdSpecifier,
   parseServiceUnit,
   renderServiceUnit,
   renderTimerUnit,
@@ -93,3 +94,31 @@ export {
   unitFileName,
 } from './systemd/units.js';
 export type { ParsedUnit } from './systemd/units.js';
+export { createLaunchdKind, defaultLaunchdAgentDir, defaultLaunchdLogDir, LAUNCHD_CAPABILITIES } from './launchd/index.js';
+export type { LaunchdKindOptions } from './launchd/index.js';
+export { createLaunchctlClient, parseLaunchctlList } from './launchd/launchctl.js';
+export type { LaunchctlClient } from './launchd/launchctl.js';
+export {
+  classifyPlistDrift,
+  launchdSidecarPath,
+  readLaunchdSidecar,
+  removeLaunchdSidecar,
+  writeLaunchdSidecar,
+} from './launchd/sidecar.js';
+export type { LaunchdSidecar } from './launchd/sidecar.js';
+export {
+  DEFAULT_LAUNCHD_LABEL_PREFIX,
+  escapePlistXml,
+  launchdLabel,
+  launchdLogFile,
+  parseIntervalSeconds,
+  parseLaunchdPlist,
+  parseSimpleCronToCalendar,
+  parseXmlPlistDict,
+  plistFileName,
+  plistSha256,
+  renderLaunchdPlist,
+  serviceNameFromPlistFile,
+  validateLaunchdRecord,
+} from './launchd/plist.js';
+export type { ParsedPlist, PlistValue } from './launchd/plist.js';

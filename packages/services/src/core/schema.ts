@@ -226,6 +226,8 @@ export const SERVICE_RECORD_SCHEMA: Record<string, unknown> = {
       'x-ahpd-live': true,
     },
     version: { type: 'string', 'x-ahpd-live': true },
+    appliedVersion: { type: 'string', 'x-ahpd-live': true },
+    pendingApply: { type: 'boolean', 'x-ahpd-live': true },
     drifted: { type: 'boolean', 'x-ahpd-live': true },
     driftFields: { type: 'array', items: { type: 'string' }, 'x-ahpd-live': true },
     driftKind: { type: 'string', enum: ['configure', 'command'], 'x-ahpd-live': true },

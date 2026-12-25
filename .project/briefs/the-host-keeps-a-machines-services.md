@@ -262,7 +262,7 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 - Boot is a field, `boot: true`, not a side effect of start. A user unit runs with nobody logged in only with `loginctl enable-linger`.
 - systemd waits for start, not for health, so `dependsOn` with `ready` is refused on it.
 - beorn's `systemd.ts` writes, enables and removes units. The kind adds the read side: parse its units, `systemctl --user show`, `journalctl`.
-- **launchd**: one agent per row in `launchd.agentDir`, labelled `<labelPrefix><name>`, in `gui/$UID`. `KeepAlive` carries `restart`, and `StartCalendarInterval` carries a `cron` with no ranges or steps.
+- **launchd**: one agent per row in `launchd.agentDir`, labelled `<labelPrefix><name>`, in `gui/$UID`, with combined logs in `<logDir>/<name>.log`. `KeepAlive` carries `restart`, `StartInterval` carries `interval`, and `StartCalendarInterval` carries a simple 5-field `cron` with no ranges, steps, or lists. Because a LaunchAgent runs as ahpd's own OS user, it shares the file-only `allowedUsers` opt-in guard and refuses explicit `user` fields, and because `editTakesEffect` is `apply-and-restart`, saves mark loaded rows `pendingApply` while `apply` is offered only on loaded rows. Unsupported fields (`dependsOn`, `memory`, `schedule.timezone`, custom `stop.signal`, `type: notify`, `reload.argv`) are refused by name.
 
 ### The process-compose kind
 

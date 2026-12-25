@@ -14,6 +14,8 @@ import { createServiceMonitor } from './core/monitor.js';
 import { registerServiceKind, type RegisteredServiceKind } from './core/register.js';
 import { createServicesTools } from './core/tools.js';
 import type { ServiceKindAdapter, ServicesOptions } from './core/types.js';
+import { createLaunchdKind } from './launchd/index.js';
+import { DEFAULT_LAUNCHD_LABEL_PREFIX } from './launchd/plist.js';
 import { createSystemdKind } from './systemd/index.js';
 import type { RunCommand } from './systemd/systemctl.js';
 import { DEFAULT_SYSTEMD_PREFIX } from './systemd/units.js';
@@ -26,6 +28,7 @@ export const defaults: Record<string, unknown> = {
   allowedUsers: [],
   checkEvery: '5m',
   systemd: { prefix: DEFAULT_SYSTEMD_PREFIX },
+  launchd: { labelPrefix: DEFAULT_LAUNCHD_LABEL_PREFIX },
 };
 
 /** Parse a duration string (`30s`, `5m`, `1h`) or number in ms into milliseconds. */
@@ -56,9 +59,11 @@ const resolveCurrentUser = (): string => {
 export interface ServicesRuntimeOverrides {
   /** Override current OS user name (for deterministic tests). */
   currentOsUser?: string;
+  /** Override numeric POSIX uid for `launchd` `gui/<uid>` domain (for deterministic tests). */
+  uid?: number;
   /** Override platform detection (defaults to `process.platform`). */
   platform?: NodeJS.Platform;
-  /** Override command runner for `systemd` (for deterministic tests). */
+  /** Override command runner for `systemd` and `launchd` (for deterministic tests). */
   runCommand?: RunCommand;
   /** Override `ahpd` binary path for `vault exec` wrappers. */
   vaultExecBin?: string;
@@ -150,7 +155,11 @@ export function apply(
     ...(overrides.fetchImpl === undefined ? {} : { fetchImpl: overrides.fetchImpl }),
   });
 
-  const enabledKinds = options.kinds ?? (platform === 'linux' ? ['systemd'] : []);
+  const enabledKinds = options.kinds ?? (
+    platform === 'linux' ? ['systemd']
+      : platform === 'darwin' ? ['launchd']
+        : []
+  );
   const adaptersToRegister: ServiceKindAdapter[] = [...(overrides.extraAdapters ?? [])];
 
   if (enabledKinds.includes('systemd')) {
@@ -167,6 +176,30 @@ export function apply(
       currentOsUser,
       ...(unitDir === undefined ? {} : { unitDir }),
       prefix,
+      ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
+      ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
+    }));
+  }
+
+  if (enabledKinds.includes('launchd')) {
+    const launchdRaw = isRecord(rawOptions['launchd']) ? rawOptions['launchd'] : {};
+    const agentDir = typeof launchdRaw['agentDir'] === 'string' && launchdRaw['agentDir'] !== ''
+      ? launchdRaw['agentDir']
+      : undefined;
+    const labelPrefix = typeof launchdRaw['labelPrefix'] === 'string' && launchdRaw['labelPrefix'] !== ''
+      ? launchdRaw['labelPrefix']
+      : DEFAULT_LAUNCHD_LABEL_PREFIX;
+    const logDir = typeof launchdRaw['logDir'] === 'string' && launchdRaw['logDir'] !== ''
+      ? launchdRaw['logDir']
+      : undefined;
+    adaptersToRegister.push(createLaunchdKind({
+      configDir: host.configDir,
+      options,
+      currentOsUser,
+      ...(overrides.uid === undefined ? {} : { uid: overrides.uid }),
+      ...(agentDir === undefined ? {} : { agentDir }),
+      labelPrefix,
+      ...(logDir === undefined ? {} : { logDir }),
       ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
       ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
     }));

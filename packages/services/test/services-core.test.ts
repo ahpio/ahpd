@@ -254,6 +254,10 @@ it('enforces architecture invariants: core never names a kind, services never im
   const systemdProps = (pkg.ahpd.optionsSchema.properties['systemd']?.['properties'] ?? {}) as Record<string, Record<string, unknown>>;
   expect(systemdProps['prefix']?.['rootOnly']).toBe(true);
   expect(systemdProps['unitDir']?.['rootOnly']).toBe(true);
+  const launchdProps = (pkg.ahpd.optionsSchema.properties['launchd']?.['properties'] ?? {}) as Record<string, Record<string, unknown>>;
+  expect(launchdProps['labelPrefix']?.['rootOnly']).toBe(true);
+  expect(launchdProps['agentDir']?.['rootOnly']).toBe(true);
+  expect(launchdProps['logDir']?.['rootOnly']).toBe(true);
   expect(pkg.ahpd.optionsSchema.properties['machine']?.['rootOnly']).toBeUndefined();
   expect(pkg.ahpd.optionsSchema.properties['kinds']?.['rootOnly']).toBeUndefined();
   expect(pkg.ahpd.optionsSchema.properties['checkEvery']?.['rootOnly']).toBeUndefined();

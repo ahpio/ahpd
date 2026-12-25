@@ -40,6 +40,16 @@ const escapeSystemdSpecifiers = (value: string): string => value.replace(/%/gu, 
 /** Decode escaped systemd `%%` specifiers back to `%`. */
 const unescapeSystemdSpecifiers = (value: string): string => value.replace(/%%/gu, '%');
 
+/** Whether a raw systemd value contains any unescaped `%` (not paired as `%%`). */
+export const hasUnescapedSystemdSpecifier = (raw: string): boolean => {
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== '%') continue;
+    if (raw[i + 1] === '%') { i++; continue; }
+    return true;
+  }
+  return false;
+};
+
 /** Compute sha256 hex digest for unit file revisions. */
 export const sha256 = (text: string): string =>
   createHash('sha256').update(text, 'utf8').digest('hex');
@@ -162,6 +172,8 @@ const parseEnvLine = (raw: string): [string, string] | undefined => {
 export interface ParsedUnit {
   exec: ServiceExec;
   cwd?: string;
+  /** Raw on-disk `WorkingDirectory=` value when it contained an unescaped systemd specifier (e.g. `%h`). */
+  rawCwd?: string;
   envSecrets: Record<string, { $secret: string }>;
   plainEnv: Record<string, string>;
   restart?: ServiceRestart;
@@ -285,8 +297,11 @@ export const parseServiceUnit = (text: string, prefix: string): ParsedUnit => {
     if (parsed !== undefined) plainEnv[parsed[0]] = parsed[1];
   }
 
-  const rawCwd = lastOf('Service', 'WorkingDirectory');
-  const cwd = rawCwd === undefined ? undefined : unescapeSystemdSpecifiers(rawCwd);
+  const rawCwdValue = lastOf('Service', 'WorkingDirectory');
+  const hasSpecifierCwd = rawCwdValue !== undefined && hasUnescapedSystemdSpecifier(rawCwdValue);
+  const cwd = rawCwdValue === undefined
+    ? undefined
+    : hasSpecifierCwd ? rawCwdValue : unescapeSystemdSpecifiers(rawCwdValue);
   const rawType = lastOf('Service', 'Type');
   const type = rawType === 'simple' || rawType === 'notify' || rawType === 'oneshot' ? rawType : undefined;
 
@@ -342,6 +357,7 @@ export const parseServiceUnit = (text: string, prefix: string): ParsedUnit => {
   return {
     exec,
     ...(cwd === undefined ? {} : { cwd }),
+    ...(hasSpecifierCwd ? { rawCwd: rawCwdValue } : {}),
     envSecrets,
     plainEnv,
     ...(restart === undefined ? {} : { restart }),
@@ -396,6 +412,7 @@ const buildManagedSections = (
   record: ServiceRecord,
   prefix: string,
   vaultExecBin: string,
+  preservedRawCwd?: string,
 ): Record<'Unit' | 'Service' | 'Install', { key: string; value: string }[]> => {
   const unit: { key: string; value: string }[] = [
     { key: 'Description', value: `ahpd service ${record.name}` },
@@ -424,7 +441,10 @@ const buildManagedSections = (
     service.push({ key: 'NotifyAccess', value: 'all' });
   }
   if (record.cwd !== undefined) {
-    service.push({ key: 'WorkingDirectory', value: escapeSystemdSpecifiers(record.cwd) });
+    service.push({
+      key: 'WorkingDirectory',
+      value: preservedRawCwd ?? escapeSystemdSpecifiers(record.cwd),
+    });
   }
 
   const { secretRefs, plainEntries } = collectUnitEnv(record);
@@ -484,8 +504,9 @@ export const renderServiceUnit = (
   prefix: string,
   vaultExecBin: string,
   existingText?: string,
+  preservedRawCwd?: string,
 ): string => {
-  const managed = buildManagedSections(record, prefix, vaultExecBin);
+  const managed = buildManagedSections(record, prefix, vaultExecBin, preservedRawCwd);
   const managedSet: Record<string, Set<string>> = {
     Unit: MANAGED_UNIT_KEYS,
     Service: MANAGED_SERVICE_KEYS,

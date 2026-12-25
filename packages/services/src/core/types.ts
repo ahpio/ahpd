@@ -169,6 +169,8 @@ export interface ServiceRecord {
   /** Live/read-only fields (`x-ahpd-live: true`). */
   provenance?: ServiceProvenance;
   version?: string;
+  appliedVersion?: string;
+  pendingApply?: boolean;
   drifted?: boolean;
   driftFields?: string[];
   driftKind?: 'configure' | 'command';
@@ -217,12 +219,18 @@ export interface ServiceAdapterRow {
   provenance: ServiceProvenance;
   /** sha256 of the unit file currently on disk. */
   revision: string;
+  /** sha256 of the unit revision currently loaded in the supervisor, when tracked. */
+  appliedRevision?: string;
+  /** True when saved changes on disk wait for an explicit apply or restart. */
+  pendingApply?: boolean;
   drift: ServiceDrift;
 }
 
 /** Live runtime reading returned by a supervisor kind adapter. */
 export interface ServiceLiveReading {
   status: RuntimeStatus;
+  /** True when the supervisor currently holds this service loaded (even if idle/scheduled). */
+  loaded?: boolean;
   pid?: number;
   restarts?: number;
   startedAt?: string;
@@ -270,6 +278,12 @@ export interface ServiceKindAdapter {
    * when allowed.
    */
   guardExecution?(operation: string, rowName: string): string | undefined;
+
+  /**
+   * Optional kind-specific record validator called before writing a row so
+   * supervisor-specific field limits are refused by name with `INVALID_PARAMS`.
+   */
+  validateRecord?(record: ServiceRecord, previous?: ServiceRecord): void;
 
   /** List every service row this kind knows about. */
   listRows(): Promise<ServiceAdapterRow[]>;
