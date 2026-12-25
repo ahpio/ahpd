@@ -12,9 +12,12 @@
 
 import { spawn } from 'node:child_process';
 import { constants as osConstants } from 'node:os';
+import { dirname } from 'node:path';
 import { scopeOf } from '@ahpd/sdk';
-import { vaultBindingsPath, vaultPath } from '../config.js';
-import { fileVault, fileVaultBindings, isBindingName } from '../vault.js';
+import type { Vault } from '@ahpd/sdk';
+import { configDir as defaultConfigDir, loadConfig, vaultBindingsPath, vaultPath } from '../config.js';
+import { loadOfflineVault } from '../plugins.js';
+import { fileVault, fileVaultBindings, impliedOwnSecret, isBindingName } from '../vault.js';
 
 /** Valid POSIX/Windows environment variable name. */
 const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -44,6 +47,9 @@ export interface VaultExecResult {
 export interface VaultExecOptions {
   vaultFile?: string;
   bindingsFile?: string;
+  configFile?: string;
+  configDir?: string;
+  cwd?: string;
   baseEnv?: NodeJS.ProcessEnv;
   stderr?: (line: string) => void;
   stdio?: 'inherit' | 'pipe';
@@ -142,29 +148,66 @@ export const parseVaultExec = (argv: readonly string[]): ParsedVaultExec => {
 
 /**
  * Resolve every requested secret into an env map after checking bindings
- * fail-closed against `vault.bindings.json`. Never returns or logs raw values
- * on error.
+ * fail-closed against `vault.bindings.json` (plus implied own row secrets
+ * `host:<list>/<row>/<VAR>` for `<list>:<row>` labels). Never returns or logs
+ * raw values on error.
+ *
+ * When `config.json` enables a plugin declaring the `vault` port, loads ONLY
+ * that plugin (requiring `offlineVault: true` in its manifest) and never falls
+ * back silently to `vault.json`. Closes the plugin's handles before returning
+ * so the child runs with no extra plugin resources held open.
  */
 export const resolveVaultExecEnv = async (
   parsed: ParsedVaultExec,
   options: VaultExecOptions = {},
 ): Promise<NodeJS.ProcessEnv> => {
-  const vault = fileVault({ file: options.vaultFile ?? vaultPath() });
-  const bindings = fileVaultBindings({ file: options.bindingsFile ?? vaultBindingsPath() });
+  const base = parsed.clearEnv ? {} : { ...(options.baseEnv ?? process.env) };
+  if (parsed.envs.length === 0) return base;
 
-  const injected: Record<string, string> = {};
-  for (const { key, ref } of parsed.envs) {
-    if (!(await bindings.allows(parsed.name, ref))) {
+  const bindings = fileVaultBindings({ file: options.bindingsFile ?? vaultBindingsPath() });
+  for (const { ref } of parsed.envs) {
+    if (!impliedOwnSecret(parsed.name, ref) && !(await bindings.allows(parsed.name, ref))) {
       throw new Error(`vault exec: ${parsed.name} is not bound to ${ref}.`);
     }
-    const value = await vault.get(ref);
-    if (value === undefined) {
-      throw new Error(`vault exec: the vault holds no ${ref}.`);
-    }
-    injected[key] = value;
   }
 
-  const base = parsed.clearEnv ? {} : { ...(options.baseEnv ?? process.env) };
+  let vault: Vault;
+  let closePlugin: (() => Promise<void>) | undefined;
+  if (options.vaultFile !== undefined && options.configFile === undefined) {
+    vault = fileVault({ file: options.vaultFile });
+  }
+  else {
+    const loaded = loadConfig(options.configFile);
+    const cfgDir = options.configDir
+      ?? (options.configFile === undefined ? defaultConfigDir() : dirname(options.configFile));
+    const offline = await loadOfflineVault(loaded.values.plugins ?? [], {
+      configDir: cfgDir,
+      cwd: options.cwd ?? process.cwd(),
+      ...(loaded.values.pluginEntryOutside === undefined ? {} : { entryOutside: loaded.values.pluginEntryOutside }),
+    });
+    if (offline.kind === 'plugin') {
+      vault = offline.vault;
+      closePlugin = offline.close;
+    }
+    else {
+      vault = fileVault({ file: options.vaultFile ?? vaultPath() });
+    }
+  }
+
+  const injected: Record<string, string> = {};
+  try {
+    for (const { key, ref } of parsed.envs) {
+      const value = await vault.get(ref);
+      if (value === undefined) {
+        throw new Error(`vault exec: the vault holds no ${ref}.`);
+      }
+      injected[key] = value;
+    }
+  }
+  finally {
+    if (closePlugin !== undefined) await closePlugin();
+  }
+
   return { ...base, ...injected };
 };
 

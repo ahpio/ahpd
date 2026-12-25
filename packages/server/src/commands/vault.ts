@@ -19,7 +19,7 @@ import { HttpError } from '@cofold/remote';
 import { membership, scopeOf, secretRef } from '@ahpd/sdk';
 import type { Principal, Vault } from '@ahpd/sdk';
 import { loadConfig, vaultBindingsPath, vaultPath } from '../config.js';
-import { fileVault, fileVaultBindings, type VaultBindings } from '../vault.js';
+import { fileVault, fileVaultBindings, ownBindingOfSecret, type VaultBindings } from '../vault.js';
 import { isRoot } from './authorize.js';
 import { conflict, stop, vaultAt } from './options.js';
 import type { ServedFacts } from './served.js';
@@ -143,8 +143,10 @@ export interface SecretRow {
 export interface VaultBindingRow {
   /** The program or service name the secrets are bound to. */
   name: string;
-  /** The secret names this program is allowed to read via `ahpd vault exec`. */
+  /** The secret names explicitly allowed in `vault.bindings.json` for `ahpd vault exec`. */
   secrets: string[];
+  /** Own list-row secrets (`host:<list>/<row>/<VAR>`) implied without a bind line, when any exist. */
+  implied?: string[];
 }
 
 export const declareVault = (registry: Registry<object>, served?: ServedFacts): Command[] => {
@@ -323,21 +325,56 @@ export const declareVault = (registry: Registry<object>, served?: ServedFacts): 
     run: async (context) => {
       bounded(context, []);
       const filter = context.input['name'];
+      const wanted = typeof filter === 'string' && filter !== '' ? filter : undefined;
       const store = bindingsOf(served);
-      const all = typeof filter === 'string' && filter !== ''
-        ? { [filter]: await store.get(filter) }
+      const explicitMap = wanted !== undefined
+        ? { [wanted]: await store.get(wanted) }
         : await store.list();
+
+      // Derive implied own row secrets (`host:<list>/<row>/<VAR>`) from the vault.
+      const impliedMap = new Map<string, string[]>();
+      let vaultNames: string[] = [];
+      try {
+        vaultNames = await vaultOf(served).list();
+      }
+      catch {
+        // When a daemon has no vault configured, list explicit bindings alone.
+      }
+      for (const secret of vaultNames) {
+        const label = ownBindingOfSecret(secret);
+        if (label === undefined) continue;
+        if (wanted !== undefined && label !== wanted) continue;
+        const list = impliedMap.get(label) ?? [];
+        list.push(secret);
+        impliedMap.set(label, list);
+      }
+
+      const labels = [...new Set([...Object.keys(explicitMap), ...impliedMap.keys()])].sort();
       const rows: VaultBindingRow[] = [];
-      for (const [name, secrets] of Object.entries(all)) {
-        const visible = secrets.filter((secret) => !refused(context, secret));
-        if (visible.length === 0) continue;
-        rows.push({ name, secrets: visible });
+      for (const name of labels) {
+        const visibleExplicit = (explicitMap[name] ?? []).filter((secret) => !refused(context, secret));
+        const explicitSet = new Set(visibleExplicit);
+        const visibleImplied = [...new Set(impliedMap.get(name) ?? [])]
+          .filter((secret) => !explicitSet.has(secret) && !refused(context, secret))
+          .sort();
+        if (visibleExplicit.length === 0 && visibleImplied.length === 0) continue;
+        rows.push({
+          name,
+          secrets: visibleExplicit,
+          ...(visibleImplied.length === 0 ? {} : { implied: visibleImplied }),
+        });
       }
       return output(
         rows,
         rows.length === 0
           ? 'no bindings\n'
-          : `${rows.map((one) => `${one.name}  ${one.secrets.join(', ')}\n`).join('')}`,
+          : `${rows.map((one) => {
+            const items = [
+              ...one.secrets,
+              ...(one.implied ?? []).map((secret) => `${secret} (implied)`),
+            ];
+            return `${one.name}  ${items.join(', ')}\n`;
+          }).join('')}`,
       );
     },
   });

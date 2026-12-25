@@ -34,8 +34,11 @@ export const HELD = '<set>';
 /** What a caller may do to a record of an owner: make or change it, or remove it. */
 export type OwnerVerb = 'put' | 'remove';
 
+/** The host record subjects whose own secrets live under `host:<subject>/<id>/<field>`. */
+export const SECRET_SUBJECTS = ['connector', 'agent', 'tunnel'] as const;
+
 /** The noun a secret's vault name starts with, and the grant subject it is asked under. */
-export type SecretSubject = 'connector' | 'agent' | 'tunnel';
+export type SecretSubject = typeof SECRET_SUBJECTS[number];
 
 /** How one subject names itself in a message about a secret. */
 export interface SubjectWords {

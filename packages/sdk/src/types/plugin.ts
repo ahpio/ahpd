@@ -2071,6 +2071,14 @@ export interface PluginManifest {
   /** The names each kind of registration may use. */
   contracts?: PluginContracts;
   /**
+   * Whether this plugin's `vault` port can run offline inside `ahpd vault exec`
+   * with no daemon running.
+   *
+   * Required for `ahpd vault exec` to load a configured vault plugin; its code
+   * runs on every service start as the service's OS user.
+   */
+  offlineVault?: boolean;
+  /**
    * The grants the plugin's channels, methods and tunnel kinds require of a
    * caller, as `<subject>:<operation>`.
    *
