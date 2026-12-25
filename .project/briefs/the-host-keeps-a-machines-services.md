@@ -167,7 +167,7 @@ The neutral record is what a client reads and writes, whatever the kind. It is b
 | `settings` | The program's own settings, as *Settings* says. |
 | `owner` | Who an alert names. Paging is `@ahpd/push` or a bot, not this plugin. |
 | `source` | `{ kind, id }`: `file`, `program`, `agent` or `ci`. A row with no source is not the plugin's to prune. |
-| where it comes from | `owned`, `inherited`, `overridden` or `foreign`. Only what ahpd's file declares is writable. The review gives this no field name. |
+| `provenance` | `owned`, `inherited`, `overridden` or `foreign` (read-only). Only what ahpd's file declares is writable. |
 | `deploy` | The deploy declaration, kept whole. `@ahpd/deploy` validates it. |
 | live: `status`, `pid`, `restarts`, `startedAt`, `health` results | Read from the supervisor, marked `x-ahpd-live`, never written. |
 
@@ -227,8 +227,8 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 | `service:get` | see rows, state and health (maps the sketch's `service:watch` to the list channel's read grant) | no |
 | `service:logs` | read output. The sketch bounds a read at 1000 lines | no |
 | `service:control` | start, stop, restart, reload, apply | no |
-| `service:configure` | change restart, schedule, replicas, `dependsOn`, `http` checks, memory, `stop`, a signal `reload`, setting values, own secrets | no |
-| `service:command` | change `exec`, `cwd`, `user`, an `exec` check or reload, actions, a settings schema or `deliver.file`, the deploy declaration, env outside declared settings | yes, as the row's OS user |
+| `service:configure` | change restart, schedule, replicas, `dependsOn`, `http` checks, memory, `stop`, a signal `reload`, setting values (`settings.values`, including `format: secret`), allowlisted `plainEnv` values, and values of `env` keys already on the row or declared in `settings.schema` | no |
+| `service:command` | change `exec`, `cwd`, `user`, an `exec` check or reload, actions, a settings schema or `deliver.file`, the deploy declaration, and adding any new `env` name not already on the row or in `settings.schema` | yes, as the row's OS user |
 | `service:action` | run a row's declared actions | runs only declared commands |
 | `service:deploy` | deploy a declared version | runs only declared commands |
 | `service:rollback` | make an earlier release current | no new code |
@@ -258,7 +258,7 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 
 ### The systemd and launchd kinds
 
-- **systemd**: one user unit per row in `systemd.unitDir`, named `<prefix><name>.service`, with `ahpd-` as the prefix. A unit without the prefix is never touched.
+- **systemd**: one user unit per row in `systemd.unitDir`, named `<prefix><name>.service`, with `ahpd-` as the prefix. A unit without the prefix is never touched. Because a `systemd --user` unit runs as ahpd's own OS user (which can read `vault.json`, the users token files and the daemon connection token), the kind refuses to create, start or adopt rows unless the file-only (`readOnly: true`) `allowedUsers` option explicitly names ahpd's own OS user; until then rows are listed read-only, and an explicit `user` field on a row is refused by name. A prefixed unit on disk with no sidecar is shown as `provenance: owned` and drifted, and `accept` (`service:command`, ignoring `remoteCommands`) adopts it and writes the sidecar.
 - Boot is a field, `boot: true`, not a side effect of start. A user unit runs with nobody logged in only with `loginctl enable-linger`.
 - systemd waits for start, not for health, so `dependsOn` with `ready` is refused on it.
 - beorn's `systemd.ts` writes, enables and removes units. The kind adds the read side: parse its units, `systemctl --user show`, `journalctl`.

@@ -35,6 +35,7 @@ const SHIPPED = [
   'bot',
   'computer',
   'push',
+  'services',
   'tasks',
   'tunnel-devtunnel',
   'webhook',
@@ -51,6 +52,7 @@ const OPTIONS: Record<string, Record<string, unknown>> = {
   activepieces: { pieces: ['@activepieces/piece-resend'] },
   'agent-acp': { presets: { 'acp-probe': { command: 'acp-probe' } } },
   'agent-cofold': { memory: true },
+  services: { kinds: [] },
 };
 
 const base = (configDir: string): HostOptions => ({ path: configDir, agents: [echo({ path: configDir })] });

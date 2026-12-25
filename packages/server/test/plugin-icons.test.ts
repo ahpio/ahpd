@@ -477,6 +477,7 @@ describe('the packages in this repository', () => {
     'bot',
     'computer',
     'push',
+    'services',
     'tasks',
     'tunnel-devtunnel',
     'webhook',

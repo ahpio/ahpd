@@ -398,6 +398,14 @@ it('requires rowKey and enforces ownership on non-root create into owned instanc
     .resolves.toMatchObject({ id: 'p1', instance: 'prod' });
   await expect(hostOnly.invoke('unit/create', { input: { instance: 'open', name: 'o1' } }, bo))
     .resolves.toMatchObject({ id: 'o1', instance: 'open' });
+
+  // Owned-instance create without secrets whose invoke returns a different key than rowKey emits the kind-bug warning.
+  const ownedMismatch = setup({ instances: true, returnWrongCreateKey: 'renamed-id' });
+  ownedMismatch.warnings.length = 0;
+  const made = await ownedMismatch.invoke('unit/create', { input: { instance: 'ana-box', name: 't1' } }, ana) as ServedRow;
+  expect(made).toMatchObject({ id: 'renamed-id', instance: 'ana-box' });
+  expect(ownedMismatch.warnings).toHaveLength(1);
+  expect(ownedMismatch.warnings[0]).toMatch(/kind unit created ana-box\/renamed-id.*differs from rowKey ana-box\/t1.*kind bug/);
 });
 
 it('enforces mayReference for shared $secret refs, refuses misplaced $secret on non-secret fields, and supports bound refs via vaultBindingAllows', async () => {

@@ -1,0 +1,95 @@
+export { apply, defaults, name, normalizeOptions, parseDurationMs, title } from './plugin.js';
+export type { ServicesRuntimeOverrides } from './plugin.js';
+export { createChangeLog, actorFromCaller, secretNamesIn } from './core/changelog.js';
+export type { ChangeLog, ChangeLogActor, ChangeLogEntry } from './core/changelog.js';
+export { createServiceMonitor } from './core/monitor.js';
+export type { ServiceMonitor } from './core/monitor.js';
+export {
+  checkIfVersion,
+  classifyChanges,
+  CONFLICT,
+  DENIED,
+  hasAnySecrets,
+  hasRowGrant,
+  requireRemoteCommands,
+  requireRowGrant,
+  validateActions,
+  validateCapabilities,
+  validateEnvRules,
+} from './core/policy.js';
+export { registerServiceKind } from './core/register.js';
+export type { RegisteredServiceKind } from './core/register.js';
+export {
+  ABSOLUTE_PATH_PATTERN,
+  ABSOLUTE_PATH_RE,
+  ACCEPT_INPUT_SCHEMA,
+  CONFIGURE_INPUT_SCHEMA,
+  ENV_VAR_RE,
+  LOGS_INPUT_SCHEMA,
+  SCHEDULE_CRON_PATTERN,
+  SCHEDULE_CRON_RE,
+  SCHEDULE_INTERVAL_PATTERN,
+  SCHEDULE_INTERVAL_RE,
+  SCHEDULE_TIMEZONE_PATTERN,
+  SCHEDULE_TIMEZONE_RE,
+  SERVICE_NAME_PATTERN,
+  SERVICE_NAME_RE,
+  SERVICE_RECORD_SCHEMA,
+  serviceSecretPaths,
+  SET_COMMAND_INPUT_SCHEMA,
+  SIGNAL_PATTERN,
+  SIGNAL_RE,
+} from './core/schema.js';
+export { createServicesTools } from './core/tools.js';
+export { toRuntimeState } from './core/types.js';
+export type {
+  ActionProcessTracker,
+  ActionRunContext,
+  EditTakesEffect,
+  ServiceAction,
+  ServiceAdapterRow,
+  ServiceDependency,
+  ServiceDrift,
+  ServiceExec,
+  ServiceHealth,
+  ServiceHealthCheck,
+  ServiceHealthResult,
+  ServiceHealthResults,
+  ServiceKindAdapter,
+  ServiceKindCapabilities,
+  ServiceLifecycleVerb,
+  ServiceLiveReading,
+  ServiceMemory,
+  ServiceProvenance,
+  ServiceRecord,
+  ServiceReload,
+  ServiceRestart,
+  ServiceSchedule,
+  ServiceSettings,
+  ServiceSettingsDeliver,
+  ServicesOptions,
+  ServiceSource,
+  ServiceStop,
+  ServiceWriteResult,
+  SupervisorStatus,
+} from './core/types.js';
+export { createSystemdKind, defaultSystemdUnitDir, SYSTEMD_CAPABILITIES } from './systemd/index.js';
+export type { SystemdKindOptions } from './systemd/index.js';
+export { classifyUnitDrift, readSidecar, removeSidecar, sidecarPath, writeSidecar } from './systemd/sidecar.js';
+export type { SystemdSidecar } from './systemd/sidecar.js';
+export { createSystemctlClient, defaultRunCommand, MIN_SYSTEMD_VERSION } from './systemd/systemctl.js';
+export type { CommandResult, RunCommand, SystemctlClient } from './systemd/systemctl.js';
+export {
+  collectUnitEnv,
+  DEFAULT_SYSTEMD_PREFIX,
+  parseServiceUnit,
+  renderServiceUnit,
+  renderTimerUnit,
+  serviceNameFromUnitFile,
+  sha256,
+  systemdParseArgv,
+  systemdQuoteArg,
+  timerFileName,
+  unitFileName,
+} from './systemd/units.js';
+export type { ParsedUnit } from './systemd/units.js';
