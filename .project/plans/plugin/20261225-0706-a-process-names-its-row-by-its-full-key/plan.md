@@ -44,8 +44,8 @@ kind.processes.list/read -> rowKeyOf(list, kind, uri, process) -> originRowProbl
 
 | What | Source | Task |
 | --- | --- | --- |
-| Fail closed on malformed `origin.row`: treat as unscoped (`<list>:get`) and log one plugin warning | (defaulted: only safe option; host cannot infer instance for external processes and ignoring leaks across instances) | 01 |
-| Keep processes with no `origin.row` scoped to unscoped `<list>:get` | (defaulted: already shipped behavior from PR #802) | 01 |
+| Fail closed on malformed `origin.row`: treat as unscoped (`<list>:get`) and log one plugin warning | Softov, 2026-12-25, chose "Refuse it" over fixing it up or documenting only | 01 |
+| Keep processes with no `origin.row` scoped to unscoped `<list>:get` | Softov, 2026-12-25, chose "Keep it" over showing it to any narrowed reader | 01 |
 
 ## Proposed architecture
 
