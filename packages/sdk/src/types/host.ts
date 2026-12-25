@@ -1504,11 +1504,14 @@ export interface RootConfigPort {
    * Change the keys named, and say whether the daemon must restart for them.
    *
    * Only ever called with keys the schema above names. A value that is `null`
-   * is a key taken back, which is how JSON says it. Throws to refuse, and the
-   * message reaches the client that pushed the change as `rejectionReason`, so
-   * it names the key that was refused.
+   * is a key taken back, which is how JSON says it. `caller` names who pushed
+   * the change when the host knows (`root: true` for the deployment token,
+   * `principal` for a signed-in person or plugin, and neither on a host with
+   * no users directory). Throws to refuse, and the message reaches the client
+   * that pushed the change as `rejectionReason`, so it names the key that was
+   * refused.
    */
-  write(values: Record<string, unknown>): RootConfigAnswer | Promise<RootConfigAnswer>;
+  write(values: Record<string, unknown>, caller?: ToolCaller): RootConfigAnswer | Promise<RootConfigAnswer>;
 }
 
 /** What a write to the daemon's own keys came to. */

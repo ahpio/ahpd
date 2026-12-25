@@ -6,6 +6,12 @@
   "ahpd": {
     "entry": "./index.ts",
     "optionsSchema": {
+      "$defs": {
+        "RootText": {
+          "type": "string",
+          "rootOnly": true
+        }
+      },
       "type": "object",
       "properties": {
         "remoteCommands": {
@@ -16,6 +22,26 @@
         "region": {
           "type": "string",
           "description": "Ordinary editable option."
+        },
+        "plainEnv": {
+          "type": "array",
+          "items": { "type": "string" },
+          "rootOnly": true,
+          "description": "Root-only option editable by deployment token or CLI."
+        },
+        "systemd": {
+          "type": "object",
+          "properties": {
+            "prefix": {
+              "type": "string",
+              "rootOnly": true,
+              "description": "Nested root-only option."
+            },
+            "label": {
+              "type": "string",
+              "description": "Editable sibling beside a root-only field."
+            }
+          }
         },
         "remote": {
           "type": "object",
@@ -51,7 +77,14 @@
             "readOnly": true
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "rootViaAllOf": { "$ref": "#/$defs/RootText" }
+          }
+        }
+      ]
     }
   }
 }

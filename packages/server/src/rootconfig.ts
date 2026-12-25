@@ -26,7 +26,8 @@ import { SET, keyed, maskValue } from './commands/config.js';
 import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
 import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
-import { preserveReadOnly, readOnlyChangeIn } from './readonly.js';
+import { deploymentOnly } from './commands/scopes.js';
+import { preserveReadOnly, preserveRootOnly, readOnlyChangeIn, rootOnlyChangeIn } from './readonly.js';
 
 /**
  * The keys a client may edit.
@@ -381,7 +382,8 @@ export function daemonRootConfig(
      * Inside `oneAtATime`, so an edit arriving while `plugin install` is
      * rewriting the file cannot read the half it wrote.
      */
-    write: (values) => oneAtATime(async () => {
+    write: (values, caller) => oneAtATime(async () => {
+      const nonRoot = caller?.principal !== undefined && caller.root !== true;
       const held = readEntry(file);
       let restartNeeded = false;
       let pluginKeysWritten = false;
@@ -458,12 +460,22 @@ export function daemonRootConfig(
           merged = cleaned === null
             ? undefined
             : options.rootConfigWrite === 'replaced'
-              ? preserveReadOnly(schema, entry.options, given, mergedWith({}, given))
+              ? (() => {
+                const keptReadOnly = preserveReadOnly(schema, entry.options, given, mergedWith({}, given));
+                return nonRoot ? preserveRootOnly(schema, entry.options, given, keptReadOnly) : keptReadOnly;
+              })()
               : mergedWith(entry.options, given);
           const readOnlyAt = readOnlyChangeIn(schema, entry.options, merged);
           if (readOnlyAt !== undefined) {
             const atPath = readOnlyAt === '' ? `${key}.options` : `${key}.options.${readOnlyAt}`;
             throw new Error(`${atPath} is read-only; edit the configuration file directly.`);
+          }
+          if (nonRoot) {
+            const rootOnlyAt = rootOnlyChangeIn(schema, entry.options, merged);
+            if (rootOnlyAt !== undefined) {
+              const atPath = rootOnlyAt === '' ? `${key}.options` : `${key}.options.${rootOnlyAt}`;
+              throw new Error(deploymentOnly(caller.principal!.id, `change ${atPath}`));
+            }
           }
         }
         for (const [option, one] of Object.entries(given)) {

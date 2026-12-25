@@ -2241,3 +2241,116 @@ it('refuses setting or unsetting a readOnly option over x-ahpd/plugins/options, 
   ]);
   await close();
 });
+
+it('enforces rootOnly options over x-ahpd/plugins/options for non-root users, *:* holders, and plugins while allowing root and no-users hosts', async () => {
+  writeFileSync(usersFile, JSON.stringify({
+    roles: {
+      writer: ['plugin:read', 'plugin:write'],
+      super: ['*:*'],
+    },
+    users: [
+      { id: 'cy', roles: ['writer'] },
+      { id: 'star', roles: ['super'] },
+    ],
+  }));
+  writeFileSync(config, JSON.stringify({
+    plugins: [
+      { source: READONLY, options: { remoteCommands: true, plainEnv: ['LOG_LEVEL'], region: 'eu', systemd: { prefix: 'ahpd-', label: 'a' }, rootViaAllOf: 'v1' } },
+    ],
+  }));
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const star = await as(host, users, 'star');
+
+  // Root (deployment token) connection.
+  const rootConn = host.accept({
+    send: () => {}, request: async () => ({}), answered: () => {}, close: () => {}, notify: () => {},
+  }, undefined, true);
+  await rootConn.handle({ method: 'initialize', params: { clientId: 'root-client', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  const callRoot = (params: Bag) => rootConn.handle({ method: 'x-ahpd/plugins/options', params }).then(
+    (result) => ({ result: result as Bag }),
+    (error: { code: number; message: string }) => error as Bag,
+  );
+
+  // Plugin connection holding `plugin:options`.
+  const pluginConn = host.accept({
+    send: () => {}, request: async () => ({}), answered: () => {}, close: () => {}, notify: () => {},
+  }, { id: 'plugin:other', plugin: 'other', roles: [], memberships: [], can: (g) => g === 'plugin:options' });
+  await pluginConn.handle({ method: 'initialize', params: { clientId: 'plugin-client', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  const callPlugin = (params: Bag) => pluginConn.handle({ method: 'x-ahpd/plugins/options', params }).then(
+    (result) => ({ result: result as Bag }),
+    (error: { code: number; message: string }) => error as Bag,
+  );
+
+  // Non-root user (`plugin:options`), `*:*` superuser, and plugin connection are all refused on top-level, nested, and allOf/$ref rootOnly options.
+  for (const [label, fn] of [
+    ['cy', (p: Bag) => cy.call('x-ahpd/plugins/options', p)],
+    ['star', (p: Bag) => star.call('x-ahpd/plugins/options', p)],
+    ['plugin:other', callPlugin],
+  ] as const) {
+    expect(await fn({ id: 'readonly', key: 'plainEnv', value: ['NODE_OPTIONS'] }))
+      .toMatchObject({ code: -32009, message: `${label} may not change plugins.readonly.options.plainEnv here; only the deployment token may` });
+    expect(await fn({ id: 'readonly', key: 'plainEnv' }))
+      .toMatchObject({ code: -32009, message: expect.stringContaining('only the deployment token may') });
+    expect(await fn({ id: 'readonly', key: 'systemd', value: { prefix: '', label: 'a' } }))
+      .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.systemd.prefix') });
+    expect(await fn({ id: 'readonly', key: 'rootViaAllOf', value: 'v2' }))
+      .toMatchObject({ code: -32009, message: expect.stringContaining('plugins.readonly.options.rootViaAllOf') });
+  }
+
+  // Non-root caller can still edit sibling options (and nested sibling keeping rootOnly field unchanged).
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'region', value: 'us' }))
+    .toEqual({ result: { id: 'readonly', key: 'region', value: 'us', restart: true } });
+  expect(await cy.call('x-ahpd/plugins/options', { id: 'readonly', key: 'systemd', value: { prefix: 'ahpd-', label: 'b' } }))
+    .toEqual({ result: { id: 'readonly', key: 'systemd', value: { prefix: 'ahpd-', label: 'b' }, restart: true } });
+
+  // Deployment token (root) can set and unset rootOnly options, while readOnly stays refused even for root.
+  expect(await callRoot({ id: 'readonly', key: 'plainEnv', value: ['LOG_LEVEL', 'PORT'] }))
+    .toEqual({ result: { id: 'readonly', key: 'plainEnv', value: ['LOG_LEVEL', 'PORT'], restart: true } });
+  expect(await callRoot({ id: 'readonly', key: 'systemd', value: { prefix: 'custom-', label: 'b' } }))
+    .toEqual({ result: { id: 'readonly', key: 'systemd', value: { prefix: 'custom-', label: 'b' }, restart: true } });
+  expect(await callRoot({ id: 'readonly', key: 'rootViaAllOf' }))
+    .toEqual({ result: { id: 'readonly', key: 'rootViaAllOf', restart: true } });
+  expect(await callRoot({ id: 'readonly', key: 'remoteCommands', value: false }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('is read-only') });
+
+  // Disabled plugin still refuses non-root on rootOnly.
+  await cy.call('x-ahpd/plugins/disable', { id: 'readonly' });
+  expect(await star.call('x-ahpd/plugins/options', { id: 'readonly', key: 'plainEnv', value: ['X'] }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('only the deployment token may') });
+
+  rootConn.close();
+  pluginConn.close();
+  await close();
+
+  // Host with NO users directory allows rootOnly writes (every admitted connection is root).
+  writeFileSync(config, JSON.stringify({
+    plugins: [{ source: READONLY, options: { plainEnv: ['LOG_LEVEL'] } }],
+  }));
+  const noUsersLists = pluginsChannel({
+    configFile: config,
+    where: { configDir: fixtures, cwd: here },
+    loaded: () => [],
+    alerts: () => ({}),
+    views: () => ({}),
+    restartNeeded: () => {},
+  });
+  const noUsersWire = servedRecords('ahpd', [noUsersLists.channel], noUsersLists.methods);
+  const noUsersHost = createHost({
+    path: home,
+    agents: [{ ...echo({ path: home, pace: 0 }), provider: 'base', displayName: 'Base' }],
+    resources: fileResources(),
+    channels: noUsersWire.channels,
+    methods: noUsersWire.methods,
+  });
+  const openConn = noUsersHost.accept({
+    send: () => {}, request: async () => ({}), answered: () => {}, close: () => {}, notify: () => {},
+  });
+  await openConn.handle({ method: 'initialize', params: { clientId: 'open-client', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  expect(await openConn.handle({
+    method: 'x-ahpd/plugins/options',
+    params: { id: 'readonly', key: 'plainEnv', value: ['PORT'] },
+  })).toEqual({ id: 'readonly', key: 'plainEnv', value: ['PORT'], restart: true });
+  openConn.close();
+  await noUsersHost.close();
+});

@@ -110,7 +110,8 @@
         "plainEnv": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Environment variable names allowed in the plainEnv field without vault storage."
+          "rootOnly": true,
+          "description": "Environment variable names allowed in the plainEnv field without vault storage. Root-only."
         },
         "remoteCommands": {
           "type": "boolean",
@@ -126,7 +127,8 @@
         },
         "changeLog": {
           "type": "string",
-          "description": "Path to the JSONL audit log (mode 0600). Defaults to <configDir>/services/changes.jsonl."
+          "rootOnly": true,
+          "description": "Path to the JSONL audit log (mode 0600). Defaults to <configDir>/services/changes.jsonl. Root-only."
         },
         "checkEvery": {
           "type": "string",
@@ -138,12 +140,14 @@
           "properties": {
             "unitDir": {
               "type": "string",
-              "description": "Directory for systemd user unit files. Defaults to $XDG_CONFIG_HOME/systemd/user."
+              "rootOnly": true,
+              "description": "Directory for systemd user unit files. Defaults to $XDG_CONFIG_HOME/systemd/user. Root-only."
             },
             "prefix": {
               "type": "string",
               "default": "ahpd-",
-              "description": "Unit filename prefix. Units without this prefix are never touched."
+              "rootOnly": true,
+              "description": "Unit filename prefix. Units without this prefix are never touched. Root-only."
             }
           }
         }

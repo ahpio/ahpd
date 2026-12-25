@@ -21,12 +21,13 @@ import {
 } from '../install.js';
 import type { Moved, UpdateReport } from '../install.js';
 import { describePlugin, sourceOf, optionsSchemaOf, pluginIdOf, pluginIdsOf, pluginLine } from '../plugins.js';
-import { readOnlyPathForKey } from '../readonly.js';
+import { readOnlyPathForKey, rootOnlyPathForKey } from '../readonly.js';
 import { availablePlugins, configuredMarketplaces } from '../pluginlist.js';
 import type { Available, InstalledRow } from '../pluginlist.js';
 import type { Where } from '../plugins.js';
 import type { PluginSpec } from '@ahpd/sdk';
 import { isRoot } from './authorize.js';
+import { deploymentOnly, refusedCommand } from './scopes.js';
 import { keyed, maskOption, schemasFor, withoutSpecSecrets, withoutUserinfoIn } from './config.js';
 import { namedOptionsFrom, pluginWriteFields, flagFields, serverFields, servedPluginWriteFields, splitPluginOption, stop, typedValue } from './options.js';
 import { reachable, tokenIn } from './paths.js';
@@ -583,6 +584,17 @@ export const declarePlugin = (registry: Registry<object>, served?: ServedFacts):
     const readOnlyAt = readOnlyPathForKey(schema, option, options[option], nextValue);
     if (readOnlyAt !== undefined) {
       stop(`plugins.${id}.options.${readOnlyAt} is read-only; edit the configuration file directly.`);
+    }
+    if (served !== undefined) {
+      const actor = context.request?.actor as Principal | undefined;
+      if (!isRoot(actor)) {
+        const rootOnlyAt = rootOnlyPathForKey(schema, option, options[option], nextValue);
+        if (rootOnlyAt !== undefined) {
+          const why = deploymentOnly(actor?.id ?? 'This caller', `change plugins.${id}.options.${rootOnlyAt}`);
+          if (actor !== undefined) throw refusedCommand(actor, `plugin.config.${doing}`, undefined, why);
+          throw new HttpError(403, why);
+        }
+      }
     }
 
     if (doing === 'unset') {
