@@ -132,6 +132,8 @@ export function createServicesTools(deps: {
             provenance: row.provenance,
             drifted: row.drift.drifted,
             version: row.revision,
+            ...(row.appliedRevision === undefined ? {} : { appliedVersion: row.appliedRevision }),
+            ...(row.pendingApply === undefined ? {} : { pendingApply: row.pendingApply }),
             ...(live?.pid === undefined ? {} : { pid: live.pid }),
             ...(live?.restarts === undefined ? {} : { restarts: live.restarts }),
           });
@@ -168,6 +170,8 @@ export function createServicesTools(deps: {
         kind: found.reg.adapter.name,
         provenance: found.row.provenance,
         version: found.row.revision,
+        ...(found.row.appliedRevision === undefined ? {} : { appliedVersion: found.row.appliedRevision }),
+        ...(found.row.pendingApply === undefined ? {} : { pendingApply: found.row.pendingApply }),
         drift: found.row.drift,
         live,
         record: found.row.record,

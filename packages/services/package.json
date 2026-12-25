@@ -10,7 +10,8 @@
     "ahpio",
     "plugin",
     "services",
-    "systemd"
+    "systemd",
+    "launchd"
   ],
   "author": "Luiz Fernando Softov <lfs@softov.dev>",
   "license": "MIT",
@@ -79,7 +80,7 @@
     "contracts": {
       "grants": ["service"],
       "lists": ["service"],
-      "kinds": ["systemd"],
+      "kinds": ["systemd", "launchd"],
       "triggerTypes": ["services"],
       "tools": [
         "service_list",
@@ -123,7 +124,7 @@
           "type": "array",
           "items": { "type": "string" },
           "readOnly": true,
-          "description": "OS users allowed to run services. File-only; systemd user units require naming ahpd's own OS user here before creating, starting, or adopting services."
+          "description": "OS users allowed to run services. File-only; systemd user units and launchd LaunchAgents require naming ahpd's own OS user here before creating, starting, or adopting services."
         },
         "changeLog": {
           "type": "string",
@@ -148,6 +149,27 @@
               "default": "ahpd-",
               "rootOnly": true,
               "description": "Unit filename prefix. Units without this prefix are never touched. Root-only."
+            }
+          }
+        },
+        "launchd": {
+          "type": "object",
+          "properties": {
+            "agentDir": {
+              "type": "string",
+              "rootOnly": true,
+              "description": "Directory for macOS LaunchAgent plist files. Defaults to ~/Library/LaunchAgents. Root-only."
+            },
+            "labelPrefix": {
+              "type": "string",
+              "default": "dev.ahpd.svc.",
+              "rootOnly": true,
+              "description": "LaunchAgent label and filename prefix. Plists without this prefix are never touched. Root-only."
+            },
+            "logDir": {
+              "type": "string",
+              "rootOnly": true,
+              "description": "Directory for combined launchd service log files (<name>.log). Defaults to <configDir>/services/logs. Root-only."
             }
           }
         }

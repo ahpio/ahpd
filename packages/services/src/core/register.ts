@@ -45,6 +45,7 @@ import {
   type ServiceAdapterRow,
   type ServiceKindAdapter,
   type ServiceLifecycleVerb,
+  type ServiceLiveReading,
   type ServiceRecord,
   type ServicesOptions,
 } from './types.js';
@@ -66,7 +67,7 @@ const STARTABLE_STATUSES = new Set(['stopped', 'failed', 'completed']);
 const stripLiveFields = (input: Record<string, unknown>): ServiceRecord => {
   const out: Record<string, unknown> = { ...input };
   for (const live of [
-    'provenance', 'version', 'drifted', 'driftFields', 'driftKind',
+    'provenance', 'version', 'appliedVersion', 'pendingApply', 'drifted', 'driftFields', 'driftKind',
     'status', 'pid', 'restarts', 'startedAt', 'memoryBytes', 'healthResults',
   ]) {
     delete out[live];
@@ -159,7 +160,10 @@ export function registerServiceKind(deps: {
     apply: {
       label: 'Apply',
       icon: 'check',
-      offered: (rec) => rec['status'] === 'running' || STARTABLE_STATUSES.has(String(rec['status'] ?? 'stopped')),
+      offered: (rec) => (cap.editTakesEffect === 'apply'
+        ? rec['status'] === 'running' || STARTABLE_STATUSES.has(String(rec['status'] ?? 'stopped'))
+        : rec['status'] !== 'unreachable'
+          && (ACTIVE_STATUSES.has(String(rec['status'] ?? 'stopped')) || rec['appliedVersion'] !== undefined || rec['pendingApply'] === true)),
     },
     enable: {
       label: 'Enable at boot',
@@ -266,14 +270,24 @@ export function registerServiceKind(deps: {
     return out;
   };
 
-  const enrichLive = (row: ServiceAdapterRow, live: ReturnType<typeof toRuntimeState>): RuntimeState => {
+  const enrichLive = (row: ServiceAdapterRow, rawLive: ServiceLiveReading): RuntimeState => {
+    const live = toRuntimeState(rawLive);
     const health = monitor.healthOf(adapter.name, row.id);
+    const loaded = rawLive.loaded === true || ACTIVE_STATUSES.has(rawLive.status);
+    const appliedVersion = cap.editTakesEffect === 'apply'
+      ? row.appliedRevision
+      : (loaded ? (row.appliedRevision ?? row.revision) : undefined);
+    const pendingApply = cap.editTakesEffect === 'apply'
+      ? row.pendingApply
+      : (loaded && appliedVersion !== undefined && appliedVersion !== row.revision);
     return {
       ...live,
       fields: {
         ...live.fields,
         provenance: row.provenance,
         version: row.revision,
+        ...(appliedVersion === undefined ? {} : { appliedVersion }),
+        ...(pendingApply === undefined ? {} : { pendingApply }),
         drifted: row.drift.drifted,
         ...(row.drift.drifted ? {
           driftFields: row.drift.fields,
@@ -331,7 +345,7 @@ export function registerServiceKind(deps: {
       const found = await adapter.readRow(row.id);
       if (found === undefined) return { status: 'stopped' };
       const live = await adapter.readLive(found);
-      return enrichLive(found, toRuntimeState(live));
+      return enrichLive(found, live);
     },
     states: async (listRows) => {
       const all = await adapter.listRows();
@@ -341,7 +355,7 @@ export function registerServiceKind(deps: {
       const out = new Map<string, RuntimeState>();
       for (const one of subset) {
         const live = liveMap.get(one.id) ?? { status: 'unreachable' };
-        out.set(one.id, enrichLive(one, toRuntimeState(live)));
+        out.set(one.id, enrichLive(one, live));
       }
       return out;
     },
@@ -367,6 +381,7 @@ export function registerServiceKind(deps: {
         }
         validateEnvRules(raw, options);
         validateCapabilities(raw, cap, adapter.name, options, currentOsUser);
+        adapter.validateRecord?.(raw, undefined);
         const written = await adapter.writeRow(raw, undefined);
         monitor.invalidateDrift(adapter.name, rowName);
         await monitor.checkRow(adapter, rowName);
@@ -527,6 +542,7 @@ export function registerServiceKind(deps: {
 
         validateEnvRules(next, options);
         validateCapabilities(next, cap, adapter.name, options, currentOsUser, existing.record);
+        adapter.validateRecord?.(next, existing.record);
         const written = await adapter.writeRow(next, existing);
         monitor.invalidateDrift(adapter.name, existing.id);
         await monitor.checkRow(adapter, existing.id);
