@@ -94,7 +94,14 @@ export const classifyUnitDrift = (
   let needsCommand = false;
 
   if (!deepEqual(parsed.exec, prev.exec)) { changed.push('exec'); needsCommand = true; }
-  if (parsed.cwd !== prev.cwd) { changed.push('cwd'); needsCommand = true; }
+  if (parsed.rawCwd !== prev.rawCwd) {
+    if (parsed.rawCwd !== undefined) changed.push('unclassified');
+    else changed.push('cwd');
+    needsCommand = true;
+  } else if (parsed.cwd !== prev.cwd) {
+    changed.push('cwd');
+    needsCommand = true;
+  }
   if (parsed.type !== prev.type) { changed.push('type'); needsCommand = true; }
   if (!deepEqual(parsed.envSecrets, prev.envSecrets)) {
     changed.push('env');

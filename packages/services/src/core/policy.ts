@@ -242,6 +242,7 @@ export const validateCapabilities = (
   kindName: string,
   options: ServicesOptions,
   currentOsUser: string,
+  previous?: ServiceRecord,
 ): void => {
   if (!SERVICE_NAME_RE.test(record.name)) {
     throw new RpcError(INVALID_PARAMS, `service name ${JSON.stringify(record.name)} is not valid`);
@@ -257,8 +258,15 @@ export const validateCapabilities = (
   if (hasShell && !capabilities.execModes.includes('shell')) {
     throw new RpcError(INVALID_PARAMS, `kind ${kindName} does not support exec.shell`);
   }
-  if (record.cwd !== undefined && (typeof record.cwd !== 'string' || !ABSOLUTE_PATH_RE.test(record.cwd))) {
-    throw new RpcError(INVALID_PARAMS, 'cwd must be an absolute path with no control characters');
+  if (record.cwd !== undefined) {
+    const unchanged = previous !== undefined && record.cwd === previous.cwd;
+    if (
+      typeof record.cwd !== 'string'
+      || /[\u0000-\u001f\u007f]/u.test(record.cwd)
+      || (!unchanged && !ABSOLUTE_PATH_RE.test(record.cwd))
+    ) {
+      throw new RpcError(INVALID_PARAMS, 'cwd must be an absolute path with no control characters');
+    }
   }
   if (record.user !== undefined) {
     if (!capabilities.supportsUser) {

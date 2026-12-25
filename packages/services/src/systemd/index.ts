@@ -213,7 +213,7 @@ export function createSystemdKind(cfg: SystemdKindOptions): ServiceKindAdapter {
       return readUnitRow(name)?.drift;
     },
 
-    async writeRow(record: ServiceRecord): Promise<ServiceWriteResult> {
+    async writeRow(record: ServiceRecord, previous?: ServiceAdapterRow): Promise<ServiceWriteResult> {
       // Check other managed units for unaccepted drift before manager-wide daemon-reload.
       const otherDrifted: string[] = [];
       for (const name of listManagedNames()) {
@@ -224,7 +224,14 @@ export function createSystemdKind(cfg: SystemdKindOptions): ServiceKindAdapter {
 
       const unitPath = join(unitDir, unitFileName(prefix, record.name));
       const existingText = existsSync(unitPath) ? readFileSync(unitPath, 'utf8') : undefined;
-      const rendered = renderServiceUnit(record, prefix, vaultExecBin, existingText);
+      const prevSidecar = previous === undefined ? undefined : readSidecar(sidecarDir, record.name);
+      const preservedRawCwd = previous !== undefined
+        && record.cwd !== undefined
+        && record.cwd === previous.record.cwd
+        && prevSidecar?.acceptedUnit.rawCwd !== undefined
+        ? prevSidecar.acceptedUnit.rawCwd
+        : undefined;
+      const rendered = renderServiceUnit(record, prefix, vaultExecBin, existingText, preservedRawCwd);
       const parsed = parseServiceUnit(rendered, prefix);
       const revision = sha256(rendered);
 

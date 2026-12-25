@@ -526,7 +526,7 @@ export function registerServiceKind(deps: {
         }
 
         validateEnvRules(next, options);
-        validateCapabilities(next, cap, adapter.name, options, currentOsUser);
+        validateCapabilities(next, cap, adapter.name, options, currentOsUser, existing.record);
         const written = await adapter.writeRow(next, existing);
         monitor.invalidateDrift(adapter.name, existing.id);
         await monitor.checkRow(adapter, existing.id);

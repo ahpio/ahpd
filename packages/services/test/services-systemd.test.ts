@@ -582,3 +582,65 @@ it('escapes systemd % specifiers in ExecStart, ExecReload, and WorkingDirectory 
   expect(parsed.cwd).toBe('/srv/app/100%/%h');
   expect(parsed.reload).toEqual({ argv: ['/usr/bin/printf', 'reload 100%', '%u'] });
 });
+
+it('flags hand-edited unescaped WorkingDirectory= specifiers as unclassified drift (service:command), preserves them on untouched edits, and escapes explicit cwd changes', async () => {
+  const fx = setupSystemd({ allowedUsers: ['softov'], remoteCommands: true });
+  const admin = user('admin', ['service:get', 'service:put', 'service:command', 'service:configure', 'service:control']);
+  const cfgUser = user('cfgop', ['service:get', 'service:configure']);
+  const cmdUser = user('cmdop', ['service:get', 'service:command']);
+
+  try {
+    await fx.invoke('systemd/create', {
+      input: { name: 'web', exec: { argv: ['/usr/bin/node', 'server.js'] }, cwd: '/srv/web' },
+    }, admin);
+    const unitPath = join(unitDir, 'ahpd-web.service');
+
+    // Hand-edit WorkingDirectory= on disk to use a systemd specifier (`%h/app`).
+    const withSpec = readFileSync(unitPath, 'utf8').replace('WorkingDirectory=/srv/web', 'WorkingDirectory=%h/app');
+    writeFileSync(unitPath, withSpec);
+
+    const snap1 = await fx.snapshot(admin);
+    const web1 = snap1.records.find((r) => r.id === 'web')!;
+    expect(web1.record['drifted']).toBe(true);
+    expect(web1.record['driftFields']).toContain('unclassified');
+    expect(web1.rowOperations?.find((o) => o.id === 'systemd/accept')?.grant).toBe('service:command');
+
+    // `service:configure` cannot accept unclassified specifier drift; `service:command` can.
+    await expect(fx.invoke('systemd/accept', {
+      target: { id: 'web' },
+      input: { ifVersion: sha256(withSpec) },
+    }, cfgUser)).rejects.toThrow();
+    await fx.invoke('systemd/accept', {
+      target: { id: 'web' },
+      input: { ifVersion: sha256(withSpec) },
+    }, cmdUser);
+
+    // Subsequent `configure` edit that does NOT touch `cwd` preserves `WorkingDirectory=%h/app` verbatim (NOT `%%h/app`).
+    await fx.invoke('systemd/configure', {
+      target: { id: 'web' },
+      input: { restart: { policy: 'always', backoffSeconds: 3 } },
+    }, cfgUser);
+    const afterConfigure = readFileSync(unitPath, 'utf8');
+    expect(afterConfigure).toContain('WorkingDirectory=%h/app');
+    expect(afterConfigure).not.toContain('WorkingDirectory=%%h/app');
+
+    // Explicit `cwd` change via `setCommand` writes a literal path with `%` escaped as `%%`.
+    await fx.invoke('systemd/setCommand', {
+      target: { id: 'web' },
+      input: { cwd: '/srv/100%/%h' },
+    }, admin);
+    const afterCwdEdit = readFileSync(unitPath, 'utf8');
+    expect(afterCwdEdit).toContain('WorkingDirectory=/srv/100%%/%%h');
+
+    // Hand-editing `%%` back to unescaped `%` (same decoded string) is STILL caught as unclassified drift (`service:command`).
+    const unescaped = afterCwdEdit.replace('WorkingDirectory=/srv/100%%/%%h', 'WorkingDirectory=/srv/100%/%h');
+    writeFileSync(unitPath, unescaped);
+    const snap2 = await fx.snapshot(admin);
+    const web2 = snap2.records.find((r) => r.id === 'web')!;
+    expect(web2.record['drifted']).toBe(true);
+    expect(web2.record['driftFields']).toContain('unclassified');
+    expect(web2.rowOperations?.find((o) => o.id === 'systemd/accept')?.grant).toBe('service:command');
+  } finally {
+    await fx.close();
+  }
+});
