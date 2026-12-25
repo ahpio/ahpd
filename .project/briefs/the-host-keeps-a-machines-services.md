@@ -345,7 +345,7 @@ Each is its own change, and each comes before the plugin that needs it.
 | An option no client can write, for `remoteCommands` | [plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md](../plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md) |
 | Operations per row, for actions | [plans/plugin/20261225-0136-a-row-has-operations-of-its-own/plan.md](../plans/plugin/20261225-0136-a-row-has-operations-of-its-own/plan.md) |
 | Grants narrowed to rows | [plans/plugin/20261225-0401-a-grant-narrows-to-rows/plan.md](../plans/plugin/20261225-0401-a-grant-narrows-to-rows/plan.md) |
-| A process's row as its full key, for narrowed reads | [a-process-names-its-row-by-its-full-key.md](a-process-names-its-row-by-its-full-key.md) |
+| A process's row as its full key, for narrowed reads | [plans/plugin/20261225-0706-a-process-names-its-row-by-its-full-key/plan.md](../plans/plugin/20261225-0706-a-process-names-its-row-by-its-full-key/plan.md) |
 | `ahpd cgroup exec`, a kernel memory cap | Later, no brief yet |
 
 ### Left out
