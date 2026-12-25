@@ -8,8 +8,11 @@
  * idea `the-local-vault-is-encrypted`.
  */
 
-import { readJson, scopeOf, writeJsonAtomic } from '@ahpd/sdk';
+import { readJson, scopeOf, SECRET_SUBJECTS, writeJsonAtomic } from '@ahpd/sdk';
 import type { Vault } from '@ahpd/sdk';
+
+/** Host record subjects excluded from implied own row secrets (connectors, agents, tunnels). */
+const HOST_SECRET_SUBJECTS: ReadonlySet<string> = new Set(SECRET_SUBJECTS);
 
 /** What one file holds, so a file written by hand or by a later version is said and not guessed at. */
 interface Saved {
@@ -97,11 +100,97 @@ const writeSaved = (file: string, secrets: Record<string, string>): void => {
   writeJsonAtomic(file, body, { mode: OWNER_ONLY });
 };
 
-/** Safe allowlist label for `ahpd vault bind` and `ahpd vault exec <name>`. */
-const BINDING_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u;
+/** Single safe segment for a vault binding label (no whitespace, slashes, or colons). */
+const BINDING_SEGMENT = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u;
 
-/** Whether `name` is a valid vault binding label (non-empty slug, no whitespace or slashes). */
-export const isBindingName = (name: string): boolean => BINDING_NAME.test(name);
+/** Plain allowlist label without slashes (such as `web` or `service:web`). */
+const PLAIN_BINDING_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u;
+
+/** Whether a single segment is safe (non-empty, matches `BINDING_SEGMENT`, and is not `.` or `..`). */
+const isSafeSegment = (segment: string): boolean =>
+  segment !== '' && segment !== '.' && segment !== '..' && BINDING_SEGMENT.test(segment);
+
+/**
+ * Whether `name` is a valid vault binding label.
+ *
+ * Accepts either a plain label without slashes (`web`, `service:web`) or an
+ * instance list row label `<list>:<instance>/<id>` (such as `deploy:staging/web`),
+ * up to 128 characters total, with no empty, `.` or `..` segments.
+ */
+export const isBindingName = (name: string): boolean => {
+  if (name.length === 0 || name.length > 128) return false;
+  if (!name.includes('/')) return PLAIN_BINDING_NAME.test(name);
+  const colon = name.indexOf(':');
+  if (colon <= 0 || name.indexOf(':', colon + 1) !== -1) return false;
+  const list = name.slice(0, colon);
+  const rest = name.slice(colon + 1);
+  const segments = rest.split('/');
+  if (segments.length !== 2) return false;
+  return isSafeSegment(list) && isSafeSegment(segments[0]!) && isSafeSegment(segments[1]!);
+};
+
+/**
+ * Parse a `<list>:<rowKey>` binding label into `{ list, rowKey }`, or
+ * `undefined` when `label` is not a list-row label (for example a plain label
+ * with no colon, or one with extra colons).
+ */
+export const parseRowBindingLabel = (label: string): { list: string; rowKey: string } | undefined => {
+  if (!isBindingName(label)) return undefined;
+  const colon = label.indexOf(':');
+  if (colon <= 0 || label.indexOf(':', colon + 1) !== -1) return undefined;
+  const list = label.slice(0, colon);
+  const rowKey = label.slice(colon + 1);
+  if (!isSafeSegment(list) || rowKey === '') return undefined;
+  const rowSegments = rowKey.split('/');
+  if (rowSegments.length !== 1 && rowSegments.length !== 2) return undefined;
+  if (!rowSegments.every(isSafeSegment)) return undefined;
+  return { list, rowKey };
+};
+
+/**
+ * Whether `secret` is an implied own secret for `label`:
+ * label `<list>:<rowKey>` automatically allows `host:<list>/<rowKey>/<VAR>`
+ * with no entry in `vault.bindings.json`.
+ *
+ * Host record subjects (`SECRET_SUBJECTS`: `connector`, `agent`, `tunnel`) are
+ * excluded because the host stores their own secrets under
+ * `host:<subject>/<id>/<field>`; those still require an explicit bind line.
+ *
+ * `<VAR>` must be a single segment with no `/`, so `deploy:staging` can never
+ * read `host:deploy/staging/web/API_KEY`.
+ */
+export const impliedOwnSecret = (label: string, secret: string): boolean => {
+  const parsed = parseRowBindingLabel(label);
+  if (parsed === undefined || HOST_SECRET_SUBJECTS.has(parsed.list)) return false;
+  const prefix = `host:${parsed.list}/${parsed.rowKey}/`;
+  if (!secret.startsWith(prefix)) return false;
+  const variable = secret.slice(prefix.length);
+  return variable !== ''
+    && !variable.includes('/')
+    && !variable.includes(':')
+    && !/[\s\p{Cc}]/u.test(variable)
+    && variable !== '.'
+    && variable !== '..';
+};
+
+/**
+ * If `secret` is an own list-row secret (`host:<list>/<id>/<VAR>` or
+ * `host:<list>/<instance>/<id>/<VAR>`), return its implied binding label
+ * (`<list>:<id>` or `<list>:<instance>/<id>`). Host record subjects
+ * (`SECRET_SUBJECTS`) are excluded and return `undefined`.
+ */
+export const ownBindingOfSecret = (secret: string): string | undefined => {
+  if (!secret.startsWith('host:')) return undefined;
+  const rest = secret.slice('host:'.length);
+  if (/[\s\p{Cc}]/u.test(rest) || rest.includes(':')) return undefined;
+  const segments = rest.split('/');
+  if (segments.length !== 3 && segments.length !== 4) return undefined;
+  const list = segments[0]!;
+  if (HOST_SECRET_SUBJECTS.has(list)) return undefined;
+  const rowKey = segments.length === 3 ? segments[1]! : `${segments[1]!}/${segments[2]!}`;
+  const label = `${list}:${rowKey}`;
+  return impliedOwnSecret(label, secret) ? label : undefined;
+};
 
 /** What `vault.bindings.json` holds on disk. */
 interface SavedBindings {

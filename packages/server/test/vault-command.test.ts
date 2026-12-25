@@ -303,4 +303,69 @@ describe('vault, served', () => {
     expect(servedRegistry(facts()).find('vault.exec')).toBeUndefined();
     expect((await call('/vault/exec', 'root-secret', undefined, {})).status).toBe(404);
   });
+
+  it('shows implied own row secrets alongside explicit bindings and supports instance labels', async () => {
+    put({});
+    const { directory, ana, reader } = await people();
+    await fileVault({ file: at }).set('host:service/web/API_KEY', SECRET);
+    await fileVault({ file: at }).set('host:deploy/staging/web/TOKEN', SECRET);
+    await fileVault({ file: at }).set('host:db_url', SECRET);
+
+    expect((await run('vault.bind', { name: 'service:web', secret: 'host:db_url' })).data).toEqual({
+      name: 'service:web', secret: 'host:db_url', bound: true, added: true,
+    });
+    expect((await run('vault.bind', { name: 'deploy:staging/web', secret: 'host:db_url' })).data).toEqual({
+      name: 'deploy:staging/web', secret: 'host:db_url', bound: true, added: true,
+    });
+
+    const listed = await run('vault.bindings', {});
+    expect(listed.data).toEqual([
+      { name: 'deploy:staging/web', secrets: ['host:db_url'], implied: ['host:deploy/staging/web/TOKEN'] },
+      { name: 'service:web', secrets: ['host:db_url'], implied: ['host:service/web/API_KEY'] },
+    ]);
+    expect(listed.plain).toContain('service:web  host:db_url, host:service/web/API_KEY (implied)');
+    expect(listed.plain).toContain('deploy:staging/web  host:db_url, host:deploy/staging/web/TOKEN (implied)');
+
+    // Filtering by --name shows both explicit and implied secrets for that label.
+    expect((await run('vault.bindings', { name: 'service:web' })).data).toEqual([
+      { name: 'service:web', secrets: ['host:db_url'], implied: ['host:service/web/API_KEY'] },
+    ]);
+
+    // A caller with config:read sees host: implied secrets; a caller without config:read sees none.
+    const betoRes = await call('/vault/bindings', reader, directory);
+    expect(betoRes.status).toBe(200);
+    expect(await betoRes.json()).toEqual([
+      { name: 'deploy:staging/web', secrets: ['host:db_url'], implied: ['host:deploy/staging/web/TOKEN'] },
+      { name: 'service:web', secrets: ['host:db_url'], implied: ['host:service/web/API_KEY'] },
+    ]);
+
+    const anaRes = await call('/vault/bindings', ana, directory);
+    expect(anaRes.status).toBe(200);
+    expect(await anaRes.json()).toEqual([]);
+  });
+
+  it('does not show implied lines in vault bindings for host record subjects (connector, agent, tunnel)', async () => {
+    put({});
+    const { directory, reader } = await people();
+    await fileVault({ file: at }).set('host:connector/github/token', SECRET);
+    await fileVault({ file: at }).set('host:agent/claude/env.API_KEY', SECRET);
+    await fileVault({ file: at }).set('host:tunnel/dev/token', SECRET);
+    await fileVault({ file: at }).set('host:service/web/API_KEY', SECRET);
+
+    const listed = await run('vault.bindings', {});
+    expect(listed.data).toEqual([
+      { name: 'service:web', secrets: [], implied: ['host:service/web/API_KEY'] },
+    ]);
+    expect(listed.plain).toBe('service:web  host:service/web/API_KEY (implied)\n');
+
+    expect((await run('vault.bindings', { name: 'connector:github' })).data).toEqual([]);
+    expect((await run('vault.bindings', { name: 'agent:claude' })).data).toEqual([]);
+    expect((await run('vault.bindings', { name: 'tunnel:dev' })).data).toEqual([]);
+
+    const betoRes = await call('/vault/bindings', reader, directory);
+    expect(betoRes.status).toBe(200);
+    expect(await betoRes.json()).toEqual([
+      { name: 'service:web', secrets: [], implied: ['host:service/web/API_KEY'] },
+    ]);
+  });
 });

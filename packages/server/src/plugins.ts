@@ -581,6 +581,8 @@ export interface Manifest {
   links?: PluginLink[];
   /** `ahpd.contracts`, the names each kind of registration may use. */
   contracts?: PluginContracts;
+  /** `ahpd.offlineVault`, whether this plugin's `vault` port may run offline in `ahpd vault exec`. */
+  offlineVault?: boolean;
   /**
    * `ahpd.grants`, the grants the plugin's own connection needs to do its work.
    *
@@ -658,6 +660,7 @@ export const readManifest = (packageDir: string, iconLimit: number = ICON_LIMIT)
   }
   if (isLinks(inside?.links)) manifest.links = inside.links.map((one) => ({ title: one.title, url: one.url }));
   if (areContracts(inside?.contracts)) manifest.contracts = inside.contracts;
+  if (typeof inside?.offlineVault === 'boolean') manifest.offlineVault = inside.offlineVault;
   if (areGrants(inside?.grants)) manifest.grants = [...inside.grants];
   if (areGrants(inside?.callerGrants)) manifest.callerGrants = [...inside.callerGrants];
   if (isRecord(inside?.optionsSchema)) manifest.optionsSchema = inside.optionsSchema;
@@ -719,6 +722,7 @@ const standaloneOf = (inside: Record<string, unknown>, path: string, base: strin
   }
   if (isLinks(inside.links)) manifest.links = inside.links.map((one) => ({ title: one.title, url: one.url }));
   if (areContracts(inside.contracts)) manifest.contracts = inside.contracts;
+  if (typeof inside.offlineVault === 'boolean') manifest.offlineVault = inside.offlineVault;
   if (areGrants(inside.grants)) manifest.grants = [...inside.grants];
   if (areGrants(inside.callerGrants)) manifest.callerGrants = [...inside.callerGrants];
   if (isRecord(inside.optionsSchema)) manifest.optionsSchema = inside.optionsSchema;
@@ -815,6 +819,7 @@ const checkField = (field: string, value: unknown, named: string): string | unde
   }
   if (field === 'links' && !isLinks(value)) return `${named} is not a list of links, each with a title and a url.`;
   if (field === 'contracts' && !areContracts(value)) return `${named} is not an object of lists of names.`;
+  if (field === 'offlineVault' && typeof value !== 'boolean') return `${named} is not a boolean.`;
   if ((field === 'grants' || field === 'callerGrants') && !Array.isArray(value)) {
     return `${named} is not a list of grants, each written <subject>:<operation>.`;
   }
@@ -860,7 +865,7 @@ const checkField = (field: string, value: unknown, named: string): string | unde
  * form from them and a value of the wrong kind would be drawn as nothing.
  */
 const checkFields = (inside: Record<string, unknown>, named: (field: string) => string): string | undefined => {
-  for (const field of ['description', 'categories', 'links', 'contracts', 'grants', 'callerGrants', 'icons', 'i18n']) {
+  for (const field of ['description', 'categories', 'links', 'contracts', 'offlineVault', 'grants', 'callerGrants', 'icons', 'i18n']) {
     const wrong = checkField(field, inside[field], named(field));
     if (wrong !== undefined) return wrong;
   }
@@ -913,6 +918,7 @@ const manifestFields = (manifest: Manifest): PluginManifest | undefined => {
     ...(manifest.categories === undefined ? {} : { categories: manifest.categories }),
     ...(manifest.links === undefined ? {} : { links: manifest.links }),
     ...(manifest.contracts === undefined ? {} : { contracts: manifest.contracts }),
+    ...(manifest.offlineVault === undefined ? {} : { offlineVault: manifest.offlineVault }),
     ...(manifest.callerGrants === undefined ? {} : { callerGrants: manifest.callerGrants }),
     // What the plugin's own connection asks for, so a client can ask a person.
     ...(manifest.grants === undefined ? {} : { grants: manifest.grants }),
@@ -2777,6 +2783,97 @@ export async function loadPlugins(specs: PluginSpec[], options: LoadOptions): Pr
   problems.push(...folded.problems);
   set.settle(folded.options);
   return { options: folded.options, contributions: set.contributions(), problems, loaded: set.loaded(), routes: folded.routes, alerts: set.alerts() };
+}
+
+/** Result of looking up and loading an offline vault plugin from `config.json`. */
+export type OfflineVaultOutcome =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'plugin'; readonly id: string; readonly vault: Vault; close(): Promise<void> };
+
+/**
+ * Find and load the single enabled plugin in `specs` that replaces the `vault`
+ * port, for offline `ahpd vault exec` runs with no daemon running.
+ *
+ * Inspects manifests first without importing unrelated plugins. Never silently
+ * falls back to `vault.json` when an enabled plugin declares the `vault` port:
+ * if that plugin does not declare `offlineVault: true`, or fails to register a
+ * vault, this throws a clear error.
+ */
+export async function loadOfflineVault(
+  specs: readonly PluginSpec[],
+  where: Where,
+  version: string = sdkVersion(),
+): Promise<OfflineVaultOutcome> {
+  const candidates: { spec: PluginSpec; id: string; manifest: Manifest }[] = [];
+  for (const spec of specs) {
+    if (typeof spec !== 'string' && spec.enabled === false) continue;
+    let resolved: Resolved;
+    try {
+      resolved = resolvePlugin(spec, where);
+    }
+    catch {
+      // If an inline manifest declares the vault port even though resolution
+      // failed, refuse rather than silently falling back to vault.json.
+      const inline = inlineManifestOf(spec, undefined, where.icons?.limitBytes);
+      if (inline?.contracts?.ports?.includes('vault') === true) {
+        throw new Error(`vault exec: vault plugin ${shownSpec(sourceOf(spec))} could not be resolved.`);
+      }
+      continue;
+    }
+    const located = locate(resolved, version);
+    if ('refused' in located) {
+      // Check whether the refused manifest declared the vault port.
+      const manifest = resolved.manifestPath !== undefined
+        ? readStandalone(resolved.manifestPath, resolved.icons?.limitBytes)
+        : (resolved.packageDir !== undefined ? readManifest(resolved.packageDir, resolved.icons?.limitBytes) : inlineManifestOf(spec, resolved.path === undefined ? undefined : dirname(resolved.path), resolved.icons?.limitBytes));
+      if (manifest?.contracts?.ports?.includes('vault') === true) {
+        throw new Error(`vault exec: vault plugin ${manifest.name ?? shownSpec(sourceOf(spec))} could not be loaded: ${located.refused}`);
+      }
+      continue;
+    }
+    if (located.manifest?.contracts?.ports?.includes('vault') === true) {
+      candidates.push({ spec, id: located.manifest.name ?? shownSpec(sourceOf(spec)), manifest: located.manifest });
+    }
+  }
+
+  if (candidates.length === 0) return { kind: 'none' };
+  if (candidates.length > 1) {
+    throw new Error(`vault exec: multiple enabled plugins declare the vault port (${candidates.map((one) => one.id).join(', ')}); only one vault plugin may be active.`);
+  }
+
+  const chosen = candidates[0]!;
+  if (chosen.manifest.offlineVault !== true) {
+    throw new Error(`vault exec: plugin ${chosen.id} replaces the host vault but does not declare offlineVault: true in its manifest, so it cannot run offline without the daemon.`);
+  }
+
+  const loaded = await loadPlugins([chosen.spec], {
+    base: { path: where.cwd, agents: [] },
+    configDir: where.configDir,
+    cwd: where.cwd,
+    log: () => {},
+    version,
+    ...(where.entryOutside === undefined ? {} : { entryOutside: where.entryOutside }),
+    ...(where.icons === undefined ? {} : { icons: where.icons }),
+  });
+
+  const contribution = loaded.contributions[0];
+  const vault = loaded.options.vault;
+  if (vault === undefined) {
+    const detail = loaded.problems.length > 0 ? `: ${loaded.problems.join('; ')}` : '';
+    throw new Error(`vault exec: offline vault plugin ${chosen.id} did not register a vault${detail}`);
+  }
+
+  return {
+    kind: 'plugin',
+    id: loaded.loaded[0]?.name ?? chosen.id,
+    vault,
+    close: async () => {
+      for (const closer of contribution?.closers ?? []) {
+        try { await closer(); }
+        catch { /* ignore close errors after reading secrets */ }
+      }
+    },
+  };
 }
 
 /**

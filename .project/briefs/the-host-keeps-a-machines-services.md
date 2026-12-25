@@ -173,8 +173,8 @@ The neutral record is what a client reads and writes, whatever the kind. It is b
 - A write changes only the keys the record maps to. Unknown keys, comments and order stay, and a file the kind cannot edit safely is refused.
 - Every write carries `ifVersion`, the sha256 of what the kind read. `"absent"` creates only.
 - Drift is a state. A person accepts a change made in the file with `accept`.
-- A secret reaches a program by the kind's own way first, such as systemd's `LoadCredential=`, and by `ahpd vault exec` second.
-- Writing a `$secret` reference needs `vault:read` on that name, and a row names only references its binding allows.
+- A secret reaches a program through `ahpd vault exec service:<row>` for units running as ahpd's own OS user (`LoadCredential=` waits for cross-user rows).
+- A row's own secrets follow the host pattern (`packages/sdk/src/channels/owners.ts`): editing sends the value, the host stores it as `host:service/<row>/<VAR>`, and deleting the row deletes it, under `service:configure`. Shared secrets (`{ "$secret": "host:..." }`) come only through an operator-created `ahpd vault bind service:<row> <secret>` line (the plugin checks bindings read-only and never binds or unbinds).
 - A kind with no place for extra keys keeps them beside its file, in `<configDir>/services/<kind>/<name>.json`.
 
 ### Lifecycle verbs
@@ -214,7 +214,7 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 - A service's own settings, such as `LOG_LEVEL` or `WORKERS`, are on its row, never in ahpd's root config.
 - `settings` has a `schema`, its `values`, `deliver` as `env` or a file, and `onChange` as `reload`, `restart` or `none`.
 - Changing a value needs `service:configure`. Changing the `schema` or a `deliver.file` needs `service:command`.
-- A field with `format: secret` is stored as a `$secret` reference.
+- A field with `format: secret` follows the same host pattern as `env`: editing sends the value, stored as `host:service/<row>/<path>` under `service:configure`, or references a shared secret allowed by `service:<row>`'s host binding.
 - A kind's own settings, such as how to reach its supervisor, are its plugin's options.
 - The review gives a kind with several targets a page each with `registerProviderConfiguration`. That page holds root config keys for one provider, so this does not fit as written.
 
@@ -222,12 +222,11 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 
 | Grant | Lets the holder | Runs code |
 | --- | --- | --- |
-| `service:watch` | see rows, state and health | no |
+| `service:get` | see rows, state and health (maps the sketch's `service:watch` to the list channel's read grant) | no |
 | `service:logs` | read output. The sketch bounds a read at 1000 lines | no |
-| `service:control` | start, stop, restart, reload | no |
-| `service:configure` | change restart, schedule, replicas, `dependsOn`, `http` checks, memory, `stop`, a signal `reload`, setting values | no |
-| `service:secrets` | add or remove `$secret` references | reads those secrets |
-| `service:command` | change `exec`, `cwd`, `user`, an `exec` check or reload, actions, a settings schema, the deploy declaration | yes, as the row's OS user |
+| `service:control` | start, stop, restart, reload, apply | no |
+| `service:configure` | change restart, schedule, replicas, `dependsOn`, `http` checks, memory, `stop`, a signal `reload`, setting values, own secrets | no |
+| `service:command` | change `exec`, `cwd`, `user`, an `exec` check or reload, actions, a settings schema or `deliver.file`, the deploy declaration, env outside declared settings | yes, as the row's OS user |
 | `service:action` | run a row's declared actions | runs only declared commands |
 | `service:deploy` | deploy a declared version | runs only declared commands |
 | `service:rollback` | make an earlier release current | no new code |
