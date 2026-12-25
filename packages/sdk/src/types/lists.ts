@@ -243,6 +243,20 @@ export interface ListKind {
   schema: Record<string, unknown>;
   /** The kind's own verbs, beside the create, update and remove the host lists for every kind. */
   operations?: KindOperation[];
+  /**
+   * Optional operations specific to one row (such as custom actions declared by
+   * a service manifest like `migrate` or `create-admin`).
+   *
+   * Called with the row after live runtime fields are merged into `record`.
+   * Each returned operation must declare an explicit dedicated `grant` under
+   * the list's own subject (`<list>:<operation>`, not `*`, `read`, `write`, or
+   * a built-in read/write group operation such as `get` or `put`), and may not
+   * collide with reserved host ids (`create`, `update`, `remove`, `start`,
+   * `stop`), the kind's own `operations`, or plugin-added operations. Invalid
+   * entries are dropped and reported as plugin warnings without breaking the
+   * list.
+   */
+  rowOperations?(row: ListRow): KindOperation[] | Promise<KindOperation[]>;
   /** Which fields hold the URI of a row of another list. Kept, and served by a later step. */
   relations?: Record<string, ListRelation>;
   /** Where the kind's rows are. */

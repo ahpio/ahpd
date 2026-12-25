@@ -18,6 +18,7 @@
  * kind's `invoke` with the row it read.
  */
 
+import { groupOf, isGrant } from '../access/users.js';
 import { kindOffers, kindOperations, type OperationRelayContext } from '../kinds/operations.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import { processUri, type ProcessesServing } from './processes.js';
@@ -33,16 +34,26 @@ import type { Read, ResourceProvider } from '../types/resources.js';
 import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
 
+/** Full definition of a row's own operation, matching the shape advertised on `kinds[kind].operations`. */
+export type ServedRowOperation = Omit<ChannelOperation, 'status' | 'error'>;
+
 /** One row as a client reads it: the kind's row, with its kind, its operations and the call running on it. */
 export interface ServedRow extends ListRow {
   kind: string;
   operations: string[];
+  /** Full definitions for operations specific to this row (each id is also listed in `operations`). */
+  rowOperations?: ServedRowOperation[];
   operation?: { id: string; status: OperationStatus; error?: string };
   /** For a row of a runtime kind exposing processes, its linked process URI and lifecycle. */
   process?: { uri: string; lifecycle?: ProcessLifecycle };
   /** For a row of a runtime kind, its current live status. */
   live?: { status: RuntimeStatus };
 }
+
+/** Operation ids owned by the host for every list kind, which no row operation may take. */
+const RESERVED_ROW_OPERATIONS = new Set(['create', 'update', 'remove', 'start', 'stop']);
+/** Grant operation words that represent groups or wildcards rather than a concrete operation. */
+const GRANT_GROUPS = new Set(['read', 'write', '*']);
 
 /** What `listChannel` builds: the channel the fold serves, the scheme of one row, and how a later fold hands it the list again. */
 export interface ListServing {
@@ -368,8 +379,125 @@ export function listChannel(
     ...addedOnList().map(listOperation),
   ];
 
+  /**
+   * Read and validate the row-specific operations declared for `row`.
+   *
+   * Each entry must have a unique id that does not collide with reserved host
+   * ids, kind-level operations or plugin-added operations, and must name an
+   * explicit concrete grant under the list's own subject (`<list>:<operation>`).
+   * Invalid entries are dropped and reported as plugin warnings without failing
+   * the rest of the row or list.
+   */
+  const readRowOperations = async (kind: ServedListKind, row: ListRow): Promise<Operation[]> => {
+    if (kind.rowOperations === undefined) return [];
+    let raw: unknown;
+    try {
+      raw = await kind.rowOperations(row);
+    }
+    catch (error) {
+      warn(kind, `kind ${kind.name} could not read row operations of ${list.name} ${keyOf(row)}: ${reason(error)}`);
+      return [];
+    }
+    if (!Array.isArray(raw)) {
+      warn(kind, `kind ${kind.name} returned non-array row operations for ${list.name} ${keyOf(row)}`);
+      return [];
+    }
+    const blocked = new Set<string>([
+      ...RESERVED_ROW_OPERATIONS,
+      ...(kind.operations ?? []).map((one) => one.id),
+      ...addedOnto(kind).map((one) => one.operation.id),
+    ]);
+    const seen = new Set<string>();
+    const out: Operation[] = [];
+    const drop = (id: string, why: string): void => {
+      warn(kind, `kind ${kind.name} row operation ${id} on ${list.name} ${keyOf(row)} dropped: ${why}`);
+    };
+    for (const item of raw) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        drop('(invalid)', 'not an object');
+        continue;
+      }
+      const entry = item as Record<string, unknown>;
+      const id = typeof entry.id === 'string' && entry.id.trim() !== '' && !entry.id.includes('/') ? entry.id : undefined;
+      if (id === undefined) {
+        drop(String(entry.id ?? '(no id)'), 'id must be a non-empty string with no /');
+        continue;
+      }
+      if (blocked.has(id)) {
+        drop(id, 'collides with a reserved, kind-level or added operation');
+        continue;
+      }
+      if (seen.has(id)) {
+        drop(id, 'duplicate operation id on this row');
+        continue;
+      }
+      seen.add(id);
+      let bad: string | undefined;
+      for (const field of ['label', 'description', 'icon', 'confirmation'] as const) {
+        if (entry[field] !== undefined && typeof entry[field] !== 'string') {
+          bad = `${field} must be a string`;
+          break;
+        }
+      }
+      if (bad === undefined && entry.input !== undefined && (typeof entry.input !== 'object' || entry.input === null || Array.isArray(entry.input))) {
+        bad = 'input must be a JSON Schema object';
+      }
+      if (bad === undefined && entry.long !== undefined && typeof entry.long !== 'boolean') {
+        bad = 'long must be a boolean';
+      }
+      if (bad === undefined && entry.long === true && kind.processes === undefined) {
+        bad = `long operation requires processes on kind ${kind.name}`;
+      }
+      if (bad === undefined && entry.offered !== undefined && typeof entry.offered !== 'function') {
+        bad = 'offered must be a function';
+      }
+      const grant = entry.grant;
+      if (bad === undefined) {
+        if (typeof grant !== 'string' || !isGrant(grant)) {
+          bad = `grant is required and must be <${list.name}>:<operation>`;
+        }
+        else {
+          const at = grant.indexOf(':');
+          const subject = grant.slice(0, at);
+          const opWord = grant.slice(at + 1);
+          if (subject !== list.name || GRANT_GROUPS.has(opWord) || groupOf(subject, opWord) !== undefined) {
+            bad = `grant must be a dedicated operation on ${list.name}, not a wildcard or read/write group operation (got ${grant})`;
+          }
+        }
+      }
+      if (bad !== undefined) {
+        drop(id, bad);
+        continue;
+      }
+      const offered = entry.offered as KindOperation['offered'];
+      if (offered !== undefined) {
+        let include = false;
+        try { include = offered(row.record) === true; }
+        catch (error) {
+          drop(id, `offered threw: ${reason(error)}`);
+          continue;
+        }
+        if (!include) continue;
+      }
+      out.push({
+        id: `${kind.name}/${id}`,
+        kind: kind.name,
+        label: (entry.label as string | undefined) ?? id,
+        ...(entry.description === undefined ? {} : { description: entry.description as string }),
+        ...(entry.icon === undefined ? {} : { icon: entry.icon as string }),
+        ...(entry.input === undefined ? {} : { input: entry.input as Record<string, unknown> }),
+        ...(entry.confirmation === undefined ? {} : { confirmation: entry.confirmation as string }),
+        ...(entry.long === true ? { long: true } : {}),
+        scopes: [list.name],
+        grant: grant as string,
+        status: 'idle',
+      });
+    }
+    return out;
+  };
+
   /** One row as a client reads it. */
-  const served = (kind: ServedListKind, row: ListRow, live?: RuntimeState): ServedRow => {
+  const served = async (kind: ServedListKind, row: ListRow, live?: RuntimeState): Promise<ServedRow> => {
     const key = keyOf(row);
     const operation = running.get(key);
     const processId = kind.class === 'runtime' && kind.processes !== undefined && live?.processId !== undefined && live.processId !== '' ? live.processId : undefined;
@@ -378,13 +506,16 @@ export function listChannel(
       const lifecycle = processes?.lifecycleOf(uri) ?? lifecycleOfStatus(live!.status);
       return { uri, ...(lifecycle === undefined ? {} : { lifecycle }) };
     })();
+    const ownOps = await readRowOperations(kind, row);
+    const rowOps: ServedRowOperation[] = ownOps.map(({ status: _status, error: _error, kind: _kind, offered: _offered, ...rest }) => rest);
     return {
       id: row.id,
       ...(row.instance === undefined ? {} : { instance: row.instance }),
       kind: kind.name,
       ...(row.owner === undefined ? {} : { owner: row.owner }),
       record: row.record,
-      operations: offersOf(kind, row, live),
+      operations: [...offersOf(kind, row, live), ...ownOps.map((one) => one.id)],
+      ...(rowOps.length === 0 ? {} : { rowOperations: rowOps }),
       ...(operation === undefined ? {} : { operation }),
       ...(processRef === undefined ? {} : { process: processRef }),
       ...(kind.class === 'runtime' && live !== undefined ? { live: { status: live.status } } : {}),
@@ -399,15 +530,15 @@ export function listChannel(
       try {
         const listedRows = (await kind.rows.list(query, instance?.id, reader))
           .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }));
-        if (kind.class !== 'runtime') return listedRows.map((row) => served(kind, row));
+        if (kind.class !== 'runtime') return await Promise.all(listedRows.map((row) => served(kind, row)));
         const liveById = await readLiveBatch(kind, listedRows, instance?.id);
-        return listedRows
+        return await Promise.all(listedRows
           .map((row) => {
             const live = liveById.get(row.id) ?? { status: 'stopped' };
             return { row: withLiveFields(kind, row, live), live };
           })
           .filter(({ row }) => matchesLiveFilters(kind, row, query))
-          .map(({ row, live }) => served(kind, row, live));
+          .map(({ row, live }) => served(kind, row, live)));
       }
       catch (error) {
         warn(kind, `kind ${kind.name} could not list its rows of ${list.name}${instance === undefined ? '' : ` in ${instance.id}`}: ${reason(error)}`);
@@ -487,7 +618,7 @@ export function listChannel(
       if (belongs) {
         const type = ids.has(key) ? 'changed' : 'added';
         ids.add(key);
-        send(uri, { type: `${scheme}/${type}`, ...served(found.kind, found.row, found.live) }, held);
+        send(uri, { type: `${scheme}/${type}`, ...(await served(found.kind, found.row, found.live)) }, held);
       }
       else if (ids.has(key)) {
         ids.delete(key);
@@ -540,7 +671,7 @@ export function listChannel(
         if (kind.class === 'runtime' && !matchesLiveFilters(kind, enriched, query)) continue;
         const key = `${id}/${row.id}`;
         ids.add(key);
-        send(uri, { type: `${scheme}/added`, ...served(kind, enriched, live) }, instance);
+        send(uri, { type: `${scheme}/added`, ...(await served(kind, enriched, live)) }, instance);
       }
     }
   };
@@ -659,9 +790,21 @@ export function listChannel(
     },
     operations: {
       operations: () => operations(),
+      operation: async (operationId, target, reader) => {
+        const shared = operations().find((one) => one.id === operationId);
+        if (shared !== undefined) return shared;
+        if (target === undefined) return undefined;
+        const found = await find(target, reader);
+        if (found === undefined) return undefined;
+        const own = await readRowOperations(found.kind, found.row);
+        return own.find((one) => one.id === operationId);
+      },
       offers: async (target, operationId, reader) => {
         const found = await find(target, reader);
-        return found !== undefined && offersOf(found.kind, found.row, found.live).includes(operationId);
+        if (found === undefined) return false;
+        if (offersOf(found.kind, found.row, found.live).includes(operationId)) return true;
+        const own = await readRowOperations(found.kind, found.row);
+        return own.some((one) => one.id === operationId);
       },
       begin: (operationId, target) => {
         if (target === undefined) {
@@ -706,12 +849,12 @@ export function listChannel(
         // An added operation runs the adding plugin's invoke, and its processes are that plugin's.
         if (added !== undefined) {
           if (added.operation.long === true && processes !== undefined) {
-            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work, caller); }, undefined, caller) };
+            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant) };
           }
           await added.invoke(found?.row, input, undefined, caller);
           if (target === undefined) return {};
           const after = await find(target, reader);
-          return after === undefined ? {} : served(after.kind, after.row, after.live);
+          return after === undefined ? {} : await served(after.kind, after.row, after.live);
         }
         // A field the kind says is live is the runtime's to set, never a form's.
         if ((name === 'create' || name === 'update') && input !== undefined) {
@@ -719,8 +862,8 @@ export function listChannel(
           if (live.length > 0) throw new RpcError(INVALID_PARAMS, `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} live, set by what runs; a ${name} may not write ${live.length === 1 ? 'it' : 'them'}`);
         }
         // A long call answers with its process at once; its work runs in it.
-        if (kind!.operations?.find((one) => one.id === name)?.long === true && processes !== undefined) {
-          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller);
+        if (operation.long === true && processes !== undefined) {
+          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant);
           return { process };
         }
         const made = await kind!.invoke(name, found?.row, input, undefined, caller);
@@ -728,7 +871,7 @@ export function listChannel(
         const id = typeof made === 'string' && made !== '' ? made : target;
         if (id === undefined) return {};
         const after = await find(id, reader);
-        return after === undefined ? {} : served(after.kind, after.row, after.live);
+        return after === undefined ? {} : await served(after.kind, after.row, after.live);
       },
     },
   };
@@ -741,7 +884,7 @@ export function listChannel(
       if (key === '' || (list.instances !== true && key.includes('/'))) throw absentResource(list.name, uri);
       const found = await find(key, reader);
       if (found === undefined) throw absentResource(list.name, uri);
-      return asFile(JSON.stringify(served(found.kind, found.row, found.live), null, 2));
+      return asFile(JSON.stringify(await served(found.kind, found.row, found.live), null, 2));
     },
   };
 
