@@ -21,7 +21,7 @@ import type { StartSession } from '../types/automations.js';
 import type { ChatRequest, PluginContracts, PortKey, SessionRequest } from '../types/plugin.js';
 import type { Owner } from '../types/usage.js';
 import type { ChannelOperation } from '../types/kinds.js';
-import { SUBJECTS, grantProblem, isGrant, isOperationWord } from '../access/users.js';
+import { SUBJECTS, isUnscopedGrant, isOperationWord } from '../access/users.js';
 import { isSecret, secretFields } from '../channels/owners.js';
 import { RECORD_SLUG, isRecordSlug } from '../resources/records.js';
 import { schemaGaps, type SchemaGap } from './schemagaps.js';
@@ -418,7 +418,7 @@ export const reservedName = (name: string): string | undefined => {
  * problem beside the plugin that registered it.
  */
 export const checkGrants = (subject: unknown, value: unknown, by: string): string => {
-  if (typeof subject !== 'string' || grantProblem(`${subject}:*`) !== undefined) {
+  if (typeof subject !== 'string' || !isUnscopedGrant(`${subject}:*`)) {
     throw new Error(miss(by, 'registerGrants', 'the subject', 'a subject a grant may name, like notes'));
   }
   const object = asObject(value, by, 'registerGrants', subject);
@@ -461,13 +461,14 @@ export const checkResourceProvider = (scheme: string, value: unknown, by: string
 const CHANNEL_OPTIONAL: Record<string, Kind> = {
   authorize: 'function',
   left: 'function',
+  reconcile: 'function',
   describe: 'function',
 };
 
 /** Check one `registerChannel` value against `PluginChannel`. */
 export const checkChannel = (scheme: string, value: unknown, by: string): void => {
   const object = asObject(value, by, 'registerChannel', scheme);
-  if (typeof object.grant !== 'string' || !isGrant(object.grant)) {
+  if (typeof object.grant !== 'string' || !isUnscopedGrant(object.grant)) {
     throw new Error(miss(by, 'registerChannel', 'grant', 'a grant like bot:read'));
   }
   if (typeof object.snapshot !== 'function') {
@@ -530,7 +531,7 @@ export const listedOperations = (
     const why = id === undefined ? 'it has no id'
       : seen.has(id) ? 'an earlier entry has its id'
         : !Array.isArray(entry.scopes) || entry.scopes.length === 0 || !entry.scopes.every((scope) => typeof scope === 'string' && scope !== '') ? 'its scopes are not a list of names'
-          : typeof entry.grant !== 'string' || !isGrant(entry.grant) ? 'its grant is not one like svc:restart'
+          : typeof entry.grant !== 'string' || !isUnscopedGrant(entry.grant) ? 'its grant is not one like svc:restart'
             : undefined;
     if (why !== undefined) {
       problems.push(`plugin ${by} lists operation ${id ?? '(no id)'} at ${uri}, which is not served: ${why}`);
@@ -557,7 +558,7 @@ export const checkMethod = (name: unknown, value: unknown, by: string): string =
     throw new Error(miss(by, 'registerMethod', 'the name', 'a command name that starts with x-, the protocol\'s extension prefix'));
   }
   const object = asObject(value, by, 'registerMethod', name);
-  if (typeof object.grant !== 'string' || !isGrant(object.grant)) {
+  if (typeof object.grant !== 'string' || !isUnscopedGrant(object.grant)) {
     throw new Error(miss(by, 'registerMethod', 'grant', 'a grant like bot:read'));
   }
   if (typeof object.handle !== 'function') {
@@ -1170,7 +1171,7 @@ const checkKindOperations = (
       checked.push({ where: `${where} operation ${id} input`, gaps: schemaProblems(operation.input) });
     }
     if (operation.grant !== undefined) {
-      if (typeof operation.grant !== 'string' || !isGrant(operation.grant)) {
+      if (typeof operation.grant !== 'string' || !isUnscopedGrant(operation.grant)) {
         throw new Error(miss(by, method, `operation ${id} grant`, `a grant, <subject>:<operation>, and ${String(operation.grant)} is not one`));
       }
     }
@@ -1335,7 +1336,7 @@ export const checkListKind = (value: unknown, by: string): { channel: string; na
     if (object.states !== undefined && typeof object.states !== 'function') {
       throw new Error(miss(by, method, 'states', 'a function, or nothing'));
     }
-    if (object.controlGrant !== undefined && (typeof object.controlGrant !== 'string' || !isGrant(object.controlGrant))) {
+    if (object.controlGrant !== undefined && (typeof object.controlGrant !== 'string' || !isUnscopedGrant(object.controlGrant))) {
       throw new Error(miss(by, method, 'controlGrant', `a grant, <subject>:<operation>, and ${String(object.controlGrant)} is not one`));
     }
     if (object.stopOnClose !== undefined && typeof object.stopOnClose !== 'boolean') {

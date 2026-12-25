@@ -26,6 +26,7 @@
  */
 
 import { narrowPrincipal, type RelayAsk, type RelayOutcome } from '../access/relay.js';
+import { canForRow, parseGrant, supportsRowPatterns } from '../access/users.js';
 import { secretFields } from '../channels/owners.js';
 import { refusalReason } from '../host/gate.js';
 import { listedOperations } from '../plugins/validate.js';
@@ -319,6 +320,18 @@ const targetIdOf = (asked: unknown): string | undefined => {
   return typeof id === 'string' && id !== '' ? id : undefined;
 };
 
+/** Return `targetId` only when `operation` targets a row rather than the list as a whole. */
+const rowTargetOf = (operation: ChannelOperation, targetId: string | undefined): string | undefined =>
+  targetId !== undefined && operation.scopes.some((one) => one !== 'list') ? targetId : undefined;
+
+/** Build the effective row-scoped grant string for relays and refusals when targeting a row. */
+const scopedGrantOf = (grant: Grant, rowTarget: string | undefined): Grant => {
+  if (rowTarget === undefined) return grant;
+  const parsed = parseGrant(grant);
+  if (parsed === undefined || parsed.pattern !== undefined || !supportsRowPatterns(parsed.subject)) return grant;
+  return `${grant}:${rowTarget}` as Grant;
+};
+
 /** Resolve an operation on a channel, preferring its target-aware lookup when present. */
 const resolveOperation = async (
   channel: OperationChannel,
@@ -505,16 +518,19 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       try { offered = await resolveOperation(channel, operationId, targetId, hasRelay ? undefined : reader); }
       catch { return false; }
       if (offered === undefined) return false;
+      const baseGrant = offered.grant as Grant;
+      const rowTarget = rowTargetOf(offered, targetId);
+      const effectiveGrant = scopedGrantOf(baseGrant, rowTarget);
       if (hasRelay) {
         try {
-          const relayed = await resolveRelay(params, reader, offered.grant as Grant);
+          const relayed = await resolveRelay(params, reader, effectiveGrant);
           if (relayed === undefined) return false;
-          return relayed.reader === undefined ? true : relayed.reader.can(offered.grant as Grant);
+          return relayed.reader === undefined ? true : canForRow(relayed.reader, baseGrant, rowTarget);
         } catch {
           return false;
         }
       }
-      return reader.can(offered.grant as Grant);
+      return canForRow(reader, baseGrant, rowTarget);
     },
     describe: () => ({
       title: 'Invoke an operation',
@@ -532,15 +548,19 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       if (operation === undefined) {
         throw new RpcError(INVALID_PARAMS, `No operation called ${operationId} on ${uri}; one the list offers now can be run`);
       }
-      const grant = operation.grant as Grant;
-      const relayed = await resolveRelay(params, reader, grant);
+      const baseGrant = operation.grant as Grant;
+      const rowTarget = rowTargetOf(operation, targetId);
+      const effectiveGrant = scopedGrantOf(baseGrant, rowTarget);
+      const relayed = await resolveRelay(params, reader, effectiveGrant);
       const effectiveReader = relayed !== undefined ? relayed.reader : reader;
       const resolvedOwner = relayed !== undefined
         ? relayed.owner
         : (owner ?? (reader === undefined ? undefined : ownerOfPrincipal(reader)));
       // The gate admitted the command; the operation is checked here. No reader
       // is the root connection or a host with no users directory.
-      if (effectiveReader !== undefined && !effectiveReader.can(grant)) throw new RpcError(-32009, refusalReason(effectiveReader.id, grant), {});
+      if (effectiveReader !== undefined && !canForRow(effectiveReader, baseGrant, rowTarget)) {
+        throw new RpcError(-32009, refusalReason(effectiveReader.id, effectiveGrant), {});
+      }
       const target = targetOf(operation, params.target);
       if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operationId, effectiveReader))) {
         throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);

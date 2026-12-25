@@ -35,7 +35,7 @@ import type { Vault } from '../types/vault.js';
 import type { Catalogs } from '../i18n.js';
 import { idOf, schemeOf } from '../sessions/catalog.js';
 import { frozenCopy } from '../utils/frozen.js';
-import { holds, OPERATIONS } from '../access/users.js';
+import { holds, holdsAny, OPERATIONS } from '../access/users.js';
 import { SESSION_TOOL_NAMES } from '../tools/session.js';
 import { grantEntries, schemeOperations } from '../host/root.js';
 import { createPair } from '../utils/pair.js';
@@ -1698,6 +1698,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     roles: Object.freeze([]),
     grants: Object.freeze([...(options.grants ?? [])]),
     can: (grant: Grant) => holds(new Set(options.grants ?? []), grant),
+    canSome: (grant: Grant) => holdsAny(new Set(options.grants ?? []), grant),
   });
   /*
    * The same question, reachable from the session request a plugin makes.

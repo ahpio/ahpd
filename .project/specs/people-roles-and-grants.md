@@ -20,9 +20,10 @@ refs:
   - "[code://packages/sdk/src/access/users.ts#L26-L36](../../packages/sdk/src/access/users.ts#L26-L36) - `BUILT_IN`, the `admin`, `member` and `guest` roles"
   - "[code://packages/sdk/src/access/users.ts#L43-L60](../../packages/sdk/src/access/users.ts#L43-L60) - `SUBJECTS`, the subjects the host answers to"
   - "[code://packages/sdk/src/access/users.ts#L107-L185](../../packages/sdk/src/access/users.ts#L107-L185) - `OPERATIONS`, each subject's operations and their groups"
-  - "[code://packages/sdk/src/access/users.ts#L222-L239](../../packages/sdk/src/access/users.ts#L222-L239) - `grantProblem`, the shape a grant may have"
-  - "[code://packages/sdk/src/access/users.ts#L252](../../packages/sdk/src/access/users.ts#L252) - `LEGACY`, what `users:read` and `users:write` are read as"
-  - "[code://packages/sdk/src/access/users.ts#L266-L288](../../packages/sdk/src/access/users.ts#L266-L288) - `holds`, the matching rule"
+  - "[code://packages/sdk/src/access/users.ts#L305-L595](../../packages/sdk/src/access/users.ts#L305-L595) - `parseGrant`, `patternContains`, `grantProblem`, `holds`, and `holdsAny`"
+  - "[code://packages/sdk/src/lists/channel.ts#L166-L915](../../packages/sdk/src/lists/channel.ts#L166-L915) - centralized row-narrowed list visibility, direct reads, and reconciliation"
+  - "[code://packages/sdk/src/kinds/operations.ts#L400-L575](../../packages/sdk/src/kinds/operations.ts#L400-L575) - row-scoped grant checks on `x-ahpd/invokeOperation`"
+  - "[code://packages/sdk/src/lists/processes.ts#L110-L270](../../packages/sdk/src/lists/processes.ts#L110-L270) - row-scoped process visibility and stop grants"
   - "[code://packages/sdk/src/access/users.ts#L774-L844](../../packages/sdk/src/access/users.ts#L774-L844) - `principalOf`, a frozen principal that re-reads the file"
   - "[code://packages/sdk/src/access/users.ts#L853-L866](../../packages/sdk/src/access/users.ts#L853-L866) - `rolesFromClaim`, the roles an issuer claim may add"
   - "[code://packages/sdk/src/host/gate.ts#L291-L300](../../packages/sdk/src/host/gate.ts#L291-L300) - `dispatchNeeds`, the grant a root config change asks for"
@@ -65,6 +66,21 @@ THEN the grant is held when the role holds it exactly, holds `*:*`, or holds a w
 AND an operation is held when the role holds the group the operation is in
 AND a `chat` operation is also held through the `session` group of the same name
 AND a grant that names a group is not held through each operation in it, so `chat:send` does not hold `chat:write`.
+
+### A grant narrows to matching rows of a plugin list
+
+WHEN a role, minted token, standing delegation, or plugin entry holds `<subject>:<operation>:<pattern>` on a plugin list subject
+THEN the pattern matches canonical row keys (`<id>` or `<instance>/<id>`) segment by segment, where `*` never crosses `/`
+AND built-in host subjects, `*`, required-grant plugin declarations, and malformed patterns (`**`, `:`, empty, `.`, or `..` segments) are refused
+AND non-escalation checks require exact pattern containment, so `service:control:web*` covers `service:control:web-api*` but never `service:control:*` or `service:control`
+AND list-wide operations such as `create` require unscoped grants, so `service:put:*` never satisfies unscoped `service:put`.
+
+### Row-narrowed grants apply automatically across every plugin list
+
+WHEN a plugin declares a list with `registerList`
+THEN the host enforces row-narrowed grants across snapshots, live updates, direct row reads, shared and row-specific operations, delegations, and row-linked processes
+AND read visibility (`<list>:get:<pattern>`) and operational authority (`<list>:<op>:<pattern>`) stay independent and additive
+AND changes to the users directory reconcile active list subscriptions live, emitting `added` or `removed` per subscriber.
 
 ### A role with a bad grant
 
