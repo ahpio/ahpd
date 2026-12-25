@@ -48,7 +48,7 @@ export interface ProcessesServing {
   update(lists: Record<string, ServedList>): void;
   /** Run `work` as a new process of a kind, and answer its URI at once. */
   /** `source` is the kind, or the plugin that added the operation, whose processes it is. */
-  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void, caller?: OperationCaller): string;
+  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void, caller?: OperationCaller, grant?: Grant): string;
   /** How a process the host runs is going, by its last report, or nothing for one it does not run. */
   lifecycleOf(uri: string): ProcessLifecycle | undefined;
   /** Abort one process the host runs. */
@@ -87,6 +87,8 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   /** The delegated subject and delegation id for each process, by URI. */
   const subjects = new Map<string, string>();
   const delegationIds = new Map<string, string>();
+  /** The grant of the operation that started each host-run process, by URI. */
+  const grants = new Map<string, Grant>();
 
   /** What keeps the processes a path names: a kind of the list, or a plugin that added an operation onto it. */
   interface Source { name: string; by: string; processes: ListProcesses; operations: readonly { id: string; grant?: string }[]; problem?: (line: string) => void }
@@ -188,6 +190,8 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   /** The grant a stop asks: the grant of the operation that started the process, else the list's `put`. */
   const stopGrant = async (uri: string, reader: Principal | undefined): Promise<Grant> => {
     const process = await read(uri, reader);
+    const recorded = grants.get(uri);
+    if (recorded !== undefined) return recorded;
     const { list, kind } = kindOf(process.channel, process.kind);
     const operation = kind.operations.find((one) => one.id === process.origin?.operation);
     return (operation?.grant ?? `${list.name}:put`) as Grant;
@@ -218,11 +222,12 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     },
   };
 
-  const start: ProcessesServing['start'] = (list, source, work, onReport, caller) => {
+  const start: ProcessesServing['start'] = (list, source, work, onReport, caller, grant) => {
     const id = randomUUID();
     const uri = processUri(list.channel, source, id);
     const abort = new AbortController();
     running.set(uri, abort);
+    if (grant !== undefined) grants.set(uri, grant);
     if (caller?.owner !== undefined) starters.set(uri, caller.owner);
     if (caller?.actor !== undefined) actors.set(uri, caller.actor);
     if (caller?.subject !== undefined) subjects.set(uri, caller.subject);

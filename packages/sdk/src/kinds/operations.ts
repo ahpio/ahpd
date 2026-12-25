@@ -242,6 +242,19 @@ export interface OperationChannel {
   uri: string;
   /** Every operation the channel offers now, each with its status. */
   operations(): ChannelOperation[];
+  /**
+   * Resolve one operation for an invocation, optionally scoped to `target`.
+   *
+   * Used by both `authorize` and `handle` in `x-ahpd/invokeOperation` so
+   * row-specific operations whose schema, confirmation and grant vary per row
+   * run through the same checks as channel-level operations. Absent, falls back
+   * to `operations().find(...)`.
+   */
+  operation?(
+    operationId: string,
+    target: string | undefined,
+    reader?: Principal,
+  ): ChannelOperation | undefined | Promise<ChannelOperation | undefined>;
   /** Say one operation has started, on a record or on the list when there is none. */
   begin(operationId: string, target: string | undefined): void;
   /** Say one operation is done, or failed with its error. */
@@ -298,6 +311,24 @@ export interface InvokeOperationOptions {
     mint?(plugin: string, owner: Owner): string | undefined;
   };
 }
+
+/** Extract `target.id` when `asked` is a target object with a non-empty string id. */
+const targetIdOf = (asked: unknown): string | undefined => {
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) return undefined;
+  const id = (asked as Record<string, unknown>).id;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+};
+
+/** Resolve an operation on a channel, preferring its target-aware lookup when present. */
+const resolveOperation = async (
+  channel: OperationChannel,
+  operationId: string,
+  targetId: string | undefined,
+  reader: Principal | undefined,
+): Promise<ChannelOperation | undefined> => {
+  if (channel.operation !== undefined) return await channel.operation(operationId, targetId, reader);
+  return channel.operations().find((one) => one.id === operationId);
+};
 
 /**
  * The target an operation takes, or a refusal saying which scope it has.
@@ -466,13 +497,15 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       const channel = options.channels()[uri];
       if (channel === undefined) return false;
       const operationId = typeof params.operationId === 'string' ? params.operationId : '';
+      const targetId = targetIdOf(params.target);
+      const meta = bag(params._meta);
+      const hasRelay = meta[ACTS_FOR_META] !== undefined || meta[DELEGATION_META] !== undefined;
       let offered: ChannelOperation | undefined;
       // A list that cannot be read lets nobody in. The channel has said why.
-      try { offered = channel.operations().find((one) => one.id === operationId); }
+      try { offered = await resolveOperation(channel, operationId, targetId, hasRelay ? undefined : reader); }
       catch { return false; }
       if (offered === undefined) return false;
-      const meta = bag(params._meta);
-      if (meta[ACTS_FOR_META] !== undefined || meta[DELEGATION_META] !== undefined) {
+      if (hasRelay) {
         try {
           const relayed = await resolveRelay(params, reader, offered.grant as Grant);
           if (relayed === undefined) return false;
@@ -492,7 +525,10 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       const channel = options.channels()[uri];
       if (channel === undefined) throw new RpcError(-32001, `No channel with operations at ${uri}`);
       const operationId = typeof params.operationId === 'string' ? params.operationId : '';
-      const operation = channel.operations().find((one) => one.id === operationId);
+      const targetId = targetIdOf(params.target);
+      const meta = bag(params._meta);
+      const hasRelay = meta[ACTS_FOR_META] !== undefined || meta[DELEGATION_META] !== undefined;
+      const operation = await resolveOperation(channel, operationId, targetId, hasRelay ? undefined : reader);
       if (operation === undefined) {
         throw new RpcError(INVALID_PARAMS, `No operation called ${operationId} on ${uri}; one the list offers now can be run`);
       }
@@ -585,6 +621,7 @@ export const pluginOperationChannels = (
         if (failed !== undefined) throw new RpcError(INTERNAL_ERROR, failed);
         return operations;
       },
+      ...(side.operation === undefined ? {} : { operation: (operationId: string, target: string | undefined, reader?: Principal) => side.operation!(operationId, target, reader) }),
       begin: (operationId, target) => { tell('begin', () => side.begin?.(operationId, target)); },
       settle: (operationId, target, error) => { tell('settle', () => side.settle?.(operationId, target, error)); },
       ...(side.offers === undefined ? {} : { offers: (target: string, operationId: string, reader?: Principal) => side.offers!(target, operationId, reader) }),

@@ -188,7 +188,7 @@ export type { InvokeOperationOptions, KindOperationsOptions, KindShape, Operatio
 export { listChannel, servedList } from './lists/channel.js';
 export { PROCESS_STOP, PROCESSES, PROCESSES_SCHEME, processesChannel, processUri, servedProcesses } from './lists/processes.js';
 export type { ProcessesServing, ServedProcess } from './lists/processes.js';
-export type { ListServing, ServedRow } from './lists/channel.js';
+export type { ListServing, ServedRow, ServedRowOperation } from './lists/channel.js';
 export { BINDINGS_KEY, BINDINGS_SCHEME, bindingTarget, bindingsOf, checkBindings } from './connectors/bindings.js';
 export type { Binding } from './connectors/bindings.js';
 export { actionTools, actionToolName } from './connectors/actions.js';

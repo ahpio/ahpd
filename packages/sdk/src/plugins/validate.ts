@@ -483,7 +483,7 @@ export const checkChannel = (scheme: string, value: unknown, by: string): void =
   for (const member of ['operations', 'run']) {
     if (typeof side[member] !== 'function') throw new Error(miss(by, 'registerChannel', `operations.${member}`, 'a function'));
   }
-  for (const member of ['begin', 'settle', 'offers']) {
+  for (const member of ['begin', 'settle', 'offers', 'operation']) {
     if (side[member] !== undefined && typeof side[member] !== 'function') {
       throw new Error(miss(by, 'registerChannel', `operations.${member}`, 'a function'));
     }
@@ -1369,6 +1369,9 @@ export const checkListKind = (value: unknown, by: string): { channel: string; na
   }
   const checked: CheckedSchema[] = [{ where: `kind ${name}`, gaps: schemaProblems(object.schema, true) }];
   checkKindOperations(object.operations, LIST_KIND_OPERATIONS, `kind ${name}`, by, method, checked);
+  if (object.rowOperations !== undefined && typeof object.rowOperations !== 'function') {
+    throw new Error(miss(by, method, 'rowOperations', 'a function, or nothing'));
+  }
   if (object.processes !== undefined) {
     const processes = asObject(object.processes, by, method, 'processes');
     for (const member of ['list', 'read']) {
