@@ -384,6 +384,11 @@ export interface PluginChannel {
   authorize?(uri: string, reader: Principal): Promise<boolean>;
   /** A client stopped watching every URI on the scheme: it unsubscribed or disconnected. */
   left?(client: string): void;
+  /**
+   * Re-evaluate active subscriptions after the host's users directory changed,
+   * pushing `added` or `removed` actions when a subscriber's visibility moved.
+   */
+  reconcile?(): void | Promise<void>;
   /** What a client shows for the channel, read when the host advertises it. */
   describe?(): { title: string; description?: string; icon?: string };
   /**

@@ -2200,6 +2200,12 @@ export function createHost(options: HostOptions): Host {
       if (listeningForUsers() || options.agentOwners !== undefined) {
         dispatch(ROOT, { type: 'root/agentsChanged', agents: descriptors() });
       }
+      for (const served of Object.values(options.channels ?? {})) {
+        if (served.channel.reconcile === undefined) continue;
+        void Promise.resolve()
+          .then(() => served.channel.reconcile!())
+          .catch((error: unknown) => { log.error(`plugin ${served.by}: reconcile on ${served.scheme} failed: ${reason(error)}`); });
+      }
     })
     : undefined;
   let usersWatch = openUsersWatch();

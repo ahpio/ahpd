@@ -24,7 +24,8 @@ import type { Owner } from './usage.js';
 export type Verb = 'read' | 'write';
 
 /**
- * One thing a role may do, as `<subject>:<operation>`.
+ * One thing a role may do, as `<subject>:<operation>` or, for a plugin list
+ * subject, narrowed to matching rows as `<subject>:<operation>:<pattern>`.
  *
  * The subject is one of the host's own - `session`, `chat`, `file`,
  * `automation`, `terminal`, `diagnostics`, `container`, `config` - a people
@@ -36,6 +37,11 @@ export type Verb = 'read' | 'write';
  * is every operation on sessions, and `*:*` is everything. Holding `file:write`
  * confers nothing on a plugin's scheme - a role reaches a scheme by naming it
  * or by naming a wildcard that names it.
+ *
+ * When a third segment `<pattern>` is present on a plugin list subject (such as
+ * `service:control:web*` or `deploy:run:staging/*`), the grant applies only to
+ * canonical row keys matched by that segment-aware `*` pattern, where `*` never
+ * crosses `/`. Built-in host subjects and `*` do not accept row patterns.
  */
 export type Grant = `${string}:${string}`;
 
@@ -103,6 +109,16 @@ export interface Principal {
    * roles resolve is a change here and not in the gate.
    */
   can(grant: Grant): boolean;
+  /**
+   * Whether they hold `grant` either unscoped or narrowed to at least one row
+   * pattern (for example holding `service:get:web*` when asked for
+   * `service:get`).
+   *
+   * Used by list and process channels to admit a subscriber whose read
+   * authority is narrowed to a subset of rows; individual rows are still
+   * checked with `can`. Absent falls back to `can(grant)`.
+   */
+  canSome?(grant: Grant): boolean;
   /**
    * Whether they are still somebody this host knows.
    *

@@ -303,6 +303,171 @@ export const groupOf = (subject: string, operation: string): 'read' | 'write' | 
 const SPELLED = /^[a-z][a-zA-Z]*$/;
 
 /**
+ * Built-in host subjects (and wildcard `*`) that do not support row-scoped
+ * `<subject>:<operation>:<pattern>` grants.
+ */
+const NON_ROW_SUBJECTS = new Set<string>([
+  ...SUBJECTS,
+  ...Object.keys(OPERATIONS),
+  'client', 'tunnel', 'operation', 'process',
+  '*',
+]);
+
+/** Structured form of a grant (`<subject>:<operation>` or `<subject>:<operation>:<pattern>`). */
+export interface ParsedGrant {
+  readonly subject: string;
+  readonly operation: string;
+  readonly pattern?: string;
+}
+
+/**
+ * Whether `subject` may carry a third `<pattern>` segment to narrow a grant to
+ * matching rows of a plugin list.
+ *
+ * Built-in host subjects (such as `chat`, `session`, `file`, `user`, `config`)
+ * and the wildcard subject `*` never accept row patterns.
+ */
+export const supportsRowPatterns = (subject: string): boolean =>
+  subject !== '' && !/\s/u.test(subject) && !NON_ROW_SUBJECTS.has(subject);
+
+/**
+ * Parse a grant string into `{ subject, operation, pattern? }`, or `undefined`
+ * when it lacks a non-empty subject or operation (or has an empty pattern).
+ */
+export const parseGrant = (value: string): ParsedGrant | undefined => {
+  const at = value.indexOf(':');
+  if (at <= 0 || at === value.length - 1) return undefined;
+  const subject = value.slice(0, at);
+  const second = value.indexOf(':', at + 1);
+  if (second === -1) {
+    return { subject, operation: value.slice(at + 1) };
+  }
+  const operation = value.slice(at + 1, second);
+  const pattern = value.slice(second + 1);
+  if (operation === '' || pattern === '') return undefined;
+  return { subject, operation, pattern };
+};
+
+/**
+ * Why a row pattern is invalid, or `undefined` when it is valid.
+ *
+ * Patterns are slash-separated segments where `*` matches zero or more
+ * characters within a single segment (never crossing `/`). Rejects `:`,
+ * whitespace, control characters, `**`, empty segments (leading/trailing `/`
+ * or `//`), and `.` / `..` segments.
+ */
+const patternProblem = (pattern: string): string | undefined => {
+  if (pattern === '') return 'pattern cannot be empty';
+  if (pattern.includes(':')) return 'pattern cannot contain :';
+  if (/[\s\u0000-\u001f\u007f]/u.test(pattern)) return 'pattern cannot contain whitespace or control characters';
+  if (pattern.includes('**')) return 'pattern cannot contain ** (use segment-level * only)';
+  const segments = pattern.split('/');
+  for (const seg of segments) {
+    if (seg === '') return 'pattern cannot have empty, leading, or trailing / segments';
+    if (seg === '.' || seg === '..') return 'pattern cannot contain . or .. segments';
+  }
+  return undefined;
+};
+
+/** Match one pattern segment (containing zero or more `*`) against one literal segment. */
+const matchesSegment = (patternSeg: string, literalSeg: string): boolean => {
+  if (!patternSeg.includes('*')) return patternSeg === literalSeg;
+  const parts = patternSeg.split('*');
+  if (!literalSeg.startsWith(parts[0]!)) return false;
+  const last = parts[parts.length - 1]!;
+  if (!literalSeg.endsWith(last)) return false;
+  if (parts[0]!.length + last.length > literalSeg.length) return false;
+  let pos = parts[0]!.length;
+  const end = literalSeg.length - last.length;
+  for (let i = 1; i < parts.length - 1; i += 1) {
+    const mid = parts[i]!;
+    if (mid === '') continue;
+    const found = literalSeg.indexOf(mid, pos);
+    if (found === -1 || found + mid.length > end) return false;
+    pos = found + mid.length;
+  }
+  return true;
+};
+
+/**
+ * Whether a single segment pattern `heldSeg` matches every string matched by
+ * `askedSeg` (exact set containment `L(askedSeg) ⊆ L(heldSeg)`).
+ */
+const segmentContains = (heldSeg: string, askedSeg: string): boolean => {
+  if (!askedSeg.includes('*')) return matchesSegment(heldSeg, askedSeg);
+  if (!heldSeg.includes('*')) return false;
+  const h = heldSeg.split('*');
+  const a = askedSeg.split('*');
+  const hFirst = h[0]!;
+  const hLast = h[h.length - 1]!;
+  const aFirst = a[0]!;
+  const aLast = a[a.length - 1]!;
+  if (!aFirst.startsWith(hFirst) || !aLast.endsWith(hLast)) return false;
+  const pieces: string[] = [
+    aFirst.slice(hFirst.length),
+    ...a.slice(1, -1),
+    aLast.slice(0, aLast.length - hLast.length),
+  ];
+  let pieceIdx = 0;
+  let offset = 0;
+  for (let i = 1; i < h.length - 1; i += 1) {
+    const mid = h[i]!;
+    if (mid === '') continue;
+    let matched = false;
+    while (pieceIdx < pieces.length) {
+      const piece = pieces[pieceIdx]!;
+      const found = piece.indexOf(mid, offset);
+      if (found !== -1) {
+        offset = found + mid.length;
+        matched = true;
+        break;
+      }
+      pieceIdx += 1;
+      offset = 0;
+    }
+    if (!matched) return false;
+  }
+  return true;
+};
+
+/**
+ * Whether canonical row key `rowKey` matches segment-aware pattern `pattern`.
+ *
+ * `*` matches zero or more non-`/` characters within a single segment, so
+ * `web*` matches `web` and `web-api` but not `web-production/postgres`, while
+ * `staging/*` matches `staging/web` and a leading wildcard segment matches any
+ * single instance prefix.
+ */
+export const matchesRowPattern = (pattern: string, rowKey: string): boolean => {
+  if (patternProblem(pattern) !== undefined || rowKey === '') return false;
+  const pSegs = pattern.split('/');
+  const rSegs = rowKey.split('/');
+  if (pSegs.length !== rSegs.length) return false;
+  for (let i = 0; i < pSegs.length; i += 1) {
+    if (!matchesSegment(pSegs[i]!, rSegs[i]!)) return false;
+  }
+  return true;
+};
+
+/**
+ * Exact pattern containment: whether every row key matched by `askedPattern`
+ * is guaranteed to be matched by `heldPattern` (`L(asked) ⊆ L(held)`).
+ *
+ * Used for non-escalation checks when minting tokens, editing roles, or
+ * creating standing delegations, as well as concrete row key checks.
+ */
+export const patternContains = (heldPattern: string, askedPattern: string): boolean => {
+  if (patternProblem(heldPattern) !== undefined || askedPattern === '') return false;
+  const hSegs = heldPattern.split('/');
+  const aSegs = askedPattern.split('/');
+  if (hSegs.length !== aSegs.length) return false;
+  for (let i = 0; i < hSegs.length; i += 1) {
+    if (!segmentContains(hSegs[i]!, aSegs[i]!)) return false;
+  }
+  return true;
+};
+
+/**
  * Whether a word is an operation the table does not decide may be named.
  *
  * The word half of `grantProblem`'s rule and not its subject half: a
@@ -322,16 +487,32 @@ export const isOperationWord = (value: unknown): value is string => typeof value
  * written - any operation word is taken, because the scheme's own list is not
  * here to ask.
  *
+ * On a plugin list subject (not a built-in host subject or `*`), a third
+ * segment `<pattern>` may narrow the grant to matching row keys unless
+ * `options.allowPattern` is `false` (used for required-grant declarations).
+ *
  * A refusal names the operations the subject does have, which is the one way a
  * person writing a role learns what they may write instead.
  */
-export const grantProblem = (value: string): string | undefined => {
-  const at = value.indexOf(':');
-  const subject = value.slice(0, at);
-  if (at <= 0 || at === value.length - 1 || value.indexOf(':', at + 1) !== -1 || /\s/u.test(subject)) {
+export const grantProblem = (value: string, options?: { allowPattern?: boolean }): string | undefined => {
+  const allowPattern = options?.allowPattern ?? true;
+  const parsed = parseGrant(value);
+  if (parsed === undefined || /\s/u.test(parsed.subject)) {
     return `${value} is not <subject>:<operation>`;
   }
-  const operation = value.slice(at + 1);
+  const { subject, operation, pattern } = parsed;
+  if (pattern !== undefined) {
+    if (!allowPattern) {
+      return `${value} is not <subject>:<operation> (row patterns are not allowed here)`;
+    }
+    if (!supportsRowPatterns(subject)) {
+      return `${value} is invalid: ${subject} does not support row-scoped grants`;
+    }
+    const patWhy = patternProblem(pattern);
+    if (patWhy !== undefined) {
+      return `${value} has an invalid row pattern: ${patWhy}`;
+    }
+  }
   if (operation === '*') return undefined;
   const groups = GROUPS.join(' or ');
   const mine = OPERATIONS[subject];
@@ -344,8 +525,11 @@ export const grantProblem = (value: string): string | undefined => {
   return `${value} is not one of ${subject}'s operations (${mine.operations.join(', ')}), ${groups} or a *`;
 };
 
-/** Whether a string is a grant a role may hold. */
+/** Whether a string is a grant a role, token, delegation, or plugin entry may hold. */
 export const isGrant = (value: string): value is Grant => grantProblem(value) === undefined;
+
+/** Whether a string is an unscoped two-part grant `<subject>:<operation>` (required on plugin declarations). */
+export const isUnscopedGrant = (value: string): value is Grant => grantProblem(value, { allowPattern: false }) === undefined;
 
 /**
  * What a grant written before the split is read as.
@@ -356,6 +540,21 @@ export const isGrant = (value: string): value is Grant => grantProblem(value) ==
  * subjects it never named.
  */
 const LEGACY: Record<string, Grant> = { 'users:read': 'user:read', 'users:write': 'user:write' };
+
+/** Whether one held `(subject, operation)` covers an asked `(subject, operation)`. */
+const operationCovers = (hs: string, ho: string, as: string, ao: string): boolean => {
+  if (hs === '*' && ho === '*') return true;
+  if ((hs === as || hs === '*') && (ho === ao || ho === '*')) return true;
+  const askedGroup = groupOf(as, ao)
+    ?? (GROUPS.includes(ao as 'read' | 'write') ? ao as 'read' | 'write' : undefined);
+  if (askedGroup !== undefined) {
+    if ((hs === as || hs === '*') && ho === askedGroup) return true;
+    // A chat lives in a session, which is what its own groups were before it
+    // had a subject: `session:write` is everything `chat:write` is.
+    if (as === 'chat' && hs === 'session' && ho === askedGroup) return true;
+  }
+  return false;
+};
 
 /**
  * Whether a set of grants covers one.
@@ -368,30 +567,70 @@ const LEGACY: Record<string, Grant> = { 'users:read': 'user:read', 'users:write'
  * session's group of the same name for a chat - never by holding each
  * operation in it: `chat:send` does not hold `chat:write`, and the answer
  * cannot widen by being spelled the long way.
+ *
+ * When a grant carries a row pattern (`<subject>:<operation>:<pattern>`), an
+ * unscoped grant covering `(subject, operation)` covers it, and a row-scoped
+ * grant covers it only when its pattern mathematically contains the asked
+ * pattern (`patternContains`). A row-scoped grant never covers an unscoped
+ * ask, even with pattern `*`.
  */
 export const holds = (held: ReadonlySet<string>, grant: Grant): boolean => {
-  if (held.has(grant) || held.has('*:*')) return true;
-  const at = grant.indexOf(':');
-  const subject = grant.slice(0, at);
-  const operation = grant.slice(at + 1);
-  /*
-   * The group the grant names, whether it spelled an operation in it or the
-   * group itself.
-   *
-   * `groupOf` answers nothing for `read` and `write`, which are the groups
-   * rather than operations of any subject - so a grant naming one asks for
-   * exactly itself below, and for the session's when the subject is a chat.
-   */
-  const group = groupOf(subject, operation)
-    ?? (GROUPS.includes(operation as 'read' | 'write') ? operation as 'read' | 'write' : undefined);
-  if (group !== undefined) {
-    if (held.has(`${subject}:${group}`) || held.has(`*:${group}`)) return true;
-    // A chat lives in a session, which is what its own groups were before it
-    // had a subject: `session:write` is everything `chat:write` is.
-    if (subject === 'chat' && held.has(`session:${group}`)) return true;
+  const asked = parseGrant(grant);
+  if (asked === undefined) return false;
+  if (asked.pattern !== undefined && !supportsRowPatterns(asked.subject)) return false;
+  if (held.has('*:*')) return true;
+  if (asked.pattern === undefined && held.has(grant)) return true;
+  for (const raw of held) {
+    const entry = parseGrant(raw);
+    if (entry === undefined) continue;
+    if (entry.pattern !== undefined && !supportsRowPatterns(entry.subject)) continue;
+    if (!operationCovers(entry.subject, entry.operation, asked.subject, asked.operation)) continue;
+    if (entry.pattern === undefined) return true;
+    if (asked.pattern !== undefined && patternContains(entry.pattern, asked.pattern)) return true;
   }
-  return held.has(`*:${operation}`) || held.has(`${subject}:*`);
+  return false;
 };
+
+/**
+ * Whether `held` covers an unscoped `grant` either completely or for at least
+ * one row pattern (such as holding `service:get:web*` when asked for
+ * `service:get`).
+ */
+export const holdsAny = (held: ReadonlySet<string>, grant: Grant): boolean => {
+  if (holds(held, grant)) return true;
+  const asked = parseGrant(grant);
+  if (asked === undefined || asked.pattern !== undefined || !supportsRowPatterns(asked.subject)) return false;
+  for (const raw of held) {
+    const entry = parseGrant(raw);
+    if (entry === undefined || entry.pattern === undefined) continue;
+    if (!supportsRowPatterns(entry.subject) || patternProblem(entry.pattern) !== undefined) continue;
+    if (operationCovers(entry.subject, entry.operation, asked.subject, asked.operation)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether `reader` holds `grant` for an optional canonical `rowKey`.
+ *
+ * Checks unscoped `grant` first (which also preserves compatibility with
+ * custom or test principals that compare literal strings), then checks
+ * `<grant>:<rowKey>` when `rowKey` is present on a pattern-capable subject.
+ */
+export const canForRow = (reader: Principal, grant: Grant, rowKey?: string): boolean => {
+  if (reader.can(grant)) return true;
+  if (rowKey === undefined || rowKey === '') return false;
+  const parsed = parseGrant(grant);
+  if (parsed === undefined || parsed.pattern !== undefined || !supportsRowPatterns(parsed.subject)) return false;
+  return reader.can(`${grant}:${rowKey}` as Grant);
+};
+
+/**
+ * Whether `reader` holds `grant` either unscoped or for at least one row
+ * pattern, falling back to `reader.can(grant)` on custom principals without
+ * `canSome`.
+ */
+export const canSomeFor = (reader: Principal, grant: Grant): boolean =>
+  reader.canSome !== undefined ? reader.canSome(grant) : reader.can(grant);
 
 /**
  * The record the host advertises for its own sign-in.
@@ -1521,6 +1760,18 @@ export function fileUsers(options: FileUserOptions): Users {
         const allowed = live.grants === undefined ? person : new Set(live.grants);
         return holds(person, grant) && holds(allowed, grant);
       },
+      canSome: (grant: Grant) => {
+        const { file } = read();
+        const now = (file.users ?? []).find((one) => one.id === record.id);
+        if (now === undefined) return false;
+        const person = grantsOf(now.roles, file);
+        if (minted === undefined) return holdsAny(person, grant) || holdsAny(stamped, grant);
+        const live = readTokens().tokens.find((one) => one.id === minted.id);
+        if (live === undefined) return false;
+        if (live.expires !== undefined && live.expires <= Date.now()) return false;
+        const allowed = live.grants === undefined ? person : new Set(live.grants);
+        return holdsAny(person, grant) && holdsAny(allowed, grant);
+      },
     });
   };
 
@@ -2149,6 +2400,8 @@ export function fileUsers(options: FileUserOptions): Users {
       if (given.grants !== undefined) {
         const person = grantsOf(held.roles, file);
         for (const grant of given.grants) {
+          const problem = grantProblem(grant);
+          if (problem !== undefined) throw new Error(problem);
           if (!holds(person, grant)) {
             throw new Error(`user ${user} does not hold ${grant}; a token may not hold what its person does not`);
           }

@@ -18,7 +18,8 @@
  * kind's `invoke` with the row it read.
  */
 
-import { groupOf, isGrant } from '../access/users.js';
+import { canForRow, canSomeFor, groupOf, isUnscopedGrant } from '../access/users.js';
+import { refusalReason } from '../host/gate.js';
 import { kindOffers, kindOperations, type OperationRelayContext } from '../kinds/operations.js';
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import { processUri, type ProcessesServing } from './processes.js';
@@ -199,6 +200,9 @@ export function listChannel(
     if (instance.owner.startsWith('user:')) return reader.plugin === undefined && reader.id === instance.owner.slice('user:'.length);
     return onTeam(reader, instance.owner.slice('team:'.length));
   };
+  /** Whether a reader may read one row by its canonical key (`<id>` or `<instance>/<id>`). */
+  const mayReadRow = (key: string, reader: Principal | undefined): boolean =>
+    reader === undefined || canForRow(reader, `${list.name}:get` as Grant, key);
   /** The instances of a kind a reader may read, among those a query asks for; one entry with no instance in a list without them. */
   const instancesOf = (kind: ServedListKind, reader: Principal | undefined, asked?: string[]): (ListInstance | undefined)[] => {
     if (list.instances !== true) return [undefined];
@@ -211,8 +215,23 @@ export function listChannel(
   const listed = new Map<string, { status: OperationStatus; error?: string }>();
   /** The call running on a row, or the last one that ran, by the row's id. */
   const running = new Map<string, { id: string; status: OperationStatus; error?: string }>();
-  /** The ids last sent to each URI a subscriber was answered at. */
-  const shown = new Map<string, Set<string>>();
+  /** The ids last sent to each subscriber of each watched URI (`uri -> subKey -> Set<rowKey>`). */
+  const shown = new Map<string, Map<string, Set<string>>>();
+  const subKey = (client: string, reader: Principal | undefined): string => `${client}\0${reader?.id ?? ''}`;
+  const shownFor = (uri: string, client: string, reader: Principal | undefined): Set<string> => {
+    let bySub = shown.get(uri);
+    if (bySub === undefined) {
+      bySub = new Map();
+      shown.set(uri, bySub);
+    }
+    const sk = subKey(client, reader);
+    let ids = bySub.get(sk);
+    if (ids === undefined) {
+      ids = new Set();
+      bySub.set(sk, ids);
+    }
+    return ids;
+  };
 
   /** The operations other plugins added onto a kind. */
   const addedOnto = (kind: ServedListKind): ServedListOperation[] => (list.operations ?? []).filter((one) => one.onto?.includes(kind.name) === true);
@@ -453,7 +472,7 @@ export function listChannel(
       }
       const grant = entry.grant;
       if (bad === undefined) {
-        if (typeof grant !== 'string' || !isGrant(grant)) {
+        if (typeof grant !== 'string' || !isUnscopedGrant(grant)) {
           bad = `grant is required and must be <${list.name}>:<operation>`;
         }
         else {
@@ -529,7 +548,8 @@ export function listChannel(
     const answers = await Promise.all(asked.map(async ({ kind, instance }) => {
       try {
         const listedRows = (await kind.rows.list(query, instance?.id, reader))
-          .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }));
+          .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }))
+          .filter((row) => mayReadRow(keyOf(row), reader));
         if (kind.class !== 'runtime') return await Promise.all(listedRows.map((row) => served(kind, row)));
         const liveById = await readLiveBatch(kind, listedRows, instance?.id);
         return await Promise.all(listedRows
@@ -598,9 +618,10 @@ export function listChannel(
   };
 
   /**
-   * Read one row again and tell each watched URI what it means there: `added`
-   * where it now belongs and was not sent, `changed` where it was, `removed`
-   * where it was sent and no longer belongs or is gone.
+   * Read one row again and tell each subscriber of each watched URI what it
+   * means for their view: `added` where it now belongs and is readable and was
+   * not sent, `changed` where it was, `removed` where it was sent and no
+   * longer belongs, is gone, or is no longer readable.
    */
   const changed = async (key: string): Promise<void> => {
     const found = await find(key, undefined);
@@ -609,20 +630,33 @@ export function listChannel(
     }
     const { instance, id } = partsOf(key);
     const held = instance === undefined ? undefined : found?.kind.instances?.get(instance);
+    let servedRow: ServedRow | undefined;
     for (const uri of watched()) {
-      const ids = shown.get(uri)!;
       let query: ListQuery;
       try { query = queryOf(list, uri); }
       catch { continue; }
       const belongs = found !== undefined && takesPart(list, found.kind, query) && matches(list, found.row, query);
-      if (belongs) {
-        const type = ids.has(key) ? 'changed' : 'added';
-        ids.add(key);
-        send(uri, { type: `${scheme}/${type}`, ...(await served(found.kind, found.row, found.live)) }, held);
-      }
-      else if (ids.has(key)) {
-        ids.delete(key);
-        send(uri, { type: `${scheme}/removed`, id, ...(instance === undefined ? {} : { instance }) }, held);
+      for (const one of servedChannel.subscribers?.(uri) ?? []) {
+        const ids = shownFor(uri, one.client, one.reader);
+        const visible = belongs && mayRead(held, one.reader) && mayReadRow(key, one.reader);
+        if (visible) {
+          if (servedRow === undefined) servedRow = await served(found!.kind, found!.row, found!.live);
+          const type = ids.has(key) ? 'changed' : 'added';
+          ids.add(key);
+          servedChannel.publish?.(
+            uri,
+            { type: `${scheme}/${type}`, ...servedRow },
+            { to: one.client, visible: (reader) => reader?.id === one.reader?.id && mayRead(held, reader) && mayReadRow(key, reader) },
+          );
+        }
+        else if (ids.has(key)) {
+          ids.delete(key);
+          servedChannel.publish?.(
+            uri,
+            { type: `${scheme}/removed`, id, ...(instance === undefined ? {} : { instance }) },
+            { to: one.client, visible: (reader) => reader?.id === one.reader?.id },
+          );
+        }
       }
     }
   };
@@ -632,23 +666,31 @@ export function listChannel(
     list.instances !== true ? [] : kinds().flatMap((kind) => instancesOf(kind, reader).map((one) => ({ ...one!, kind: kind.name })));
 
   /**
-   * An instance came or went: each watched URI is told the instances, and is
-   * sent `added` for each row of an instance that came and belongs there, or
-   * `removed` for each row it was sent of an instance that went.
+   * An instance came or went: each watched URI is told the instances, and each
+   * subscriber is sent `added` for each row of an instance that came, belongs
+   * there, and is readable, or `removed` for each row it was sent of an
+   * instance that went.
    */
   const instanceMoved = async (kind: ServedListKind, id: string, present: boolean): Promise<void> => {
     const instance = kind.instances?.get(id);
     for (const uri of watched()) {
-      const ids = shown.get(uri)!;
+      const subs = servedChannel.subscribers?.(uri) ?? [];
       // Each subscriber is told the instances they may read.
-      for (const one of servedChannel.subscribers?.(uri) ?? []) {
+      for (const one of subs) {
         servedChannel.publish?.(uri, { type: `${scheme}/instances`, instances: instancesFor(one.reader) }, { to: one.client, visible: (reader) => reader?.id === one.reader?.id });
       }
       if (!present) {
-        for (const key of [...ids]) {
-          if (!key.startsWith(`${id}/`)) continue;
-          ids.delete(key);
-          send(uri, { type: `${scheme}/removed`, id: key.slice(id.length + 1), instance: id });
+        for (const one of subs) {
+          const ids = shownFor(uri, one.client, one.reader);
+          for (const key of [...ids]) {
+            if (!key.startsWith(`${id}/`)) continue;
+            ids.delete(key);
+            servedChannel.publish?.(
+              uri,
+              { type: `${scheme}/removed`, id: key.slice(id.length + 1), instance: id },
+              { to: one.client, visible: (reader) => reader?.id === one.reader?.id },
+            );
+          }
         }
         continue;
       }
@@ -670,8 +712,66 @@ export function listChannel(
         const enriched = withLiveFields(kind, row, live);
         if (kind.class === 'runtime' && !matchesLiveFilters(kind, enriched, query)) continue;
         const key = `${id}/${row.id}`;
-        ids.add(key);
-        send(uri, { type: `${scheme}/added`, ...(await served(kind, enriched, live)) }, instance);
+        let servedRow: ServedRow | undefined;
+        for (const one of subs) {
+          if (!mayRead(instance, one.reader) || !mayReadRow(key, one.reader)) continue;
+          if (servedRow === undefined) servedRow = await served(kind, enriched, live);
+          const ids = shownFor(uri, one.client, one.reader);
+          const type = ids.has(key) ? 'changed' : 'added';
+          ids.add(key);
+          servedChannel.publish?.(
+            uri,
+            { type: `${scheme}/${type}`, ...servedRow },
+            { to: one.client, visible: (reader) => reader?.id === one.reader?.id && mayRead(instance, reader) && mayReadRow(key, reader) },
+          );
+        }
+      }
+    }
+  };
+
+  /**
+   * Re-evaluate every active subscriber of every watched URI after the host's
+   * users directory changed, pushing `removed` for rows a reader lost access
+   * to and `added` for rows they gained access to.
+   */
+  const reconcile = async (): Promise<void> => {
+    for (const uri of watched()) {
+      let query: ListQuery;
+      try { query = queryOf(list, uri); }
+      catch { continue; }
+      const subs = servedChannel.subscribers?.(uri) ?? [];
+      for (const one of subs) {
+        if (one.reader === undefined) continue;
+        const ids = shownFor(uri, one.client, one.reader);
+        const currentRows = await rowsOf(query, one.reader);
+        const next = new Set<string>();
+        const byKey = new Map<string, ServedRow>();
+        for (const row of currentRows) {
+          const key = keyOf(row);
+          next.add(key);
+          byKey.set(key, row);
+        }
+        for (const key of [...ids]) {
+          if (next.has(key)) continue;
+          ids.delete(key);
+          const { instance, id } = partsOf(key);
+          servedChannel.publish?.(
+            uri,
+            { type: `${scheme}/removed`, id, ...(instance === undefined ? {} : { instance }) },
+            { to: one.client, visible: (reader) => reader?.id === one.reader?.id },
+          );
+        }
+        for (const [key, row] of byKey) {
+          if (ids.has(key)) continue;
+          ids.add(key);
+          const { instance } = partsOf(key);
+          const held = instance === undefined ? undefined : list.kinds[row.kind]?.instances?.get(instance);
+          servedChannel.publish?.(
+            uri,
+            { type: `${scheme}/added`, ...row },
+            { to: one.client, visible: (reader) => reader?.id === one.reader?.id && mayRead(held, reader) && mayReadRow(key, reader) },
+          );
+        }
       }
     }
   };
@@ -754,6 +854,17 @@ export function listChannel(
 
   const channel: PluginChannel = {
     grant: `${list.name}:get` as Grant,
+    authorize: async (_uri, reader) => canSomeFor(reader, `${list.name}:get` as Grant),
+    left: (client) => {
+      const prefix = `${client}\0`;
+      for (const [uri, bySub] of shown) {
+        for (const sk of [...bySub.keys()]) {
+          if (sk.startsWith(prefix)) bySub.delete(sk);
+        }
+        if (bySub.size === 0) shown.delete(uri);
+      }
+    },
+    reconcile,
     describe: () => ({
       title: list.title,
       ...(list.description === undefined ? {} : { description: list.description }),
@@ -782,10 +893,15 @@ export function listChannel(
           .map(({ status: _status, error: _error, kind: _kind, offered: _offered, ...rest }) => rest),
       }];
     })),
-    snapshot: async (uri, reader) => {
+    snapshot: async (uri, reader, client) => {
       const query = queryOf(list, uri);
       const records = await rowsOf(query, reader);
-      shown.set(uri, new Set(records.map((one) => keyOf(one))));
+      let bySub = shown.get(uri);
+      if (bySub === undefined) {
+        bySub = new Map();
+        shown.set(uri, bySub);
+      }
+      bySub.set(subKey(client, reader), new Set(records.map((one) => keyOf(one))));
       return { records, ...(list.instances === true ? { instances: instancesFor(reader) } : {}), operations: operations().filter((one) => one.scopes.includes('list')).map(({ id, status, error }) => ({ id, status, ...(error === undefined ? {} : { error }) })) };
     },
     operations: {
@@ -849,7 +965,7 @@ export function listChannel(
         // An added operation runs the adding plugin's invoke, and its processes are that plugin's.
         if (added !== undefined) {
           if (added.operation.long === true && processes !== undefined) {
-            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant) };
+            return { process: processes.start(list, added.owner, async (work) => { await added.invoke(found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant, target) };
           }
           await added.invoke(found?.row, input, undefined, caller);
           if (target === undefined) return {};
@@ -863,7 +979,7 @@ export function listChannel(
         }
         // A long call answers with its process at once; its work runs in it.
         if (operation.long === true && processes !== undefined) {
-          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant);
+          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant, target);
           return { process };
         }
         const made = await kind!.invoke(name, found?.row, input, undefined, caller);
@@ -879,9 +995,17 @@ export function listChannel(
 
   const provider: ResourceProvider = {
     describe: () => ({ title: list.title, ...(list.description === undefined ? {} : { description: list.description }) }),
+    authorize: async (uri: string, reader: Principal): Promise<boolean> => {
+      const key = uri.slice(`${list.name}://`.length).replace(/^\/+/, '');
+      if (key === '' || (list.instances !== true && key.includes('/'))) return false;
+      return mayReadRow(key, reader);
+    },
     read: async (uri: string, _wanted?: string, reader?: Principal): Promise<Read> => {
       const key = uri.slice(`${list.name}://`.length).replace(/^\/+/, '');
       if (key === '' || (list.instances !== true && key.includes('/'))) throw absentResource(list.name, uri);
+      if (reader !== undefined && !mayReadRow(key, reader)) {
+        throw new RpcError(-32009, refusalReason(reader.id, `${list.name}:get:${key}` as Grant), {});
+      }
       const found = await find(key, reader);
       if (found === undefined) throw absentResource(list.name, uri);
       return asFile(JSON.stringify(await served(found.kind, found.row, found.live), null, 2));

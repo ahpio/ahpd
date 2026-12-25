@@ -17,6 +17,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { canForRow, canSomeFor, parseGrant, supportsRowPatterns } from '../access/users.js';
+import { refusalReason } from '../host/gate.js';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { reason } from '../utils/values.js';
 import type { ListProcess, ListProcesses, OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork, ServedList } from '../types/lists.js';
@@ -48,7 +50,7 @@ export interface ProcessesServing {
   update(lists: Record<string, ServedList>): void;
   /** Run `work` as a new process of a kind, and answer its URI at once. */
   /** `source` is the kind, or the plugin that added the operation, whose processes it is. */
-  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void, caller?: OperationCaller, grant?: Grant): string;
+  start(list: ServedList, source: string, work: (process: ProcessWork) => Promise<void>, onReport?: () => void, caller?: OperationCaller, grant?: Grant, rowKey?: string): string;
   /** How a process the host runs is going, by its last report, or nothing for one it does not run. */
   lifecycleOf(uri: string): ProcessLifecycle | undefined;
   /** Abort one process the host runs. */
@@ -89,6 +91,8 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   const delegationIds = new Map<string, string>();
   /** The grant of the operation that started each host-run process, by URI. */
   const grants = new Map<string, Grant>();
+  /** The canonical row key each host-run process targeted, by URI. */
+  const rowsByUri = new Map<string, string>();
 
   /** What keeps the processes a path names: a kind of the list, or a plugin that added an operation onto it. */
   interface Source { name: string; by: string; processes: ListProcesses; operations: readonly { id: string; grant?: string }[]; problem?: (line: string) => void }
@@ -109,12 +113,25 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     return { list: held, kind: found };
   };
 
-  /** Whether a reader may read the processes of the list on a channel: a reader of the list may. */
-  const mayRead = (channel: string, reader: Principal | undefined): boolean => {
+  /** Whether a reader has any read access (unscoped or row-narrowed) on the list for `channel`. */
+  const mayReadAny = (channel: string, reader: Principal | undefined): boolean => {
     if (reader === undefined) return true;
     const list = listOn(channel);
-    return list !== undefined && reader.can(`${list.name}:get` as Grant);
+    return list !== undefined && canSomeFor(reader, `${list.name}:get` as Grant);
   };
+
+  /** Whether a reader may read one process of `channel`, scoped to `rowKey` when present. */
+  const mayReadProcess = (channel: string, rowKey: string | undefined, reader: Principal | undefined): boolean => {
+    if (reader === undefined) return true;
+    const list = listOn(channel);
+    if (list === undefined) return false;
+    const grant = `${list.name}:get` as Grant;
+    return rowKey === undefined ? reader.can(grant) : canForRow(reader, grant, rowKey);
+  };
+
+  /** Canonical row key associated with a process, preferring the host-recorded target over `origin.row`. */
+  const rowKeyOf = (uri: string, process?: ListProcess): string | undefined =>
+    rowsByUri.get(uri) ?? (process?.origin?.row !== undefined && process.origin.row !== '' ? process.origin.row : undefined);
 
   const served = (channel: string, kind: string, process: ListProcess): ServedProcess => {
     const uri = processUri(channel, kind, process.id);
@@ -134,12 +151,17 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     };
   };
 
-  const read = async (uri: string, reader: Principal | undefined): Promise<ServedProcess> => {
+  const read = async (uri: string, reader: Principal | undefined, checkAccess = true): Promise<ServedProcess> => {
     const parts = partsOf(uri);
     if (parts === undefined) throw new RpcError(INVALID_PARAMS, `${uri} is the list of processes`);
-    const { kind } = kindOf(parts.channel, parts.kind);
+    const { list, kind } = kindOf(parts.channel, parts.kind);
     const process = await kind.processes.read(parts.id, reader);
     if (process === undefined) throw new RpcError(NOT_FOUND, `No process at ${uri}`);
+    const rowKey = rowKeyOf(uri, process);
+    if (checkAccess && reader !== undefined && !mayReadProcess(parts.channel, rowKey, reader)) {
+      const needed = (rowKey === undefined ? `${list.name}:get` : `${list.name}:get:${rowKey}`) as Grant;
+      throw new RpcError(-32009, refusalReason(reader.id, needed), {});
+    }
     return served(parts.channel, parts.kind, process);
   };
 
@@ -147,10 +169,12 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   const all = async (reader: Principal | undefined): Promise<ServedProcess[]> => {
     const asked: Promise<ServedProcess[]>[] = [];
     for (const list of Object.values(lists)) {
-      if (!mayRead(list.channel, reader)) continue;
+      if (!mayReadAny(list.channel, reader)) continue;
       for (const kind of sourcesOf(list)) {
         asked.push(Promise.resolve(kind.processes.list(reader))
-          .then((processes) => processes.map((one) => served(list.channel, kind.name, one)))
+          .then((processes) => processes
+            .filter((one) => mayReadProcess(list.channel, rowKeyOf(processUri(list.channel, kind.name, one.id), one), reader))
+            .map((one) => served(list.channel, kind.name, one)))
           .catch((error: unknown) => {
             kind.problem?.(`kind ${kind.name} could not list its processes: ${reason(error)}`);
             onProblem(`plugin ${kind.by}: kind ${kind.name} could not list its processes: ${reason(error)}`);
@@ -167,17 +191,31 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     channel: undefined as unknown as PluginChannel,
   };
 
-  const send = (uri: string, action: { type: string } & Record<string, unknown>, channel?: string): void => {
-    servedChannel.publish?.(uri, action, channel === undefined ? {} : { visible: (reader) => mayRead(channel, reader) });
+  const send = (uri: string, action: { type: string } & Record<string, unknown>, channel?: string, rowKey?: string): void => {
+    servedChannel.publish?.(uri, action, channel === undefined ? {} : { visible: (reader) => mayReadProcess(channel, rowKey, reader) });
   };
 
   const channel: PluginChannel = {
     grant: PROCESS_GRANT,
     describe: () => ({ title: 'Processes', description: 'What this host runs: services, deploys and jobs.' }),
-    // A reader of a process's list may read it; the root lists only what each reader may read.
+    // A reader of a process's list (or matching row grant) may read it; the root lists only what each reader may read.
     authorize: async (uri, reader) => {
       const parts = partsOf(uri);
-      return parts === undefined || mayRead(parts.channel, reader);
+      if (parts === undefined) return true;
+      const list = listOn(parts.channel);
+      if (list === undefined) return false;
+      if (reader.can(`${list.name}:get` as Grant)) return true;
+      const recordedRow = rowsByUri.get(uri);
+      if (recordedRow !== undefined) return mayReadProcess(parts.channel, recordedRow, reader);
+      try {
+        const { kind } = kindOf(parts.channel, parts.kind);
+        const process = await kind.processes.read(parts.id, undefined);
+        if (process === undefined) return false;
+        return mayReadProcess(parts.channel, rowKeyOf(uri, process), reader);
+      }
+      catch {
+        return false;
+      }
     },
     snapshot: async (uri, reader) => {
       const parts = partsOf(uri);
@@ -187,28 +225,38 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
   };
   servedChannel.channel = channel;
 
-  /** The grant a stop asks: the grant of the operation that started the process, else the list's `put`. */
-  const stopGrant = async (uri: string, reader: Principal | undefined): Promise<Grant> => {
-    const process = await read(uri, reader);
+  /** The base grant and optional canonical row key required to stop a process. */
+  const stopRequirement = async (uri: string, reader: Principal | undefined): Promise<{ baseGrant: Grant; rowKey?: string; displayGrant: Grant }> => {
+    const process = await read(uri, reader, false);
+    const rowKey = rowKeyOf(uri, process);
     const recorded = grants.get(uri);
-    if (recorded !== undefined) return recorded;
-    const { list, kind } = kindOf(process.channel, process.kind);
-    const operation = kind.operations.find((one) => one.id === process.origin?.operation);
-    return (operation?.grant ?? `${list.name}:put`) as Grant;
+    const baseGrant: Grant = recorded ?? (() => {
+      const { list, kind } = kindOf(process.channel, process.kind);
+      const operation = kind.operations.find((one) => one.id === process.origin?.operation);
+      return (operation?.grant ?? `${list.name}:put`) as Grant;
+    })();
+    const parsed = parseGrant(baseGrant);
+    const displayGrant: Grant = rowKey !== undefined && parsed !== undefined && parsed.pattern === undefined && supportsRowPatterns(parsed.subject)
+      ? `${baseGrant}:${rowKey}` as Grant
+      : baseGrant;
+    return { baseGrant, ...(rowKey === undefined ? {} : { rowKey }), displayGrant };
   };
 
   const stop: PluginMethod = {
     grant: PROCESS_GRANT,
     authorize: async (params, reader) => {
       const uri = typeof params['process'] === 'string' ? params['process'] : '';
-      try { return reader.can(await stopGrant(uri, reader)); }
+      try {
+        const { baseGrant, rowKey } = await stopRequirement(uri, reader);
+        return canForRow(reader, baseGrant, rowKey);
+      }
       catch { return false; }
     },
     describe: () => ({ title: 'Stop a process', description: 'Stops one process this host runs, or asks its kind to stop it.' }),
     handle: async (params, reader) => {
       const uri = typeof params['process'] === 'string' ? params['process'] : '';
-      const grant = await stopGrant(uri, reader);
-      if (reader !== undefined && !reader.can(grant)) throw new RpcError(-32009, `Stopping ${uri} needs ${grant}`);
+      const { baseGrant, rowKey, displayGrant } = await stopRequirement(uri, reader);
+      if (reader !== undefined && !canForRow(reader, baseGrant, rowKey)) throw new RpcError(-32009, `Stopping ${uri} needs ${displayGrant}`);
       const held = running.get(uri);
       if (held !== undefined) {
         held.abort();
@@ -222,19 +270,20 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
     },
   };
 
-  const start: ProcessesServing['start'] = (list, source, work, onReport, caller, grant) => {
+  const start: ProcessesServing['start'] = (list, source, work, onReport, caller, grant, rowKey) => {
     const id = randomUUID();
     const uri = processUri(list.channel, source, id);
     const abort = new AbortController();
     running.set(uri, abort);
     if (grant !== undefined) grants.set(uri, grant);
+    if (rowKey !== undefined && rowKey !== '') rowsByUri.set(uri, rowKey);
     if (caller?.owner !== undefined) starters.set(uri, caller.owner);
     if (caller?.actor !== undefined) actors.set(uri, caller.actor);
     if (caller?.subject !== undefined) subjects.set(uri, caller.subject);
     if (caller?.delegationId !== undefined) delegationIds.set(uri, caller.delegationId);
     const report = (said: ProcessReport): void => {
       if (said.lifecycle !== undefined) lifecycles.set(uri, said.lifecycle);
-      send(uri, { type: `${PROCESSES_SCHEME}/reported`, ...said }, list.channel);
+      send(uri, { type: `${PROCESSES_SCHEME}/reported`, ...said }, list.channel, rowKey);
       onReport?.();
     };
     report({ lifecycle: 'running' });
@@ -250,11 +299,12 @@ export function processesChannel(onProblem: (message: string) => void = () => {}
 
   const changed: ProcessesServing['changed'] = (channel, kind, id) => {
     const uri = processUri(channel, kind, id);
-    void read(uri, undefined)
+    void read(uri, undefined, false)
       .then((process) => {
+        const rowKey = rowKeyOf(uri, process);
         const action = { type: `${PROCESSES_SCHEME}/changed`, process };
-        send(uri, action, channel);
-        send(PROCESSES, action, channel);
+        send(uri, action, channel, rowKey);
+        send(PROCESSES, action, channel, rowKey);
       })
       .catch((error: unknown) => { onProblem(`${uri} could not be read: ${reason(error)}`); });
   };

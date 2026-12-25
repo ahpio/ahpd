@@ -146,6 +146,58 @@ operations under their own name:
 `*` stands in either position: `*:read` is every subject's read, `session:*` is
 every operation on sessions, `*:*` is everything.
 
+### Narrowing a grant to rows
+
+A grant on a plugin list subject (such as `service`, `deploy`, or `todo`) may
+carry a third segment with a pattern over canonical row keys:
+`<subject>:<operation>:<pattern>`.
+
+```json
+{
+  "roles": [
+    {
+      "id": "web-ops",
+      "grants": [
+        "service:get",
+        "service:control:web*",
+        "service:migrate:postgres-staging",
+        "deploy:run:staging/*"
+      ]
+    }
+  ]
+}
+```
+
+- **Segment-aware wildcards:** `*` matches zero or more characters within a
+  single `/` segment and never crosses `/`. `web*` matches `web` and `web-api`
+  but not `web-production/postgres`; `staging/*` matches `staging/web` and
+  `staging/postgres`; `*/web` matches `staging/web` and `production/web`.
+  Patterns reject `**`, `:`, whitespace, leading/trailing `/`, `//`, `.`, and
+  `..`.
+- **Supported subjects only:** Built-in host subjects (such as `chat`,
+  `session`, `file`, `config`, `user`, `role`, `policy`) and the wildcard
+  subject `*` refuse row patterns rather than discarding them.
+- **Independent and additive:** Read visibility (`service:get:web*`) and
+  operational authority (`service:control:web*`) are independent; holding
+  `service:get` beside `service:control:web*` shows every service while letting
+  the caller control only `web*`. Grants are additive (`service:get` plus
+  `service:get:web*` still reads every service).
+- **List-wide operations stay unscoped:** Operations without a target row (such
+  as `<kind>/create`) require an unscoped grant; `service:put:*` never
+  authorizes `create`.
+- **Non-escalation:** Minting tokens, editing roles, and creating standing
+  delegations check exact pattern containment. `service:control:web*` allows
+  delegating `service:control:web-1` or `service:control:web-api*`, and refuses
+  `service:control:*`, `service:control`, `service:control:postgres`, or
+  `service:*:web*`.
+- **Canonical row identity:** Patterns evaluate against canonical row keys
+  (`<id>` or `<instance>/<id>`), never display labels. If a row id is deleted
+  and later recreated with the same id, any matching grant applies to the new
+  row as well.
+- **Live reconciliation:** Editing roles in `users.json` reconciles active list
+  subscriptions immediately, pushing `removed` for rows a reader lost access to
+  and `added` for rows they gained.
+
 A role written before this table names a verb and keeps its meaning, because
 every verb that was a group still is one: `session:read` held everything in
 `session`'s read group and still does, and `file:write` still holds the whole

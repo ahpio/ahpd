@@ -378,7 +378,7 @@ it('starts a process for a long: true row operation and enforces its grant on st
 
 it('updates offered rowOperations live when state changes and refuses invocations once no longer offered', async () => {
   const fx = served();
-  const ana = holding(['service:migrate'], 'ana');
+  const ana = holding(['service:get', 'service:migrate'], 'ana');
   await fx.snapshot(ana);
 
   // Stop `postgres`: `migrate` has `offered: (r) => r.status === 'running'`, so it disappears.

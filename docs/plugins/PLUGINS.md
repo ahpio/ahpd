@@ -993,6 +993,8 @@ A kind may also expose operations specific to an individual row (such as per-ser
 
 A list reaches each reader in their language. A kind's title and description are read at `kinds.<name>` in its plugin's catalogs, and its own operations at `operations.<id>`, as a tunnel kind's are. An added operation is read in the catalogs of the plugin that added it. The host translates update and remove, and names the kind in the remove question. A word no catalog has stays English.
 
+Every list declared with `registerList` automatically enforces row-narrowed grants (`<list>:<operation>:<pattern>`, such as `service:get:web*` or `deploy:run:staging/*`) in the host without any opt-in from plugins. Required grants declared on `registerChannel`, `registerMethod`, `registerKind` (`controlGrant` and `operations`), `registerOperation`, and `rowOperations` remain unscoped `<subject>:<operation>` strings; operators narrow roles, minted tokens, standing delegations, or plugin entries using `<subject>:<operation>:<pattern>` against canonical row keys (`<id>` or `<instance>/<id>`). The host enforces row patterns across list snapshots, per-subscriber live updates (`added`, `changed`, `removed`), live role-change reconciliation, direct row reads (`<list>://<key>`), shared and row-specific `x-ahpd/invokeOperation` calls (keeping list-wide operations such as `create` unscoped), relayed standing delegations, and row-linked processes on `x-ahpd-processes://` and `x-ahpd/processes/stop`. See [USERS.md](../sdk/USERS.md#narrowing-a-grant-to-rows) for pattern syntax, non-escalation rules, and canonical id reuse.
+
 ### An engine of your own
 
 A plugin may register an engine: the form a person fills in, the fields only

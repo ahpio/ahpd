@@ -15,7 +15,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { holds } from './users.js';
+import { holds, holdsAny } from './users.js';
 import type { Owner } from '../types/usage.js';
 import type { Delegation, Grant, Principal, Users } from '../types/users.js';
 
@@ -109,6 +109,7 @@ export const narrowPrincipal = (principal: Principal | undefined, delegation: De
       roles: Object.freeze([]),
       memberships: Object.freeze(delegation.scope === undefined ? [] : [delegation.scope]),
       can: (grant: Grant) => holds(allowed, grant),
+      canSome: (grant: Grant) => holdsAny(allowed, grant),
     });
   }
   return Object.freeze({
@@ -117,6 +118,7 @@ export const narrowPrincipal = (principal: Principal | undefined, delegation: De
     ...(principal.memberships === undefined ? {} : { memberships: Object.freeze([...principal.memberships]) }),
     ...(principal.standing === undefined ? {} : { standing: () => principal.standing!() }),
     can: (grant: Grant) => principal.can(grant) && holds(allowed, grant),
+    canSome: (grant: Grant) => (principal.canSome !== undefined ? principal.canSome(grant) : principal.can(grant)) && holdsAny(allowed, grant),
   });
 };
 

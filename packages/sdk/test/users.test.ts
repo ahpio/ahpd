@@ -814,7 +814,10 @@ it('takes an operation of a subject it decides and any operation word of one it 
   expect(isGrant('session')).toBe(false);
   expect(isGrant(':read')).toBe(false);
   expect(isGrant('session:')).toBe(false);
-  expect(isGrant('a:b:c')).toBe(false);
+  expect(isGrant('a:b:c')).toBe(true);
+  expect(isGrant('a:b:c:d')).toBe(false);
+  expect(isGrant('chat:read:web*')).toBe(false);
+  expect(isGrant('*:get:web*')).toBe(false);
   expect(isGrant('two words:read')).toBe(false);
   expect(isGrant('*:not-a-word')).toBe(false);
 
