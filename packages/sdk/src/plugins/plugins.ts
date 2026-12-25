@@ -890,7 +890,7 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
       delete lists[name];
       continue;
     }
-    const { served, provider, close } = servedList(base, list, undefined, servedProcesses(base), onRuntimeStateChanged);
+    const { served, provider, close } = servedList(base, list, undefined, servedProcesses(base), onRuntimeStateChanged, () => options.vault);
     // By default runtime rows outlive the host; only kinds opting into `stopOnClose: true` stop active rows at close.
     if (Object.values(list.kinds).some((kind) => kind.class === 'runtime' && kind.stopOnClose === true)) {
       listClosers.push({ by: list.by, close });
@@ -1530,6 +1530,13 @@ export interface HostRecordingOptions {
    */
   install?: (spec: string) => Promise<InstallAnswer>;
   /**
+   * Whether the host's explicit vault bindings allow `label` to read `secret`.
+   *
+   * Exposed to plugins as read-only `host.vaultBindingAllows`, scoped inside
+   * `pluginHost` to `<list>:<row>` labels whose list that plugin registered.
+   */
+  vaultBindingAllows?: (label: string, secret: string) => Promise<boolean>;
+  /**
    * The hosts that joined this one, handed through as `host.nodes`.
    *
    * A value rather than a function because the registry belongs to the daemon
@@ -2012,6 +2019,16 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
       if (!mayReadSecret(name, work)) throw new Error(`${name} is not a secret this work may read`);
       return readSecret(vault, name, work);
     },
+    ...(options.vaultBindingAllows === undefined ? {} : {
+      vaultBindingAllows: async (label: string, secret: string): Promise<boolean> => {
+        if (typeof label !== 'string' || typeof secret !== 'string') return false;
+        const colon = label.indexOf(':');
+        if (colon <= 0 || colon === label.length - 1 || label.indexOf(':', colon + 1) !== -1) return false;
+        const listName = label.slice(0, colon);
+        if (contribution.lists?.[listName] === undefined) return false;
+        return (await options.vaultBindingAllows!(label, secret)) === true;
+      },
+    }),
     /*
      * Dropped rather than thrown when the host mints no keys, the way
      * `recordUsage` is: a loader in a test has no users directory, so there is

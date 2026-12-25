@@ -155,7 +155,8 @@ The neutral record is what a client reads and writes, whatever the kind. It is b
 | `name` | Unique on one machine. |
 | `exec` | `{ argv }`, or `{ shell }` when a shell is meant. |
 | `cwd`, `user` | The folder and the OS user the program runs in. |
-| `env` | `{ $secret }` references, or a plain value only for a name in the `plainEnv` option. |
+| `env` | Secret environment values only (`additionalProperties: { type: 'string', secret: true }`), stored as `{ $secret }` references. |
+| `plainEnv` | Plain environment values, limited to variable names listed in the plugin's `plainEnv` option. The same variable name in both `env` and `plainEnv` is refused. |
 | `restart` | `{ policy, backoffSeconds?, maxRestarts? }`, with `policy` one of `always`, `on_failure`, `no`. |
 | `dependsOn` | `[{ name, condition }]`, with `condition` one of `started`, `ready`, `completed`. |
 | `health` | `startup`, `readiness` and `liveness`, each an `http` or `exec` check. |
@@ -175,6 +176,7 @@ The neutral record is what a client reads and writes, whatever the kind. It is b
 - Drift is a state. A person accepts a change made in the file with `accept`.
 - A secret reaches a program through `ahpd vault exec service:<row>` for units running as ahpd's own OS user (`LoadCredential=` waits for cross-user rows).
 - A row's own secrets follow the host pattern (`packages/sdk/src/channels/owners.ts`): editing sends the value, the host stores it as `host:service/<row>/<VAR>`, and deleting the row deletes it, under `service:configure`. Shared secrets (`{ "$secret": "host:..." }`) come only through an operator-created `ahpd vault bind service:<row> <secret>` line (the plugin checks bindings read-only and never binds or unbinds).
+- The services kind enforces its own unit limits in `create`, `update` and `configure`: it refuses `{ fromEnv }` in `env` (a unit cannot read the daemon's environment) and refuses secrets on rows of a person- or team-owned instance (`vault exec`'s implied rule covers only `host:` today), each with a clear error. The SDK imposes neither restriction so either limit can be lifted later.
 - A kind with no place for extra keys keeps them beside its file, in `<configDir>/services/<kind>/<name>.json`.
 
 ### Lifecycle verbs

@@ -24,16 +24,33 @@ import { kindOffers, kindOperations, type OperationRelayContext } from '../kinds
 import { HOST_CATALOGS, translated, type Catalogs } from '../i18n.js';
 import { processUri, type ProcessesServing } from './processes.js';
 import { absentResource, asFile } from '../resources/records.js';
-import { INVALID_PARAMS, RpcError } from '../rpc.js';
+import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
 import { ownerOfPrincipal, reason } from '../utils/values.js';
+import type { ConnectorOwner } from '../types/connectors.js';
 import type { RuntimeStateChangedEvent } from '../types/events.js';
 import type { ChannelOperation, KindOperation, Operation, OperationStatus } from '../types/kinds.js';
 import type { ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, RuntimeState, RuntimeStatus, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
-import { onTeam } from '../channels/owners.js';
+import {
+  asOwner,
+  atPath,
+  checkedAtPaths,
+  commitSecretJournal,
+  forgetAll,
+  hasParentAt,
+  moveSecrets,
+  ownerAllows,
+  refuseOwner,
+  rollbackSecretJournal,
+  secretPaths,
+  writeOnlyHeld,
+  type MoveSecretsJournal,
+  type SecretRules,
+} from '../channels/owners.js';
 import type { PluginChannel, ServedChannel } from '../types/plugin.js';
 import type { Read, ResourceProvider } from '../types/resources.js';
 import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
+import type { Vault } from '../types/vault.js';
 
 /** Full definition of a row's own operation, matching the shape advertised on `kinds[kind].operations`. */
 export type ServedRowOperation = Omit<ChannelOperation, 'status' | 'error'>;
@@ -65,7 +82,11 @@ export interface ListServing {
    * provider and what each watched URI was sent: a host refuses a live fold
    * that moves a resource scheme, and a subscriber keeps its view.
    */
-  update(list: ServedList, onStateChanged?: (event: RuntimeStateChangedEvent) => void): void;
+  update(
+    list: ServedList,
+    onStateChanged?: (event: RuntimeStateChangedEvent) => void,
+    vault?: () => Vault | undefined,
+  ): void;
   /** Stop active rows of runtime kinds that opted into `stopOnClose: true`, as the host closes. */
   close(): Promise<void>;
 }
@@ -169,9 +190,11 @@ export function listChannel(
   onProblem: (message: string) => void = () => {},
   processes?: ProcessesServing,
   initialOnStateChanged?: (event: RuntimeStateChangedEvent) => void,
+  initialVault?: () => Vault | undefined,
 ): ListServing {
   let list = initial;
   let onStateChanged = initialOnStateChanged;
+  let getVault = initialVault;
   const scheme = list.channel;
   const root = `${scheme}://`;
   const kinds = (): ServedListKind[] => Object.values(list.kinds);
@@ -195,10 +218,98 @@ export function listChannel(
    * their own, their teams', and the host's to anyone who reads the list. An
    * instance with no owner is read by whoever reads the list.
    */
-  const mayRead = (instance: ListInstance | undefined, reader: Principal | undefined): boolean => {
-    if (reader === undefined || instance?.owner === undefined || instance.owner === 'host') return true;
-    if (instance.owner.startsWith('user:')) return reader.plugin === undefined && reader.id === instance.owner.slice('user:'.length);
-    return onTeam(reader, instance.owner.slice('team:'.length));
+  const mayRead = (instance: ListInstance | undefined, reader: Principal | undefined): boolean =>
+    instance?.owner === undefined ? true : ownerAllows(list.name, asOwner(instance.owner), reader);
+  /** Secret rules for this list, reusing `owners.ts` (`host:<list>/<row>/<path>` or owned instance scope). */
+  const secretRules = (): SecretRules => ({
+    subject: list.name,
+    words: { possessive: `A ${list.name}'s`, host: `host ${list.name}` },
+    nested: true,
+  });
+  /** Validate and return dynamic secret paths from `kind.secretPaths(record)`, failing closed on bad output. */
+  const extraSecretPaths = (kind: ServedListKind, record: Record<string, unknown>): string[] => {
+    if (kind.secretPaths === undefined) return [];
+    let raw: unknown;
+    try {
+      raw = kind.secretPaths(record);
+    } catch (error) {
+      throw new RpcError(INTERNAL_ERROR, `kind ${kind.name} secretPaths failed: ${reason(error)}`);
+    }
+    if (!Array.isArray(raw)) {
+      throw new RpcError(INTERNAL_ERROR, `kind ${kind.name} secretPaths must return a list of dotted paths`);
+    }
+    const out: string[] = [];
+    for (const one of raw) {
+      if (typeof one !== 'string' || one === '' || /[\s\p{Cc}]/u.test(one) || one.split('.').some((part) => part === '')) {
+        throw new RpcError(INTERNAL_ERROR, `kind ${kind.name} secretPaths returned invalid path ${JSON.stringify(one)}`);
+      }
+      out.push(one);
+    }
+    return out;
+  };
+  /**
+   * All secret paths relevant to one write: schema-declared `secret: true` paths
+   * plus `kind.secretPaths` from both the old and new record. On partial
+   * targeted operations (not `create` or `update`), only paths whose parent
+   * container (or top-level key) is present in `input` are included so
+   * untouched secret sections are never deleted.
+   */
+  const rowSecretPaths = (
+    kind: ServedListKind,
+    schema: Record<string, unknown> | undefined,
+    input: Record<string, unknown>,
+    held: Record<string, unknown>,
+    isWholeRecord: boolean,
+  ): string[] => {
+    const all = new Set<string>([
+      ...(schema === undefined ? [] : secretPaths(schema, held, input)),
+      ...extraSecretPaths(kind, held),
+      ...extraSecretPaths(kind, input),
+    ]);
+    if (isWholeRecord) return [...all];
+    return [...all].filter((path) => hasParentAt(input, path));
+  };
+  /** Check whether a candidate canonical row key has valid non-empty segments for this list. */
+  const isValidRowKey = (key: unknown): key is string => {
+    if (typeof key !== 'string' || key === '' || /[\s\p{Cc}:]/u.test(key)) return false;
+    if (list.instances === true) {
+      const segments = key.split('/');
+      return segments.length === 2 && segments.every((s) => s !== '' && s !== '.' && s !== '..');
+    }
+    return !key.includes('/') && key !== '.' && key !== '..';
+  };
+  /** Resolve and validate the canonical row key for a `create` carrying secrets before `invoke` runs. */
+  const resolveRowKeyForCreate = (kind: ServedListKind, input: Record<string, unknown>): string => {
+    if (kind.rowKey === undefined) {
+      throw new RpcError(INVALID_PARAMS, `${list.name} kind ${kind.name} cannot store secrets on create without a rowKey hook`);
+    }
+    let key: unknown;
+    try {
+      key = kind.rowKey(input);
+    } catch (error) {
+      throw new RpcError(INVALID_PARAMS, `${list.name} kind ${kind.name} rowKey failed: ${reason(error)}`);
+    }
+    if (!isValidRowKey(key)) {
+      throw new RpcError(INVALID_PARAMS, `${list.name} kind ${kind.name} returned no valid rowKey for create`);
+    }
+    if (list.instances === true) {
+      const { instance } = partsOf(key);
+      if (instance === undefined || kind.instances?.get(instance) === undefined) {
+        throw new RpcError(INVALID_PARAMS, `No instance ${instance ?? ''} in list ${list.name}`);
+      }
+    }
+    return key;
+  };
+  /** The vault owner scope for a row key: its instance owner when set, otherwise `host`. */
+  const secretOwnerOf = (kind: ServedListKind, key: string): ConnectorOwner => {
+    if (list.instances !== true) return 'host';
+    const { instance } = partsOf(key);
+    const held = instance === undefined ? undefined : kind.instances?.get(instance);
+    if (held === undefined) throw new RpcError(INVALID_PARAMS, `No instance ${instance ?? ''} in list ${list.name}`);
+    if (held.owner === undefined) return 'host';
+    const parsed = asOwner(held.owner);
+    if (parsed === undefined) throw new RpcError(INVALID_PARAMS, `Instance ${instance} has invalid owner ${held.owner}`);
+    return parsed;
   };
   /** Whether a reader may read one row by its canonical key (`<id>` or `<instance>/<id>`). */
   const mayReadRow = (key: string, reader: Principal | undefined): boolean =>
@@ -532,7 +643,7 @@ export function listChannel(
       ...(row.instance === undefined ? {} : { instance: row.instance }),
       kind: kind.name,
       ...(row.owner === undefined ? {} : { owner: row.owner }),
-      record: row.record,
+      record: writeOnlyHeld(kind.schema, row.record),
       operations: [...offersOf(kind, row, live), ...ownOps.map((one) => one.id)],
       ...(rowOps.length === 0 ? {} : { rowOperations: rowOps }),
       ...(operation === undefined ? {} : { operation }),
@@ -934,6 +1045,14 @@ export function listChannel(
         const own = await readRowOperations(found.kind, found.row);
         return own.some((one) => one.id === operationId);
       },
+      checkedInput: async (operation, target, input, reader) => {
+        const { kind, added, name } = operationOf(operation);
+        if (added !== undefined || kind === undefined || operation.input === undefined) return input;
+        const found = target === undefined ? undefined : await find(target, reader);
+        const held = found?.row.record ?? {};
+        const fields = rowSecretPaths(kind, operation.input, input, held, name === 'create' || name === 'update');
+        return fields.length === 0 ? input : checkedAtPaths(input, held, fields);
+      },
       begin: (operationId, target) => {
         if (target === undefined) {
           listed.set(operationId, { status: 'running' });
@@ -989,12 +1108,112 @@ export function listChannel(
           const live = liveFields(kind!).filter((field) => field in input);
           if (live.length > 0) throw new RpcError(INVALID_PARAMS, `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} live, set by what runs; a ${name} may not write ${live.length === 1 ? 'it' : 'them'}`);
         }
+        const rules = secretRules();
+        const problem = (line: string): void => { warn(kind!, line); };
+        const vault = getVault?.();
+        let invokeInput = input;
+        let journal: MoveSecretsJournal | undefined;
+        let plannedCreateKey: string | undefined;
+        let removeOwner: ConnectorOwner | undefined;
+
+        if (name === 'remove' && target !== undefined && found !== undefined) {
+          removeOwner = secretOwnerOf(kind!, target);
+          refuseOwner(list.name, 'remove', removeOwner, reader);
+        } else if (name === 'create' && input !== undefined) {
+          const fields = rowSecretPaths(kind!, kind!.schema, input, {}, true);
+          const hasSecrets = fields.some((path) => atPath(input, path) !== undefined);
+          if (hasSecrets) {
+            plannedCreateKey = resolveRowKeyForCreate(kind!, input);
+            const secretOwner = secretOwnerOf(kind!, plannedCreateKey);
+            refuseOwner(list.name, 'write', secretOwner, reader);
+            if ((await find(plannedCreateKey, undefined)) !== undefined) {
+              throw new RpcError(INVALID_PARAMS, `${list.name} ${plannedCreateKey} already exists`);
+            }
+            const { instance, id: rowId } = partsOf(plannedCreateKey);
+            const rowCtx = { id: rowId, ...(instance === undefined ? {} : { instance }), record: input };
+            journal = { written: new Map(), toDelete: [] };
+            try {
+              invokeInput = await moveSecrets({
+                rules,
+                fields,
+                config: input,
+                held: {},
+                owner: secretOwner,
+                id: plannedCreateKey,
+                vault,
+                problem,
+                allowReference: (_field, refName) => (kind!.mayReference === undefined ? false : kind!.mayReference(rowCtx, refName)),
+                journal,
+              });
+            } catch (error) {
+              await rollbackSecretJournal(journal, vault, plannedCreateKey, problem);
+              throw error;
+            }
+          } else if (list.instances === true && kind!.rowKey !== undefined) {
+            const candidate = kind!.rowKey(input);
+            if (isValidRowKey(candidate)) {
+              const heldInstance = kind!.instances?.get(partsOf(candidate).instance ?? '');
+              if (heldInstance?.owner !== undefined) {
+                const parsedOwner = asOwner(heldInstance.owner);
+                if (parsedOwner === undefined) throw new RpcError(INVALID_PARAMS, `Instance ${heldInstance.id} has invalid owner ${heldInstance.owner}`);
+                refuseOwner(list.name, 'write', parsedOwner, reader);
+              }
+            }
+          }
+        } else if (target !== undefined && found !== undefined) {
+          const secretOwner = secretOwnerOf(kind!, target);
+          refuseOwner(list.name, 'write', secretOwner, reader);
+          if (input !== undefined) {
+            const schema = name === 'update' ? kind!.schema : operation.input;
+            const fields = rowSecretPaths(kind!, schema, input, found.row.record, name === 'update');
+            if (fields.length > 0) {
+              const rowCtx = { id: found.row.id, ...(found.row.instance === undefined ? {} : { instance: found.row.instance }), record: found.row.record };
+              journal = { written: new Map(), toDelete: [] };
+              try {
+                invokeInput = await moveSecrets({
+                  rules,
+                  fields,
+                  config: input,
+                  held: found.row.record,
+                  owner: secretOwner,
+                  id: target,
+                  vault,
+                  problem,
+                  allowReference: (_field, refName) => (kind!.mayReference === undefined ? false : kind!.mayReference(rowCtx, refName)),
+                  journal,
+                });
+              } catch (error) {
+                await rollbackSecretJournal(journal, vault, target, problem);
+                throw error;
+              }
+            }
+          }
+        }
+
+        const journalKey = plannedCreateKey ?? target ?? '';
+        const runKind = async (work?: Parameters<ServedListKind['invoke']>[3]): Promise<string | void> => {
+          try {
+            const made = await kind!.invoke(name, found?.row, invokeInput, work, caller);
+            if (plannedCreateKey !== undefined && typeof made === 'string' && made !== '' && made !== plannedCreateKey) {
+              throw new RpcError(INTERNAL_ERROR, `kind ${kind!.name} created ${made}, which differs from rowKey ${plannedCreateKey}`);
+            }
+            if (journal !== undefined) await commitSecretJournal(journal, vault, journalKey, problem);
+            if (removeOwner !== undefined && found !== undefined && target !== undefined) {
+              await forgetAll(found.row.record, removeOwner, target, rules, vault, problem);
+            }
+            return made;
+          } catch (error) {
+            if (journal !== undefined) await rollbackSecretJournal(journal, vault, journalKey, problem);
+            throw error;
+          }
+        };
+
         // A long call answers with its process at once; its work runs in it.
         if (operation.long === true && processes !== undefined) {
-          const process = processes.start(list, kind!.name, async (work) => { await kind!.invoke(name, found?.row, input, work, caller); }, undefined, caller, operation.grant as Grant, target);
+          const process = processes.start(list, kind!.name, async (work) => { await runKind(work); }, undefined, caller, operation.grant as Grant, target);
           return { process };
         }
-        const made = await kind!.invoke(name, found?.row, input, undefined, caller);
+        const made = await runKind(undefined);
         // In an instance list a create answers its row as `<instance>/<id>`, as the row is named.
         const id = typeof made === 'string' && made !== '' ? made : target;
         if (id === undefined) return {};
@@ -1024,10 +1243,15 @@ export function listChannel(
     },
   };
 
-  const update = (next: ServedList, nextOnStateChanged?: (event: RuntimeStateChangedEvent) => void): void => {
+  const update = (
+    next: ServedList,
+    nextOnStateChanged?: (event: RuntimeStateChangedEvent) => void,
+    nextVault?: () => Vault | undefined,
+  ): void => {
     list = next;
     servedChannel.by = next.by;
     if (nextOnStateChanged !== undefined) onStateChanged = nextOnStateChanged;
+    if (nextVault !== undefined) getVault = nextVault;
     wire();
   };
 
@@ -1074,6 +1298,7 @@ export function servedList(
   onProblem?: (message: string) => void,
   processes?: ProcessesServing,
   onStateChanged?: (event: RuntimeStateChangedEvent) => void,
+  vault?: () => Vault | undefined,
 ): ListServing {
   let held = servings.get(base);
   if (held === undefined) {
@@ -1082,10 +1307,10 @@ export function servedList(
   }
   const before = held.get(list.name);
   if (before !== undefined && before.served.scheme === list.channel) {
-    before.update(list, onStateChanged);
+    before.update(list, onStateChanged, vault);
     return before;
   }
-  const made = listChannel(list, onProblem, processes, onStateChanged);
+  const made = listChannel(list, onProblem, processes, onStateChanged, vault);
   held.set(list.name, made);
   return made;
 }

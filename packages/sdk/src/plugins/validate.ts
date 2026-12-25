@@ -1373,6 +1373,11 @@ export const checkListKind = (value: unknown, by: string): { channel: string; na
   if (object.rowOperations !== undefined && typeof object.rowOperations !== 'function') {
     throw new Error(miss(by, method, 'rowOperations', 'a function, or nothing'));
   }
+  for (const member of ['secretPaths', 'mayReference', 'rowKey'] as const) {
+    if (object[member] !== undefined && typeof object[member] !== 'function') {
+      throw new Error(miss(by, method, member, 'a function, or nothing'));
+    }
+  }
   if (object.processes !== undefined) {
     const processes = asObject(object.processes, by, method, 'processes');
     for (const member of ['list', 'read']) {

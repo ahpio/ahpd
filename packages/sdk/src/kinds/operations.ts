@@ -270,6 +270,18 @@ export interface OperationChannel {
    */
   offers?(target: string, operationId: string, reader?: Principal): boolean | Promise<boolean>;
   /**
+   * Optional view of `input` to validate against `operation.input`'s JSON
+   * Schema (for example, substituting `<set>` at secret paths for valid
+   * `$secret` / `fromEnv` references and kept `""` values) while still handing
+   * the unmasked `input` to `run`.
+   */
+  checkedInput?(
+    operation: ChannelOperation,
+    target: string | undefined,
+    input: Record<string, unknown>,
+    reader?: Principal,
+  ): Record<string, unknown> | Promise<Record<string, unknown>>;
+  /**
    * Do what the operation says, and answer the caller with the record or `{}`.
    *
    * `client` is the id the caller's connection gave, for work that opens
@@ -368,11 +380,14 @@ const targetOf = (operation: ChannelOperation, asked: unknown): string | undefin
 };
 
 /** The input an operation takes, checked against its schema, or a refusal. */
-const inputOf = (
+const inputOf = async (
+  channel: OperationChannel,
   operation: ChannelOperation,
+  target: string | undefined,
   asked: unknown,
+  reader: Principal | undefined,
   check: InvokeOperationOptions['check'],
-): Record<string, unknown> | undefined => {
+): Promise<Record<string, unknown> | undefined> => {
   if (asked === undefined) {
     // A schema's own required fields are asked of a form with nothing filled in.
     if (operation.input !== undefined) check({}, operation.input, `${operation.id}'s input`);
@@ -384,7 +399,12 @@ const inputOf = (
   const input = operation.input === undefined
     ? asked as Record<string, unknown>
     : withoutEmptied(asked as Record<string, unknown>, operation.input, check);
-  if (operation.input !== undefined) check(input, operation.input, `${operation.id}'s input`);
+  if (operation.input !== undefined) {
+    const toCheck = channel.checkedInput === undefined
+      ? input
+      : await channel.checkedInput(operation, target, input, reader);
+    check(toCheck, operation.input, `${operation.id}'s input`);
+  }
   return input;
 };
 
@@ -565,7 +585,7 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
       if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operationId, effectiveReader))) {
         throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);
       }
-      const input = inputOf(operation, params.input, options.check);
+      const input = await inputOf(channel, operation, target, params.input, effectiveReader, options.check);
       // Never mint an un-narrowed per-call user proof from a narrowed standing delegation.
       const allowMint = relayed === undefined || !relayed.isDelegated;
       const relayContext: OperationRelayContext | undefined = relayed !== undefined || (allowMint && options.relay?.mint !== undefined)
@@ -645,6 +665,7 @@ export const pluginOperationChannels = (
       begin: (operationId, target) => { tell('begin', () => side.begin?.(operationId, target)); },
       settle: (operationId, target, error) => { tell('settle', () => side.settle?.(operationId, target, error)); },
       ...(side.offers === undefined ? {} : { offers: (target: string, operationId: string, reader?: Principal) => side.offers!(target, operationId, reader) }),
+      ...(side.checkedInput === undefined ? {} : { checkedInput: (operation: ChannelOperation, target: string | undefined, input: Record<string, unknown>, reader?: Principal) => side.checkedInput!(operation, target, input, reader) }),
       run: (operation, target, input, reader, client, owner, relay) => side.run(operation, target, input, reader, client, owner, relay),
     };
   }

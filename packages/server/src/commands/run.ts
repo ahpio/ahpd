@@ -1987,6 +1987,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     owners: (owner) => actingFor(owner),
     resolveRelay: (ask) => resolveRelay(ask),
     tools: (caller) => sessionlessOf(caller),
+    vaultBindingAllows: (label, secret) => fileVaultBindings({ file: vaultBindingsPath() }).allows(label, secret),
     paths: options.paths,
     configDir: configDir(),
     hostId: hostId(),

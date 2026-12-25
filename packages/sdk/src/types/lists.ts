@@ -307,6 +307,37 @@ export interface ListKind {
    */
   controlGrant?: Grant;
   /**
+   * Optional dotted paths of additional secrets that only the row itself knows
+   * (such as `settings.values.<key>` fields marked `format: secret` in the
+   * row's own `settings.schema`).
+   *
+   * Called on both the incoming record and the previous record so newly added
+   * secrets move to the vault and removed secrets are deleted.
+   */
+  secretPaths?(record: Record<string, unknown>): readonly string[];
+  /**
+   * Optional policy deciding whether a sent `{ "$secret": name }` reference
+   * that is not this field's own vault name may be kept on `row`.
+   *
+   * Return `true` to allow, `false` to refuse with the default error, or a
+   * non-empty refusal message string (for example, naming the `ahpd vault bind`
+   * command needed). Absent, every non-own `$secret` reference is refused.
+   */
+  mayReference?(
+    row: { id: string; instance?: string; record: Record<string, unknown> },
+    name: string,
+  ): boolean | string | Promise<boolean | string>;
+  /**
+   * Optional canonical row key (`<id>` on a plain list, `<instance>/<id>` on an
+   * instance list) derived from a `create` input before `invoke` runs.
+   *
+   * Required when a `create` input contains any secret value or `$secret`
+   * reference so the host moves secrets into the vault before `invoke` sees the
+   * input. Absent or returning `undefined`, a `create` carrying secrets is
+   * refused.
+   */
+  rowKey?(input: Record<string, unknown>): string | undefined;
+  /**
    * Whether the host stops active rows (calling `invoke('stop', row)`) when it
    * closes. Defaults to `false` so externally supervised programs outlive the
    * host; set `true` for host-owned child processes. Use `host.registerClose`

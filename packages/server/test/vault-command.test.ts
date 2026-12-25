@@ -25,7 +25,8 @@ import { cliRegistry } from '../src/commands/registry.js';
 import { apiOrigins } from '../src/commands/run.js';
 import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { apiHandler } from '../src/http.js';
-import { fileVault } from '../src/vault.js';
+import { fileVault, fileVaultBindings } from '../src/vault.js';
+import { loadPlugins } from '../src/plugins.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 const AUTHORITY = '127.0.0.1:9361';
@@ -367,5 +368,54 @@ describe('vault, served', () => {
     expect(await betoRes.json()).toEqual([
       { name: 'service:web', secrets: [], implied: ['host:service/web/API_KEY'] },
     ]);
+  });
+
+  it('wires read-only host.vaultBindingAllows from vault.bindings.json scoped to each plugin\'s own lists', async () => {
+    put({});
+    const bindingsFile = join(home, 'ahpd', 'vault.bindings.json');
+    const bindings = fileVaultBindings({ file: bindingsFile });
+    await bindings.bind('service:web', 'host:db_url');
+    await bindings.bind('other:web', 'host:db_url');
+    await bindings.bind('web', 'host:db_url');
+    // An own secret in vault.json is NOT an explicit binding in vault.bindings.json.
+    await fileVault({ file: at }).set('host:service/web/env.API_KEY', SECRET);
+
+    const resultsFile = join(home, 'binding-checks.json');
+    const pluginFile = join(home, 'services-probe.mjs');
+    writeFileSync(pluginFile, [
+      'import { writeFileSync } from "node:fs";',
+      'export const name = "services-probe";',
+      'export async function apply(host) {',
+      '  host.registerList({ name: "service", channel: "x-ahpd-services", title: "Services" });',
+      '  const out = {',
+      '    ownBound: await host.vaultBindingAllows?.("service:web", "host:db_url"),',
+      '    ownUnbound: await host.vaultBindingAllows?.("service:web", "host:other"),',
+      '    ownImpliedOnly: await host.vaultBindingAllows?.("service:web", "host:service/web/env.API_KEY"),',
+      '    otherList: await host.vaultBindingAllows?.("other:web", "host:db_url"),',
+      '    plainLabel: await host.vaultBindingAllows?.("web", "host:db_url"),',
+      '  };',
+      `  writeFileSync(${JSON.stringify(resultsFile)}, JSON.stringify(out));`,
+      '}',
+    ].join('\n'));
+
+    const loaded = await loadPlugins(
+      [{ source: pluginFile, id: 'services-probe', name: 'Services Probe', version: '1.0.0', contracts: { lists: ['service'] } }],
+      {
+        base: { path: home, agents: [], vault: fileVault({ file: at }) },
+        configDir: join(home, 'ahpd'),
+        cwd: home,
+        paths: [home],
+        log: () => {},
+        vaultBindingAllows: (label, secret) => fileVaultBindings({ file: bindingsFile }).allows(label, secret),
+      },
+    );
+    expect(loaded.problems).toEqual([]);
+    expect(JSON.parse(readFileSync(resultsFile, 'utf8'))).toEqual({
+      ownBound: true,
+      ownUnbound: false,
+      ownImpliedOnly: false,
+      otherList: false,
+      plainLabel: false,
+    });
   });
 });
