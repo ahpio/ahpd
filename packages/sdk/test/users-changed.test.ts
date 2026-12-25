@@ -62,6 +62,42 @@ it('a write this host makes is one users_changed', async () => {
   await host.close();
 });
 
+it('a hand edit of the tokens or delegations file is one users_changed each', async () => {
+  const { seen, host } = listening(fileUsers({ path }));
+  await wait(50);
+  writeFileSync(join(root, 'users.tokens.json'), JSON.stringify({ tokens: [] }));
+  await wait(400);
+  expect(seen).toEqual([{ type: 'users_changed' }]);
+  writeFileSync(join(root, 'users.delegations.json'), JSON.stringify({ delegations: [] }));
+  await wait(400);
+  expect(seen).toEqual([{ type: 'users_changed' }, { type: 'users_changed' }]);
+  await host.close();
+});
+
+it('a tokens file kept in another folder is watched there', async () => {
+  const elsewhere = mkdtempSync(join(tmpdir(), 'ahpd-users-tokens-'));
+  try {
+    const { seen, host } = listening(fileUsers({ path, tokensPath: join(elsewhere, 'tokens.json') }));
+    await wait(50);
+    writeFileSync(join(elsewhere, 'tokens.json'), JSON.stringify({ tokens: [] }));
+    await wait(400);
+    expect(seen).toEqual([{ type: 'users_changed' }]);
+    await host.close();
+  }
+  finally {
+    clearFolder(elsewhere);
+  }
+});
+
+it('another file in the folder is not a change', async () => {
+  const { seen, host } = listening(fileUsers({ path }));
+  await wait(50);
+  writeFileSync(join(root, 'notes.json'), '{}');
+  await wait(400);
+  expect(seen).toEqual([]);
+  await host.close();
+});
+
 it('a closed host hears no more changes', async () => {
   const users = fileUsers({ path });
   const { seen, host } = listening(users);

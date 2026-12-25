@@ -80,7 +80,8 @@ AND list-wide operations such as `create` require unscoped grants, so `service:p
 WHEN a plugin declares a list with `registerList`
 THEN the host enforces row-narrowed grants across snapshots, live updates, direct row reads, shared and row-specific operations, delegations, and row-linked processes
 AND read visibility (`<list>:get:<pattern>`) and operational authority (`<list>:<op>:<pattern>`) stay independent and additive
-AND changes to the users directory reconcile active list subscriptions live, emitting `added` or `removed` per subscriber.
+AND a change to the users, tokens or delegations file reconciles active list subscriptions live, whoever wrote it
+AND each subscriber gets `added` or `removed` for the rows their view gained or lost.
 
 ### A role with a bad grant
 

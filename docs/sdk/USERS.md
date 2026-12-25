@@ -194,9 +194,11 @@ carry a third segment with a pattern over canonical row keys:
   (`<id>` or `<instance>/<id>`), never display labels. If a row id is deleted
   and later recreated with the same id, any matching grant applies to the new
   row as well.
-- **Live reconciliation:** Editing roles in `users.json` reconciles active list
-  subscriptions immediately, pushing `removed` for rows a reader lost access to
-  and `added` for rows they gained.
+- **Live reconciliation:** Editing roles in `users.json`, narrowing a token in
+  `users.tokens.json` or removing a standing delegation in
+  `users.delegations.json` reconciles active list subscriptions immediately,
+  whether the daemon, the CLI or an editor wrote the file. It pushes `removed`
+  for rows a reader lost access to and `added` for rows they gained.
 
 A role written before this table names a verb and keeps its meaning, because
 every verb that was a group still is one: `session:read` held everything in

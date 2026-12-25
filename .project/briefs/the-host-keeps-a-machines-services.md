@@ -342,9 +342,10 @@ Each is its own change, and each comes before the plugin that needs it.
 | `ahpd vault exec` | [plans/vault/20261224-0945-the-vault-starts-a-program-with-secrets/plan.md](../plans/vault/20261224-0945-the-vault-starts-a-program-with-secrets/plan.md) |
 | The caller in `invoke` | [plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md](../plans/plugin/20261224-0115-a-list-operation-hands-its-kind-the-caller/plan.md) |
 | A relayed person the host can verify. Softov set it as a requisite on 2026-12-23. | [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md) |
-| An option no client can write, for `remoteCommands` | [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md) |
-| Operations per row, for actions | [a-row-has-operations-of-its-own.md](a-row-has-operations-of-its-own.md) |
-| Grants narrowed to rows | [a-grant-narrows-to-rows.md](a-grant-narrows-to-rows.md) |
+| An option no client can write, for `remoteCommands` | [plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md](../plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md) |
+| Operations per row, for actions | [plans/plugin/20261225-0136-a-row-has-operations-of-its-own/plan.md](../plans/plugin/20261225-0136-a-row-has-operations-of-its-own/plan.md) |
+| Grants narrowed to rows | [plans/plugin/20261225-0401-a-grant-narrows-to-rows/plan.md](../plans/plugin/20261225-0401-a-grant-narrows-to-rows/plan.md) |
+| A process's row as its full key, for narrowed reads | [a-process-names-its-row-by-its-full-key.md](a-process-names-its-row-by-its-full-key.md) |
 | `ahpd cgroup exec`, a kernel memory cap | Later, no brief yet |
 
 ### Left out
@@ -364,7 +365,7 @@ Each is its own change, and each comes before the plugin that needs it.
 5. **Restart or watch after a switch.** Restart through the kind is simpler.
    beorn's landing watch also sees a row started by hand, or edited to point at another link.
 6. **Grants narrowed to rows.** The nine `service:*` grants fit as operation grants. A grant over some rows only needs a host change, or is dropped.
-7. **A file-only option.** Open in [a-plugin-option-is-read-only-from-the-file.md](a-plugin-option-is-read-only-from-the-file.md).
+7. **A file-only option.** Built as `readOnly: true` in [plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md](../plans/plugin/20261224-1115-a-plugin-option-is-read-only/plan.md).
 8. **The caller of a list operation.** Open in [plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md](../plans/plugin/20261224-0219-a-plugin-relays-the-person-it-acts-for/plan.md).
 9. **The deploy declaration's grant.** Softov chose on 2026-11-25 that it is written under its own grant, which no default role holds, in [a-list-and-its-kinds.md](a-list-and-its-kinds.md). The review puts it under `service:command`. The two disagree.
 10. **Deploying ahpd itself.** `ahpd update` exists. Whether ahpd is a row of its own list is open.
