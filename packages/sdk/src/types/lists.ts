@@ -331,10 +331,18 @@ export interface ListKind {
    * Optional canonical row key (`<id>` on a plain list, `<instance>/<id>` on an
    * instance list) derived from a `create` input before `invoke` runs.
    *
-   * Required when a `create` input contains any secret value or `$secret`
-   * reference so the host moves secrets into the vault before `invoke` sees the
-   * input. Absent or returning `undefined`, a `create` carrying secrets is
-   * refused.
+   * Required in two cases:
+   * - when a `create` input contains any secret value or `$secret` reference,
+   *   so the host moves secrets into the vault before `invoke` sees the input;
+   * - on an instance list (`instances: true`) that has any person- or
+   *   team-owned instance, whenever a non-root caller runs `create`, so the
+   *   host knows the target instance and enforces ownership (`refuseOwner`)
+   *   before `invoke` runs.
+   *
+   * Absent or returning an invalid key in either case refuses `create`. Host-owned
+   * and unowned instances (and root callers with no secrets) do not require it.
+   * If `invoke('create')` returns a key different from `rowKey`, the host keeps
+   * the row's secrets under `rowKey`'s names and logs a plugin warning.
    */
   rowKey?(input: Record<string, unknown>): string | undefined;
   /**

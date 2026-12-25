@@ -278,10 +278,10 @@ export function listChannel(
     }
     return !key.includes('/') && key !== '.' && key !== '..';
   };
-  /** Resolve and validate the canonical row key for a `create` carrying secrets before `invoke` runs. */
-  const resolveRowKeyForCreate = (kind: ServedListKind, input: Record<string, unknown>): string => {
+  /** Resolve and validate the canonical row key for `create` before `invoke` runs. */
+  const resolveRowKeyForCreate = (kind: ServedListKind, input: Record<string, unknown>, why: string): string => {
     if (kind.rowKey === undefined) {
-      throw new RpcError(INVALID_PARAMS, `${list.name} kind ${kind.name} cannot store secrets on create without a rowKey hook`);
+      throw new RpcError(INVALID_PARAMS, `${list.name} kind ${kind.name} cannot ${why} without a rowKey hook`);
     }
     let key: unknown;
     try {
@@ -300,6 +300,10 @@ export function listChannel(
     }
     return key;
   };
+  /** Whether `kind` has at least one person- or team-owned instance (requiring `rowKey` on non-root creates). */
+  const hasOwnedInstance = (kind: ServedListKind): boolean =>
+    list.instances === true
+    && [...(kind.instances?.values() ?? [])].some((one) => one.owner !== undefined && one.owner !== 'host');
   /** The vault owner scope for a row key: its instance owner when set, otherwise `host`. */
   const secretOwnerOf = (kind: ServedListKind, key: string): ConnectorOwner => {
     if (list.instances !== true) return 'host';
@@ -1119,24 +1123,24 @@ export function listChannel(
         if (name === 'remove' && target !== undefined && found !== undefined) {
           removeOwner = secretOwnerOf(kind!, target);
           refuseOwner(list.name, 'remove', removeOwner, reader);
-        } else if (name === 'create' && input !== undefined) {
-          const fields = rowSecretPaths(kind!, kind!.schema, input, {}, true);
-          const hasSecrets = fields.some((path) => atPath(input, path) !== undefined);
+        } else if (name === 'create') {
+          const fields = input === undefined ? [] : rowSecretPaths(kind!, kind!.schema, input, {}, true);
+          const hasSecrets = input !== undefined && fields.some((path) => atPath(input, path) !== undefined);
           if (hasSecrets) {
-            plannedCreateKey = resolveRowKeyForCreate(kind!, input);
+            plannedCreateKey = resolveRowKeyForCreate(kind!, input!, 'store secrets on create');
             const secretOwner = secretOwnerOf(kind!, plannedCreateKey);
             refuseOwner(list.name, 'write', secretOwner, reader);
             if ((await find(plannedCreateKey, undefined)) !== undefined) {
               throw new RpcError(INVALID_PARAMS, `${list.name} ${plannedCreateKey} already exists`);
             }
             const { instance, id: rowId } = partsOf(plannedCreateKey);
-            const rowCtx = { id: rowId, ...(instance === undefined ? {} : { instance }), record: input };
+            const rowCtx = { id: rowId, ...(instance === undefined ? {} : { instance }), record: input! };
             journal = { written: new Map(), toDelete: [] };
             try {
               invokeInput = await moveSecrets({
                 rules,
                 fields,
-                config: input,
+                config: input!,
                 held: {},
                 owner: secretOwner,
                 id: plannedCreateKey,
@@ -1149,16 +1153,10 @@ export function listChannel(
               await rollbackSecretJournal(journal, vault, plannedCreateKey, problem);
               throw error;
             }
-          } else if (list.instances === true && kind!.rowKey !== undefined) {
-            const candidate = kind!.rowKey(input);
-            if (isValidRowKey(candidate)) {
-              const heldInstance = kind!.instances?.get(partsOf(candidate).instance ?? '');
-              if (heldInstance?.owner !== undefined) {
-                const parsedOwner = asOwner(heldInstance.owner);
-                if (parsedOwner === undefined) throw new RpcError(INVALID_PARAMS, `Instance ${heldInstance.id} has invalid owner ${heldInstance.owner}`);
-                refuseOwner(list.name, 'write', parsedOwner, reader);
-              }
-            }
+          } else if (reader !== undefined && hasOwnedInstance(kind!)) {
+            const candidate = resolveRowKeyForCreate(kind!, input ?? {}, 'create rows on owned instances');
+            const targetOwner = secretOwnerOf(kind!, candidate);
+            refuseOwner(list.name, 'write', targetOwner, reader);
           }
         } else if (target !== undefined && found !== undefined) {
           const secretOwner = secretOwnerOf(kind!, target);
@@ -1195,7 +1193,7 @@ export function listChannel(
           try {
             const made = await kind!.invoke(name, found?.row, invokeInput, work, caller);
             if (plannedCreateKey !== undefined && typeof made === 'string' && made !== '' && made !== plannedCreateKey) {
-              throw new RpcError(INTERNAL_ERROR, `kind ${kind!.name} created ${made}, which differs from rowKey ${plannedCreateKey}`);
+              warn(kind!, `kind ${kind!.name} created ${made}, which differs from rowKey ${plannedCreateKey} (kind bug: keeping secrets under ${plannedCreateKey})`);
             }
             if (journal !== undefined) await commitSecretJournal(journal, vault, journalKey, problem);
             if (removeOwner !== undefined && found !== undefined && target !== undefined) {
