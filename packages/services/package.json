@@ -1,0 +1,153 @@
+{
+  "name": "@ahpd/services",
+  "version": "0.18.0",
+  "type": "module",
+  "description": "Manage supervised machine services on an ahpd host through the service list, neutral records, grants, drift alerts, change log, row actions, and supervisor kinds.",
+  "keywords": [
+    "ahp",
+    "ahpd",
+    "agent-host-protocol",
+    "ahpio",
+    "plugin",
+    "services",
+    "systemd"
+  ],
+  "author": "Luiz Fernando Softov <lfs@softov.dev>",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/ahpio/ahpd/tree/main/packages/services#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahpio/ahpd.git",
+    "directory": "packages/services"
+  },
+  "bugs": {
+    "url": "https://github.com/ahpio/ahpd/issues"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typings": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "icon.svg",
+    "icon-dark.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepack": "tsc -p .",
+    "test": "cd ../.. && node tools/test-run.mjs packages/services/test"
+  },
+  "peerDependencies": {
+    "@ahpd/sdk": ">=0.18.0 <0.19.0-0"
+  },
+  "devDependencies": {
+    "@ahpd/sdk": "workspace:*"
+  },
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "title": "Services",
+    "description": "Manage this machine's supervised services: lifecycle, configuration, secrets, drift alerts, logs, and row actions.",
+    "categories": ["channel", "tool"],
+    "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
+    "icons": [
+      { "src": "./icon.svg", "theme": "light" },
+      { "src": "./icon-dark.svg", "theme": "dark" }
+    ],
+    "grants": ["operation:invoke"],
+    "callerGrants": [
+      "service:get",
+      "service:logs",
+      "service:control",
+      "service:configure",
+      "service:command",
+      "service:action"
+    ],
+    "contracts": {
+      "grants": ["service"],
+      "lists": ["service"],
+      "kinds": ["systemd"],
+      "triggerTypes": ["services"],
+      "tools": [
+        "service_list",
+        "service_get",
+        "service_logs",
+        "service_control",
+        "service_actions",
+        "service_action",
+        "service_configure",
+        "service_set_command",
+        "service_create",
+        "service_remove"
+      ],
+      "closers": ["services monitor and kind watchers"]
+    },
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "Display name for this machine in alerts and change log entries. Defaults to the host name."
+        },
+        "kinds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Supervisor kinds to enable (defaults to those available on this OS). Pass [] to register the service list with no built-in kinds."
+        },
+        "plainEnv": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Environment variable names allowed in the plainEnv field without vault storage."
+        },
+        "remoteCommands": {
+          "type": "boolean",
+          "readOnly": true,
+          "default": false,
+          "description": "Allow creating or modifying command fields (exec, cwd, user, actions, settings schema, deploy, new env keys) through operations. File-only; off by default."
+        },
+        "allowedUsers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "readOnly": true,
+          "description": "OS users allowed to run services. File-only; systemd user units require naming ahpd's own OS user here before creating, starting, or adopting services."
+        },
+        "changeLog": {
+          "type": "string",
+          "description": "Path to the JSONL audit log (mode 0600). Defaults to <configDir>/services/changes.jsonl."
+        },
+        "checkEvery": {
+          "type": "string",
+          "default": "5m",
+          "description": "Periodic interval for drift, gave-up, memory, and health checks (e.g. 30s, 5m)."
+        },
+        "systemd": {
+          "type": "object",
+          "properties": {
+            "unitDir": {
+              "type": "string",
+              "description": "Directory for systemd user unit files. Defaults to $XDG_CONFIG_HOME/systemd/user."
+            },
+            "prefix": {
+              "type": "string",
+              "default": "ahpd-",
+              "description": "Unit filename prefix. Units without this prefix are never touched."
+            }
+          }
+        }
+      }
+    }
+  }
+}
