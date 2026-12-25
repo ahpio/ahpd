@@ -123,7 +123,9 @@ const settingsSecretPaths = (record: Record<string, unknown>): string[] => {
 
 interface FixtureOptions {
   instances?: boolean;
+  hostOnlyInstances?: boolean;
   withRowKey?: boolean;
+  rowKey?: ListKind['rowKey'];
   withSecretPaths?: boolean;
   mayReference?: ListKind['mayReference'];
   bindings?: Set<string>;
@@ -136,10 +138,12 @@ function setup(opts: FixtureOptions = {}) {
   const rows = new Map<string, ListRow>();
   const seenInputs: { op: string; input?: Record<string, unknown> }[] = [];
   const bindingCalls: { label: string; secret: string }[] = [];
+  const warnings: string[] = [];
   let handle: ListKindHandle | undefined;
 
   const { host, contribution } = pluginHost('services', context(), {
     vault: () => vault,
+    alert: (one) => { warnings.push(one.text); },
     vaultBindingAllows: async (label, secret) => {
       bindingCalls.push({ label, secret });
       return opts.bindings?.has(`${label} ${secret}`) === true;
@@ -170,7 +174,7 @@ function setup(opts: FixtureOptions = {}) {
     ],
     ...(opts.withSecretPaths === false ? {} : { secretPaths: settingsSecretPaths }),
     ...(opts.withRowKey === false ? {} : {
-      rowKey: (input) => {
+      rowKey: opts.rowKey ?? ((input) => {
         const name = typeof input['name'] === 'string' ? input['name'] : undefined;
         if (name === undefined) return undefined;
         if (opts.instances === true) {
@@ -178,7 +182,7 @@ function setup(opts: FixtureOptions = {}) {
           return inst === undefined ? undefined : `${inst}/${name}`;
         }
         return name;
-      },
+      }),
     }),
     ...(opts.mayReference === undefined ? (opts.bindings === undefined ? {} : { mayReference: defaultMayReference }) : { mayReference: opts.mayReference }),
     rows: {
@@ -191,11 +195,11 @@ function setup(opts: FixtureOptions = {}) {
       if (err !== undefined) throw new Error(err);
 
       if (op === 'create' && input !== undefined) {
-        const id = String(input['name']);
+        const id = opts.returnWrongCreateKey ?? String(input['name']);
         const instance = opts.instances === true ? String(input['instance']) : undefined;
         const key = instance === undefined ? id : `${instance}/${id}`;
         rows.set(key, { id, ...(instance === undefined ? {} : { instance }), record: structuredClone(input) });
-        return opts.returnWrongCreateKey ?? key;
+        return key;
       }
       if (op === 'update' && row !== undefined && input !== undefined) {
         const key = row.instance === undefined ? row.id : `${row.instance}/${row.id}`;
@@ -227,8 +231,12 @@ function setup(opts: FixtureOptions = {}) {
 
   if (opts.instances === true) {
     handle.addInstance({ id: 'prod', title: 'Prod', owner: 'host' });
-    handle.addInstance({ id: 'ana-box', title: 'Ana', owner: 'user:ana' });
-    handle.addInstance({ id: 'qa-box', title: 'QA', owner: 'team:qa' });
+    if (opts.hostOnlyInstances !== true) {
+      handle.addInstance({ id: 'ana-box', title: 'Ana', owner: 'user:ana' });
+      handle.addInstance({ id: 'qa-box', title: 'QA', owner: 'team:qa' });
+    } else {
+      handle.addInstance({ id: 'open', title: 'Open' });
+    }
   }
 
   const folded = foldHostOptions({ path: root, agents: [], vault, grants: { operation: { operations: ['invoke'] } } }, [contribution]);
@@ -245,7 +253,7 @@ function setup(opts: FixtureOptions = {}) {
   const snapshot = async (reader?: Principal) =>
     await channel.channel.snapshot('x-ahpd-services://', reader, 'c1') as { records: ServedRow[] };
 
-  return { vault, rows, seenInputs, bindingCalls, host, invoke, snapshot };
+  return { vault, rows, seenInputs, bindingCalls, warnings, host, invoke, snapshot };
 }
 
 const user = (id: string, grants: Grant[], memberships: string[] = [], plugin?: string): Principal => ({
@@ -339,10 +347,57 @@ it('refuses create with secrets when rowKey is absent or collides, and allows cr
   await expect(fx.invoke('unit/create', { input: { name: 'web', env: { K: 'overwrite' } } })).rejects.toThrow(/already exists/);
   expect(fx.vault.held.get('host:service/web/env.K')).toBe('original');
 
-  // If invoke returns a different key than rowKey, newly written secrets are rolled back.
+  // If invoke returns a different key than rowKey, keep the secrets under the planned key and emit a kind-bug warning.
   const mismatch = setup({ returnWrongCreateKey: 'other-id' });
-  await expect(mismatch.invoke('unit/create', { input: { name: 'web', env: { K: 'val' } } })).rejects.toThrow(/differs from rowKey/);
-  expect(mismatch.vault.held.size).toBe(0);
+  mismatch.warnings.length = 0;
+  const made = await mismatch.invoke('unit/create', { input: { name: 'web', env: { K: 'val' } } }) as ServedRow;
+  expect(made.id).toBe('other-id');
+  expect(mismatch.vault.held.get('host:service/web/env.K')).toBe('val');
+  expect(mismatch.warnings).toHaveLength(1);
+  expect(mismatch.warnings[0]).toMatch(/kind unit created other-id.*differs from rowKey web.*kind bug/);
+});
+
+it('requires rowKey and enforces ownership on non-root create into owned instances, while leaving host/unowned/root unchanged', async () => {
+  const ana = user('ana', ['service:get', 'service:put'], []);
+  const bo = user('bo', ['service:get', 'service:put'], []);
+  const carol = user('carol', ['service:get', 'service:put'], ['qa']);
+
+  // Without rowKey on a kind with owned instances: non-root create (even with NO secrets) is refused; root is allowed.
+  const noHook = setup({ instances: true, withRowKey: false });
+  await expect(noHook.invoke('unit/create', { input: { instance: 'ana-box', name: 'plain' } }, bo))
+    .rejects.toThrow(/without a rowKey hook/);
+  expect(noHook.seenInputs).toEqual([]);
+  await expect(noHook.invoke('unit/create', { input: { instance: 'ana-box', name: 'root-made' } }, undefined))
+    .resolves.toMatchObject({ id: 'root-made', instance: 'ana-box' });
+
+  // With rowKey returning an invalid key on an owned instance: refused (never skips the check).
+  const badKey = setup({ instances: true, rowKey: () => 'invalid-no-slash' });
+  await expect(badKey.invoke('unit/create', { input: { instance: 'ana-box', name: 'plain' } }, bo))
+    .rejects.toThrow(/returned no valid rowKey/);
+  expect(badKey.seenInputs).toEqual([]);
+
+  // With rowKey on a kind with owned instances: bo refused on ana-box & qa-box, ana allowed on ana-box,
+  // team member carol allowed on qa-box, bo allowed on host-owned prod, and root allowed anywhere.
+  const withHook = setup({ instances: true });
+  await expect(withHook.invoke('unit/create', { input: { instance: 'ana-box', name: 't1' } }, bo))
+    .rejects.toThrow(/user:ana is not bo's/);
+  await expect(withHook.invoke('unit/create', { input: { instance: 'qa-box', name: 't1' } }, bo))
+    .rejects.toThrow(/team:qa is not bo's/);
+  await expect(withHook.invoke('unit/create', { input: { instance: 'ana-box', name: 't1' } }, ana))
+    .resolves.toMatchObject({ id: 't1', instance: 'ana-box' });
+  await expect(withHook.invoke('unit/create', { input: { instance: 'qa-box', name: 't2' } }, carol))
+    .resolves.toMatchObject({ id: 't2', instance: 'qa-box' });
+  await expect(withHook.invoke('unit/create', { input: { instance: 'prod', name: 't3' } }, bo))
+    .resolves.toMatchObject({ id: 't3', instance: 'prod' });
+  await expect(withHook.invoke('unit/create', { input: { instance: 'ana-box', name: 't4' } }, undefined))
+    .resolves.toMatchObject({ id: 't4', instance: 'ana-box' });
+
+  // Host-owned and unowned instances without rowKey remain unchanged for non-root callers (no secrets).
+  const hostOnly = setup({ instances: true, hostOnlyInstances: true, withRowKey: false });
+  await expect(hostOnly.invoke('unit/create', { input: { instance: 'prod', name: 'p1' } }, bo))
+    .resolves.toMatchObject({ id: 'p1', instance: 'prod' });
+  await expect(hostOnly.invoke('unit/create', { input: { instance: 'open', name: 'o1' } }, bo))
+    .resolves.toMatchObject({ id: 'o1', instance: 'open' });
 });
 
 it('enforces mayReference for shared $secret refs, refuses misplaced $secret on non-secret fields, and supports bound refs via vaultBindingAllows', async () => {
