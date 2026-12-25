@@ -1157,6 +1157,7 @@ export function listChannel(
             const candidate = resolveRowKeyForCreate(kind!, input ?? {}, 'create rows on owned instances');
             const targetOwner = secretOwnerOf(kind!, candidate);
             refuseOwner(list.name, 'write', targetOwner, reader);
+            plannedCreateKey = candidate;
           }
         } else if (target !== undefined && found !== undefined) {
           const secretOwner = secretOwnerOf(kind!, target);
@@ -1193,7 +1194,8 @@ export function listChannel(
           try {
             const made = await kind!.invoke(name, found?.row, invokeInput, work, caller);
             if (plannedCreateKey !== undefined && typeof made === 'string' && made !== '' && made !== plannedCreateKey) {
-              warn(kind!, `kind ${kind!.name} created ${made}, which differs from rowKey ${plannedCreateKey} (kind bug: keeping secrets under ${plannedCreateKey})`);
+              const detail = journal !== undefined ? `kind bug: keeping secrets under ${plannedCreateKey}` : 'kind bug';
+              warn(kind!, `kind ${kind!.name} created ${made}, which differs from rowKey ${plannedCreateKey} (${detail})`);
             }
             if (journal !== undefined) await commitSecretJournal(journal, vault, journalKey, problem);
             if (removeOwner !== undefined && found !== undefined && target !== undefined) {
