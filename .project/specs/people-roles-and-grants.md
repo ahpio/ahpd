@@ -81,7 +81,9 @@ WHEN a plugin declares a list with `registerList`
 THEN the host enforces row-narrowed grants across snapshots, live updates, direct row reads, shared and row-specific operations, delegations, and row-linked processes
 AND read visibility (`<list>:get:<pattern>`) and operational authority (`<list>:<op>:<pattern>`) stay independent and additive
 AND a change to the users, tokens or delegations file reconciles active list subscriptions live, whoever wrote it
-AND each subscriber gets `added` or `removed` for the rows their view gained or lost.
+AND each subscriber gets `added` or `removed` for the rows their view gained or lost
+AND an external process names its row in `origin.row` by its full key (`<instance>/<id>` on instance lists, `<id>` otherwise)
+AND a malformed or absent `origin.row` fails closed to unnarrowed `<list>:get` and stop grants, with one plugin warning when malformed.
 
 ### A role with a bad grant
 

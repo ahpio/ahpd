@@ -324,7 +324,15 @@ export interface ListProcess {
   id: string;
   /** What a client shows for it. */
   title?: string;
-  /** The row it runs for, and the operation that started it, where it has them. */
+  /**
+   * The row it runs for, and the operation that started it, where it has them.
+   *
+   * `row` must be the full canonical row key: `<instance>/<id>` on a list with
+   * `instances: true`, and `<id>` (with no `/`) otherwise. When the host did
+   * not start the process itself, row-narrowed process reads and stops are
+   * checked against `origin.row`; a malformed value is reported as a plugin
+   * problem and fails closed to unnarrowed `<list>:get` / stop grants.
+   */
   origin?: { row?: string; operation?: string };
   /** Who started this process (`user:<id>`, `plugin:<name>` or `root:<host>`), where known. */
   startedBy?: Owner;

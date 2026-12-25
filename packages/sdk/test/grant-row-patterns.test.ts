@@ -698,4 +698,122 @@ describe('end-to-end host enforcement on lists, operations, delegations, process
       await fx.host.close();
     }
   });
+
+  it('validates ListProcess.origin.row as full canonical row key and fails closed with a warning when malformed', async () => {
+    const problems: string[] = [];
+    const kindProblems: string[] = [];
+    const deployProcs = new Map<string, ListProcess>([
+      ['ok-staging', { id: 'ok-staging', title: 'Staging deploy', origin: { row: 'staging/web', operation: 'run' }, lifecycle: 'running', startedAt: '2026-12-25T03:00:00Z' }],
+      ['bad-bare', { id: 'bad-bare', title: 'Bare id on instance list', origin: { row: 'web', operation: 'run' }, lifecycle: 'running', startedAt: '2026-12-25T02:00:00Z' }],
+      ['bad-traversal', { id: 'bad-traversal', title: 'Traversal', origin: { row: 'staging/..', operation: 'run' }, lifecycle: 'running', startedAt: '2026-12-25T01:00:00Z' }],
+      ['no-row', { id: 'no-row', title: 'List-wide job', lifecycle: 'running', startedAt: '2026-12-25T00:00:00Z' }],
+    ]);
+    const svcProcs = new Map<string, ListProcess>([
+      ['ok-web', { id: 'ok-web', title: 'Web unit', origin: { row: 'web-1', operation: 'control' }, lifecycle: 'running', startedAt: '2026-12-25T03:00:00Z' }],
+      ['bad-slash', { id: 'bad-slash', title: 'Slash on plain list', origin: { row: 'staging/web-1', operation: 'control' }, lifecycle: 'running', startedAt: '2026-12-25T02:00:00Z' }],
+    ]);
+    const stopped: string[] = [];
+
+    const { processesChannel } = await import('../src/lists/processes.js');
+    const procServing = processesChannel((msg) => problems.push(msg));
+    procServing.update({
+      deploy: {
+        name: 'deploy',
+        channel: 'x-ahpd-deploys',
+        title: 'Deploys',
+        instances: true,
+        by: 'procs-plug',
+        declaredBy: ['procs-plug'],
+        kinds: {
+          env: {
+            by: 'procs-plug',
+            channel: 'x-ahpd-deploys',
+            name: 'env',
+            title: 'Env',
+            schema: { type: 'object', properties: { name: { type: 'string' } } },
+            operations: [{ id: 'run', label: 'Run', grant: 'deploy:run', long: true }],
+            rows: { list: () => [], read: () => undefined },
+            processes: {
+              list: () => [...deployProcs.values()],
+              read: (id) => deployProcs.get(id),
+              stop: (id) => { stopped.push(`deploy:${id}`); },
+            },
+            invoke: () => undefined,
+            problem: (line) => kindProblems.push(line),
+          },
+        },
+      },
+      service: {
+        name: 'service',
+        channel: 'x-ahpd-services',
+        title: 'Services',
+        by: 'procs-plug',
+        declaredBy: ['procs-plug'],
+        kinds: {
+          unit: {
+            by: 'procs-plug',
+            channel: 'x-ahpd-services',
+            name: 'unit',
+            title: 'Unit',
+            schema: { type: 'object', properties: { name: { type: 'string' } } },
+            operations: [{ id: 'control', label: 'Control', grant: 'service:control', long: true }],
+            rows: { list: () => [], read: () => undefined },
+            processes: {
+              list: () => [...svcProcs.values()],
+              read: (id) => svcProcs.get(id),
+              stop: (id) => { stopped.push(`service:${id}`); },
+            },
+            invoke: () => undefined,
+            problem: (line) => kindProblems.push(line),
+          },
+        },
+      },
+    });
+
+    const principalWith = (id: string, grants: Grant[]) => Object.freeze({
+      id,
+      roles: Object.freeze([]),
+      can: (g: Grant) => holds(new Set(grants), g),
+      canSome: (g: Grant) => holdsAny(new Set(grants), g),
+    });
+
+    const stagingReader = principalWith('staging', ['deploy:get:staging/*', 'deploy:run:staging/*']);
+    const bareReader = principalWith('bare', ['deploy:get:web', 'deploy:get:*', 'deploy:run:*']);
+    const unscopedDeploy = principalWith('full-deploy', ['deploy:get', 'deploy:run']);
+    const slashSvcReader = principalWith('slash-svc', ['service:get:staging/*', 'service:get:web*']);
+    const unscopedSvc = principalWith('full-svc', ['service:get']);
+
+    // Instance list: `staging/*` sees ONLY `ok-staging`; `bad-bare`, `bad-traversal`, and `no-row` fail closed.
+    const stagingSnap = await procServing.served.channel.snapshot(PROCESSES, stagingReader, 'c1') as { processes: { id: string }[] };
+    expect(stagingSnap.processes.map((p) => p.id)).toEqual(['ok-staging']);
+
+    // Bare `deploy:get:web` or `deploy:get:*` must NOT see `bad-bare` (missing `<instance>/`).
+    const bareSnap = await procServing.served.channel.snapshot(PROCESSES, bareReader, 'c1') as { processes: { id: string }[] };
+    expect(bareSnap.processes).toEqual([]);
+    expect(await procServing.served.channel.authorize!(`${PROCESSES}x-ahpd-deploys/env/bad-bare`, bareReader)).toBe(false);
+    expect(await procServing.method.method.authorize!({ process: `${PROCESSES}x-ahpd-deploys/env/bad-bare` }, bareReader)).toBe(false);
+
+    // Unscoped `deploy:get` and `deploy:run` still see and can stop all deploy processes.
+    const fullDeploySnap = await procServing.served.channel.snapshot(PROCESSES, unscopedDeploy, 'c1') as { processes: { id: string }[] };
+    expect(fullDeploySnap.processes.map((p) => p.id).sort()).toEqual(['bad-bare', 'bad-traversal', 'no-row', 'ok-staging']);
+    expect(await procServing.method.method.handle({ process: `${PROCESSES}x-ahpd-deploys/env/bad-bare` }, unscopedDeploy, 'c1')).toEqual({});
+    expect(stopped).toEqual(['deploy:bad-bare']);
+
+    // Plain list (`instances: false`): `bad-slash` fails closed (only `ok-web` visible to narrowed readers; both visible to unscoped `service:get`).
+    const svcSnap = await procServing.served.channel.snapshot(PROCESSES, slashSvcReader, 'c1') as { processes: { id: string }[] };
+    expect(svcSnap.processes.map((p) => p.id)).toEqual(['ok-web']);
+    expect(await procServing.served.channel.authorize!(`${PROCESSES}x-ahpd-services/unit/bad-slash`, slashSvcReader)).toBe(false);
+
+    const fullSvcSnap = await procServing.served.channel.snapshot(PROCESSES, unscopedSvc, 'c1') as { processes: { id: string }[] };
+    expect(fullSvcSnap.processes.map((p) => p.id).sort()).toEqual(['bad-slash', 'ok-web']);
+
+    // Warnings were emitted once per malformed `(kind, processId, origin.row)` on both kind and host problem sinks.
+    const badBareWarnings = problems.filter((line) => line.includes('bad-bare') && line.includes('<instance>/<id>'));
+    const badTraversalWarnings = problems.filter((line) => line.includes('bad-traversal') && line.includes('..'));
+    const badSlashWarnings = problems.filter((line) => line.includes('bad-slash') && line.includes('no /'));
+    expect(badBareWarnings).toHaveLength(1);
+    expect(badTraversalWarnings).toHaveLength(1);
+    expect(badSlashWarnings).toHaveLength(1);
+    expect(kindProblems).toHaveLength(3);
+  });
 });
