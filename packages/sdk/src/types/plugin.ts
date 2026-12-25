@@ -1201,6 +1201,17 @@ export interface PluginHost extends PluginContext {
    */
   install(spec: string): Promise<InstallAnswer>;
   /**
+   * Whether the host's explicit vault bindings (`vault.bindings.json`) allow
+   * `label` (written `<list>:<row>`) to read `secret`.
+   *
+   * Read-only: plugins never create, modify or remove bindings. Answers only
+   * for labels whose `<list>` was registered by this plugin via `registerList`,
+   * and returns `false` for plain labels or other plugins' lists. Checks
+   * explicit bindings only (not implied own row secrets). Absent on a host with
+   * no vault bindings store.
+   */
+  vaultBindingAllows?(label: string, secret: string): Promise<boolean>;
+  /**
    * One agent's machine needs, read when called rather than at load.
    *
    * The plugin that makes machines is the one that asks: a machine whose

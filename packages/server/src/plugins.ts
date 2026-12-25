@@ -1116,6 +1116,8 @@ export interface LoadOneOptions {
    * listed after them has not been folded in yet.
    */
   vault?: () => Vault | undefined;
+  /** Read-only explicit vault bindings check handed to `host.vaultBindingAllows` (scoped to each plugin's own lists). */
+  vaultBindingAllows?: (label: string, secret: string) => Promise<boolean>;
   /**
    * Where a plugin's `personKey` is minted, read when the plugin asks.
    *
@@ -1832,6 +1834,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
     ...(options.resolveRelay === undefined ? {} : { resolveRelay: options.resolveRelay }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),
+    ...(options.vaultBindingAllows === undefined ? {} : { vaultBindingAllows: options.vaultBindingAllows }),
     ...(options.personKey === undefined ? {} : { personKey: options.personKey }),
     ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
     ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
@@ -2051,6 +2054,8 @@ export interface LoadOptions {
   resolveRelay?: Host['resolveRelay'];
   /** The tools a caller with no session may run, which a plugin asks through `toolsFor`: the host's `sessionlessTools`. */
   tools?: Host['sessionlessTools'];
+  /** Read-only explicit vault bindings check handed to `host.vaultBindingAllows` (scoped to each plugin's own lists). */
+  vaultBindingAllows?: (label: string, secret: string) => Promise<boolean>;
   /** The directory a bare spec resolves from, and where `npm i` is the install. */
   configDir: string;
   /** The directory a relative path is tried against first. */
@@ -2586,6 +2591,7 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       // The folded machines, asked about one value at a time.
       computers: () => reached?.computers,
       vault: vaultInForce,
+      ...(options.vaultBindingAllows === undefined ? {} : { vaultBindingAllows: options.vaultBindingAllows }),
       personKey: (person) => mintPersonKey(id, person),
       ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
       ...(options.owners === undefined ? {} : { owners: options.owners }),

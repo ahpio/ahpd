@@ -59,8 +59,8 @@ export const TUNNEL_WORDS: SubjectWords = { possessive: "A tunnel's", host: 'hos
 
 /** How one channel reads and writes its secrets. */
 export interface SecretRules {
-  /** The noun a vault name starts with, and the grant subject. */
-  subject: SecretSubject;
+  /** The noun a vault name starts with (a host subject or a list name). */
+  subject: string;
   /** How the subject names itself in a message. */
   words: SubjectWords;
   /**
@@ -92,43 +92,45 @@ export const onTeam = (reader: Principal, team: string): boolean =>
 /**
  * Whether this reader may make, check or remove a record of this owner.
  *
- * Every owner takes `<subject>:put` to be made and `<subject>:remove` to be
- * removed. A `host` record then takes `<subject>:host` as well. A
- * `team:<team>` record takes a membership of that team. A `user:<id>` record is
- * that person's own, and takes the caller to be that person. No reader is the
- * root connection or a host with no users directory, and both are the daemon
- * itself. A caller holding `config:write` is not let into a host's, a team's or
- * a person's record by it, which is why this is asked again in `handle` and not
- * only by the gate.
+ * When `verb` is given (connectors, agents, tunnels), every owner takes
+ * `<subject>:<verb>` and a `host` record takes `<subject>:host` as well. When
+ * `verb` is omitted (a list whose operation grant `invokeOperation` already
+ * checked), the owner identity rule still applies: a `team:<team>` record takes
+ * a membership of that team, and a `user:<id>` record takes that person (never
+ * a plugin acting as itself). No reader is the root connection or a host with
+ * no users directory, and both are the daemon itself.
  */
 export const ownerAllows = (
-  subject: SecretSubject,
+  subject: string,
   owner: ConnectorOwner | undefined,
   reader: Principal | undefined,
-  verb: OwnerVerb,
+  verb?: OwnerVerb,
 ): boolean => {
   if (reader === undefined) return true;
   if (owner === undefined) return false;
-  if (!reader.can(`${subject}:${verb}` as Grant)) return false;
-  if (owner === 'host') return reader.can(`${subject}:host` as Grant);
+  if (verb !== undefined) {
+    if (!reader.can(`${subject}:${verb}` as Grant)) return false;
+    if (owner === 'host') return reader.can(`${subject}:host` as Grant);
+  }
+  if (owner === 'host') return true;
   if (owner.startsWith('user:')) return reader.plugin === undefined && reader.id === owner.slice('user:'.length);
   return onTeam(reader, owner.slice('team:'.length));
 };
 
 /** Refuse one caller the owner's rule keeps out. */
 export const refuseOwner = (
-  subject: SecretSubject,
+  subject: string,
   doing: string,
   owner: ConnectorOwner,
   reader: Principal | undefined,
-  verb: OwnerVerb,
+  verb?: OwnerVerb,
 ): void => {
   if (ownerAllows(subject, owner, reader, verb)) return;
   throw new RpcError(DENIED, `${owner} is not ${reader?.id ?? 'this connection'}'s to ${doing}`);
 };
 
 /** The name a moved secret is kept under, in the owner's scope. */
-export const secretNameOf = (subject: SecretSubject, owner: ConnectorOwner, id: string, field: string): string => {
+export const secretNameOf = (subject: string, owner: ConnectorOwner, id: string, field: string): string => {
   const rest = `${subject}/${id}/${field}`;
   if (owner === 'host') return `host:${rest}`;
   return `${owner}/${rest}`;
@@ -257,11 +259,20 @@ const clone = (value: unknown): unknown => {
 };
 
 /** The value at one dotted path, or nothing when the path does not reach one. */
-const at = (config: Record<string, unknown>, path: string): unknown => {
+export const atPath = (config: Record<string, unknown>, path: string): unknown => {
   let held: unknown = config;
   for (const part of path.split('.')) held = step(held, part);
   return held;
 };
+
+/** Whether a dotted path's parent container (or top-level key) is present in `config`. */
+export const hasParentAt = (config: Record<string, unknown>, path: string): boolean => {
+  const parts = path.split('.');
+  if (parts.length <= 1) return path in config;
+  return parentAt(config, parts.slice(0, -1)) !== undefined;
+};
+
+const at = atPath;
 
 /** Write one dotted path, leaving the config alone when its parent is not an object. */
 const putAt = (config: Record<string, unknown>, path: string, value: unknown): void => {
@@ -373,6 +384,30 @@ export const checkedConfig = (
     if (readField(config, field, rules.nested) !== '') continue;
     if (secretRef(readField(kept, field, rules.nested)) === undefined) continue;
     if (rules.nested) putAt(out, field, HELD); else out[field] = HELD;
+  }
+  return out;
+};
+
+/**
+ * A copy of `config` with valid `$secret` / `fromEnv` references and kept `""`
+ * values stood in for by `HELD` strictly at `fields`, leaving non-secret fields
+ * untouched so JSON Schema rejects misplaced references there.
+ */
+export const checkedAtPaths = (
+  config: Record<string, unknown>,
+  kept: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> => {
+  const out = clone(config) as Record<string, unknown>;
+  for (const field of fields) {
+    const value = at(config, field);
+    if (secretRef(value) !== undefined || fromEnvRef(value) !== undefined) {
+      putAt(out, field, HELD);
+      continue;
+    }
+    if (value === '' && secretRef(at(kept, field)) !== undefined) {
+      putAt(out, field, HELD);
+    }
   }
   return out;
 };
@@ -544,6 +579,54 @@ export const forgetAll = async (
   }
 };
 
+/**
+ * Write and delete journal for `moveSecrets`, allowing a caller to commit
+ * old-secret deletions only after its own write succeeds and restore previous
+ * vault values (or delete newly added keys) if the write fails.
+ */
+export interface MoveSecretsJournal {
+  /** Previous value for each key written (`undefined` if the key did not exist before). */
+  written: Map<string, string | undefined>;
+  /** Existing own secret names to delete only after the write succeeds. */
+  toDelete: string[];
+}
+
+/** Delete deferred old secrets recorded in `journal`, skipping any key rewritten during the call. */
+export const commitSecretJournal = async (
+  journal: MoveSecretsJournal,
+  vault: Vault | undefined,
+  id: string,
+  problem: (message: string) => void,
+): Promise<void> => {
+  const seen = new Set<string>();
+  for (const name of journal.toDelete) {
+    if (seen.has(name) || journal.written.has(name)) continue;
+    seen.add(name);
+    await forget(vault, name, id, problem);
+  }
+};
+
+/** Restore previous vault values (and delete newly written keys) recorded in `journal`. */
+export const rollbackSecretJournal = async (
+  journal: MoveSecretsJournal,
+  vault: Vault | undefined,
+  id: string,
+  problem: (message: string) => void,
+): Promise<void> => {
+  if (vault === undefined) return;
+  for (const [name, previous] of journal.written) {
+    if (previous === undefined) {
+      await forget(vault, name, id, problem);
+      continue;
+    }
+    try {
+      await vault.set(name, previous);
+    } catch (error) {
+      problem(`${id}'s secret ${name} could not be restored: ${reason(error)}`);
+    }
+  }
+};
+
 /** What a put keeps of its secrets, and what it takes out. */
 export interface MoveSecretsOptions {
   /** How the subject reads and names its secrets. */
@@ -562,6 +645,18 @@ export interface MoveSecretsOptions {
   vault: Vault | undefined;
   /** Where a secret that cannot be taken out is said. */
   problem(message: string): void;
+  /**
+   * Optional policy for `{ "$secret": name }` references other than this
+   * field's own `secretNameOf`: return `true` to keep, `false` to refuse with
+   * the default message, or a non-empty string to refuse with that message.
+   * Absent, preserves the built-in connector/agent/tunnel rule.
+   */
+  allowReference?(field: string, name: string): boolean | string | Promise<boolean | string>;
+  /**
+   * When provided, record previous values before writing and defer old-secret
+   * deletions into `journal.toDelete` instead of deleting immediately.
+   */
+  journal?: MoveSecretsJournal;
 }
 
 /**
@@ -574,15 +669,20 @@ export interface MoveSecretsOptions {
  * record written whole does.
  */
 export const moveSecrets = async (options: MoveSecretsOptions): Promise<Record<string, unknown>> => {
-  const { rules, fields, config, held, owner, id, vault, problem } = options;
+  const { rules, fields, config, held, owner, id, vault, problem, allowReference, journal } = options;
+  const dropOld = async (secretName: string): Promise<void> => {
+    if (journal !== undefined) journal.toDelete.push(secretName);
+    else await forget(vault, secretName, id, problem);
+  };
   const out = (rules.nested ? clone(config) : { ...config }) as Record<string, unknown>;
   for (const field of fields) {
     const value = readField(config, field, rules.nested);
     const was = secretRef(readField(held, field, rules.nested));
-    const mine = was !== undefined && was === secretNameOf(rules.subject, owner, id, field);
+    const ownName = secretNameOf(rules.subject, owner, id, field);
+    const mine = was !== undefined && was === ownName;
     if (value === undefined) {
       if (rules.nested) removeAt(out, field); else delete out[field];
-      if (mine) await forget(vault, was, id, problem);
+      if (mine) await dropOld(was);
       continue;
     }
     /*
@@ -593,18 +693,39 @@ export const moveSecrets = async (options: MoveSecretsOptions): Promise<Record<s
      * move refused it.
      */
     if (value === null) {
-      if (mine) await forget(vault, was, id, problem);
+      if (mine) await dropOld(was);
       continue;
     }
     const named = secretRef(value);
     if (named !== undefined) {
+      if (allowReference !== undefined) {
+        try {
+          scopeOf(named);
+        } catch (error) {
+          throw new RpcError(INVALID_PARAMS, reason(error));
+        }
+        if (named === ownName) {
+          if (rules.nested) putAt(out, field, { $secret: named }); else out[field] = { $secret: named };
+          continue;
+        }
+        const allowed = await allowReference(field, named);
+        if (allowed === true) {
+          if (mine) await dropOld(was);
+          if (rules.nested) putAt(out, field, { $secret: named }); else out[field] = { $secret: named };
+          continue;
+        }
+        if (typeof allowed === 'string' && allowed.trim() !== '') {
+          throw new RpcError(INVALID_PARAMS, allowed);
+        }
+        throw new RpcError(INVALID_PARAMS, `${rules.words.possessive} ${field} is a secret: send its value, not a reference to it`);
+      }
       /*
        * A host's agent may name a host secret, as it may name a variable of the
        * daemon: both are the host's own. Anyone else could name a secret that
        * is not theirs, so they send the value.
        */
       if (rules.nested && owner === 'host' && named.startsWith('host:')) {
-        if (mine) await forget(vault, was, id, problem);
+        if (mine) await dropOld(was);
         putAt(out, field, { $secret: named });
         continue;
       }
@@ -620,7 +741,7 @@ export const moveSecrets = async (options: MoveSecretsOptions): Promise<Record<s
       if (owner !== 'host') {
         throw new RpcError(INVALID_PARAMS, `${rules.words.possessive} ${field} may read the daemon's environment only for a ${rules.words.host}`);
       }
-      if (mine) await forget(vault, was, id, problem);
+      if (mine) await dropOld(was);
       if (rules.nested) putAt(out, field, { fromEnv: variable }); else out[field] = { fromEnv: variable };
       continue;
     }
@@ -635,13 +756,16 @@ export const moveSecrets = async (options: MoveSecretsOptions): Promise<Record<s
     if (typeof value !== 'string') {
       throw new RpcError(INVALID_PARAMS, `${rules.words.possessive} ${field} is a secret, so it is sent as a string`);
     }
-    const name = secretNameOf(rules.subject, owner, id, field);
+    const name = ownName;
     try {
       scopeOf(name);
     } catch (error) {
       throw new RpcError(INVALID_PARAMS, reason(error));
     }
     if (vault === undefined) throw new RpcError(INTERNAL_ERROR, 'This host has no vault, so a secret cannot be kept');
+    if (journal !== undefined && !journal.written.has(name)) {
+      journal.written.set(name, await vault.get(name));
+    }
     await vault.set(name, value);
     if (rules.nested) putAt(out, field, { $secret: name }); else out[field] = { $secret: name };
   }
