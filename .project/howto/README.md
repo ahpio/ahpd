@@ -121,7 +121,7 @@ An automation woken by a webhook fills `{{event.<field>}}` with one top-level fi
 A field that is an object arrives as JSON, so the prompt tells the agent which keys to read.
 A deeper path, such as `{{event.body.issue.title}}`, is left in the message as written.
 The placeholder pattern takes one dot only: [`code://packages/sdk/src/automations/wakemessage.ts#L42`](../../packages/sdk/src/automations/wakemessage.ts#L42).
-[WEBHOOKS.md](../../docs/plugins/WEBHOOKS.md) shows deeper paths, so the doc and the code disagree.
+[WEBHOOKS.md](../../docs/plugins/WEBHOOKS.md) shows deeper paths, so the doc and the code disagree: [a-nested-event-placeholder-is-not-filled.md](../problems/a-nested-event-placeholder-is-not-filled.md).
 The host adds a summary of the event at the end of the message: what woke the run, the count and the time.
 
 ## What every case is missing
