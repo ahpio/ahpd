@@ -11,8 +11,8 @@
  * and every value is compared in a time that does not depend on the value.
  */
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { bearerChallenge } from '@ahpd/sdk';
+import { createHmac } from 'node:crypto';
+import { bearerChallenge, hmacOf, safeEqual } from '@ahpd/sdk';
 import { answer } from './call.js';
 import type { Call } from './call.js';
 import type { Endpoint } from './record.js';
@@ -25,10 +25,7 @@ import type { Endpoint } from './record.js';
 export const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60;
 
 /** Two strings are equal, in a time that does not depend on where they differ. */
-const same = (given: string, kept: string): boolean => timingSafeEqual(
-  createHash('sha256').update(given).digest(),
-  createHash('sha256').update(kept).digest(),
-);
+const same = (given: string, kept: string): boolean => safeEqual(given, kept);
 
 /** One header of a call, lowercased, or nothing. */
 const headerOf = (call: Call, name: string): string | undefined => call.headers[name.toLowerCase()];
@@ -48,10 +45,8 @@ const plain = (text: string): Response => new Response(text, {
 });
 
 /** An HMAC of `data` with `secret`, as hex or base64. */
-const mac = (algorithm: string, secret: string, data: Buffer, encoding: string): string => {
-  const digest = createHmac(algorithm, secret).update(data).digest();
-  return encoding === 'base64' ? digest.toString('base64') : digest.toString('hex');
-};
+const mac = (algorithm: string, secret: string, data: Buffer, encoding: string): string =>
+  hmacOf(secret, data, algorithm, encoding === 'base64' ? 'base64' : 'hex');
 
 /** Whether a seconds timestamp is inside the tolerance of `now`. */
 const withinTolerance = (seconds: number, now: number): boolean => Number.isFinite(seconds)

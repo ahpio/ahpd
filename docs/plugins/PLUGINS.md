@@ -1538,6 +1538,39 @@ A person can edit, add or remove such a file while the daemon runs, and the coll
 
 `registerRecords(store, 'replace')` takes the port over, for a sqlite or a postgresql store, and moves the records of every plugin at once. A store answers `collection(name, options)` with a collection that has the six calls above. `memoryRecords()` from `@ahpd/sdk` is a store that keeps everything in memory, for a test.
 
+### Helpers for a webhook or messaging plugin
+
+`@ahpd/sdk` exports four helpers that a plugin over a vendor's webhook and API needs. None of them names a vendor, so the vendor's header names, error codes and handshakes stay in the plugin.
+
+| Helper | What it does |
+| --- | --- |
+| `verifyHmac({ secret, data, signature, prefix?, algorithm?, encoding? })` | Whether `signature` is the HMAC of the raw body with `secret`, compared in a time that does not depend on the value. An empty secret or a missing signature is `false`. `hmacOf` and `safeEqual` are its two halves |
+| `resolveInside(root, path)` and `resolveInsideAny(roots, path)` | The absolute path of a path a model named, inside the folder, or a refusal. A relative path is read from the folder, and a link that leads out of it is refused. Pass `call.files` from an action call, the session's attachments. `isInside(root, path)` is the check on the path as written |
+| `seenIds(collection, { keepMs })` | `first(id)` keeps an id in a record collection and answers whether it is new, so a second delivery of one event is dropped. An id older than `keepMs` is dropped from the collection |
+| `createLimiter()` | `take(key, { limit, windowMs })` counts a call over a sliding window of any length, or refuses it with `retryAfterMs`. A list of rules counts the call against all of them or none |
+
+```ts
+import { createLimiter, resolveInside, seenIds, verifyHmac } from '@ahpd/sdk';
+
+const seen = seenIds(host.records('acme-seen', { format: 'json' }), { keepMs: 48 * 3_600_000 });
+const limits = createLimiter();
+
+host.registerRoute(async (request) => {
+  const raw = Buffer.from(await request.arrayBuffer());
+  if (!verifyHmac({ secret, data: raw, signature: request.headers.get('x-acme-signature'), prefix: 'sha256=' })) {
+    return new Response('Bad signature', { status: 401 });
+  }
+  const event = JSON.parse(raw.toString('utf8'));
+  if (await seen.first(event.id)) { /* work on it */ }
+  return new Response('ok');
+});
+
+// In an adapter's run(connector, action, input, call):
+const path = await resolveInside(call?.files ?? '', String(input['path']));
+const answer = limits.take(connector.id, { limit: 100, windowMs: 1000 });
+if (!answer.ok) throw new Error(`rate_limited: wait ${Math.ceil(answer.retryAfterMs / 1000)} seconds`);
+```
+
 ### Reading and writing YAML
 
 `host.parseYaml(text)` and `host.stringifyYaml(value)` are the host's own YAML functions, so a plugin that reads a frontmatter or a skill file needs no YAML package of its own and reads a file as the host does. `parseYaml` throws on YAML it does not read. A loader that gives no YAML functions - a loader in a test - gives two that throw `no YAML on this host`.
