@@ -138,6 +138,29 @@ A run that continues a session or a chat may find a turn running there, whoever 
 
 A message a person scheduled with VS Code's Send Later is a definition marked `_meta['vscode.scheduledChat']` with a `conversation`, and it runs into that chat as a `chat` target does; a marker that is not VS Code's shape is read as no marker. The host advertises `vscode.scheduledChatExistingConversation` in `initialize` where automations are on. A one-time run that was used is named on the entry under the host's own key and under `vscode.oneTimeRun`, and the run's session origin says `purpose: 'scheduledChat'`, so a client can tell which run sent the message and that it was scheduled.
 
+## A scheduled tool call
+
+An automation may call one host tool instead of starting a session. Its definition holds the call under `_meta.ahpd.call`:
+
+```json
+{ "_meta": { "ahpd": { "call": { "tool": "mail_send", "input": { "to": "a@b.c", "connector": "acct-1" }, "wait": 1800 } } } }
+```
+
+Its triggers are the ones every automation takes, a `oneTime` trigger or a cron `schedule`, so the store keeps it on disk, fires it, catches it up after a restart, lists it and removes it. An agent makes one with the `schedule_tool_call` tool, as [TOOLS.md](TOOLS.md#scheduled-tool-calls) says. A client may write one as it writes any automation, and a `call` that is not an object with a `tool` and an object `input`, or whose `wait` is not whole seconds from 0 to 86400, is refused.
+
+A run of it makes no session. The host calls the tool as the automation's owner, through the same door a call with no session takes, so the tool's own checks run again: a connector action checks the owner's right to read the connector. The run then reads the permission rules, the owner's own and the host's:
+
+| What the rules say | What the run does |
+| --- | --- |
+| A deny rule names the tool | Fails, and calls nothing |
+| The operator's `eligibleForAutoApproval` names `host/<tool>` with `false`, or an ask rule names the tool | Asks the owner |
+| An allow rule names the tool, or Allow All is on | Calls the tool |
+| No rule names the tool | Asks the owner |
+
+A rule names the tool as `<tool>`, `host/<tool>` or `Mcp(host/<tool>)`. While the run asks, its `_meta['ahpd.call']` is `{ state: 'asking', until }`, the host raises the `scheduled_call` event, and the run waits `wait` seconds for the owner's answer: 1800 when the call names none, 86400 at most. `wait: 0` fails the run at once where it would ask. The owner answers with `x-ahpd/answerScheduledCall { run, allow }`, which needs `automation:run` and takes the answer of the call's owner alone. An answer that comes after the wait, a refusal, and no answer at all each fail the run, and the run's error says which. A cancel of the run ends the wait and calls nothing.
+
+The run settles `completed` when the tool answers and `failed` when it throws, and the host raises `scheduled_call` with the outcome, so the push plugin tells the owner's devices. The event names the tool, the automation, the run and the owner, and never the call's input or answer. A wait that a restart cuts is lost: the store fails the run as interrupted.
+
 ## What an event does while a run is going
 
 An event can arrive while the automation's own last run is still going, and `_meta.ahpd.overlap` says what happens to it. Left out, it is `queue`. It applies to runs that make a session of their own: a run that continues a session or a chat always waits in the chat's queue, as *Where a run goes* says.
@@ -253,6 +276,7 @@ The commands, `ahpd automation list`, `export` and `import`, are on [the server'
 | `automation/createRequested` | Write one into the catalogue, at any URI in the `ahp-automation` scheme; a URI in another is refused "Automation resource must use the ahp-automation scheme", and a create where one is kept with another definition "Automation already exists", in VS Code's words |
 | `automation/updateRequested` | Patch one - absent keys are left alone, so two clients editing different fields do not revert each other |
 | `automation/removed` | Take one out |
+| `x-ahpd/answerScheduledCall` | Answer a scheduled tool call that waits for its owner, `{ run, allow }`, as *A scheduled tool call* says. Answers `{ answered }`, false for anybody but the owner, a run that does not wait, and a wait that ran out |
 | `automationRun/cancelRequested` | Stop a run: the turns its sessions are running stop, and the run settles as they end; a run with no session yet settles `cancelled` at once. Answered to the client that asked; refused for a run that is unknown, already over, or running no turn |
 
 The `automation/*` and `automationRun/*` rows, with their origins, are [AHP.md](AHP.md#automation--4-of-4-).
@@ -365,7 +389,7 @@ Over HTTP it is `POST /api/automation/import`, with the file's text as the body'
 | --- | --- |
 | List the catalogue, read a run, ask the trigger definitions, list the automations, export one | `automation:list` |
 | Write, patch or remove an automation, import one | `automation:create`, `automation:update`, `automation:remove` |
-| Press Run | `automation:run` |
+| Press Run, answer a scheduled tool call that waits | `automation:run` |
 | Ask to stop a run | `automation:cancel`, which is asked before the refusal |
 
 `guest` holds `automation:read`, which is the `list` operation, so a guest sees what the automations are and may press none of them. `member` holds none of them. The read group is `list`; the write group is everything else.

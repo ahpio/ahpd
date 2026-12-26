@@ -255,3 +255,28 @@ it('adds relayHosts to the hosts webPushHosts names', async () => {
   await put(world, 'one', { platform: 'web', endpoint: 'https://a.example/d/1', keys: KEYS });
   await put(world, 'two', { transport: 'webpush', platform: 'ios', endpoint: 'https://eu.relay.example/d/2', keys: KEYS });
 });
+
+/*
+ * A scheduled tool call that asks its owner, or that ended, is told to that
+ * person's devices, by the tool's name alone.
+ */
+it('tells the owner\'s devices of a scheduled call that asks, and of its outcome', async () => {
+  const world = await up(PHONES, new Map(), true);
+  await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', owner: 'user:ana', state: 'asking', until: '2026-12-26T10:30:00.000Z' });
+  await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', owner: 'user:ana', state: 'failed', error: 'secret words' });
+  await settle();
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[ana]', 'ExponentPushToken[ana]']);
+  const told = world.sent as unknown as { title: string; body: string; data: Record<string, string> }[];
+  expect(told.map((one) => [one.title, one.body])).toEqual([
+    ['Scheduled call: mail_send', 'Waiting for your answer.'],
+    ['Scheduled call: mail_send', 'Call failed.'],
+  ]);
+  expect(told[0]?.data).toEqual({ uri: 'ahp-automation-run:/r1', automation: 'ahp-automation:/call-1', kind: 'needsInput' });
+});
+
+it('tells nobody of a scheduled call with no owner on a host with people', async () => {
+  const world = await up(PHONES, new Map(), true);
+  await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', state: 'completed' });
+  await settle();
+  expect(world.sent).toEqual([]);
+});

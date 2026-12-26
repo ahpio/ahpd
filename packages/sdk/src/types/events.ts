@@ -45,6 +45,7 @@ export type EventName =
   | 'client_disconnect'
   | 'authenticated'
   | 'automation_fire'
+  | 'scheduled_call'
   | 'resource_write'
   | 'users_changed'
   | 'terminal_open'
@@ -343,6 +344,33 @@ export interface AutomationFireEvent {
   run: string;
 }
 
+/**
+ * A scheduled tool call that needs its owner, or that ended.
+ *
+ * `asking` says the permission rules ask about the call at run time, and the
+ * run waits for the owner's answer until `until`. `completed` and `failed`
+ * say how the call ended, with the reason a failure gives. The event carries
+ * the tool's name and never its input or its answer, so a plugin that tells
+ * a person, such as a push sender, says what ran without what it said.
+ */
+export interface ScheduledCallEvent {
+  type: 'scheduled_call';
+  /** The automation that holds the call. */
+  automation: string;
+  /** The run this is about. */
+  run: string;
+  /** The host tool the call runs. */
+  tool: string;
+  /** Whose call it is, the automation's owner, absent for one nobody owns. */
+  owner?: Owner;
+  /** Where the call stands. */
+  state: 'asking' | 'completed' | 'failed';
+  /** When an `asking` call stops waiting, as an ISO time. */
+  until?: string;
+  /** Why a `failed` call failed. */
+  error?: string;
+}
+
 /** A write a client made through this host's resource store. */
 export interface ResourceWriteEvent {
   type: 'resource_write';
@@ -485,6 +513,7 @@ export type HostEvent =
   | ClientDisconnectEvent
   | AuthenticatedEvent
   | AutomationFireEvent
+  | ScheduledCallEvent
   | ResourceWriteEvent
   | UsersChangedEvent
   | TerminalOpenEvent

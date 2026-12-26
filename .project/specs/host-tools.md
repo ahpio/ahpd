@@ -31,7 +31,7 @@ refs:
 The host gives every session its own tools, the protocol `serverTools`, as `HostTool` records from `hostTools()` in [`code://packages/sdk/src/tools/index.ts`](../../packages/sdk/src/tools/index.ts).
 The nine session tools and the three artifact tools have the names and schemas of the VS Code agent host.
 This is so that a skill written for that host works here.
-Three more are this host's own: `ahp_resource`, `ahp_terminals` and `schedule_wakeup`.
+Six more are this host's own: `ahp_resource`, `ahp_terminals`, `schedule_wakeup`, and the three scheduled-call tools `schedule_tool_call`, `list_scheduled_tool_calls` and `cancel_scheduled_tool_call`.
 Each tool says what it does to the world in `effects`, and a backend's policy reads that to decide what to ask.
 A backend calls the tools in its own process, or through an MCP endpoint that the host opens for the session.
 The host also stamps the times of every tool call in its `_meta`.

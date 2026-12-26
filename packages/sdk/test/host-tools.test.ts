@@ -84,7 +84,7 @@ describe('tools the host contributes', () => {
       'add_artifact_or_reference', 'remove_artifact_or_reference', 'list_artifacts_and_references',
       'addComment', 'listComments', 'replyToComment', 'deleteComments', 'resolveComments', 'viewUnreviewedComments',
       'setAgentMergeEnabled', 'readAgentMergeCI', 'replyToAgentMergeReviewThread', 'rerunAgentMergeWorkflow',
-      'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'ask_user',
+      'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'schedule_tool_call', 'list_scheduled_tool_calls', 'cancel_scheduled_tool_call', 'ask_user',
     ]);
 
     // A host given none contributes none, and the field is absent rather than
@@ -1296,7 +1296,7 @@ describe('the session tools, which an install may switch off', () => {
   const HOST_OWN = [
     'addComment', 'listComments', 'replyToComment', 'deleteComments', 'resolveComments', 'viewUnreviewedComments',
     'setAgentMergeEnabled', 'readAgentMergeCI', 'replyToAgentMergeReviewThread', 'rerunAgentMergeWorkflow',
-    'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'ask_user',
+    'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'schedule_tool_call', 'list_scheduled_tool_calls', 'cancel_scheduled_tool_call', 'ask_user',
   ];
 
   /** The tool names one session's state carries, as a client reads them. */

@@ -2268,6 +2268,12 @@ export interface ToolCall {
    * when it falls due.
    */
   scheduleWake(delaySeconds: number, prompt: string): Date;
+  /**
+   * The scheduled tool calls of the person behind this call: schedule one,
+   * list them, remove one. Absent on a call with no session, and on a host
+   * built by hand that gives none.
+   */
+  scheduledCalls?: import('../host/scheduledcalls.js').ScheduledCallsAt;
   /** Cancel the calling chat's wake. Answers whether it held one. */
   cancelWake(): boolean;
   /**
@@ -2424,6 +2430,12 @@ export interface ToolCaller {
   principal?: Principal;
   /** True for this host's own root connection. */
   root?: boolean;
+  /**
+   * True for a call its owner has already answered, as a scheduled call's
+   * owner does at run time. The operator's ask-every-time rule asked, and the
+   * person answered, so it does not refuse the call again.
+   */
+  answered?: boolean;
 }
 
 /**

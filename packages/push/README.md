@@ -127,6 +127,18 @@ The plugin watches each session's status as VS Code's sessions window reads it: 
 - Any move drops a completed notice still to come.
 - The status a session is listed or added at is where it starts, and is not told. A second request while a session already needs input is not a move, and sends nothing.
 
+## When a scheduled tool call is told
+
+The host raises `scheduled_call` when a scheduled tool call asks its owner, and when it ends. The plugin tells the owner's `person` devices: on a daemon where people sign in, the devices the owner registered, and on a daemon where nobody signs in, every `person` device. A call with no owner is told to nobody on a daemon where people sign in.
+
+| | |
+| --- | --- |
+| Title | `Scheduled call: <tool>` |
+| Body | `Waiting for your answer.` when it asks, `Call completed.` or `Call failed.` when it ends |
+| Data | `{ uri: <run>, automation, kind }`, with `kind` `needsInput` when it asks and `idle` when it ended |
+
+The notice never carries the call's input, answer or error. A notice that asks is sent at `high` urgency, and the others at `normal`.
+
 ## Which devices are told
 
 Each device chooses with its `audience`. A `person` device, which is one that says nothing, hears every session of its person, as VS Code's window tells its user: on a daemon where people sign in, the sessions whose owner registered it, and on a daemon where nobody signs in, every session, its one person's. A `device` device hears only the sessions its own client created or opened. Every device also hears the sessions its own client created or opened, whoever's they are. On a daemon where people sign in, that is a session its own person created or opened through that client: a client id is the client's own word, so a device that gives another person's id hears nothing of that person's sessions.

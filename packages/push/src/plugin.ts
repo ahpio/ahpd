@@ -140,6 +140,13 @@ const BODIES: Record<Told, { key: string; english: string; inKey: string; inEngl
   },
 };
 
+/** Each scheduled call notice's body, by where the call stands. */
+const CALL_BODIES: Record<'asking' | 'completed' | 'failed', { key: string; english: string }> = {
+  asking: { key: 'scheduledCall.notification.asking', english: 'Waiting for your answer.' },
+  completed: { key: 'scheduledCall.notification.completed', english: 'Call completed.' },
+  failed: { key: 'scheduledCall.notification.failed', english: 'Call failed.' },
+};
+
 /** One session the list holds. */
 interface Listed {
   /** What it is called, as VS Code titles it. */
@@ -305,7 +312,18 @@ export const apply: Plugin['apply'] = (host, options) => {
     const data = { uri: session, kind: status === 'needsInput' ? 'needsInput' : 'idle' };
     // A retry is worth sending while the session is still where it was told to be.
     const due = (): boolean => listed.get(session)?.status === status;
+    await deliver(reachable, shown, data, session, status === 'needsInput' ? 'high' : 'normal', due);
+  };
 
+  /** Send one notice to each device by its transport, Expo or Web Push. */
+  const deliver = async (
+    reachable: { id: string; device: Device }[],
+    shown: (device: Device) => { title: string; body: string },
+    data: Record<string, string>,
+    topic: string,
+    urgency: 'high' | 'normal',
+    due: () => boolean,
+  ): Promise<void> => {
     // Each device goes by its transport, whatever its platform: a phone whose
     // app has a Web Push relay is in the webpush group.
     const expo = reachable.flatMap((one): ExpoDevice[] => (isWebPush(one.device) ? [] : [one.device]));
@@ -335,11 +353,35 @@ export const apply: Plugin['apply'] = (host, options) => {
         keys: one.device.keys,
         ...shown(one.device),
         data,
-        session,
-        urgency: status === 'needsInput' ? 'high' : 'normal',
+        session: topic,
+        urgency,
       })), due);
     }
   };
+
+  /**
+   * A scheduled tool call that asks its owner, or that ended, told to the
+   * owner's devices: every device of that person on a host with people, and
+   * every device that hears its person on a host with none. The notice names
+   * the tool and never its input, its answer or its error.
+   */
+  host.on('scheduled_call', async (event) => {
+    const reachable = store.ids().flatMap((id) => {
+      const device = store.get(id);
+      if (device === undefined || device.audience === 'device') return [];
+      if (host.hasUsers === true && (event.owner === undefined || device.owner !== event.owner)) return [];
+      return [{ id, device }];
+    });
+    if (reachable.length === 0) return;
+    const words = CALL_BODIES[event.state];
+    const shown = (device: Device): { title: string; body: string } => ({
+      title: say('scheduledCall.notification.title', 'Scheduled call: {0}', device.lang, event.tool),
+      body: say(words.key, words.english, device.lang, ''),
+    });
+    const data = { uri: event.run, automation: event.automation, kind: event.state === 'asking' ? 'needsInput' : 'idle' };
+    await deliver(reachable, shown, data, event.run, event.state === 'asking' ? 'high' : 'normal', () => true)
+      .catch((error: unknown) => { host.log.error(`${name}: ${event.run} could not be told: ${reason(error)}`); });
+  });
 
   const tell = (session: string, status: Told): void => {
     notify(session, status).catch((error: unknown) => { host.log.error(`${name}: ${session} could not be told: ${reason(error)}`); });

@@ -1616,6 +1616,7 @@ does not stop the next handler or the action it observed.
 | `client_disconnect` | `client` |
 | `authenticated` | `client`, `resource` |
 | `automation_fire` | `automation`, `run` |
+| `scheduled_call` | `automation`, `run`, `tool`, `owner` where the automation names one, and `state`: `asking` with `until`, when the rules ask the owner about a scheduled tool call and the run waits, or `completed`, or `failed` with `error`. Never the call's input or answer |
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |

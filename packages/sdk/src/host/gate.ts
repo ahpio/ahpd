@@ -120,6 +120,12 @@ export const NEEDS: Record<string, Grant> = {
    * Stopping the row it becomes still asks for `chat:cancel`.
    */
   'x-ahpd/backgroundToolCall': 'chat:send',
+  /*
+   * An answer to a scheduled call that waits is a run of the owner's own
+   * automation going ahead, so it asks what pressing Run asks. The handler
+   * takes the answer only from the call's owner.
+   */
+  'x-ahpd/answerScheduledCall': 'automation:run',
 
   // chat
   createChat: 'chat:create',

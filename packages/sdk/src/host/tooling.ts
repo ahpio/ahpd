@@ -3140,6 +3140,11 @@ export function createTooling(ctx: HostContext): Tooling {
       return new Date(at);
     },
     cancelWake: () => ctx.setWake(uri, chatUri, undefined),
+    // As the wake is kept: the person behind the running turn, else the session's.
+    scheduledCalls: ctx.scheduledCalls.at(uri, chatUri, () => {
+      const turn = activeTurnOf(chatUri);
+      return (turn === undefined ? undefined : senderOf(turn)) ?? ctx.actingOwner(uri);
+    }),
     artifacts: () => [...(kept.artifacts(idOf(uri)) ?? [])],
     setArtifacts: (list) => { setArtifacts(uri, list); },
     rootConfig: () => ctx.rootConfig,
@@ -3496,7 +3501,7 @@ export function createTooling(ctx: HostContext): Tooling {
              * settings get none, so the call runs.
              * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostManagedSettings.ts#L43-L47
              */
-            if (options.managedRules !== 'handed' && asksForTool(options.eligibleForAutoApproval, `host/${definition.name}`)) {
+            if (options.managedRules !== 'handed' && caller.answered !== true && asksForTool(options.eligibleForAutoApproval, `host/${definition.name}`)) {
               accessLine(ctx.log, 'deny', actorOfConnection(caller), { action: 'tool', tool: definition.name, rule: 'eligibleForAutoApproval', reason: 'asks-every-time' });
               throw new Error(`${definition.name} asks every time: eligibleForAutoApproval names host/${definition.name}, and /mcp has no session to ask in`);
             }

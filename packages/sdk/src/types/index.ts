@@ -23,7 +23,7 @@ export type { Alert, GrantEntry, InstallAnswer, OwnerGrants, ChannelHandle, Chat
 export type {
   AuthenticatedEvent, AutomationFireEvent, ChildFinishedEvent, ClientConnectEvent, ClientDisconnectEvent, EventHandler, EventListener,
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
-  LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
+  LogEvent, MessageEvent, ResourceWriteEvent, ScheduledCallEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
   ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, ConversationMessageEvent, ParticipantsChangedEvent, RuntimeStateChangedEvent,
 } from './events.js';

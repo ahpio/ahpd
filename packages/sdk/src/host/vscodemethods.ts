@@ -181,6 +181,7 @@ export interface VscodeMethods {
   'vscode/stopBackgroundWork': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/answerShellAuthentication': (params: Record<string, unknown>) => Promise<unknown>;
   'x-ahpd/backgroundToolCall': (params: Record<string, unknown>) => Promise<unknown>;
+  'x-ahpd/answerScheduledCall': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/getAgentHostSessionStateFile': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/collectAgentHostDebugLogs': (params: Record<string, unknown>) => Promise<unknown>;
   'vscode/cancelAgentHostDebugLogs': (params: Record<string, unknown>) => Promise<unknown>;
@@ -1347,6 +1348,18 @@ export function createVscodeMethods(ctx: HostContext, conn: ConnectionContext): 
       if (!URL.canParse(chat)) throw new RpcError(INVALID_PARAMS, 'chat must be a valid URI string');
       if (spaceOf(chat) !== 'chat') throw new RpcError(INVALID_PARAMS, 'chat must be an Agent Host chat URI');
       return { backgrounded: await ctx.background.move(chat, toolCallId) };
+    },
+    /**
+     * Answer a scheduled tool call that waits for its owner: `{ run, allow }`.
+     *
+     * The run's `_meta['ahpd.call']` says `asking` while it waits. Only the
+     * call's owner answers it; an answer from anybody else, to a run that does
+     * not wait, or after the wait ran out, is `{ answered: false }`.
+     */
+    'x-ahpd/answerScheduledCall': async (params) => {
+      const run = stringParam(params, 'run', 'an automation run URI');
+      if (typeof params.allow !== 'boolean') throw new RpcError(INVALID_PARAMS, 'allow must be true or false');
+      return { answered: ctx.scheduledCalls.answer(run, ctx.ownerFor(connection), params.allow) };
     },
     /**
      * Where the backend's own record of a session is.
