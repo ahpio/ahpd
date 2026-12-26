@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { clearFolder } from '../../../tools/holders.ts';
 import { createRegistry } from '@cofold/commands';
 import { apiHandler } from '../src/http.js';
 import { declareConfig, declareConfigWrite, withoutUserinfoIn } from '../src/commands/config.js';
-import { configSchema, optionsFrom, type ConfigKey } from '../src/commands/options.js';
+import { configSchema, optionsFrom, secret, type ConfigKey } from '../src/commands/options.js';
 import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { checkScopes } from '../src/commands/scopes.js';
 import {
@@ -188,7 +188,7 @@ async function buildHarness(initialConfig: Record<string, unknown> = {}): Promis
   const options = optionsFrom({ configFile: config, users: usersFile });
   const sharedRootConfig = daemonRootConfig(
     options,
-    {},
+    { connectionToken: ROOT_TOKEN },
     (at) => { wireOpened.push(at); },
     (servers) => { mcpHeld.push(servers); },
   );
@@ -936,6 +936,199 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await expect(cli.execute(setCmd, {
       surface: 'cli', input: { key: 'withoutConnectionToken', value: 'true', configFile: config },
     })).rejects.toThrow(msg);
+  });
+
+  it('refuses people.enabled: true over HTTP and WS when started with --without-connection-token flag, leaving file unchanged and restartable', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    writeConfigFile({});
+    const typed = { withoutConnectionToken: true };
+    const options = optionsFrom({ configFile: config, ...typed });
+    expect(secret(options).from).toBe('no token: any connection is accepted');
+
+    const sharedRootConfig = daemonRootConfig(options, typed);
+    const rootConfigStore = fileRootConfigStore({ file: rootStoreFile });
+    const host = createHost({
+      path: home,
+      agents: [echo({ path: home, pace: 0 })],
+      rootConfig: sharedRootConfig,
+      rootConfigStore,
+    });
+    const facts: ServedFacts = {
+      options,
+      configFile: config,
+      running: () => ({
+        pid: process.pid,
+        url: 'ws://127.0.0.1:9187',
+        host: '127.0.0.1',
+        port: 9187,
+        paths: [home],
+        startedAt: new Date().toISOString(),
+      }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+      valuesMoved: () => host.daemonValuesChanged(),
+      rootConfig: () => sharedRootConfig,
+      markRestart: () => { host.markRestartNeeded(); },
+    };
+    const api = apiHandler({
+      registry: servedRegistry(facts),
+      token: ROOT_TOKEN,
+      program: { name: 'ahpd', version: '0.0.0-test', description: 'test' },
+      origins: () => ({ authorities: ['127.0.0.1:9187'], origins: [] }),
+    });
+
+    try {
+      // HTTP POST /config/set hitting the shared writer on a --without-connection-token host.
+      const httpRes = await api(new Request('http://127.0.0.1:9187/api/config/set', {
+        method: 'POST',
+        headers: { host: '127.0.0.1:9187', authorization: `Bearer ${ROOT_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'people', value: JSON.stringify({ enabled: true }) }),
+      }));
+      const httpBody = (await httpRes.json()) as Record<string, unknown>;
+      expect(httpRes.status).toBe(400);
+      expect(httpBody['message']).toMatch(msg);
+      expect(readConfigFile()).toEqual({});
+
+      // WS root/configChanged from a regular connection (root on an open host).
+      const notifications: { method: string; params: Record<string, unknown> }[] = [];
+      const conn = host.accept({
+        send: () => {},
+        request: async () => ({}),
+        answered: () => {},
+        close: () => {},
+        notify: (method, params) => {
+          notifications.push({ method, params: params as Record<string, unknown> });
+        },
+      });
+      await conn.handle({ method: 'initialize', params: { clientId: 'open-ws', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+      await conn.handle({
+        method: 'dispatchAction',
+        params: { channel: ROOT, clientSeq: 1, action: { type: 'root/configChanged', config: { people: { enabled: true } } } },
+      });
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+      const rejected = notifications.find((m) => m.method === 'action' && m.params['rejectionReason'] !== undefined);
+      expect(rejected?.params['rejectionReason']).toBe(httpBody['message']);
+      expect(readConfigFile()).toEqual({});
+      conn.close();
+
+      // The daemon still starts cleanly after a restart with the same flags.
+      const restarted = optionsFrom({ configFile: config, ...typed });
+      expect(secret(restarted).from).toBe('no token: any connection is accepted');
+    }
+    finally {
+      await host.close();
+    }
+  });
+
+  it('refuses people.enabled: true over HTTP, WS and local CLI when withoutConnectionToken comes from another config layer', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    const xdg = join(home, 'xdg');
+    const userDir = join(xdg, 'ahpd');
+    mkdirSync(userDir, { recursive: true });
+    const userConfig = join(userDir, 'config.json');
+    const envConfig = join(home, 'env-layer.json');
+    writeFileSync(userConfig, JSON.stringify({}));
+    writeFileSync(envConfig, JSON.stringify({ withoutConnectionToken: true }));
+
+    const prevXdg = process.env['XDG_CONFIG_HOME'];
+    const prevEnv = process.env['AHPD_CONFIG'];
+    process.env['XDG_CONFIG_HOME'] = xdg;
+    process.env['AHPD_CONFIG'] = envConfig;
+
+    try {
+      const options = optionsFrom({});
+      expect(options.open).toBe(true);
+      expect(options.configFile).toBeUndefined();
+      expect(secret(options).from).toBe('no token: any connection is accepted');
+
+      const sharedRootConfig = daemonRootConfig(options, {});
+      const rootConfigStore = fileRootConfigStore({ file: rootStoreFile });
+      const host = createHost({
+        path: home,
+        agents: [echo({ path: home, pace: 0 })],
+        rootConfig: sharedRootConfig,
+        rootConfigStore,
+      });
+      const facts: ServedFacts = {
+        options,
+        configFile: userConfig,
+        running: () => ({
+          pid: process.pid,
+          url: 'ws://127.0.0.1:9187',
+          host: '127.0.0.1',
+          port: 9187,
+          paths: [home],
+          startedAt: new Date().toISOString(),
+        }),
+        turning: () => [],
+        restart: () => ({ restartDelayMs: 0 }),
+        valuesMoved: () => host.daemonValuesChanged(),
+        rootConfig: () => sharedRootConfig,
+        markRestart: () => { host.markRestartNeeded(); },
+      };
+      const api = apiHandler({
+        registry: servedRegistry(facts),
+        token: ROOT_TOKEN,
+        program: { name: 'ahpd', version: '0.0.0-test', description: 'test' },
+        origins: () => ({ authorities: ['127.0.0.1:9187'], origins: [] }),
+      });
+
+      try {
+        // HTTP POST /config/set
+        const httpRes = await api(new Request('http://127.0.0.1:9187/api/config/set', {
+          method: 'POST',
+          headers: { host: '127.0.0.1:9187', authorization: `Bearer ${ROOT_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ key: 'people', value: JSON.stringify({ enabled: true }) }),
+        }));
+        const httpBody = (await httpRes.json()) as Record<string, unknown>;
+        expect(httpRes.status).toBe(400);
+        expect(httpBody['message']).toMatch(msg);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+
+        // WS root/configChanged
+        const notifications: { method: string; params: Record<string, unknown> }[] = [];
+        const conn = host.accept({
+          send: () => {},
+          request: async () => ({}),
+          answered: () => {},
+          close: () => {},
+          notify: (method, params) => {
+            notifications.push({ method, params: params as Record<string, unknown> });
+          },
+        });
+        await conn.handle({ method: 'initialize', params: { clientId: 'layer-ws', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+        await conn.handle({
+          method: 'dispatchAction',
+          params: { channel: ROOT, clientSeq: 1, action: { type: 'root/configChanged', config: { people: { enabled: true } } } },
+        });
+        await new Promise((resolve) => { setTimeout(resolve, 25); });
+        const rejected = notifications.find((m) => m.method === 'action' && m.params['rejectionReason'] !== undefined);
+        expect(rejected?.params['rejectionReason']).toBe(httpBody['message']);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+        conn.close();
+
+        // Local CLI without --config-file also sees the $AHPD_CONFIG layer and refuses.
+        const cli = createRegistry({ authorize: checkScopes });
+        declareConfigWrite(cli);
+        await expect(cli.execute(cli.find('daemon.config.set')!, {
+          surface: 'cli', input: { key: 'people', value: '{"enabled":true}' },
+        })).rejects.toThrow(msg);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+
+        // Restarting with the same layers still succeeds cleanly.
+        const restarted = optionsFrom({});
+        expect(secret(restarted).from).toBe('no token: any connection is accepted');
+      }
+      finally {
+        await host.close();
+      }
+    }
+    finally {
+      if (prevXdg === undefined) delete process.env['XDG_CONFIG_HOME'];
+      else process.env['XDG_CONFIG_HOME'] = prevXdg;
+      if (prevEnv === undefined) delete process.env['AHPD_CONFIG'];
+      else process.env['AHPD_CONFIG'] = prevEnv;
+    }
   });
 
   it('merges shellEnv on write: <set> preserves stored value, null removes it, new value replaces it', async () => {

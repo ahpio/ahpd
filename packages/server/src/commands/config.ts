@@ -17,7 +17,7 @@ import { running } from '../daemon.js';
 import { optionsSchemaOf, pluginIdOf, schemaOf } from '../plugins.js';
 import { ConfigWriteError, servedDaemonValues, writeDaemonConfig } from '../rootconfig.js';
 import { isRoot, SIGN_IN } from './authorize.js';
-import { flagFields, serverFields, stop, typedValue } from './options.js';
+import { flagFields, hasCredential, serverFields, stop, typedValue } from './options.js';
 import { refusedCommand } from './scopes.js';
 import type { ServedFacts } from './served.js';
 
@@ -238,7 +238,7 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
     if (served === undefined) {
       let result;
       try {
-        result = await writeDaemonConfig(values, { file, remote: false });
+        result = await writeDaemonConfig(values, { file, configFile: named, remote: false });
       }
       catch (error) {
         if (error instanceof ConfigWriteError) stop(error.message);
@@ -263,6 +263,8 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
         ? await sharedPort.writeDetailed(values, caller)
         : await writeDaemonConfig(values, {
           file: served.configFile,
+          configFile: served.options.configFile,
+          startedWithCredential: hasCredential(served.options),
           rootConfigWrite: served.options.rootConfigWrite,
           remote: true,
           hasUsers: served.users !== undefined,

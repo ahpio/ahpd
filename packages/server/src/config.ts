@@ -1212,6 +1212,21 @@ const anchored = (values: Record<string, unknown>, sourceOf: (key: string) => st
   return out as Config;
 };
 
+/** In-memory replacement for one configuration file while folding layers. */
+export interface ConfigOverride {
+  /** Path to the configuration file whose proposed contents replace the file on disk. */
+  file: string;
+  /** Proposed JSON object for `file`. */
+  values: Readonly<Record<string, unknown>>;
+}
+
+/** Whether two paths refer to the same file on this platform. */
+export const sameConfigPath = (a: string, b: string): boolean => {
+  const left = resolve(a);
+  const right = resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+};
+
 /**
  * Read the configuration, or answer that there was nothing to read.
  *
@@ -1219,13 +1234,31 @@ const anchored = (values: Record<string, unknown>, sourceOf: (key: string) => st
  * it, and no project file. With one: that file alone. A user file that is not
  * there is not an error - most people have none; a file that was named and is
  * not there, or one that is there and broken, is one.
+ *
+ * When `override` is given, any read of `override.file` receives the proposed
+ * in-memory JSON instead of disk, so writers can fold a pending edit against
+ * other layers before touching disk.
  */
-export function loadConfig(named?: string): LoadedConfig {
+export function loadConfig(named?: string, override?: ConfigOverride): LoadedConfig {
+  const readFile = override === undefined
+    ? undefined
+    : (candidate: string): string | undefined => {
+      if (sameConfigPath(candidate, override.file)) return JSON.stringify(override.values);
+      try {
+        return readFileSync(candidate, 'utf8');
+      }
+      catch (error: unknown) {
+        if ((error as { code?: string }).code === 'ENOENT' || (error as { code?: string }).code === 'EISDIR') {
+          return undefined;
+        }
+        throw error;
+      }
+    };
   let resolved: ResolvedConfig;
   try {
     resolved = resolveConfig(named === undefined
-      ? { name: 'ahpd', env: { ...process.env, XDG_CONFIG_HOME: configHome() } }
-      : { name: 'ahpd', path: named, user: false, environment: false });
+      ? { name: 'ahpd', env: { ...process.env, XDG_CONFIG_HOME: configHome() }, ...(readFile === undefined ? {} : { readFile }) }
+      : { name: 'ahpd', path: named, user: false, environment: false, ...(readFile === undefined ? {} : { readFile }) });
   }
   catch (error) {
     throw new Error(error instanceof Error ? error.message : String(error));

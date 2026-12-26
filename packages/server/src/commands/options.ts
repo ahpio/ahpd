@@ -19,7 +19,7 @@ import { dirname, resolve } from 'node:path';
 import { ArgumentError, CofoldError, check, type Field, type JsonSchema, type OptionSpec } from '@cofold/commands';
 import { childEnvPassProblems, isRecord, scopeOf, secretRef } from '@ahpd/sdk';
 import type { IssuerVerify, ManagedSettingsPermissions, ConfiguredMcpServer, PayOrder, PluginSpec, SessionSandboxPolicy, ShellEnv, StandingCheck } from '@ahpd/sdk';
-import type { Config, HttpSetting, RoutesSetting } from '../config.js';
+import type { Config, ConfigOverride, HttpSetting, RoutesSetting } from '../config.js';
 import { asSpec, configDir, configPath, eligibilityProblems, loadConfig, managedPermissionsProblems, PEOPLE_OFF_NOTE, peopleFileOf, shellEnvProblems } from '../config.js';
 import { READY_TIMEOUT_MS } from '../daemon.js';
 import { ICON_LIMIT, ICON_TIMEOUT_MS } from '../icons.js';
@@ -1611,9 +1611,9 @@ export async function namedOptionsFrom(input: Readonly<Record<string, unknown>>)
  * than on the fields. The canonical input has already been checked against the
  * same fields.
  */
-export function optionsFrom(input: Readonly<Record<string, unknown>>): Options {
+export function optionsFrom(input: Readonly<Record<string, unknown>>, override?: ConfigOverride): Options {
   const configFile = input['configFile'] as string | undefined;
-  const loaded = loadConfig(configFile);
+  const loaded = loadConfig(configFile, override);
   const file = loaded.values;
   /** The file that set a key, which every sentence about that key names. */
   const source = (key: string): string => loaded.sourceOf(key) ?? configFile ?? configPath();
@@ -1891,6 +1891,66 @@ export const peopleIn = (path: string): number => {
     return 0;
   }
 };
+
+/** Whether `options` carries a credential that lets a listening start pass `secret()`. */
+export const hasCredential = (options: Options): boolean =>
+  options.open
+  || options.stdio
+  || options.token !== undefined
+  || options.tokenFile !== undefined
+  || (options.users !== undefined && peopleIn(options.users) > 0);
+
+/**
+ * Side-effect-free credential validation matching `secret(options)` and
+ * startup API gates (`httpApi`/`modelApi`), without creating a missing
+ * `connectionTokenFile` on disk.
+ */
+export function checkSecret(
+  options: Options,
+  { requireCredential = true }: { requireCredential?: boolean } = {},
+): void {
+  if (options.open) {
+    if (options.token !== undefined || options.tokenFile !== undefined) {
+      stop('--without-connection-token contradicts the token you also passed.');
+    }
+    if (options.users !== undefined) {
+      stop(WITHOUT_TOKEN_AND_PEOPLE);
+    }
+    if (!options.stdio) {
+      for (const key of ['httpApi', 'modelApi'] as const) {
+        if (options[key] !== undefined) {
+          stop(`${key} needs a credential: pass --connection-token, --connection-token-file or --users.`);
+        }
+      }
+    }
+    return;
+  }
+  if (options.token !== undefined && options.tokenFile !== undefined) {
+    stop('Pass --connection-token or --connection-token-file, not both.');
+  }
+  if (options.token !== undefined) {
+    if (options.token === '') stop('--connection-token was empty.');
+    if (!CONNECTION_TOKEN.test(options.token)) {
+      stop('The connection token from --connection-token does not adhere to the characters 0-9, a-z, A-Z, _, or -.');
+    }
+    return;
+  }
+  if (options.tokenFile !== undefined) {
+    if (existsSync(options.tokenFile)) {
+      const held = readFileSync(options.tokenFile, 'utf8').trim();
+      if (held === '') stop(`${options.tokenFile} is empty.`);
+      if (!CONNECTION_TOKEN.test(held)) {
+        stop(`The connection token in '${options.tokenFile}' does not adhere to the characters 0-9, a-z, A-Z, _, or -.`);
+      }
+    }
+    return;
+  }
+  if (options.stdio) return;
+  if (options.users !== undefined && peopleIn(options.users) > 0) return;
+  if (requireCredential) {
+    stop('Network startup requires --connection-token, --connection-token-file, or a nonempty --users file. For local development, explicitly pass --without-connection-token.');
+  }
+}
 
 /**
  * The secret this host will require, and where it came from.

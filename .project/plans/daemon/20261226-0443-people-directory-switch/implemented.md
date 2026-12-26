@@ -24,9 +24,9 @@ Combining `withoutConnectionToken` with `people.enabled: true` or `--users` is r
 
 ## What was built
 
-- [`code://packages/server/src/config.ts`](../../../../packages/server/src/config.ts) - `PeopleSetting`, `peopleFileOf`, `PEOPLE_OFF_NOTE`, path anchoring for `people.file`, simultaneous `users` + `people` refusal, and legacy `users` normalization with `doctor` warning.
-- [`code://packages/server/src/commands/options.ts`](../../../../packages/server/src/commands/options.ts) - canonical `people` schema in `configSchema` (with `--users` kept CLI-only), `WITHOUT_TOKEN_AND_PEOPLE` checks in `checkConfig`, `optionsFrom`, and `secret()`, and exported `peopleIn`.
-- [`code://packages/server/src/rootconfig.ts`](../../../../packages/server/src/rootconfig.ts) - `people` classified `root-only`, `PEOPLE_OFF_NOTE` on schema and remote disable, legacy `users` read normalization, and `DEPRECATED_USERS_REFUSAL`.
+- [`code://packages/server/src/config.ts`](../../../../packages/server/src/config.ts) - `PeopleSetting`, `peopleFileOf`, `PEOPLE_OFF_NOTE`, path anchoring for `people.file`, in-memory `ConfigOverride` layer folding, simultaneous `users` + `people` refusal, and legacy `users` warning.
+- [`code://packages/server/src/commands/options.ts`](../../../../packages/server/src/commands/options.ts) - canonical `people` schema in `configSchema` (with `--users` kept CLI-only), `WITHOUT_TOKEN_AND_PEOPLE` checks, side-effect-free `checkSecret`, and exported `peopleIn`.
+- [`code://packages/server/src/rootconfig.ts`](../../../../packages/server/src/rootconfig.ts) - `people` classified `root-only`, `PEOPLE_OFF_NOTE` on schema and remote disable, full-fold startup validation (`optionsFrom` + `checkSecret`), legacy `users` read normalization, and `DEPRECATED_USERS_REFUSAL`.
 - [`code://packages/server/src/commands/configure.ts`](../../../../packages/server/src/commands/configure.ts) - "Manage people on this host?" prompt (default yes on first run, no on existing files) and legacy `users` rewrite.
 - [`code://packages/server/src/commands/user.ts`](../../../../packages/server/src/commands/user.ts) - shared `PEOPLE_OFF_REFUSAL` and `resolvePeoplePath` reused by `user`, `team`, `token`, and `node` CLIs.
 - [`code://packages/server/src/commands/nodes.ts`](../../../../packages/server/src/commands/nodes.ts) - uses `resolvePeoplePath` so `node` commands share the same refusal message.

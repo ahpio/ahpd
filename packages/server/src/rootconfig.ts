@@ -28,10 +28,10 @@ import type { Field, JsonSchema } from '@cofold/commands';
 import { check } from '@cofold/commands';
 import type { PluginSpec, RootConfigAnswer, RootConfigPort, ToolCaller } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
-import { asSpec, configDir, configPath, oldNameOf, PEOPLE_OFF_NOTE } from './config.js';
+import { asSpec, configDir, configPath, oldNameOf, PEOPLE_OFF_NOTE, sameConfigPath } from './config.js';
 export { PEOPLE_OFF_NOTE } from './config.js';
 import { SET, keyed, maskValue, withoutUserinfoIn } from './commands/config.js';
-import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
+import { checkConfig, checkSecret, configSchema, hasCredential, mcpServerSchema, mcpServers, optionsFrom, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
 import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
 import { deploymentOnly } from './commands/scopes.js';
@@ -611,6 +611,12 @@ const pluginWhere = (): { configDir: string; cwd: string } => ({ configDir: conf
 export interface WriteDaemonConfigOptions {
   /** Configuration file to read, validate, and write atomically. */
   file: string;
+  /** Explicit `--config-file` if started with one; undefined folds user config and `$AHPD_CONFIG`. */
+  configFile?: string | undefined;
+  /** Startup flags (`typed`) to fold over the new configuration layers before writing. */
+  typed?: Readonly<Record<string, unknown>>;
+  /** True when the running daemon started with a valid credential, so removing the last one is refused. */
+  startedWithCredential?: boolean;
   /** How top-level objects merge (`merged` default, or `replaced`). */
   rootConfigWrite?: Options['rootConfigWrite'];
   /** True for remote HTTP/WS callers; false for the local CLI editing the file directly. */
@@ -652,6 +658,9 @@ export function writeDaemonConfig(
 ): Promise<WriteDaemonConfigResult> {
   const {
     file,
+    configFile,
+    typed,
+    startedWithCredential = false,
     rootConfigWrite,
     remote,
     hasUsers = false,
@@ -870,6 +879,13 @@ export function writeDaemonConfig(
 
     try {
       checkConfig(held, () => file);
+      const explicitFile = configFile ?? (sameConfigPath(file, configPath()) ? undefined : file);
+      const nextInput: Record<string, unknown> = {
+        ...(typed ?? {}),
+        ...(explicitFile === undefined ? {} : { configFile: explicitFile }),
+      };
+      const nextOptions = optionsFrom(nextInput, { file, values: held });
+      checkSecret(nextOptions, { requireCredential: startedWithCredential });
     }
     catch (error) {
       if (error instanceof ConfigWriteError) throw error;
@@ -1017,6 +1033,9 @@ export function daemonRootConfig(
      */
     writeDetailed: (values, caller) => writeDaemonConfig(values, {
       file,
+      configFile: options.configFile,
+      typed,
+      startedWithCredential: hasCredential(options),
       rootConfigWrite: options.rootConfigWrite,
       remote: true,
       hasUsers: options.users !== undefined,
@@ -1028,6 +1047,9 @@ export function daemonRootConfig(
     write: async (values, caller) => {
       const { restartNeeded, warnings } = await writeDaemonConfig(values, {
         file,
+        configFile: options.configFile,
+        typed,
+        startedWithCredential: hasCredential(options),
         rootConfigWrite: options.rootConfigWrite,
         remote: true,
         hasUsers: options.users !== undefined,
