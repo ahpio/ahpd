@@ -1218,9 +1218,19 @@ keeps every file. A plugin replaces the store with
 
 `x-ahpd/audit/list` reads the records. Its params are `from`, `until`, `kind`,
 `connector`, `adapter`, `action`, `actor` (an owner or a person), `limit` (100
-by default, 500 at most) and `cursor`, the `next` of the page before. It needs
-`audit:all`, which no built-in role holds but `admin`: a role names it, or
-`audit:*`, to read the records. `*:read` does not hold it.
+by default, 500 at most) and `cursor`, the `next` of the page before.
+
+`audit:all` reads every record. No built-in role holds it but `admin`: a role
+names it, or `audit:*`, to read every record. `*:read` does not hold it.
+
+`audit:self` reads the caller's own records, and every built-in role holds it.
+A record is a person's own when its actor `person` is them, or its actor
+`owner` is `user:<id>`: their bots' calls and their scheduled calls are theirs.
+A team's records are not, and only `audit:all` reads those. A caller with
+`audit:self` and not `audit:all` is answered only their own records, and the
+other params narrow within them. The host sets `self: { owner, person? }` in
+the filter it hands the store, and checks each record of the page again, so a
+store that does not know `self` answers no other person's record.
 
 ### A command of your own
 

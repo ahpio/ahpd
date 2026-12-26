@@ -68,6 +68,14 @@ export interface AuditRecord {
   ms: number;
 }
 
+/** Whose records a caller with `audit:self` reads. */
+export interface AuditSelf {
+  /** Their owner: `user:<id>` for a person, `plugin:<name>` for a plugin. */
+  owner: string;
+  /** Their id, for a person. */
+  person?: string;
+}
+
 /** What one read of the audit store asks for. Every field narrows; none is required. */
 export interface AuditFilter {
   /** The earliest `at`, as a date or an ISO time, inclusive. */
@@ -84,6 +92,15 @@ export interface AuditFilter {
   action?: string;
   /** Only records whose actor's owner or person is this. */
   actor?: string;
+  /**
+   * Only the records of one caller's own: those whose actor owner is
+   * `owner`, or whose actor person is `person`.
+   *
+   * `x-ahpd/audit/list` sets it for a caller that holds `audit:self` and not
+   * `audit:all`, and checks each record again, so a store that does not know
+   * this field answers fewer records on a page and never more.
+   */
+  self?: AuditSelf;
   /** How many records one page holds: 100 by default, 500 at most. */
   limit?: number;
   /** Where the page starts: the `next` of the page before. */

@@ -138,7 +138,7 @@ export type {
 } from './types/conversations.js';
 export type { FileSessionOptions } from './sessions/sessions.js';
 export { fileUsage, meteredUsage, usageMethods, usageProvider } from './usage/usage.js';
-export { AUDIT_GRANT, AUDIT_KEEP_MONTHS, auditError, auditMethods, fileAudit } from './audit/audit.js';
+export { AUDIT_GRANT, AUDIT_KEEP_MONTHS, AUDIT_SELF_GRANT, auditError, auditMethods, fileAudit, isOwnRecord } from './audit/audit.js';
 export type { FileAuditOptions } from './audit/audit.js';
 export type { FileUsageOptions, UsageAnswers, UsageNamedGroup, UsagePeriods, UsagePool, UsageProvider, UsageProviderOptions } from './usage/usage.js';
 export { absent, accessLine, actorFields, actorOf, actorOfConnection, formatAccessLine, formatTurnLine, parseAccessLine, proofText, spellValue } from './host/accesslines.js';
