@@ -486,3 +486,37 @@ it('exposes declared row actions via rowOperations, runs argv without a shell, a
 it('exports createSystemdKind from package index', () => {
   expect(typeof createSystemdKind).toBe('function');
 });
+
+it('respects rootOnly tools.read and tools.write modes and refuses write: "on"', async () => {
+  const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8')) as {
+    ahpd: { optionsSchema: { properties: Record<string, Record<string, unknown>> } };
+  };
+  expect(pkg.ahpd.optionsSchema.properties['tools']?.['rootOnly']).toBe(true);
+
+  const fxDefault = harness();
+  try {
+    expect(fxDefault.tools.get('service_list')?.optIn).not.toBe(true);
+    expect(fxDefault.tools.get('service_configure')?.optIn).toBe(true);
+    expect(fxDefault.tools.size).toBe(10);
+  } finally {
+    await fxDefault.close();
+  }
+
+  const fxOptInRead = harness({ pluginOptions: { tools: { read: 'optIn', write: 'off' } } });
+  try {
+    expect(fxOptInRead.tools.size).toBe(6);
+    expect(fxOptInRead.tools.get('service_list')?.optIn).toBe(true);
+    expect(fxOptInRead.tools.has('service_configure')).toBe(false);
+  } finally {
+    await fxOptInRead.close();
+  }
+
+  const fxAllOff = harness({ pluginOptions: { tools: { read: 'off', write: 'off' } } });
+  try {
+    expect(fxAllOff.tools.size).toBe(0);
+  } finally {
+    await fxAllOff.close();
+  }
+
+  expect(() => harness({ pluginOptions: { tools: { read: 'on', write: 'on' } } })).toThrow(/tools\.write.*optIn.*off/);
+});

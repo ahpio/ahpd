@@ -136,6 +136,25 @@
           "default": "5m",
           "description": "Periodic interval for drift, gave-up, memory, and health checks (e.g. 30s, 5m)."
         },
+        "tools": {
+          "type": "object",
+          "rootOnly": true,
+          "description": "Control which agent tools this plugin registers. Root-only.",
+          "properties": {
+            "read": {
+              "type": "string",
+              "enum": ["on", "optIn", "off"],
+              "default": "on",
+              "description": "Mode for default-on service inspection and operational tools (service_list, service_get, service_logs, service_control, service_actions, service_action)."
+            },
+            "write": {
+              "type": "string",
+              "enum": ["optIn", "off"],
+              "default": "optIn",
+              "description": "Mode for mutating service definition tools (service_configure, service_set_command, service_create, service_remove). Write tools can never be always on."
+            }
+          }
+        },
         "systemd": {
           "type": "object",
           "properties": {

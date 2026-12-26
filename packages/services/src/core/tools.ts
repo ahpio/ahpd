@@ -14,7 +14,7 @@
 import { ACTS_FOR_META, ACTS_FOR_PROOF_META, canForRow, isRecord } from '@ahpd/sdk';
 import type { Grant, HostTool, Owner, PluginHost, PluginPeer, ToolCall } from '@ahpd/sdk';
 import type { RegisteredServiceKind } from './register.js';
-import type { ServiceAdapterRow, ServiceRecord } from './types.js';
+import type { ServiceAdapterRow, ServiceRecord, ServicesToolsOptions } from './types.js';
 
 const CHANNEL_URI = 'x-ahpd-services://';
 
@@ -65,8 +65,11 @@ export interface ServicesToolsHandle {
 export function createServicesTools(deps: {
   host: PluginHost;
   kinds(): RegisteredServiceKind[];
+  modes?: ServicesToolsOptions;
 }): ServicesToolsHandle {
   const { host, kinds } = deps;
+  const readMode = deps.modes?.read ?? 'on';
+  const writeMode = deps.modes?.write ?? 'optIn';
   let peer: PluginPeer | undefined;
 
   const getPeer = (): PluginPeer => {
@@ -411,19 +414,27 @@ export function createServicesTools(deps: {
     },
   };
 
+  const readTools: HostTool[] = [
+    serviceList,
+    serviceGet,
+    serviceLogs,
+    serviceControl,
+    serviceActions,
+    serviceAction,
+  ];
+  const writeTools: HostTool[] = [
+    serviceConfigure,
+    serviceSetCommand,
+    serviceCreate,
+    serviceRemove,
+  ];
+  const tools: HostTool[] = [
+    ...(readMode === 'off' ? [] : readTools.map((tool) => (readMode === 'optIn' ? { ...tool, optIn: true } : tool))),
+    ...(writeMode === 'off' ? [] : writeTools.map((tool) => ({ ...tool, optIn: true }))),
+  ];
+
   return {
-    tools: [
-      serviceList,
-      serviceGet,
-      serviceLogs,
-      serviceControl,
-      serviceActions,
-      serviceAction,
-      serviceConfigure,
-      serviceSetCommand,
-      serviceCreate,
-      serviceRemove,
-    ],
+    tools,
     close: () => {
       peer?.close();
       peer = undefined;

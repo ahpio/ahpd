@@ -69,10 +69,13 @@ export type {
   ServiceSettings,
   ServiceSettingsDeliver,
   ServicesOptions,
+  ServicesToolsOptions,
   ServiceSource,
   ServiceStop,
   ServiceWriteResult,
   SupervisorStatus,
+  ToolsReadMode,
+  ToolsWriteMode,
 } from './core/types.js';
 export { createSystemdKind, defaultSystemdUnitDir, SYSTEMD_CAPABILITIES } from './systemd/index.js';
 export type { SystemdKindOptions } from './systemd/index.js';
