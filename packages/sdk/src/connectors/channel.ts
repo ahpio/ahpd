@@ -116,7 +116,7 @@ import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, RedirectSignIn, ServedAdapter } from '../types/connectors.js';
-import { authorizeUrl, exchangeCode } from './oauth.js';
+import { authorizeUrl, exchangeToken, refreshToken } from './oauth.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -151,6 +151,63 @@ export const CONNECTORS_CALLBACK_PATH = `/plugins/${CONNECTORS_CALLBACK_ROUTE}/c
 
 /** How long one sign-in waits for the code a person pastes, in milliseconds. */
 const SIGNIN_LIMIT_MS = 10 * 60 * 1000;
+
+/** The longest a timer may wait, which a later refresh is woken at and set again. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** How long a refresh that failed waits before the next try. */
+const REFRESH_RETRY_MS = 15 * 60 * 1000;
+
+/** A day, the most a refresh runs before its token expires. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long a failed refresh waits once its token has expired. */
+const EXPIRED_RETRY_MS = 60 * 60 * 1000;
+
+/**
+ * When a failed refresh tries again, or nothing once it stops: fifteen
+ * minutes on, or halfway to the expiry when that is sooner but at least a
+ * minute, then hourly until a day past the expiry.
+ */
+export const retryAt = (now: number, expires: number): number | undefined => {
+  if (now < expires) return now + Math.min(REFRESH_RETRY_MS, Math.max(60 * 1000, (expires - now) / 2));
+  const next = now + EXPIRED_RETRY_MS;
+  return next <= expires + DAY_MS ? next : undefined;
+};
+
+/**
+ * When a redirect sign-in's token was issued and when it expires, as ISO times.
+ * Kept on the connector's record as `signedIn`, so a restart refreshes on time.
+ */
+export interface SignedIn {
+  at: string;
+  expires: string;
+}
+
+/** The `signedIn` of a token that lasts `seconds` from now. */
+const signedInFor = (seconds: number): SignedIn => {
+  const now = Date.now();
+  return { at: new Date(now).toISOString(), expires: new Date(now + seconds * 1000).toISOString() };
+};
+
+/** A record's `signedIn`, or nothing when it is not one. */
+const signedInOf = (value: unknown): SignedIn | undefined => {
+  if (!isRecord(value) || typeof value.at !== 'string' || typeof value.expires !== 'string') return undefined;
+  if (Number.isNaN(Date.parse(value.at)) || Number.isNaN(Date.parse(value.expires))) return undefined;
+  return { at: value.at, expires: value.expires };
+};
+
+/**
+ * When a token is refreshed: the later of 80% of its lifetime gone and a day
+ * before it expires. A token of an hour is refreshed at 48 minutes, and one of
+ * sixty days on its fifty-ninth.
+ */
+export const refreshPoint = (signedIn: SignedIn): number => {
+  const at = Date.parse(signedIn.at);
+  const expires = Date.parse(signedIn.expires);
+  const lifetime = Math.max(0, expires - at);
+  return expires - Math.min(lifetime * 0.2, DAY_MS);
+};
 
 /** The most started sign-ins one caller may have waiting; the oldest goes first. */
 const SIGNIN_KEPT = 10;
@@ -218,6 +275,16 @@ export interface ConnectorsChannelOptions {
    * a browser reaches it by.
    */
   callbackUrl?(): string | undefined;
+  /**
+   * Whose session with this host the browser that came back to the callback
+   * carries, as an owner such as `user:<id>`, or nothing when it carries none.
+   *
+   * With a session, the callback takes the state only when the session is
+   * the starter's own, and ends the sign-in when it is somebody else's. With
+   * none, as when a desktop or mobile app opened the system browser, the
+   * state alone is the proof, as it was before. Absent, no browser is asked.
+   */
+  browserSession?(request: Request): Promise<Owner | undefined>;
   /** What the token endpoint is asked with; the global `fetch` when absent. */
   fetch?: typeof fetch;
   /** Where a connector that could not be opened is said. */
@@ -750,6 +817,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   /** Stop one open connector, if it is open. A close that fails is said and not thrown. */
   const close = async (id: string): Promise<void> => {
     const entry = open.get(id);
+    unscheduleRefresh(id);
     open.delete(id);
     alerts.delete(id);
     checks.delete(id);
@@ -775,6 +843,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       throw error;
     }
     clearOpen(record.id);
+    scheduleRefresh(adapter, record);
   };
 
   /** Open one stored record with its adapter, in place of whatever was open under its id. */
@@ -1051,6 +1120,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const putOne = async (
     params: Record<string, unknown>,
     reader: Principal | undefined,
+    signedIn?: SignedIn,
   ): Promise<Record<string, unknown>> => {
     const ready = await prepare(params, reader, { command: PUT });
     const { id, adapter, owner, title, tags, config, before, was, kept } = ready;
@@ -1074,6 +1144,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       config: moved,
       // An edit keeps the switch where it was, as an agent's put does.
       ...(before?.enabled === undefined ? {} : { enabled: before.enabled }),
+      // When a redirect sign-in's token expires, which the host refreshes it by.
+      ...(signedIn === undefined ? {} : { signedIn }),
     };
     await close(id);
     await options.collection.put(record);
@@ -1190,7 +1262,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /** Run the put with the values a device sign-in answered, and settle on it. */
-  const finishDevice = async (state: string, entry: StartedSignIn, values: Record<string, string>): Promise<void> => {
+  const finishDevice = async (state: string, entry: StartedSignIn, values: Record<string, string>, signedIn?: SignedIn): Promise<void> => {
     const device = entry.device;
     if (device === undefined || device.outcome !== undefined) return;
     const signIn = device.signIn;
@@ -1212,7 +1284,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
         }
       }
       const config = { ...bag(entry.params['config']), ...bag(values) };
-      const row = await putOne({ ...entry.params, config }, entry.reader);
+      const row = await putOne({ ...entry.params, config }, entry.reader, signedIn);
       endDevice(state, entry, { ok: true, row });
     } catch (error) {
       endDevice(state, entry, {
@@ -1467,6 +1539,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * put runs as the reader who started the sign-in, whose grant and owner rule
    * are asked again. A state it does not hold is told nothing about the
    * sign-ins it does hold.
+   *
+   * When the browser carries a session with this host, it has to be the
+   * starter's: a state that arrives in another person's browser was carried
+   * there, so the sign-in ends unexchanged. A browser with no session is
+   * proved by the state alone.
    */
   const callback = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -1494,17 +1571,32 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       endDevice(state, entry, { ok: false, error });
       return page(400, 'Sign-in not finished', error.message);
     };
+    let session: Owner | undefined;
+    try {
+      session = await options.browserSession?.(request);
+    } catch (error) {
+      // Closed rather than open: the state stays, so the browser may come back.
+      problem(`the browser's session at the callback could not be read: ${reason(error)}`);
+      device.finishing = false;
+      return page(500, 'Sign-in not finished', 'This host could not read who this browser is signed in as. Try again.');
+    }
+    if (session !== undefined && session !== entry.caller) {
+      device.finishing = false;
+      endDevice(state, entry, { ok: false, error: new RpcError(DENIED, 'This sign-in came back to a browser signed in to this host as somebody else') });
+      return page(403, 'Sign-in refused', 'This browser is signed in to this host as somebody other than the person who started this sign-in. Start it again from your own session.');
+    }
     const code = url.searchParams.get('code') ?? '';
     // The provider's own error text is not shown: it came in the URL, from anybody.
     if (url.searchParams.get('error') !== null || code === '') return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} did not finish the sign-in`));
     let values: Record<string, string>;
+    let lasts: number | undefined;
     try {
-      values = await exchangeWithin(exchangeCode(signIn, {
+      ({ values, expiresIn: lasts } = await exchangeWithin(exchangeToken(signIn, {
         code,
         ...(entry.verifier === '' ? {} : { verifier: entry.verifier }),
         redirectUri: entry.redirect.uri,
         config: entry.redirect.config,
-      }, options.fetch ?? fetch));
+      }, options.fetch ?? fetch)));
     } catch (error) {
       return refuse(refusalOf(signIn, error));
     }
@@ -1515,7 +1607,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const fills = [signIn.field, signIn.refreshField, signIn.account].filter((one): one is string => one !== undefined);
     const taken = Object.fromEntries(Object.entries(values).filter(([field, value]) => fills.includes(field) && typeof value === 'string' && value !== ''));
     device.finishing = false;
-    await finishDevice(state, entry, taken);
+    await finishDevice(state, entry, taken, lasts === undefined ? undefined : signedInFor(lasts));
     const outcome = device.outcome as DeviceOutcome | undefined;
     if (outcome?.ok === true) return page(200, 'Signed in', `${signIn.title} is connected. You can close this window.`);
     return page(400, 'Sign-in not finished', outcome?.error.message ?? `${signIn.title} did not finish the sign-in`);
@@ -1783,6 +1875,148 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     },
   };
 
+  /**
+   * Write refreshed secret values to the vault of one connector, under the
+   * names a put uses, and answer the record pointing at them.
+   *
+   * What `x-ahpd/connectors/secret` and the host's own refresh both write
+   * through. The record is not written here; `changed` says whether it must be.
+   */
+  const keepSecrets = async (
+    before: StoredRecord,
+    owner: ConnectorOwner,
+    values: Record<string, string>,
+  ): Promise<{ after: StoredRecord; changed: boolean }> => {
+    const vault = options.vault();
+    if (vault === undefined) {
+      throw new RpcError(INTERNAL_ERROR, 'This host has no vault, so a secret cannot be kept');
+    }
+    const config = { ...configOf(before) };
+    let changed = false;
+    for (const [field, value] of Object.entries(values)) {
+      const name = secretNameOf(CONNECTOR_SECRETS.subject, owner, before.id, field);
+      try {
+        scopeOf(name);
+      } catch (error) {
+        throw new RpcError(INVALID_PARAMS, reason(error));
+      }
+      await vault.set(name, value);
+      if (secretRef(config[field]) !== name) {
+        config[field] = { $secret: name };
+        changed = true;
+      }
+    }
+    return { after: changed ? { ...before, config } : before, changed };
+  };
+
+  /*
+   * The host's own refresh of a token a redirect sign-in made.
+   *
+   * A connector is refreshed when its adapter signs in by redirect with a
+   * `refreshField`, and its record says when the token expires: the sign-in
+   * kept the `expires_in` the provider answered. The refresh runs when the
+   * later of two points is reached: 80% of the lifetime gone, or a day before
+   * the expiry. It writes the values through `keepSecrets`, as the secret
+   * command does, keeps the new expiry, and opens the connector again so its
+   * adapter holds the new token. A refresh that fails raises the connector's
+   * `refresh` alert and says so without a value. It tries again in fifteen
+   * minutes, or halfway to the expiry when that is sooner, and hourly for a
+   * day past the expiry, since a refresh token often outlives its access
+   * token. Then it stops until the person signs in again.
+   */
+  const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const refreshing = new Set<string>();
+
+  /** Stop the refresh timer of one connector. */
+  const unscheduleRefresh = (id: string): void => {
+    const timer = refreshTimers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    refreshTimers.delete(id);
+  };
+
+  /** The redirect sign-in the host refreshes for one adapter, or nothing. */
+  const refreshableOf = (adapter: ServedAdapter | undefined): RedirectSignIn | undefined => {
+    const signIn = adapter?.signIn;
+    return signIn?.flow === 'redirect' && signIn.refreshField !== undefined ? signIn : undefined;
+  };
+
+  /** Set one timer for `at`, waking early when it is further than a timer may wait. */
+  const refreshAt = (id: string, at: number): void => {
+    unscheduleRefresh(id);
+    const wait = Math.max(0, at - Date.now());
+    const timer = setTimeout(() => {
+      refreshTimers.delete(id);
+      if (wait > MAX_TIMER_MS) {
+        refreshAt(id, at);
+        return;
+      }
+      void refreshNow(id);
+    }, Math.min(wait, MAX_TIMER_MS));
+    timer.unref?.();
+    refreshTimers.set(id, timer);
+  };
+
+  /** Schedule the refresh of one open connector, when its adapter and record call for one. */
+  const scheduleRefresh = (adapter: ServedAdapter, record: StoredRecord): void => {
+    unscheduleRefresh(record.id);
+    if (refreshableOf(adapter) === undefined) return;
+    const signedIn = signedInOf(record.signedIn);
+    if (signedIn === undefined) return;
+    refreshAt(record.id, refreshPoint(signedIn));
+  };
+
+  /** Raise the `refresh` alert of one connector. */
+  const raiseRefresh = (id: string, text: string): void => {
+    alertsOf(id).add({ level: 'warning', text: text.slice(0, ALERT_MESSAGE_LIMIT), ref: 'refresh' });
+  };
+
+  /** Refresh one connector's token now, and keep what the provider answered. */
+  const refreshNow = async (id: string): Promise<void> => {
+    if (refreshing.has(id)) return;
+    refreshing.add(id);
+    let expires: number | undefined;
+    try {
+      const record = await options.collection.get(id);
+      const entry = open.get(id);
+      if (record === undefined || entry === undefined || record.enabled === false) return;
+      const adapter = options.adapters()[entry.connector.adapter];
+      const signIn = refreshableOf(adapter);
+      const signedIn = signedInOf(record.signedIn);
+      if (adapter === undefined || signIn === undefined || signedIn === undefined) return;
+      expires = Date.parse(signedIn.expires);
+      let answer: Awaited<ReturnType<typeof refreshToken>>;
+      try {
+        answer = await exchangeWithin(refreshToken(signIn, entry.connector.config, options.fetch ?? fetch));
+      } catch (error) {
+        throw refusalOf(signIn, error);
+      }
+      // Only the fields the sign-in fills, and only those the schema keeps secret.
+      const secrets = secretFields(adapter.schema);
+      const taken = Object.fromEntries(Object.entries(answer.values)
+        .filter(([field, value]) => (field === signIn.field || field === signIn.refreshField) && secrets.includes(field) && typeof value === 'string' && value !== '')) as Record<string, string>;
+      if (taken[signIn.field] === undefined) throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`);
+      const owner = entry.connector.owner;
+      const { after } = await keepSecrets(record, owner, taken);
+      const next: StoredRecord = answer.expiresIn === undefined
+        ? (({ signedIn: _gone, ...rest }) => rest)(after) as StoredRecord
+        : { ...after, signedIn: signedInFor(answer.expiresIn) };
+      await options.collection.put(next);
+      // The adapter holds the old token, so it is opened again with the new one.
+      await openOne(adapter, next, owner);
+      await checkOne(id);
+      await channel.refresh();
+    } catch (error) {
+      const message = error instanceof RpcError ? error.message : 'the token could not be refreshed';
+      problem(`${id}'s token could not be refreshed: ${message}`);
+      raiseRefresh(id, `The token could not be refreshed: ${message}. Sign in again if it keeps failing.`);
+      void channel.refresh().catch(() => {});
+      const retry = expires === undefined || !open.has(id) ? undefined : retryAt(Date.now(), expires);
+      if (retry !== undefined) refreshAt(id, retry);
+    } finally {
+      refreshing.delete(id);
+    }
+  };
+
   /*
    * The secret command replaces the secret fields a plugin refreshed for one
    * open connector, as a rotating vendor token does.
@@ -1831,26 +2065,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
           throw new RpcError(INVALID_PARAMS, `${SECRET} takes ${field} as a field the schema marks secret`);
         }
       }
-      const vault = options.vault();
-      if (vault === undefined) {
-        throw new RpcError(INTERNAL_ERROR, 'This host has no vault, so a secret cannot be kept');
-      }
-      const config = { ...configOf(before) };
-      let changed = false;
-      for (const [field, value] of Object.entries(values) as [string, string][]) {
-        const name = secretNameOf(CONNECTOR_SECRETS.subject, entry.connector.owner, id, field);
-        try {
-          scopeOf(name);
-        } catch (error) {
-          throw new RpcError(INVALID_PARAMS, reason(error));
-        }
-        await vault.set(name, value);
-        if (secretRef(config[field]) !== name) {
-          config[field] = { $secret: name };
-          changed = true;
-        }
-      }
-      const after: StoredRecord = changed ? { ...before, config } : before;
+      const { after, changed } = await keepSecrets(before, entry.connector.owner, values as Record<string, string>);
       if (changed) {
         await options.collection.put(after);
         await channel.refresh();

@@ -34,12 +34,13 @@ const BUILT_IN: Record<string, Grant[]> = {
   // Works on this machine: files, sessions, a shell, the models the proxy
   // serves, the trust a window answers a folder with, a destination socket on
   // this machine's network, and their own push devices, which the push plugin
-  // keeps to their owner. No automations.
-  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect'],
+  // keeps to their owner, and the audit records of their own acts and of what
+  // is theirs. No automations.
+  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect', 'audit:self'],
   // Looks and does not touch: what the sessions and the automations are, and
-  // neither a file nor a shell nor a session of their own, nor the tools at
-  // `/mcp`.
-  guest: ['session:read', 'automation:read'],
+  // the audit records of their own acts, and neither a file nor a shell nor a
+  // session of their own, nor the tools at `/mcp`.
+  guest: ['session:read', 'automation:read', 'audit:self'],
 };
 
 /** Every role name a host defines: the file's own and the built-in ones, sorted. */
@@ -282,15 +283,20 @@ export const OPERATIONS: Record<string, SubjectOperations> = {
     groups: { read: ['status'], write: [] },
   },
   /*
-   * `all` is in neither group, so `audit:read` and `*:read` do not hold it: the
-   * records say who acted, on what and when, and only a grant that names
-   * `audit:all`, `audit:*` or admin's `*:*` reads them.
+   * `self` reads the records of the person's own acts and of what is theirs:
+   * a record whose actor person is them, or whose actor owner is
+   * `user:<id>`, as their bots and their scheduled calls are. It is in the
+   * read group, and every built-in role holds it.
+   *
+   * `all` is in neither group, so `audit:read` and `*:read` do not hold it:
+   * every record says who acted, on what and when, a team's included, and
+   * only a grant that names `audit:all`, `audit:*` or admin's `*:*` reads them.
    */
   audit: {
     title: 'Audit records',
-    description: 'The record of each act done through this host: who acted, through which path, on which connector, and how it ended.',
-    operations: ['all'],
-    groups: { read: [], write: [] },
+    description: 'The record of each act done through this host: who acted, through which path, on which connector, and how it ended. `self` reads a person\'s own records, and `all` reads every one.',
+    operations: ['self', 'all'],
+    groups: { read: ['self'], write: [] },
   },
 };
 

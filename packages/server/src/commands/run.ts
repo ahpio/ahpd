@@ -93,6 +93,7 @@ import { mcpHandler } from '../mcp.js';
 import { servedRegistry, type ServedFacts } from './served.js';
 import { updateMethod, versionMethod } from './update.js';
 import { writeRefusalsTo } from './scopes.js';
+import { browserSessionOver } from './authorize.js';
 import { connectorModels, proxyHandler, type ProxyOptions } from '../proxy/listener.js';
 import { modelCatalog } from '../proxy/catalog.js';
 import { hostAdapters } from '../proxy/adapters.js';
@@ -1179,6 +1180,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     callbackUrl: () => connectorsCallbackUrl(routesPort === undefined
       ? { resource: options.resource, host: options.stdio ? '' : boundHost, port: options.stdio ? 0 : boundPort }
       : { resource: options.resource, host: routesHost, port: routesBoundPort }),
+    // The person whose host session the returning browser carries, when it carries one.
+    browserSession: browserSessionOver(users),
   });
   /*
    * The tunnel list, beside the connectors.
@@ -2322,6 +2325,12 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     if (routesAllow === undefined || routesAllow.length === 0) return servedRoutes();
     const filtered: Record<string, Route> = {};
     for (const [pluginName, handler] of Object.entries(servedRoutes())) {
+      // The host's own callback is always served: it takes only a state this
+      // host issued, so an operator who lists the routes need not name it.
+      if (pluginName === CONNECTORS_CALLBACK_ROUTE) {
+        filtered[pluginName] = handler;
+        continue;
+      }
       const prefix = `/plugins/${pluginName}`;
       const matched = routesAllow.some((entry) => {
         const clean = entry.trim().replace(/\/+$/, '');

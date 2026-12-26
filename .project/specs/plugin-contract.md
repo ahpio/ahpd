@@ -241,8 +241,22 @@ AND it exchanges the code with the kept verifier
 AND it runs the put as the person who started, with the put's grant and owner rule asked again
 AND the secret values go to the vault, and a finish that waits answers the row.
 
+WHEN the browser at the callback carries a session with this host
+THEN the host goes on only when the session is the starter's
+AND another person's session gets a page that names nobody, and the sign-in ends with no exchange
+AND a browser with no host session is proved by the state alone.
+
+WHEN `routes.allow` leaves `connectors` out
+THEN the routes port still serves the callback, because it takes only a state the host issued.
+
 WHEN the callback has an unknown, used or expired state, or the provider's `error`
 THEN the host answers a page that carries no code, token or provider text, and makes no connector.
+
+WHEN a redirect sign-in's token endpoint answers `expires_in`, and the adapter declares a `refreshField`
+THEN the host keeps `signedIn: { at, expires }` on the connector's record
+AND it refreshes the token at the later of 80% of its lifetime and a day before its expiry
+AND it writes the values to the vault under the names `x-ahpd/connectors/secret` uses, and opens the connector again
+AND a refresh that fails raises the `refresh` alert, logs no value, and tries again until a day past the expiry.
 
 WHEN a plugin calls `refreshSignIn` with a connector's config
 THEN it gets the values from the token endpoint for the refresh token, and writes them back with `x-ahpd/connectors/secret`.

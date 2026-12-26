@@ -1218,9 +1218,19 @@ keeps every file. A plugin replaces the store with
 
 `x-ahpd/audit/list` reads the records. Its params are `from`, `until`, `kind`,
 `connector`, `adapter`, `action`, `actor` (an owner or a person), `limit` (100
-by default, 500 at most) and `cursor`, the `next` of the page before. It needs
-`audit:all`, which no built-in role holds but `admin`: a role names it, or
-`audit:*`, to read the records. `*:read` does not hold it.
+by default, 500 at most) and `cursor`, the `next` of the page before.
+
+`audit:all` reads every record. No built-in role holds it but `admin`: a role
+names it, or `audit:*`, to read every record. `*:read` does not hold it.
+
+`audit:self` reads the caller's own records, and every built-in role holds it.
+A record is a person's own when its actor `person` is them, or its actor
+`owner` is `user:<id>`: their bots' calls and their scheduled calls are theirs.
+A team's records are not, and only `audit:all` reads those. A caller with
+`audit:self` and not `audit:all` is answered only their own records, and the
+other params narrow within them. The host sets `self: { owner, person? }` in
+the filter it hands the store, and checks each record of the page again, so a
+store that does not know `self` answers no other person's record.
 
 ### A command of your own
 
@@ -2110,6 +2120,7 @@ A row also carries `alerts` when the connector has a problem: a list of `Alert`,
 | `open` | `error` | The adapter failed to open the record for another reason |
 | `check` | `error` for `denied`, `warning` for `unreachable` or `failed` | The last check did not pass |
 | `call` | `warning` | The last call failed |
+| `refresh` | `warning` | The host could not refresh the token a redirect sign-in made. It names the provider's `HTTP <status>` alone |
 
 An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `check` alert, a call that works clears the `call` alert, and an open that works clears `open` and every `env:` and `secret:` alert. An open that fails again puts its alerts in place of the last open's, so a gap that was fixed leaves the row. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key. A call's error is kept as the thrower gave it, at most 500 characters.
 
@@ -2175,11 +2186,25 @@ a page and nothing else. It exchanges the code with the verifier and the
 redirect URI the start kept, then runs the put as the person who started the
 sign-in, and a finish that waits answers the row. An `error` from the provider
 ends the sign-in, and its words are not shown. The callback's page is
-`no-store` and `no-referrer`, and carries no code or token. Only the fields the
+`no-store` and `no-referrer`, and carries no code or token.
+
+When the browser that comes back carries a session with this host, the session
+has to be the starter's. The callback asks whose session it is before it
+exchanges the code. The starter's own session goes on as above. Another
+person's session is refused with a `403` page that names nobody, and the
+sign-in ends unexchanged, so the state cannot be used after. A browser with no
+host session, as when ahp-desk or a mobile app opened the system browser, is
+proved by the state alone: issued by this host for this starter, used once,
+within ten minutes. The host keeps no cookie, so the one session a request can
+carry today is an `Authorization: Bearer` credential that the users directory
+verifies. A browser that follows the provider's redirect sends none, and falls
+back to the state. A session that cannot be read is answered with a `500`
+page, and the state stays for another try. Only the fields the
 sign-in fills are taken from an exchange, so an adapter cannot write another
 field through one. A plugin that registered a route under the name `connectors`
-does not reach it: the host's callback answers there. With `routes.allow`, the
-callback is served on the routes port only when `connectors` is allowed.
+does not reach it: the host's callback answers there. The callback is always
+served on the routes port, even when `routes.allow` leaves `connectors` out,
+because it takes only a state this host issued.
 
 The put's grant and the owner's rule are asked again before the exchange or the
 approval, because a sign-in outlasts the call that started it. The host keeps at
@@ -2187,6 +2212,25 @@ most ten started sign-ins for one caller, and drops the oldest first. A failed
 exchange or poll is answered with the adapter's title and the vendor's
 `HTTP <status>` alone. No row, error, problem line or log carries the code, the
 verifier, the state, the handle or the key.
+
+The host refreshes a token a redirect sign-in made by itself, for an adapter
+whose `signIn` has `flow: 'redirect'` and a `refreshField`. The sign-in keeps
+the `expires_in` the token endpoint answered as `signedIn: { at, expires }` on
+the connector's record, as ISO times, so a restart refreshes on time. An
+adapter's own `exchange` or `refresh` may answer `expires_in` beside the fields,
+in seconds, and the host reads it and never writes it to a field. The refresh
+runs at the later of two points: 80% of the lifetime gone, or a day before the
+expiry. So a token of an hour is refreshed at 48 minutes, and one of sixty days
+on its fifty-ninth. The host asks the token endpoint with the refresh token,
+writes the values to the vault under the names `x-ahpd/connectors/secret`
+uses, keeps the new expiry, and opens the connector again so the adapter holds
+the new token. A provider that rotates no refresh token leaves the one held,
+and an answer with no `expires_in` ends the host's refreshes. A refresh that
+fails raises the connector's `refresh` alert and a problem line with the
+provider's status alone. It tries again in fifteen minutes, or halfway to the
+expiry when that is sooner, then hourly until a day past the expiry, and then
+stops until the person signs in again. A `put` that is not a redirect sign-in
+writes no `signedIn`, so the host does not refresh a token a person pasted.
 
 A plugin that refreshes a secret without a new sign-in, as a rotating vendor
 token does, sends `x-ahpd/connectors/secret { id, values }` for an open

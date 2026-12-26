@@ -11,7 +11,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'no
 import { join } from 'node:path';
 import { INVALID_PARAMS, RpcError } from '../rpc.js';
 import { ownerOfPrincipal } from '../utils/values.js';
-import type { Audit, AuditFilter, AuditPage, AuditRecord } from '../types/audit.js';
+import type { Audit, AuditFilter, AuditPage, AuditRecord, AuditSelf } from '../types/audit.js';
 import type { PluginMethod } from '../types/plugin.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ActionCaller } from '../types/connectors.js';
@@ -36,6 +36,16 @@ export const AUDIT_KEEP_MONTHS = 6;
 
 /** The grant that reads every audit record. In no group, so `*:read` does not hold it. */
 export const AUDIT_GRANT: Grant = 'audit:all';
+
+/**
+ * The grant that reads a caller's own audit records: their own acts, and the
+ * acts of what is theirs. In the read group, and every built-in role holds it.
+ */
+export const AUDIT_SELF_GRANT: Grant = 'audit:self';
+
+/** Whether one record is the caller's own, as `audit:self` reads it. */
+export const isOwnRecord = (record: AuditRecord, self: AuditSelf): boolean =>
+  record.actor?.owner === self.owner || (self.person !== undefined && record.actor?.person === self.person);
 
 /** An error as a record keeps it: at most 500 characters. */
 export const auditError = (message: string): string =>
@@ -219,6 +229,7 @@ const matches = (
   if (filter.adapter !== undefined && record.adapter !== filter.adapter) return false;
   if (filter.action !== undefined && record.action !== filter.action) return false;
   if (filter.actor !== undefined && record.actor?.owner !== filter.actor && record.actor?.person !== filter.actor) return false;
+  if (filter.self !== undefined && !isOwnRecord(record, filter.self)) return false;
   return true;
 };
 
@@ -237,14 +248,20 @@ const textParam = (params: Record<string, unknown>, name: string): string | unde
  * | --- | --- | --- |
  * | `x-ahpd/audit/list` | `from?`, `until?`, `kind?`, `connector?`, `adapter?`, `action?`, `actor?`, `limit?`, `cursor?` | `{ records, next? }`, newest first |
  *
- * It needs `audit:all`, which nobody holds unless a role names it. The store is
- * read when the command is sent, so a store a plugin brought is the one read.
+ * `audit:all` reads every record, and nobody holds it unless a role names it.
+ * `audit:self`, which every built-in role holds, reads the caller's own: the
+ * records whose actor person is them or whose actor owner is `user:<id>`, as
+ * their bots' and their scheduled calls' are. A team's records are not among
+ * them. The store is read when the command is sent, so a store a plugin
+ * brought is the one read.
  */
 export const auditMethods = (store: () => Audit | undefined): Record<string, PluginMethod> => ({
   'x-ahpd/audit/list': {
-    grant: AUDIT_GRANT,
-    describe: () => ({ title: 'Audit records', description: 'What was done through this host, newest first.' }),
-    handle: async (params) => {
+    grant: AUDIT_SELF_GRANT,
+    // A role that names `audit:all` and not `audit:self` still reads every record.
+    authorize: async (_params, reader) => reader.can(AUDIT_GRANT),
+    describe: () => ({ title: 'Audit records', description: 'What was done through this host, newest first: every record with audit:all, and your own with audit:self.' }),
+    handle: async (params, reader) => {
       const audit = store();
       if (audit === undefined) return { records: [] } satisfies AuditPage;
       const limit = params.limit;
@@ -257,10 +274,21 @@ export const auditMethods = (store: () => Audit | undefined): Record<string, Plu
         if (value !== undefined) filter[name] = value;
       }
       if (limit !== undefined) filter.limit = limit;
-      return await audit.list(filter);
+      // No reader is a host with no users directory, whose one caller is its operator.
+      const self = reader === undefined || reader.can(AUDIT_GRANT) ? undefined : selfOf(reader);
+      if (self === undefined) return await audit.list(filter);
+      filter.self = self;
+      const page = await audit.list(filter);
+      // Checked again, so a store that does not know `self` answers no other person's record.
+      return { ...page, records: page.records.filter((record) => isOwnRecord(record, self)) } satisfies AuditPage;
     },
   },
 });
+
+/** Whose records a caller reads with `audit:self`: a person's id and owner, or a plugin's owner. */
+const selfOf = (reader: Principal): AuditSelf => (reader.plugin !== undefined
+  ? { owner: ownerOfPrincipal(reader) }
+  : { owner: ownerOfPrincipal(reader), person: reader.id });
 
 /** How many target ids one record keeps at most. */
 export const TARGETS_KEPT = 50;

@@ -40,7 +40,8 @@ export interface RoutesSetting {
   /**
    * Optional allow-list of route path prefixes (such as `['/plugins/whatsapp']`)
    * or plugin names (such as `['whatsapp']`) served on the dedicated routes listener.
-   * When omitted, every plugin route is served.
+   * When omitted, every plugin route is served. The host's redirect sign-in
+   * callback, `/plugins/connectors/callback`, is served either way.
    */
   allow?: string[];
 }

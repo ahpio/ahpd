@@ -342,6 +342,25 @@ describe('routes on a port of their own', () => {
   });
 });
 
+describe('routes on a port of their own, with an allow-list', () => {
+  let routes: number;
+
+  beforeAll(async () => {
+    const one = await daemon({ routes: { port: 0, allow: ['some-other-plugin'] }, plugins: [BACKEND, ROUTE] }, ['--without-connection-token']);
+    routes = routesPortOf(one);
+  }, 40000);
+
+  it('leaves out a plugin the list does not name', async () => {
+    expect((await hook(routes, `${PREFIX}/hook`, 'a=1')).status).toBe(404);
+  });
+
+  it('serves the redirect sign-in callback even though the list leaves connectors out', async () => {
+    const answer = await fetch(`http://127.0.0.1:${String(routes)}/plugins/connectors/callback?state=nobody`);
+    expect(answer.status).toBe(400);
+    expect(await answer.text()).toContain('Sign-in not found');
+  });
+});
+
 describe('the names an announcement adds', () => {
   it('takes the host and the hostname of every URL a line holds, and nothing a parser refuses', () => {
     const names = announcedNames([

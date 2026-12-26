@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AUDIT_GRANT, actionAuditRecord, auditMethods, fileAudit } from '../src/audit/audit.js';
+import { AUDIT_GRANT, AUDIT_SELF_GRANT, actionAuditRecord, auditMethods, fileAudit } from '../src/audit/audit.js';
 import { sessionlessActionTools } from '../src/connectors/actions.js';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { fileUsers, groupOf, SUBJECTS } from '../src/access/users.js';
@@ -11,6 +11,7 @@ import { memoryRecords } from '../src/resources/records.js';
 import { clearFolder } from '../../../tools/holders.ts';
 import type { Audit, AuditRecord } from '../src/types/audit.js';
 import type { ActionCall, ServedAdapter } from '../src/types/connectors.js';
+import type { Grant, Principal } from '../src/types/users.js';
 import type { ToolCaller } from '../src/types/host.js';
 import type { LoaderContext } from '../src/types/plugin.js';
 
@@ -108,16 +109,61 @@ describe('the file audit store', () => {
   });
 });
 
+/** A principal holding exactly `grants`. */
+const principal = (id: string, grants: Grant[]): Principal => ({ id, roles: [], can: (grant) => grants.includes(grant) });
+
+/** Records of ana's own, of what is hers, of another person's, of the host's and of a team's, oldest first. */
+const MIXED: AuditRecord[] = [
+  record('2026-12-01T00:00:00.000Z', { action: 'own', actor: { owner: 'user:ana', person: 'ana' } }),
+  record('2026-12-02T00:00:00.000Z', { action: 'bot', via: 'session', actor: { owner: 'user:ana' } }),
+  record('2026-12-03T00:00:00.000Z', { action: 'scheduled', via: 'automation', actor: { owner: 'user:ana', person: 'ana' } }),
+  record('2026-12-04T00:00:00.000Z', { action: 'other', actor: { owner: 'user:bo', person: 'bo' } }),
+  record('2026-12-05T00:00:00.000Z', { action: 'host', actor: { owner: 'host' } }),
+  record('2026-12-06T00:00:00.000Z', { action: 'team', actor: { owner: 'team:eng' } }),
+];
+
 describe('x-ahpd/audit/list', () => {
-  it('needs audit:all and passes the filter to the store', async () => {
+  it('needs audit:self, lets audit:all in, and passes the filter to the store', async () => {
     const asked: unknown[] = [];
     const method = auditMethods(() => ({ append: async () => {}, list: async (filter) => { asked.push(filter); return { records: [] }; } }))['x-ahpd/audit/list']!;
-    expect(method.grant).toBe('audit:all');
-    expect(method.authorize).toBeUndefined();
+    expect(method.grant).toBe('audit:self');
+    expect(await method.authorize?.({}, principal('ana', ['audit:all']))).toBe(true);
+    expect(await method.authorize?.({}, principal('ana', []))).toBe(false);
     await method.handle({ connector: 'ig-a', limit: 5 }, undefined, 'client');
     expect(asked).toEqual([{ connector: 'ig-a', limit: 5 }]);
     await expect(method.handle({ limit: 0 }, undefined, 'client')).rejects.toThrow('limit');
     await expect(method.handle({ actor: 3 }, undefined, 'client')).rejects.toThrow('actor');
+  });
+
+  it('reads every record with audit:all', async () => {
+    const store = fileAudit({ folder: join(root, 'audit'), now: () => new Date('2026-12-26T10:00:00Z') });
+    for (const one of MIXED) await store.append(one);
+    const method = auditMethods(() => store)['x-ahpd/audit/list']!;
+    const page = await method.handle({}, principal('root', ['audit:all']), 'client') as { records: AuditRecord[] };
+    expect(page.records.map((one) => one.action)).toEqual(['team', 'host', 'other', 'scheduled', 'bot', 'own']);
+  });
+
+  it('reads only the caller\'s own acts and what is theirs with audit:self, and no team\'s', async () => {
+    const store = fileAudit({ folder: join(root, 'audit'), now: () => new Date('2026-12-26T10:00:00Z') });
+    for (const one of MIXED) await store.append(one);
+    const method = auditMethods(() => store)['x-ahpd/audit/list']!;
+    const ana = principal('ana', [AUDIT_SELF_GRANT]);
+    const page = await method.handle({}, ana, 'client') as { records: AuditRecord[] };
+    expect(page.records.map((one) => one.action)).toEqual(['scheduled', 'bot', 'own']);
+    // A filter of the caller's narrows within their own records, and another person's actor answers none.
+    expect((await method.handle({ action: 'bot' }, ana, 'client') as { records: AuditRecord[] }).records).toHaveLength(1);
+    expect((await method.handle({ actor: 'user:bo' }, ana, 'client') as { records: AuditRecord[] }).records).toEqual([]);
+    // Pages walk the caller's own records alone.
+    const first = await method.handle({ limit: 2 }, ana, 'client') as { records: AuditRecord[]; next?: string };
+    expect(first.records.map((one) => one.action)).toEqual(['scheduled', 'bot']);
+    const second = await method.handle({ limit: 2, cursor: first.next! }, ana, 'client') as { records: AuditRecord[]; next?: string };
+    expect(second.records.map((one) => one.action)).toEqual(['own']);
+  });
+
+  it('checks each record again over a store that does not know the self filter', async () => {
+    const method = auditMethods(() => ({ append: async () => {}, list: async () => ({ records: [...MIXED].reverse() }) }))['x-ahpd/audit/list']!;
+    const page = await method.handle({}, principal('ana', [AUDIT_SELF_GRANT]), 'client') as { records: AuditRecord[] };
+    expect(page.records.map((one) => one.action)).toEqual(['scheduled', 'bot', 'own']);
   });
 
   it('answers no records where the host keeps no store', async () => {
@@ -141,6 +187,28 @@ describe('the audit:all grant', () => {
     expect(await may('bo')).toBe(false);
     expect(await may('cy')).toBe(true);
     expect(await may('di')).toBe(false);
+  });
+});
+
+describe('the audit:self grant', () => {
+  it('is in the read group, and every built-in role holds it', async () => {
+    const path = join(root, 'users.json');
+    writeFileSync(path, JSON.stringify({
+      roles: { reader: ['*:read'], narrow: ['file:read'] },
+      users: [
+        { id: 'ana', roles: ['member'] }, { id: 'bo', roles: ['guest'] }, { id: 'cy', roles: ['admin'] },
+        { id: 'di', roles: ['reader'] }, { id: 'ed', roles: ['narrow'] },
+      ],
+    }));
+    const users = fileUsers({ path });
+    const may = async (id: string) => (await users.verify(await users.mint(id)))?.can(AUDIT_SELF_GRANT);
+    expect(groupOf('audit', 'self')).toBe('read');
+    expect(await may('ana')).toBe(true);
+    expect(await may('bo')).toBe(true);
+    expect(await may('cy')).toBe(true);
+    expect(await may('di')).toBe(true);
+    // A role of the file's own holds it only when it names it or the read group.
+    expect(await may('ed')).toBe(false);
   });
 });
 
