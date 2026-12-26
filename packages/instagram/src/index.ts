@@ -12,7 +12,7 @@ export { createGraphClient, InstagramError, LIMITS, mapGraphError } from './grap
 export type { GraphClient, GraphRequest, Page } from './graph.js';
 export { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
 export type { HeardComment, WebhookItem } from './webhook.js';
-export { DEFAULT_GRAPH_VERSION, INSTAGRAM, MESSAGING_PLATFORM_SLOT } from './types.js';
+export { DEFAULT_GRAPH_VERSION, INSTAGRAM, LOGIN_TITLES, loginOf, MESSAGING_PLATFORM_SLOT } from './types.js';
 export type {
   ChoiceOption, DeliveryStatus, FetchLike, InboundEvent, InstagramConnectorConfig, InstagramLogin,
   InstagramPluginOptions, MessagingRuntime, OutboundMessage, PlatformAddress, StoredInstagramMessage,

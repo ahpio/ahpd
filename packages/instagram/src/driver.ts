@@ -29,11 +29,16 @@ export const INSTAGRAM_CAPABILITIES = {
 /** The attachment type Meta names for a media kind. */
 const attachmentType = (media: 'image' | 'audio' | 'video' | 'document'): string => (media === 'document' ? 'file' : media);
 
-/** Where a connector sends: the account on Instagram Login, the Page on Facebook Login. */
+/** Where a connector sends: the account on Instagram Login and Unified Login, the Page on Facebook Login. */
 export const sendPathOf = (cfg: InstagramConnectorConfig): string => {
   if (cfg.login === 'facebook') {
     if (cfg.pageId === undefined || cfg.pageId === '') throw new InstagramError('unsupported', 'a Facebook Login connector needs pageId to send messages');
     return `${cfg.pageId}/messages`;
+  }
+  // On Unified Login `me` is the system user, so a send needs the account id the check found.
+  if (cfg.login === 'unified') {
+    if (cfg.accountId === '') throw new InstagramError('unsupported', 'the check has not found the Instagram account yet; set accountId or run the check');
+    return `${cfg.accountId}/messages`;
   }
   return `${cfg.accountId === '' ? 'me' : cfg.accountId}/messages`;
 };

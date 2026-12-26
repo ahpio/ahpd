@@ -16,7 +16,7 @@ import { open as openFile, readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import type { ActionCall, ActionCaller, Capability } from '@ahpd/sdk';
 import { reason } from '@ahpd/sdk';
-import { accountPathOf } from './adapter.js';
+import { accountPathOf, ALL_SETUPS } from './adapter.js';
 import type { ActionSpec } from './adapter.js';
 import { InstagramError } from './graph.js';
 import { createMediaServer, MEDIA_LIFE_MS, MEDIA_PATH, publicBaseOf } from './media.js';
@@ -112,11 +112,11 @@ const kindOfFile = (pathOrUrl: string): 'image' | 'video' => {
   return VIDEO_EXT.has(ext) ? 'video' : 'image';
 };
 
-const PUBLISHING = { setups: ['instagram', 'facebook'], permission: 'instagram_business_content_publish / instagram_content_publish' } as const;
+const PUBLISHING = { setups: ALL_SETUPS, permission: 'instagram_business_content_publish / instagram_content_publish' } as const;
 
 export const PUBLISHING_SPECS: Record<string, ActionSpec> = {
   publish_media: { ...PUBLISHING, effect: 'write' },
-  list_publications: { setups: ['instagram', 'facebook'], permission: 'none', effect: 'read' },
+  list_publications: { setups: ALL_SETUPS, permission: 'none', effect: 'read' },
   get_publishing_limit: { ...PUBLISHING, effect: 'read' },
 };
 

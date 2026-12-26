@@ -27,6 +27,18 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | --- | --- | --- |
 | `graphVersion` | `v27.0` | The Graph API version, for a connector that sets none |
 
+## Setups
+
+Meta offers three ways to reach an account, and `login` names the one a connector uses.
+
+| `login` | Setup | Host | Token | Page |
+| --- | --- | --- | --- | --- |
+| `unified` | Unified Login, which Meta recommends. A new connector's form starts on it | `graph.facebook.com` | A system user token (`EAA...`) that does not expire | None |
+| `instagram` | Instagram Login, which Meta marks as deprecated in the App Dashboard. A saved connector with no `login` stays on it | `graph.instagram.com` | An Instagram Login token (`IG...`), refreshed by the plugin | None |
+| `facebook` | Facebook Login | `graph.facebook.com` | A Page token (`EAA...`) | The Page linked to the account, in `pageId` |
+
+On Unified Login, generate the token in the App Dashboard: Instagram, then API setup with unified login, then Generate token. The account must be added there, or assigned to the app's system user.
+
 ## A connector
 
 ```json
@@ -35,10 +47,10 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
   "adapter": "instagram",
   "owner": "team:support",
   "config": {
-    "login": "instagram",
+    "login": "unified",
     "token": "the token Generate token gave",
-    "appId": "the app id",
-    "appSecret": "the app secret",
+    "appId": "the Meta app id",
+    "appSecret": "the Meta app secret",
     "verifyToken": "a word you choose",
     "responder": "flow://welcome"
   }
@@ -47,11 +59,11 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 
 | Field | What it is |
 | --- | --- |
-| `login` | `instagram` (the default) calls `graph.instagram.com` with an Instagram Login token. `facebook` calls `graph.facebook.com` through the Facebook Page linked to the account |
-| `accountId` | The professional account's id. The check finds it when empty |
+| `login` | `unified`, `instagram` or `facebook`, as *Setups* says. A connector saved with no `login` is `instagram` |
+| `accountId` | The professional account's id. The check finds it when empty. On `unified`, when the token reaches several accounts, the check lists them and asks for this field |
 | `pageId` | The linked Facebook Page, on `facebook` only |
-| `token` | An access token, kept in the vault. The plugin refreshes an Instagram Login token |
-| `appId` | The Meta app's id |
+| `token` | An access token, kept in the vault. The plugin refreshes an Instagram Login token; a Unified Login token does not expire |
+| `appId` | The Meta app's id, not the Instagram app id the dashboard also shows. On `unified` and `facebook`, the check says when the token belongs to another app |
 | `appSecret` | The Meta app's secret, kept in the vault. It signs each webhook call and the token exchange |
 | `verifyToken` | The word Meta sends to verify the webhook URL, kept in the vault |
 | `responder` | Who answers a new conversation: `flow://<id>` or `bot://<slug>`. With none, it waits in the queue |
@@ -65,11 +77,13 @@ The account must be a Business or Creator account. One account has one connector
 
 ### The token
 
-The check offers a pasted Instagram Login token to Meta's exchange once, for a token of about 60 days. The plugin looks at the token on open and every 6 hours, and refreshes it once it is a day old. It writes the new token to the vault before it uses it. A refresh that fails raises an alert on the connector. When fewer than 7 days are left, it also fires `token_expiring`, at most once a day. A Facebook Login token is not refreshed: paste a long-lived Page token.
+The check offers a pasted Instagram Login token to Meta's exchange once, for a token of about 60 days. The plugin looks at the token on open and every 6 hours, and refreshes it once it is a day old. It writes the new token to the vault before it uses it. A refresh that fails raises an alert on the connector. When fewer than 7 days are left, it also fires `token_expiring`, at most once a day. A Facebook Login token is not refreshed: paste a long-lived Page token. A Unified Login token does not expire, so it is never refreshed and never fires `token_expiring`.
+
+The check reads the token's first letters, and refuses a token of the wrong side with no call to Meta. That is an `EAA...` token on `instagram`, or an `IG...` token on `unified` or `facebook`. On `facebook` with no `pageId`, it names the Pages the token reaches, or says it reaches none.
 
 ## The webhook
 
-In the Meta app, set the webhook URL to `https://<host>/plugins/instagram` and the verify token to the connector's `verifyToken`. When a connector opens, the plugin subscribes the account to the fields it reads with `subscribed_apps`. One URL serves every account.
+In the Meta app, set the webhook URL to `https://<host>/plugins/instagram` and the verify token to the connector's `verifyToken`. When a connector opens, the plugin subscribes to the fields it reads with `subscribed_apps`. It subscribes the Page on Facebook Login, and the account on the other setups. One URL serves every account.
 
 Each entry of a call is taken only when the `appSecret` of its own account's connector signed the call. A call that no connector of its accounts signed is refused with `401`. The entries of an account whose connector did not sign it are dropped. An event seen in the last 48 hours is dropped, so Meta's retries do nothing twice. The connector's Webhook activity view shows the last calls and the ones refused.
 
@@ -115,7 +129,7 @@ The connector's actions are tools named `instagram_<action>`. A list answers `{ 
 - **Media:** `list_media`, `get_media`, `list_stories` and `set_comments_enabled`.
 - **Comments:** `list_comments`, `reply_to_comment`, `create_comment`, `hide_comment`, `delete_comment`, `list_mentions` and `reply_to_mention`.
 - **Insights:** `get_account_insights` and `get_media_insights`.
-- **Facebook Login only:** `delete_media`, `like`, `search_hashtag`, `discover_business` and `list_live_media`. Hashtag search and business discovery also need Meta's Public Content Access.
+- **Facebook Login only:** `delete_media`, `like`, `search_hashtag`, `discover_business` and `list_live_media`. Hashtag search and business discovery also need Meta's Public Content Access. Unified Login does not offer them until a live check shows Meta serves them there.
 - **Ice breakers:** `set_ice_breakers` sets up to 4 questions a person can tap to start a conversation.
 
 Each action says its effect: a read, a write, or `delete_comment` and `delete_media`, which destroy and so ask every time. A connector offers only the actions its setup runs. Each call names the ids it touched, such as a comment or a media, for the host's audit, and never a message's text.

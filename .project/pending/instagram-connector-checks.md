@@ -42,6 +42,24 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
 5. Search a hashtag with `instagram_search_hashtag`, on an app with Public Content Access. Pass: media of the hashtag come back.
 6. Read another business with `instagram_discover_business`. Pass: its profile and latest media come back.
 
+## Unified Login
+
+1. Make a connector with `login: unified`, the Meta app id and secret, a verify token, and the token from API setup with unified login. Leave `accountId` empty.
+   Pass: the check is `ok`, and names the account `me/assigned_instagram_accounts` lists.
+2. Restart the daemon, and read the account's `subscribed_apps`.
+   Pass: the plugin's `POST` was taken, and the app lists the fields the plugin asked for.
+3. From another account, send the account a message. Pass: the delivery is signed with the Meta app's secret, and the view shows `200 · Delivered`.
+   Fail: the view shows `401`, or the entry `id` is not the account id.
+4. Answer that person with `instagram_send_message`. Pass: the message arrives through `POST graph.facebook.com/v27.0/{ig-id}/messages`.
+5. Answer a comment with `instagram_send_private_reply`. Pass: the reply arrives in the commenter's inbox.
+6. Set ice breakers with `instagram_set_ice_breakers`. Pass: Meta takes `{ig-id}/messenger_profile`.
+7. Publish a reel from a local `.mp4` session attachment. Pass: Meta fetches it from the served URL.
+8. Answer that person from the Instagram app on the phone. Pass: the echo arrives, and the conversation is taken over.
+   Fail: no echo arrives, since the plugin does not ask for `message_echoes` on Unified Login; add it if `subscribed_apps` takes it.
+9. Call each Facebook Login extra with the Unified Login token: delete a media, like a comment, search a hashtag, discover a business, list live media.
+   Try a resumable video upload too.
+   Write which ones Meta serves in the plan's *Answers*, so the plugin can offer them on Unified Login.
+
 ## Request shapes no Meta page settles
 
 1. Set ice breakers with `instagram_set_ice_breakers` on each setup, then remove them with an empty list.

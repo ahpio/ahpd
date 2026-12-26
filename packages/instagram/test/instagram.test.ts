@@ -17,7 +17,7 @@ import {
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  apply, buildMessageBody, createGraphClient, InstagramError, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  apply, buildMessageBody, configOf, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -610,5 +610,159 @@ describe('effects, setups and Facebook Login extras', () => {
     const upload = graph.calls.find((one) => one.url.startsWith('https://rupload.facebook.com/ig-api-upload/v27.0/cv1'))!;
     expect(upload.auth).toBe('OAuth tok-f');
     await host.close();
+  });
+});
+
+describe('Unified Login', () => {
+  /** A fake Graph API of a system user token that reaches one account, `1784` (@shop), and no Page. */
+  const unifiedGraph = (accounts: Record<string, unknown>[] = [{ id: '1784', username: 'shop' }], appId = '900') => fakeGraph((call) => {
+    const url = new URL(call.url);
+    if (url.pathname.endsWith('/app')) return { id: appId, name: 'Shop App' };
+    if (url.pathname.endsWith('/me/assigned_instagram_accounts')) return { data: accounts, paging: { cursors: { before: 'a', after: 'b' } } };
+    if (url.pathname.endsWith('/me/accounts')) return { data: [] };
+    if (url.pathname.endsWith('/me/permissions')) return { data: [{ permission: 'instagram_basic', status: 'granted' }] };
+    if (url.pathname.endsWith('/1784') && call.method === 'GET') return { id: '1784', username: 'shop', followers_count: 3, media_count: 1 };
+    if (url.pathname.endsWith('/1784/subscribed_apps') && call.method === 'GET') return { data: [{ id: appId, subscribed_fields: ['messages', 'comments'] }] };
+    if (url.pathname.endsWith('/1784/messages')) return { recipient_id: 'igsid-1', message_id: 'mid.u1' };
+    if (url.pathname.endsWith('/1784/conversations')) return { data: [] };
+    if (url.pathname.endsWith('/1784/content_publishing_limit')) return { data: [{ quota_usage: 0, config: { quota_total: 100 } }] };
+    return undefined;
+  });
+  const unified = (over: Record<string, unknown> = {}) => ({ login: 'unified', token: 'EAAunified', appId: '900', appSecret: 's-u', verifyToken: 'vt', ...over });
+
+  it('finds the one account the system user reaches, on graph.facebook.com, with no Page and no token exchange', async () => {
+    const graph = unifiedGraph();
+    const { host, adapter, connector } = await daemon({ 'ig-u': unified() }, { fetch: graph.fetch });
+    const result = await adapter.check!(connector('ig-u'));
+    expect(result).toMatchObject({ result: 'ok', message: expect.stringContaining('@shop on Unified Login') });
+    expect(result.message).not.toContain('EAAunified');
+    expect(graph.calls.every((one) => one.url.startsWith('https://graph.facebook.com/v27.0/'))).toBe(true);
+    expect(graph.calls.map((one) => new URL(one.url).pathname)).toEqual(expect.arrayContaining([
+      '/v27.0/app', '/v27.0/me/assigned_instagram_accounts', '/v27.0/1784/subscribed_apps',
+    ]));
+    expect(graph.calls.some((one) => /access_token|\/accounts$/.test(new URL(one.url).pathname))).toBe(false);
+    expect(new URL(graph.calls.find((one) => one.url.includes('assigned_instagram_accounts'))!.url).searchParams.get('fields')).toBe('id,username');
+    expect(await adapter.run!(connector('ig-u'), 'get_account', {})).toMatchObject({ setup: 'unified', profile: { id: '1784' } });
+    await host.close();
+  });
+
+  it('asks for accountId when the token reaches several accounts, and says when it reaches none', async () => {
+    const many = await daemon({ 'ig-u': unified() }, { fetch: unifiedGraph([{ id: '1', username: 'one' }, { id: '2', username: 'two' }]).fetch });
+    expect(await many.adapter.check!(many.connector('ig-u'))).toMatchObject({ result: 'failed', message: expect.stringMatching(/set accountId to one of: @one \(1\), @two \(2\)/) });
+    await many.host.close();
+    const none = await daemon({ 'ig-u': unified() }, { fetch: unifiedGraph([]).fetch });
+    expect(await none.adapter.check!(none.connector('ig-u'))).toMatchObject({ result: 'failed', message: expect.stringContaining('reaches no Instagram account') });
+    await none.host.close();
+    const named = unifiedGraph([{ id: '1', username: 'one' }, { id: '2', username: 'two' }]);
+    const set = await daemon({ 'ig-u': unified({ accountId: '1784' }) }, { fetch: named.fetch });
+    expect(await set.adapter.check!(set.connector('ig-u'))).toMatchObject({ result: 'ok', message: expect.stringContaining('@shop') });
+    expect(named.calls.some((one) => one.url.includes('assigned_instagram_accounts'))).toBe(false);
+    await set.host.close();
+  });
+
+  it('messages, lists, publishes and sets ice breakers on the account id, and subscribes it on open', async () => {
+    const graph = unifiedGraph();
+    const { host, adapter, connector, driver, settle } = await daemon({ 'ig-u': unified({ accountId: '1784' }) }, { fetch: graph.fetch });
+    await settle();
+    const subscribe = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/subscribed_apps'))!;
+    expect(new URL(subscribe.url).pathname).toBe('/v27.0/1784/subscribed_apps');
+    expect(new URL(subscribe.url).searchParams.get('subscribed_fields')).toContain('comments');
+    expect((await driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'hi' })).externalId).toBe('mid.u1');
+    expect(graph.calls.at(-1)!.url).toBe('https://graph.facebook.com/v27.0/1784/messages');
+    await adapter.run!(connector('ig-u'), 'send_private_reply', { commentId: 'c1', text: 'see inbox' });
+    expect(graph.calls.at(-1)!.url).toBe('https://graph.facebook.com/v27.0/1784/messages');
+    await adapter.run!(connector('ig-u'), 'list_conversations', {});
+    const listed = new URL(graph.calls.at(-1)!.url);
+    expect([listed.pathname, listed.searchParams.get('platform')]).toEqual(['/v27.0/1784/conversations', 'instagram']);
+    expect(await adapter.run!(connector('ig-u'), 'get_publishing_limit', {})).toBeDefined();
+    expect(graph.calls.at(-1)!.url).toMatch(/^https:\/\/graph\.facebook\.com\/v27\.0\/1784\/content_publishing_limit/);
+    await adapter.run!(connector('ig-u'), 'list_comments', { mediaId: 'm1' });
+    expect(graph.calls.at(-1)!.url).toMatch(/^https:\/\/graph\.facebook\.com\/v27\.0\/m1\/comments/);
+    await adapter.run!(connector('ig-u'), 'set_ice_breakers', { questions: [{ question: 'Hours?', key: 'hours' }] });
+    expect(graph.calls.at(-1)!.url).toBe('https://graph.facebook.com/v27.0/1784/messenger_profile');
+    expect(graph.calls.every((one) => one.auth === 'Bearer EAAunified')).toBe(true);
+    await host.close();
+  });
+
+  it('never refreshes the token nor fires token_expiring', async () => {
+    let clock = 1_000_000_000_000;
+    const graph = unifiedGraph();
+    const { host, settle, fired, written } = await daemon({ 'ig-u': unified({ accountId: '1784' }) }, { fetch: graph.fetch, now: () => clock, refreshEveryMs: 5 });
+    await settle();
+    clock += 90 * 86_400_000;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
+    expect(written).toEqual([]);
+    expect(fired.filter((one) => one.event === 'token_expiring')).toEqual([]);
+    expect(graph.calls.some((one) => one.url.includes('access_token'))).toBe(false);
+    await host.close();
+  });
+
+  it('serves what Instagram Login serves, and not the Facebook Login extras', async () => {
+    const { host, adapter, connector } = await daemon({
+      'ig-u': unified({ accountId: '1784', simulate: true }),
+      'ig-a': { accountId: '222', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true },
+    });
+    const onUnified = adapter.actions!(connector('ig-u'))!;
+    expect(onUnified).toEqual(expect.arrayContaining([...adapter.actions!(connector('ig-a'))!]));
+    for (const fbOnly of ['delete_media', 'like', 'search_hashtag', 'discover_business', 'list_live_media']) expect(onUnified).not.toContain(fbOnly);
+    await expect(adapter.run!(connector('ig-u'), 'like', { mediaId: 'm1' })).rejects.toThrow(/^unsupported: like needs Facebook Login .*; this connector uses Unified Login$/);
+    await host.close();
+  });
+
+  it('takes a webhook entry keyed by the account id, signed with the Meta app secret', async () => {
+    const { host, post, settle, ingested } = await daemon({ 'ig-u': unified({ accountId: '1784' }) }, { fetch: unifiedGraph().fetch });
+    const body = JSON.stringify({ object: 'instagram', entry: [messageEntry('1784', 'mid.w1')] });
+    expect((await post(body, sign(body, 'other-secret'))).status).toBe(401);
+    expect(await (await post(body, sign(body, 's-u'))).json()).toMatchObject({ received: 1 });
+    await settle();
+    expect(ingested).toEqual([expect.objectContaining({ kind: 'message', connectorId: 'ig-u', externalId: 'mid.w1', chatId: 'igsid-1' })]);
+    await host.close();
+  });
+
+  it('keeps a saved connector with no login on Instagram Login, while a new form starts on Unified Login', () => {
+    expect(loginOf({})).toBe('instagram');
+    expect(loginOf({ login: 'something-else' })).toBe('instagram');
+    expect(loginOf({ login: 'unified' })).toBe('unified');
+    expect(configOf({ id: 'old', adapter: 'instagram', owner: 'host', config: { token: 't' } }, 'v27.0').login).toBe('instagram');
+    expect((INSTAGRAM_SCHEMA['properties'] as Record<string, Record<string, unknown>>)['login']).toMatchObject({ default: 'unified', enum: ['unified', 'instagram', 'facebook'] });
+  });
+});
+
+describe('a check of the wrong setup', () => {
+  it('says a Facebook-side token does not serve Instagram Login, and an Instagram token does not serve the others, with no call', async () => {
+    const graph = fakeGraph(() => undefined);
+    const { host, adapter, connector } = await daemon({
+      'ig-a': { login: 'instagram', token: 'EAAsecretvalue', appSecret: 's', verifyToken: 'vt' },
+      'ig-u': { login: 'unified', token: 'IGAAsecretvalue', appSecret: 's', verifyToken: 'vt' },
+      'ig-f': { login: 'facebook', pageId: 'p1', token: 'IGAAothervalue', appSecret: 's', verifyToken: 'vt' },
+    }, { fetch: graph.fetch });
+    const before = graph.calls.length;
+    const onIg = await adapter.check!(connector('ig-a'));
+    expect(onIg).toMatchObject({ result: 'failed', message: expect.stringContaining('Facebook-side token (EAA...)') });
+    expect(onIg.message).toContain('use login unified, or facebook with a Page');
+    expect(await adapter.check!(connector('ig-u'))).toMatchObject({ result: 'failed', message: expect.stringContaining('Instagram Login token (IG...)') });
+    expect(await adapter.check!(connector('ig-f'))).toMatchObject({ result: 'failed', message: expect.stringContaining('use login instagram') });
+    expect(graph.calls.length).toBe(before);
+    expect(JSON.stringify([onIg])).not.toContain('secretvalue');
+    await host.close();
+  });
+
+  it('says the app id does not match the token\'s app, without the token', async () => {
+    const graph = fakeGraph((call) => (new URL(call.url).pathname.endsWith('/app') ? { id: '555', name: 'Another App' } : undefined));
+    const { host, adapter, connector } = await daemon({ 'ig-u': { login: 'unified', token: 'EAAtokvalue', appId: '900', appSecret: 's', verifyToken: 'vt' } }, { fetch: graph.fetch });
+    const result = await adapter.check!(connector('ig-u'));
+    expect(result).toMatchObject({ result: 'failed', message: expect.stringContaining("The app id 900 does not match the token's app 555 (Another App)") });
+    expect(result.message).not.toContain('EAAtokvalue');
+    await host.close();
+  });
+
+  it('says a Facebook Login token reaches no Page, or names the Pages it reaches', async () => {
+    const none = await daemon({ 'ig-f': { login: 'facebook', token: 'EAAx', appSecret: 's', verifyToken: 'vt' } }, { fetch: fakeGraph((call) => (call.url.includes('/me/accounts') ? { data: [] } : undefined)).fetch });
+    expect(await none.adapter.check!(none.connector('ig-f'))).toMatchObject({ result: 'failed', message: expect.stringContaining('The token reaches no Page') });
+    await none.host.close();
+    const some = await daemon({ 'ig-f': { login: 'facebook', token: 'EAAx', appSecret: 's', verifyToken: 'vt' } }, { fetch: fakeGraph((call) => (call.url.includes('/me/accounts') ? { data: [{ id: 'p1', name: 'Shop Page' }] } : undefined)).fetch });
+    expect(await some.adapter.check!(some.connector('ig-f'))).toMatchObject({ result: 'failed', message: 'A Facebook Login connector needs pageId; the token reaches the Pages p1 (Shop Page)' });
+    await some.host.close();
   });
 });

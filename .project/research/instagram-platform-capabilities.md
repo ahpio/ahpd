@@ -62,6 +62,28 @@ Steps, from [Business Login for Instagram](https://developers.facebook.com/docs/
 - A person signs in with Instagram or Facebook through a `config_id` set in the App Dashboard. The code is exchanged at `graph.facebook.com/v27.0/oauth/access_token` for a BISU token that the person's business portfolio owns ([authentication](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication.md)).
 - The configuration sets the expiry, and the "BISU Access Token Management API" refreshes it, with the client's business id.
 - `/me/assigned_instagram_accounts` lists the accounts.
+- The App Dashboard marks "API setup with Instagram login" as deprecated, and recommends "API setup with unified login" (seen by Softov on 2026-12-26).
+
+#### Verified live on 2026-12-26
+
+The coordinator called Meta with the token that the dashboard's generator gives under unified login, on Graph v27.0.
+
+| Call | Answer |
+| --- | --- |
+| `debug_token` of the token | `type: SYSTEM_USER`, `expires_at: 0` (never expires), `data_access_expires_at: 0`. The app is the Meta app itself, not the Instagram app id. Granular scopes `instagram_basic`, `instagram_manage_comments`, `instagram_content_publish`, `instagram_manage_messages`, with no `target_ids` |
+| `GET graph.facebook.com/v27.0/me?fields=id,name` | The system user, named "<App> System User" |
+| `GET .../me/accounts`, `GET .../me/assigned_pages` | Empty: no Page is involved |
+| `GET .../me/assigned_instagram_accounts?fields=id,username` | The account's `id` and `username`, with `paging`. This is how the account id is found |
+| `GET .../{ig-id}?fields=id,username,followers_count,media_count` | The account |
+| `GET .../{ig-id}/subscribed_apps` | The app, with fields that include `comments`, `live_comments`, `mentions`, `message_edit`, `message_reactions`, `messages`, `messaging_optins`, `messaging_postbacks`, `messaging_referral`, `messaging_seen`, `standby`, `story_insights` and `share_to_story`. The subscription is on the account id, with no Page |
+| `GET .../{ig-id}/content_publishing_limit` | `{"data":[{"quota_usage":0}]}` |
+| `GET .../{ig-id}/conversations?platform=instagram` | `{"data":[]}` |
+| The same token on `graph.instagram.com` | It does not parse |
+
+Public sources other than Meta's pages say more, **unverified**:
+
+- A send is `POST graph.facebook.com/{ig-id}/messages`.
+- A webhook delivery has the object `instagram`, with each entry keyed by the account id, and is signed with the Meta app's secret.
 
 ### Access levels and review
 
@@ -79,7 +101,7 @@ Steps, from [Business Login for Instagram](https://developers.facebook.com/docs/
 
 Sources: [messaging API](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api), [send on Facebook Login](https://developers.facebook.com/docs/messenger-platform/instagram/features/send-message), [policy](https://developers.facebook.com/documentation/business-messaging/messenger-platform/policy).
 
-- A send is `POST /<IG_ID>/messages` on Instagram Login and `POST /<PAGE_ID>/messages` on Facebook Login, with `recipient.id`, the Instagram-scoped id (IGSID).
+- A send is `POST /<IG_ID>/messages` on Instagram Login and `POST /<PAGE_ID>/messages` on Facebook Login, with `recipient.id`, the Instagram-scoped id (IGSID). On Unified Login it is `POST /<IG_ID>/messages` on `graph.facebook.com` (**unverified**).
 - The person must write first. The app may answer for 24 hours after their last message. After a click-to-Instagram-Direct ad, the first answer may come up to 7 days later.
 - The `HUMAN_AGENT` tag extends the window to 7 days, for a person who answers, never for automation. It needs the Human Agent feature, which needs App Review ([human agent](https://developers.facebook.com/documentation/development/features-reference/human-agent.md)). The exact request syntax is **unverified** on a Meta page.
 - A send outside the window fails with error `10`, subcode `2534022`.
@@ -116,7 +138,7 @@ Sources: [setup](https://developers.facebook.com/documentation/instagram-platfor
 
 - The handshake is the same as WhatsApp's: a GET with `hub.mode`, `hub.verify_token` and `hub.challenge`, and a POST signed `X-Hub-Signature-256: sha256=<HMAC-SHA256 of the body with the app secret>`.
 - A failed delivery is retried for **36 hours** and then dropped. A delivery can come **twice**. A batch holds up to 1000 updates. Nothing is kept for later reading.
-- An app subscribes per account: `POST /<IG_ID>/subscribed_apps?subscribed_fields=...` on Instagram Login, `POST /<PAGE_ID>/subscribed_apps` on Facebook Login. The fields are also set once per app in the App Dashboard.
+- An app subscribes per account: `POST /<IG_ID>/subscribed_apps?subscribed_fields=...` on Instagram Login and Unified Login, `POST /<PAGE_ID>/subscribed_apps` on Facebook Login. The fields are also set once per app in the App Dashboard.
 - Comment and mention webhooks need a **public** account.
 - Meta can also send with mutual TLS, from the CA `meta-outbound-api-ca-2025-12.pem`.
 
