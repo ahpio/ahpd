@@ -55,7 +55,7 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | `responder` | Who answers a new conversation: `flow://<id>` or `bot://<slug>`. With none, it waits in the queue |
 | `graphVersion` | The Graph API version for this number |
 | `allowPersons` | Whether host persons can link their phone on this number. Default `true` |
-| `files` | Which local files `send_file`, `upload_media` and `download_media` may read or write: `any` (the default), `session` (only the calling session's attachments) or `folders` (those and the `folders` list) |
+| `files` | Which local files `send_file`, `upload_media` and `download_media` may read or write: `session` (the default, only the calling session's attachments), `folders` (those and the `folders` list) or `any` (any path the daemon may reach) |
 | `folders` | With `files: folders`, the folders the actions may use besides the session's attachments, such as a bot's workspace |
 | `simulate` | Send nothing to Meta, and keep what would be sent. To try flows and the inbox with no Meta account |
 
@@ -74,7 +74,7 @@ Text, media, locations, contacts, reactions, button and list replies, and delive
 
 The connector's actions are tools: send a message, a file, a template, buttons, a list, a link button, a location, a contact or a reaction; mark a message read; read stored messages; upload, find and download media; list, create, edit and delete templates; read phone numbers and the business profile, and update it; create a group and get its invite link. `simulate_inbound` puts a message in as if a contact sent it.
 
-A file action with a local path follows the connector's `files`. With `any`, the default, it reads or writes any path the daemon may reach, as before. With `session` or `folders`, a path outside the allowed folders is refused with `files_refused`, and a relative path is read from the session's attachments. A link that leads out of a folder is refused too.
+A file action with a local path follows the connector's `files`. With `session`, the default, or `folders`, a path outside the allowed folders is refused with `files_refused`. A relative path is read from the session's attachments. A link that leads out of a folder is refused too. With `any`, it reads or writes any path the daemon may reach, as before this setting.
 
 ## License
 

@@ -567,6 +567,11 @@ it('keeps local files to the session attachments or listed folders when the conn
   await expect(adapter.run!(listed, 'upload_media', { path: join(files, 'photo.jpg'), mime: 'image/jpeg' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
   await expect(adapter.run!(listed, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).rejects.toThrow("outside the session's attachments or the connector's folders");
 
-  const any = connectorWith({});
+  // A connector that names no `files` keeps to the session's attachments.
+  const unset = connectorWith({});
+  await expect(adapter.run!(unset, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).rejects.toThrow('files_refused');
+  await expect(adapter.run!(unset, 'upload_media', { path: './photo.jpg', mime: 'image/jpeg' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
+
+  const any = connectorWith({ files: 'any' });
   await expect(adapter.run!(any, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
 });

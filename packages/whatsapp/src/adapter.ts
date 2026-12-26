@@ -697,7 +697,7 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
   const token = typeof cfg['token'] === 'string' ? cfg['token'].trim() : '';
   const appSecret = typeof cfg['appSecret'] === 'string' ? cfg['appSecret'].trim() : '';
   const verifyToken = typeof cfg['verifyToken'] === 'string' ? cfg['verifyToken'].trim() : '';
-  const files: WhatsAppFileAccess = cfg['files'] === 'session' || cfg['files'] === 'folders' ? cfg['files'] : 'any';
+  const files: WhatsAppFileAccess = cfg['files'] === 'any' || cfg['files'] === 'folders' ? cfg['files'] : 'session';
   const folders = Array.isArray(cfg['folders'])
     ? cfg['folders'].filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim())
     : [];
@@ -786,8 +786,8 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
           type: 'string',
           title: 'Local Files',
           enum: ['any', 'session', 'folders'],
-          default: 'any',
-          description: 'Which local files send_file, upload_media and download_media may read or write: any path the daemon may reach (any, the default), only the calling session\'s attachments (session), or those and the folders below (folders).',
+          default: 'session',
+          description: 'Which local files send_file, upload_media and download_media may read or write: only the calling session\'s attachments (session, the default), those and the folders below (folders), or any path the daemon may reach (any).',
         },
         folders: {
           type: 'array',

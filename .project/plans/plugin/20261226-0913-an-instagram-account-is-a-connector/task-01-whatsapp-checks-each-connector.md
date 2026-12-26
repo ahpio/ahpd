@@ -21,7 +21,7 @@ A WhatsApp change is taken only when the connector it names signed the body.
 - `UPDATE: packages/whatsapp/src/types.ts` - `files` and `folders` on the connector's config.
 - `UPDATE: packages/whatsapp/README.md` - the two fields and the per-connector check.
 - `UPDATE: packages/whatsapp/test/whatsapp.test.ts` - a body signed by another connector, and each file mode.
-- `UPDATE: .project/problems/a-whatsapp-action-reads-and-writes-any-local-path.md` - `mitigated`, with the default open.
+- `DELETE: .project/problems/a-whatsapp-action-reads-and-writes-any-local-path.md` - fixed once Softov picked the `session` default.
 - `DELETE: .project/problems/a-whatsapp-webhook-passes-with-any-connectors-secret.md` - fixed here.
 
 ## Steps

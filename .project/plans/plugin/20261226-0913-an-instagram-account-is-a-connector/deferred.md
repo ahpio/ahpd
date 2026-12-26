@@ -7,7 +7,6 @@ These parts of the brief need a host feature, a live Meta app, a review, or Soft
 
 | What | Why it waits | Where it goes |
 | --- | --- | --- |
-| The default of WhatsApp's `files` | Softov has not picked it; proposed `session` | [the problem](../../../problems/a-whatsapp-action-reads-and-writes-any-local-path.md) |
 | Converting an image to JPEG before a post | Phase 3, and an image library is a new dependency. WhatsApp's audio needs a converter too, so it may be a host or plugin feature | unplanned |
 | A post at a later time, as a scheduled tool call | A host feature, another lane's work | the scheduled tool call, unplanned |
 | Redirect sign-in for Instagram Login and Facebook Login | Phase 2; a pasted token works now | unplanned |

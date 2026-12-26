@@ -10,9 +10,8 @@ requires:
   - plans/plugin/20261226-0913-messaging-without-templates/plan.md
 changes:
   - specs/messaging-and-flows.md
-problems:
-  - problems/a-whatsapp-action-reads-and-writes-any-local-path.md
 refs:
+  - git://a2f882652 - the last commit that holds the problem a-whatsapp-action-reads-and-writes-any-local-path.md, which this plan fixed
   - git://64aee3813 - the last commit that holds the Instagram connector brief, .project/briefs/an-instagram-connector.md, the design this plan builds: tools, events, form, webhook, errors, phases
   - "[code://.project/research/instagram-platform-capabilities.md](../../../research/instagram-platform-capabilities.md) - what the Instagram API allows, with Meta's pages"
   - "[code://packages/whatsapp/src/plugin.ts](../../../../packages/whatsapp/src/plugin.ts) - the shape copied: one adapter, one signed route, one messaging driver"
@@ -71,6 +70,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | A message that says the replies are automated is out of scope | Softov, 2026-12-26: "this is not related with this development step" | - |
 | A WhatsApp change is taken only when the connector it names signed the body; changes for a connector that did not are dropped, and a body no named connector signed is `401` | Softov, 2026-12-26: fix it within this plan; the first candidate of the problem file | 01 |
 | WhatsApp file access is a connector setting `files`: `any`, `session` or `folders`, with a `folders` list | Softov, 2026-12-26: make it configurable per connector | 01 |
+| The default of WhatsApp's `files` is `session`; a connector that needs other paths sets `folders` or `any` | Softov, 2026-12-26: "ok" to the proposed `session` | 01 |
 | The default of WhatsApp's `files` is `any`, today's behaviour, until Softov picks one | Softov, 2026-12-26: "has not decided the default: keep the DEFAULT = today's behaviour" | 01 |
 | The Instagram plugin reads and writes local files only inside `call.files` | the Instagram connector brief at `git://64aee3813`, *Media* | 02, 03 |
 | `delete_media` and `delete_comment` are `destructive`, on the host's action effects merged from `feat/instagram-host` | (defaulted: lane A built action effects first) | 04 |
