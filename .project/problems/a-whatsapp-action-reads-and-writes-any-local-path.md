@@ -1,6 +1,6 @@
 ---
 title: A WhatsApp action reads or writes any local path the model names
-status: open
+status: mitigated
 date: 2026-12-26
 severity: major
 blocks: []
@@ -12,6 +12,8 @@ refs:
   - "[code://.project/briefs/an-instagram-connector.md](../briefs/an-instagram-connector.md) - the Instagram connector, whose plan fixes this"
   - git://dbe1b9300 - the change that added the WhatsApp actions
   - git://7b3ce808b - main when the problem was read
+  - "[code://packages/whatsapp/src/adapter.ts#L719-L746](../../packages/whatsapp/src/adapter.ts#L719-L746) - `localPathFor`, the connector's `files` setting"
+  - "[code://.project/plans/plugin/20261226-0913-an-instagram-account-is-a-connector/plan.md](../plans/plugin/20261226-0913-an-instagram-account-is-a-connector/plan.md) - the plan whose task 01 added the setting"
 ---
 
 ## Symptom
@@ -39,9 +41,19 @@ Deny `host/whatsapp_send_file`, `host/whatsapp_upload_media` and `host/whatsapp_
 
 ## Fix
 
-Softov, 2026-12-26: fix it within the Instagram connector's plan.
-Candidates, none chosen yet:
+Softov, 2026-12-26: make it a setting of each connector.
+[Task 01 of the Instagram plan](../plans/plugin/20261226-0913-an-instagram-account-is-a-connector/task-01-whatsapp-checks-each-connector.md) added `files` and `folders` to the WhatsApp connector:
 
-- Resolve a path only inside `call.files`, refuse one that leaves it, and refuse a call with no `call.files`.
-- Accept only an attachment reference, a public `https:` URL or a Meta media id, and no path.
-- Make the path check a messaging helper in the SDK, so the Instagram and WhatsApp plugins share it.
+| `files` | What a file action may read or write |
+| --- | --- |
+| `any` | Any path the daemon may reach, as before |
+| `session` | Only paths inside `call.files`, the calling session's attachments |
+| `folders` | Paths inside `call.files` or one of the connector's `folders`, such as a bot's workspace |
+
+A path outside the allowed folders is refused with `files_refused`, and so is a link that leads out of one.
+
+## Open point
+
+The default is `any`, so no connector changes until Softov picks the default.
+The problem stays `mitigated` while a connector with no `files` reads any path.
+Proposed: `session`, which the Instagram plugin uses for every local file.

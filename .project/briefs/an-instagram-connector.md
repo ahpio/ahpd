@@ -350,7 +350,7 @@ The Meta parts stay in each plugin, copied: the `hub.challenge` handshake, the `
 The Instagram plan fixes two WhatsApp problems, with the same helpers. Softov, 2026-12-26: "to be fix within this instagram implementation".
 
 - [A WhatsApp action reads or writes any local path the model names](../problems/a-whatsapp-action-reads-and-writes-any-local-path.md).
-- [A WhatsApp webhook delivery passes when any connector's app secret signs it](../problems/a-whatsapp-webhook-passes-with-any-connectors-secret.md).
+- A WhatsApp webhook delivery passed when any connector's app secret signed it. [Task 01 of the Instagram plan](../plans/plugin/20261226-0913-an-instagram-account-is-a-connector/task-01-whatsapp-checks-each-connector.md) fixed it.
 
 ### Phases
 

@@ -1,0 +1,116 @@
+---
+title: An Instagram account is a connector that messages, publishes, moderates and reports
+domain: plugin
+status: active
+priority: high
+created: 2026-12-26
+revalidated: 2026-12-26
+requires:
+  - plans/plugin/20261226-0913-messaging-plugins-share-sdk-helpers/plan.md
+  - plans/plugin/20261226-0913-messaging-without-templates/plan.md
+problems:
+  - problems/a-whatsapp-action-reads-and-writes-any-local-path.md
+refs:
+  - git://64aee3813 - the last commit that holds the Instagram connector brief, the design this plan builds
+  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - the design: tools, events, form, webhook, errors, phases"
+  - "[code://.project/research/instagram-platform-capabilities.md](../../../research/instagram-platform-capabilities.md) - what the Instagram API allows, with Meta's pages"
+  - "[code://packages/whatsapp/src/plugin.ts](../../../../packages/whatsapp/src/plugin.ts) - the shape copied: one adapter, one signed route, one messaging driver"
+  - "[code://packages/whatsapp/src/graph.ts](../../../../packages/whatsapp/src/graph.ts) - the Graph client copied and extended"
+  - "[code://packages/whatsapp/src/views.ts](../../../../packages/whatsapp/src/views.ts) - the webhook activity view copied"
+  - "[code://packages/tunnel-devtunnel/src/plugin.ts#L125-L173](../../../../packages/tunnel-devtunnel/src/plugin.ts#L125-L173) - a plugin that writes a refreshed token back with `x-ahpd/connectors/secret`"
+  - "[code://packages/messaging/src/plugin.ts#L110-L118](../../../../packages/messaging/src/plugin.ts#L110-L118) - a plugin trigger type, the model for `instagram`"
+  - npm://@activepieces/piece-instagram-business@1.1.6 - the reference for the actions, the publish loop and the error wording
+---
+
+## Goal
+
+`@ahpd/instagram` connects one professional Instagram account per connector, on Instagram Login or Facebook Login.
+An agent, a bot, a flow or a person talks to customers, moderates comments, reads insights and publishes posts.
+No agent ever holds a token.
+The plan also fixes the two WhatsApp problems the brief names, with the SDK helpers.
+
+## Reconnaissance
+
+The files read and the patterns to reuse are the `refs` in the frontmatter, each with its note.
+
+### Searches performed
+
+- `rg "some\(\(one\) => verifyMetaSignature" packages/whatsapp` - the route took a body any connector signed.
+- `rg "readFile|writeFile" packages/whatsapp/src/adapter.ts` - three actions read or wrote any path.
+- `rg "x-ahpd/connectors/secret" packages` - the Dev Tunnels plugin is the one writer of a refreshed secret.
+- `rg "registerTriggerType" packages` - the messaging and webhook plugins' trigger types.
+
+### Runtime path
+
+```
+Meta -> POST /plugins/instagram -> signature of each named account's connectors -> seenIds (48h) -> 200
+     -> messages, echoes -> @ahpd/messaging (driver) -> flow or bot
+     -> comments, mentions, live comments -> instagram trigger
+agent -> instagram_<action> -> adapter.run -> limiter -> Graph client (graph.instagram.com or graph.facebook.com)
+agent -> instagram_publish_media -> publish job record -> container -> poll every 5 s -> media_publish -> publication_* event
+```
+
+### Gaps
+
+- No Instagram plugin, and the messaging contract named one already.
+- WhatsApp took a body any connector's secret signed, and read or wrote any path a model named.
+
+## Answers
+
+| What | Source | Task |
+| --- | --- | --- |
+| No `@ahpd/meta` package: the Meta parts are copied from WhatsApp and stay in each plugin, with no new dependency and no Meta SDK | Softov, 2026-12-26: "we can copy the code", "vendor specific stay. even if duplicated, not new dependency /meta for now" | 02 |
+| Both setups in phase 1: `login` is `instagram` (default) or `facebook` with a `pageId` | Softov, 2026-12-26: "can we have both" | 02 |
+| A pasted app id, app secret and token, kept after a redirect sign-in comes | Softov, 2026-12-26: "also the app key / token for manually testing" | 02 |
+| An echo from the Instagram app is a takeover, set per connector by `echoTakeover`, default on | Softov, 2026-12-26: "configurable, default yes" | 02 |
+| A comment stays out of the inbox: it is an event and tools, and a private reply moves it to the inbox | Softov, 2026-12-26: "ok as suggested" | 02 |
+| Publishing asks like any write tool; a person may answer "always allow" | Softov, 2026-12-26: "like others tools it ask for permissions, if given it can publish. user can like always allow it if desired" | 03 |
+| A non-JPEG image is refused with `media_rejected` for now; a converter comes later | Softov, 2026-12-26: "phase 1 refuse, convert latter, dont forget to leave a note" | 03 |
+| A bot that may only read insights is narrowed by a toolset, once toolsets are built | Softov, 2026-12-26: "we have brief for a toolset, to be done" | - |
+| A message that says the replies are automated is out of scope | Softov, 2026-12-26: "this is not related with this development step" | - |
+| A WhatsApp change is taken only when the connector it names signed the body; changes for a connector that did not are dropped, and a body no named connector signed is `401` | Softov, 2026-12-26: fix it within this plan; the first candidate of the problem file | 01 |
+| WhatsApp file access is a connector setting `files`: `any`, `session` or `folders`, with a `folders` list | Softov, 2026-12-26: make it configurable per connector | 01 |
+| The default of WhatsApp's `files` is `any`, today's behaviour, until Softov picks one | Softov, 2026-12-26: "has not decided the default: keep the DEFAULT = today's behaviour" | 01 |
+| The Instagram plugin reads and writes local files only inside `call.files` | [code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) *Media* | 02, 03 |
+| `delete_media` and `delete_comment` declare no effect until the host has action effects | (defaulted: lane A builds action effects on its own branch) | 04 |
+
+## Proposed architecture
+
+- **Data flow** - the plugin keeps five collections: `instagram-accounts`, `instagram-seen`, `instagram-comments`, `instagram-publications` and `instagram-messages`.
+  They hold the account facts and the last refresh, event ids for 48 hours, comments, publish jobs and messages.
+- **Event flow** - the route answers `200` once the events are kept, and works on them after.
+  Messaging events go to `@ahpd/messaging`, and the rest fire the `instagram` trigger.
+- **State flow** - a publish job is `publishing`, `published` or `failed`.
+  The plugin resumes a `publishing` job on start, and first checks the account's media for its container.
+- **Layer responsibilities** - `@ahpd/instagram`: Graph client, adapter, route, driver, publisher · `@ahpd/messaging`: the inbox · `@ahpd/sdk`: the helpers · `@ahpd/whatsapp`: the two fixes.
+- **Source-of-truth files** - `packages/instagram/src/`, [`code://packages/whatsapp/src/plugin.ts`](../../../../packages/whatsapp/src/plugin.ts), [`code://packages/whatsapp/src/adapter.ts`](../../../../packages/whatsapp/src/adapter.ts)
+
+## Tasks
+
+| Task | Status | Depends on |
+| --- | --- | --- |
+| [01 - WhatsApp checks each connector and its files](task-01-whatsapp-checks-each-connector.md) | done | - |
+| [02 - The Instagram plugin connects an account](task-02-the-instagram-plugin.md) | todo | 01 |
+| [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | todo | 02 |
+| [04 - Facebook Login extras](task-04-facebook-login-extras.md) | todo | 03 |
+
+## Risks and tradeoffs
+
+- A WhatsApp connector keeps `files: any` until Softov sets the default - the setting is there, and the problem file stays `mitigated`.
+- Meta's pages contradict themselves on the daily post limit - the plugin reads `content_publishing_limit` at run time.
+- No live Meta check runs here - the checks wait in [the pending checks](../../../pending/instagram-connector-checks.md).
+
+## Resume state
+
+- **Done so far:** task 01, 2026-12-26.
+- **Next action:** [task-02-the-instagram-plugin.md](task-02-the-instagram-plugin.md).
+- **Open questions:**
+  1. The default of WhatsApp's `files` - proposed: `session`, which the Instagram plugin uses; kept `any` until Softov answers.
+- **Watch out for:** the brief stays until tasks 02 to 04 cover it.
+  Never put a token in a tool's answer, an event or a log line.
+
+## Final verification checklist
+
+- [x] WhatsApp: a body signed by another connector's secret is refused for this connector; a path outside the allowed folders is refused.
+- [ ] Instagram: the unit tests of the brief's *Testing* pass with a fake Graph API.
+- [ ] `pnpm typecheck`, `pnpm build` and `pnpm test` pass.
