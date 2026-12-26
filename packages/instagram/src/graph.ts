@@ -1,8 +1,8 @@
 /**
  * A thin `fetch` client for the Instagram API, on both hosts.
  *
- * Instagram Login calls `graph.instagram.com` and Facebook Login calls
- * `graph.facebook.com`; the paths and the bodies are the same Graph API. The
+ * Instagram Login calls `graph.instagram.com`, and Facebook Login and Unified
+ * Login call `graph.facebook.com`; the paths and the bodies are the same Graph API. The
  * request, the error body and the usage header are copied from `@ahpd/whatsapp`
  * and extended, as the brief says: no Meta SDK and no shared Meta package.
  *
@@ -238,7 +238,7 @@ export function createGraphClient(options: GraphClientOptions = {}): GraphClient
   };
 
   const urlOf = (cfg: InstagramConnectorConfig, path: string, query: GraphRequest['query'], facebook: boolean): string => {
-    const base = facebook || cfg.login === 'facebook' ? FB_HOST : IG_HOST;
+    const base = facebook || cfg.login !== 'instagram' ? FB_HOST : IG_HOST;
     const url = new URL(`${base}/${cfg.graphVersion || DEFAULT_GRAPH_VERSION}/${path.replace(/^\/+/, '')}`);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));

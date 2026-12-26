@@ -18,7 +18,7 @@ import type { AdapterDeps } from './adapter.js';
 import { buildMessageBody, createDriver, sendPathOf } from './driver.js';
 import { createGraphClient, InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
-import { DEFAULT_GRAPH_VERSION, INSTAGRAM, MESSAGING_PLATFORM_SLOT } from './types.js';
+import { DEFAULT_GRAPH_VERSION, INSTAGRAM, LOGIN_TITLES, MESSAGING_PLATFORM_SLOT } from './types.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, MessagingRuntime, OutboundMessage, StoredInstagramMessage } from './types.js';
 import { extrasPart } from './extras.js';
 import { publishingPart } from './publisher.js';
@@ -44,6 +44,24 @@ const EXPIRING_WITHIN = 7 * DAY;
 /** The webhook fields an account is subscribed to on open. */
 const IG_FIELDS = 'messages,messaging_postbacks,messaging_seen,messaging_referral,message_reactions,messaging_handover,standby,message_echoes,comments,live_comments';
 const FB_FIELDS = 'messages,messaging_postbacks,messaging_seen,messaging_referral,message_reactions,messaging_handovers,standby';
+/** On Unified Login, only the fields a live `subscribed_apps` read listed on 2026-12-26, so no unknown field fails the call. */
+const UNIFIED_FIELDS = 'messages,messaging_postbacks,messaging_seen,messaging_referral,message_reactions,standby,comments,live_comments,mentions';
+
+/** A token's first letters say which side of Meta made it: `EAA` a Facebook-side token, `IG` an Instagram Login token. */
+const tokenSideOf = (token: string): 'facebook' | 'instagram' | undefined =>
+  token.startsWith('EAA') ? 'facebook' : token.startsWith('IG') ? 'instagram' : undefined;
+
+/** Why a token cannot serve a setup, from its first letters alone. Never the token itself. */
+export const wrongTokenFor = (login: InstagramConnectorConfig['login'], token: string): string | undefined => {
+  const side = tokenSideOf(token);
+  if (login === 'instagram' && side === 'facebook') {
+    return 'This is a Facebook-side token (EAA...), which graph.instagram.com refuses: use login unified, or facebook with a Page';
+  }
+  if (login !== 'instagram' && side === 'instagram') {
+    return `This is an Instagram Login token (IG...), which graph.facebook.com refuses: use login instagram, not ${login}`;
+  }
+  return undefined;
+};
 
 /**
  * The public origin a webhook came to. Meta calls only `https:` URLs, so a
@@ -363,11 +381,68 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
   // ---- check and open -----------------------------------------------------
 
+  /** Whether the token is another app's than `appId`, read with one cheap call on graph.facebook.com. */
+  const otherAppOf = async (cfg: InstagramConnectorConfig): Promise<string | undefined> => {
+    if (cfg.login === 'instagram' || cfg.appId === undefined) return undefined;
+    let app: Record<string, unknown>;
+    try {
+      app = await graph.request(cfg, 'app', { query: { fields: 'id,name' } });
+    }
+    catch (error) {
+      if (error instanceof InstagramError && error.code === 'token_invalid') throw error;
+      // The token may not read its app; the calls after this one say what is wrong.
+      return undefined;
+    }
+    const id = typeof app['id'] === 'string' ? app['id'] : undefined;
+    if (id === undefined || id === cfg.appId) return undefined;
+    const name = typeof app['name'] === 'string' ? ` (${app['name']})` : '';
+    return `The app id ${cfg.appId} does not match the token's app ${id}${name}: set appId and appSecret to that app's, or generate the token in app ${cfg.appId}`;
+  };
+
+  /** A Facebook Login connector with no `pageId`: say which Pages the token reaches, or that it reaches none. */
+  const noPageMessage = async (cfg: InstagramConnectorConfig): Promise<string> => {
+    let pages: Record<string, unknown>[];
+    try {
+      pages = (await graph.list(cfg, 'me/accounts', { fields: 'id,name' })).items;
+    }
+    catch {
+      return 'A Facebook Login connector needs pageId';
+    }
+    if (pages.length === 0) {
+      return 'The token reaches no Page, and Facebook Login works through the Page linked to the account (pageId): use login unified, which needs no Page';
+    }
+    const named = pages.map((one) => `${String(one['id'])}${typeof one['name'] === 'string' ? ` (${one['name']})` : ''}`).join(', ');
+    return `A Facebook Login connector needs pageId; the token reaches the Pages ${named}`;
+  };
+
+  /** On Unified Login, the account the system user token reaches: the one `accountId` names, or the only one assigned. */
+  const unifiedAccountOf = async (cfg: InstagramConnectorConfig): Promise<{ accountId: string; username?: string } | { failed: string }> => {
+    if (cfg.accountId !== '') {
+      const one = await graph.request(cfg, cfg.accountId, { query: { fields: 'id,username' } });
+      return { accountId: cfg.accountId, ...(typeof one['username'] === 'string' ? { username: one['username'] } : {}) };
+    }
+    const assigned = (await graph.list(cfg, 'me/assigned_instagram_accounts', { fields: 'id,username' })).items;
+    const found = assigned.filter((one) => typeof one['id'] === 'string' || typeof one['id'] === 'number');
+    if (found.length === 0) {
+      return { failed: 'The token reaches no Instagram account: assign one to the system user, or add it in the App Dashboard under API setup with unified login' };
+    }
+    if (found.length > 1) {
+      const named = found.map((one) => `${typeof one['username'] === 'string' ? `@${one['username']}` : 'an account'} (${String(one['id'])})`).join(', ');
+      return { failed: `The token reaches ${String(found.length)} Instagram accounts; set accountId to one of: ${named}` };
+    }
+    const only = found[0]!;
+    return { accountId: String(only['id']), ...(typeof only['username'] === 'string' ? { username: only['username'] } : {}) };
+  };
+
   const check = async (cfg: InstagramConnectorConfig): Promise<CheckResult> => {
     if (cfg.simulate) return { result: 'ok', message: 'Instagram connector ready (simulate mode)' };
     if (cfg.token === '') return { result: 'denied', message: 'The access token is missing' };
-    if (cfg.login === 'facebook' && (cfg.pageId ?? '') === '') return { result: 'failed', message: 'A Facebook Login connector needs pageId' };
+    const wrong = wrongTokenFor(cfg.login, cfg.token);
+    if (wrong !== undefined) return { result: 'failed', message: wrong };
     try {
+      const otherApp = await otherAppOf(cfg);
+      if (otherApp !== undefined) return { result: 'failed', message: otherApp };
+      if (cfg.login === 'facebook' && (cfg.pageId ?? '') === '') return { result: 'failed', message: await noPageMessage(cfg) };
       await maybeExchange(cfg);
       let accountId = cfg.accountId;
       let appUserId: string | undefined;
@@ -378,6 +453,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         if (accountId === '') accountId = typeof me['user_id'] === 'string' ? me['user_id'] : typeof me['user_id'] === 'number' ? String(me['user_id']) : appUserId ?? '';
         username = typeof me['username'] === 'string' ? me['username'] : undefined;
         if (me['account_type'] === 'PERSONAL') return { result: 'failed', message: 'A personal account cannot be connected; switch it to Business or Creator' };
+      }
+      else if (cfg.login === 'unified') {
+        const found = await unifiedAccountOf(cfg);
+        if ('failed' in found) return { result: 'failed', message: found.failed };
+        accountId = found.accountId;
+        username = found.username;
       }
       else {
         const page = await graph.request(cfg, cfg.pageId!, { query: { fields: 'instagram_business_account{id,username}' } });
@@ -393,7 +474,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         if (appUserId !== undefined) open.appUserId = appUserId;
       }
       let permissions: string[] | undefined;
-      if (cfg.login === 'facebook') {
+      if (cfg.login !== 'instagram') {
         try {
           const granted = await graph.list(learned, 'me/permissions');
           permissions = granted.items.filter((one) => one['status'] === 'granted').map((one) => String(one['permission']));
@@ -426,7 +507,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       }
       return {
         result: 'ok',
-        message: `Connected to ${username === undefined ? `account ${accountId}` : `@${username}`} on ${cfg.login === 'facebook' ? 'Facebook' : 'Instagram'} Login (${cfg.graphVersion})${subscribed}`,
+        message: `Connected to ${username === undefined ? `account ${accountId}` : `@${username}`} on ${LOGIN_TITLES[cfg.login]} (${cfg.graphVersion})${subscribed}`,
       };
     }
     catch (error) {
@@ -442,6 +523,11 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       if (cfg.login === 'facebook') {
         if ((cfg.pageId ?? '') === '') return;
         await graph.request(cfg, `${cfg.pageId!}/subscribed_apps`, { method: 'POST', query: { subscribed_fields: FB_FIELDS } });
+      }
+      else if (cfg.login === 'unified') {
+        // The subscription is on the account id; `me` is the system user, so it waits for the check to find the account.
+        if (cfg.accountId === '') return;
+        await graph.request(cfg, `${cfg.accountId}/subscribed_apps`, { method: 'POST', query: { subscribed_fields: UNIFIED_FIELDS } });
       }
       else {
         await graph.request(cfg, `${accountPathOf(cfg)}/subscribed_apps`, { method: 'POST', query: { subscribed_fields: IG_FIELDS } });

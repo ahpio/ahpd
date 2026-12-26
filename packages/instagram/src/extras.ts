@@ -3,13 +3,14 @@
  *
  * Deleting media, likes, hashtag search, business discovery and live media
  * need a Facebook Login connector and a permission Meta grants that setup. On
- * Instagram Login each one answers `unsupported`, and the host does not offer
- * it there, since the adapter says which actions a connector runs. Ice
- * breakers work on both setups.
+ * Instagram Login and Unified Login each one answers `unsupported`, and the
+ * host does not offer it there, since the adapter says which actions a
+ * connector runs. Meta documents none of them for Unified Login, so they wait
+ * for a live check there. Ice breakers work on every setup.
  */
 
 import type { Capability } from '@ahpd/sdk';
-import { accountPathOf } from './adapter.js';
+import { accountPathOf, ALL_SETUPS } from './adapter.js';
 import type { ActionSpec } from './adapter.js';
 import { InstagramError } from './graph.js';
 import type { PluginPart, PluginState } from './plugin.js';
@@ -23,7 +24,7 @@ export const EXTRA_SPECS: Record<string, ActionSpec> = {
   search_hashtag: { setups: FB_ONLY, permission: 'instagram_basic with Instagram Public Content Access (reviewed)', effect: 'read' },
   discover_business: { setups: FB_ONLY, permission: 'instagram_basic with Instagram Public Content Access (reviewed)', effect: 'read' },
   list_live_media: { setups: FB_ONLY, permission: 'instagram_basic', effect: 'read' },
-  set_ice_breakers: { setups: ['instagram', 'facebook'], permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  set_ice_breakers: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
 };
 
 const action = (name: string, title: string, description: string, properties: Record<string, unknown>, required: string[] = []): Capability => ({
@@ -72,9 +73,9 @@ const need = (input: Record<string, unknown>, key: string): string => {
   return value;
 };
 
-/** The path ice breakers are set on: the Page on Facebook Login, the account on Instagram Login. */
+/** The path ice breakers are set on: the Page on Facebook Login, `me` on Instagram Login, the account id on Unified Login. */
 const profilePathOf = (cfg: InstagramConnectorConfig): string =>
-  `${cfg.login === 'facebook' ? (cfg.pageId ?? accountPathOf(cfg)) : 'me'}/messenger_profile`;
+  `${cfg.login === 'facebook' ? (cfg.pageId ?? accountPathOf(cfg)) : cfg.login === 'unified' ? accountPathOf(cfg) : 'me'}/messenger_profile`;
 
 export const extrasPart = (state: PluginState): PluginPart => {
   /** Hashtag ids found once, since a search counts against the weekly 30. */

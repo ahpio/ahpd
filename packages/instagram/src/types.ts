@@ -10,13 +10,28 @@ export const INSTAGRAM = 'instagram';
 export const DEFAULT_GRAPH_VERSION = 'v27.0';
 
 /** Which setup a connector calls the API through. */
-export type InstagramLogin = 'instagram' | 'facebook';
+export type InstagramLogin = 'instagram' | 'facebook' | 'unified';
+
+/** The setups, as a person reads them. */
+export const LOGIN_TITLES: Record<InstagramLogin, string> = {
+  instagram: 'Instagram Login',
+  facebook: 'Facebook Login',
+  unified: 'Unified Login',
+};
+
+/**
+ * The setup a stored config names. A config with no `login`, or one this
+ * plugin does not know, is Instagram Login, as it was before the other setups
+ * came, so a saved connector never changes setup on its own.
+ */
+export const loginOf = (config: Record<string, unknown>): InstagramLogin =>
+  config['login'] === 'facebook' ? 'facebook' : config['login'] === 'unified' ? 'unified' : 'instagram';
 
 /** Configuration of one Instagram connector: one professional account. */
 export interface InstagramConnectorConfig {
   id: string;
   owner?: ConnectorOwner;
-  /** `instagram` calls `graph.instagram.com`; `facebook` calls `graph.facebook.com` through a Page. */
+  /** `instagram` calls `graph.instagram.com`; `facebook` calls `graph.facebook.com` through a Page; `unified` calls `graph.facebook.com` with a system user token and no Page. */
   login: InstagramLogin;
   /** The Instagram account id that webhooks and the API name. `check` fills it when empty. */
   accountId: string;
@@ -26,7 +41,7 @@ export interface InstagramConnectorConfig {
   pageId?: string;
   /** The access token. */
   token: string;
-  /** The Meta app id, for the token exchange. */
+  /** The Meta app id, for the token exchange and the check that the token is this app's. */
   appId?: string;
   /** The Meta app secret: it signs each webhook and the token exchange. */
   appSecret: string;

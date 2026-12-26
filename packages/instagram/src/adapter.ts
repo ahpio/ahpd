@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { ActionCall, ActionEffect, Adapter, Capability, CheckResult, Connector, ViewHandle } from '@ahpd/sdk';
 import { InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
-import { DEFAULT_GRAPH_VERSION, INSTAGRAM } from './types.js';
+import { DEFAULT_GRAPH_VERSION, INSTAGRAM, LOGIN_TITLES, loginOf } from './types.js';
 import type { InstagramConnectorConfig, InstagramLogin, MessageEvent, OutboundMessage, StoredInstagramMessage } from './types.js';
 
 /** Which setups an action works on, and the permission it needs on each. */
@@ -22,33 +22,34 @@ export interface ActionSpec {
   effect: ActionEffect;
 }
 
-const BOTH: readonly InstagramLogin[] = ['instagram', 'facebook'];
+/** Every setup: what Instagram Login serves, Facebook Login and Unified Login serve too. */
+export const ALL_SETUPS: readonly InstagramLogin[] = ['instagram', 'facebook', 'unified'];
 
 /** The setups and permissions of each action, which `run` checks and `get_account` reports. */
 export const ACTION_SPECS: Record<string, ActionSpec> = {
-  get_account: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
-  send_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
-  send_media: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
-  send_private_reply: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments and pages_messaging', effect: 'write' },
-  react_to_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
-  mark_seen: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
-  list_conversations: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
-  read_conversation: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
-  get_user_profile: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
-  simulate_inbound: { setups: BOTH, permission: 'none', effect: 'write' },
-  list_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
-  get_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
-  list_stories: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
-  set_comments_enabled: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
-  list_comments: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
-  reply_to_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
-  create_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
-  hide_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
-  delete_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'destructive' },
-  list_mentions: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
-  reply_to_mention: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
-  get_account_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
-  get_media_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
+  get_account: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  send_message: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  send_media: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  send_private_reply: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments and pages_messaging', effect: 'write' },
+  react_to_message: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  mark_seen: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  list_conversations: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  read_conversation: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  get_user_profile: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  simulate_inbound: { setups: ALL_SETUPS, permission: 'none', effect: 'write' },
+  list_media: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  get_media: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  list_stories: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  set_comments_enabled: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  list_comments: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
+  reply_to_comment: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  create_comment: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  hide_comment: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  delete_comment: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'destructive' },
+  list_mentions: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
+  reply_to_mention: { setups: ALL_SETUPS, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  get_account_insights: { setups: ALL_SETUPS, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
+  get_media_insights: { setups: ALL_SETUPS, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
 };
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
@@ -195,11 +196,18 @@ export const INSTAGRAM_CAPABILITIES: Capability[] = [
 export const INSTAGRAM_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    login: { type: 'string', title: 'Setup', enum: ['instagram', 'facebook'], default: 'instagram', description: 'Instagram Login (graph.instagram.com) or Facebook Login (graph.facebook.com, through a Page).' },
-    accountId: { type: 'string', title: 'Instagram Account ID', description: 'The professional account\'s id. The check finds it when empty.' },
+    // A new connector's form starts on Unified Login, which Meta recommends. A saved connector with no `login` stays on Instagram Login: see `loginOf`.
+    login: {
+      type: 'string',
+      title: 'Setup',
+      enum: ['unified', 'instagram', 'facebook'],
+      default: 'unified',
+      description: 'unified: Unified Login, which Meta recommends (graph.facebook.com, a system user token, no Page). instagram: Instagram Login (graph.instagram.com). facebook: Facebook Login (graph.facebook.com, through a Page).',
+    },
+    accountId: { type: 'string', title: 'Instagram Account ID', description: 'The professional account\'s id. The check finds it when empty, or lists the accounts the token reaches.' },
     pageId: { type: 'string', title: 'Facebook Page ID', description: 'The Page linked to the account, on Facebook Login only.' },
-    token: { type: 'string', title: 'Access Token', secret: true, description: 'An access token: Generate token in the App Dashboard, or your own app\'s. The plugin refreshes an Instagram Login token.' },
-    appId: { type: 'string', title: 'App ID', description: 'The Meta app id.' },
+    token: { type: 'string', title: 'Access Token', secret: true, description: 'An access token: Generate token in the App Dashboard, or your own app\'s. The plugin refreshes an Instagram Login token; a Unified Login token does not expire.' },
+    appId: { type: 'string', title: 'App ID', description: 'The Meta app id. The check says when the token belongs to another app.' },
     appSecret: { type: 'string', title: 'App Secret', secret: true, description: 'The Meta app secret, which signs each webhook and the token exchange.' },
     verifyToken: { type: 'string', title: 'Webhook Verify Token', secret: true, description: 'A word you choose, which Meta sends to verify the webhook URL.' },
     responder: { type: 'string', title: 'Default Responder', description: 'Who answers a new conversation: flow://<id> or bot://<slug>.' },
@@ -216,7 +224,7 @@ export const INSTAGRAM_SCHEMA: Record<string, unknown> = {
 export const configOf = (connector: Connector, defaultGraphVersion: string, learned: { accountId?: string; appUserId?: string } = {}): InstagramConnectorConfig => {
   const cfg = connector.config;
   const text = (key: string): string | undefined => str(cfg[key]);
-  const login: InstagramLogin = cfg['login'] === 'facebook' ? 'facebook' : 'instagram';
+  const login = loginOf(cfg);
   const accountId = text('accountId') ?? learned.accountId ?? '';
   const pageId = text('pageId');
   const appId = text('appId');
@@ -242,7 +250,7 @@ export const configOf = (connector: Connector, defaultGraphVersion: string, lear
   };
 };
 
-/** The account's path in a call: its id, or `me` on Instagram Login before the check found it. */
+/** The account's path in a call: its id, or `me` on Instagram Login before the check found it. On Unified Login `me` is the system user, never the account. */
 export const accountPathOf = (cfg: InstagramConnectorConfig): string => {
   if (cfg.accountId !== '') return cfg.accountId;
   if (cfg.login === 'instagram') return 'me';
@@ -282,8 +290,8 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
   const refuseSetup = (cfg: InstagramConnectorConfig, name: string): void => {
     const spec = specs[name];
     if (spec === undefined || spec.setups.includes(cfg.login)) return;
-    const wanted = spec.setups.map((one) => (one === 'facebook' ? 'Facebook Login' : 'Instagram Login')).join(' or ');
-    throw new InstagramError('unsupported', `${name} needs ${wanted} with ${spec.permission}; this connector uses ${cfg.login === 'facebook' ? 'Facebook Login' : 'Instagram Login'}`);
+    const wanted = spec.setups.map((one) => LOGIN_TITLES[one]).join(' or ');
+    throw new InstagramError('unsupported', `${name} needs ${wanted} with ${spec.permission}; this connector uses ${LOGIN_TITLES[cfg.login]}`);
   };
 
   const run = async (cfg: InstagramConnectorConfig, name: string, input: Record<string, unknown>, call: ActionCall | undefined): Promise<unknown> => {
@@ -522,9 +530,9 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
       const effect = one.type === 'action' ? specs[one.name]?.effect : undefined;
       return effect === undefined ? one : { ...one, effect };
     }),
-    // A connector runs only the actions its setup serves, so a Facebook Login action is not offered on Instagram Login.
+    // A connector runs only the actions its setup serves, so a Facebook Login action is not offered on Instagram Login or Unified Login.
     actions: (connector) => {
-      const login: InstagramLogin = connector.config['login'] === 'facebook' ? 'facebook' : 'instagram';
+      const login = loginOf(connector.config);
       return Object.entries(specs).filter(([, spec]) => spec.setups.includes(login)).map(([name]) => name);
     },
     open: (connector, view) => deps.open(deps.configOf(connector), view),
