@@ -115,7 +115,8 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, RedirectSignIn, ServedAdapter } from '../types/connectors.js';
+import { authorizeUrl, exchangeCode } from './oauth.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -142,6 +143,11 @@ const SIGNIN_FINISH = `${DOMAIN}/signin-finish`;
 const MODELS = `${DOMAIN}/models`;
 const NOTE = `${DOMAIN}/note`;
 const SECRET = `${DOMAIN}/secret`;
+
+/** The name the host serves the redirect sign-in's callback under, as a plugin's route is served. */
+export const CONNECTORS_CALLBACK_ROUTE = 'connectors';
+/** The path of that callback, which a provider's app registers as its redirect URI after the host's origin. */
+export const CONNECTORS_CALLBACK_PATH = `/plugins/${CONNECTORS_CALLBACK_ROUTE}/callback`;
 
 /** How long one sign-in waits for the code a person pastes, in milliseconds. */
 const SIGNIN_LIMIT_MS = 10 * 60 * 1000;
@@ -203,6 +209,17 @@ export interface ConnectorsChannelOptions {
    * proxy. Absent: the host serves no `x-ahpd/connectors/models`.
    */
   models?(connector: ProviderConnector, reader: Principal | undefined): Promise<ConnectorModels>;
+  /**
+   * The URL the redirect sign-in's callback is reached at, read at each start.
+   *
+   * The whole URL, ending in `CONNECTORS_CALLBACK_PATH`, which the provider
+   * sends the person back to and the provider's app registers. Absent, or
+   * answering nothing, a redirect sign-in is refused: the host has no address
+   * a browser reaches it by.
+   */
+  callbackUrl?(): string | undefined;
+  /** What the token endpoint is asked with; the global `fetch` when absent. */
+  fetch?: typeof fetch;
   /** Where a connector that could not be opened is said. */
   onProblem?(message: string): void;
   /**
@@ -237,7 +254,7 @@ type DeviceOutcome =
 /** The device half of a started sign-in: its poll, its outcome and who waits. */
 interface StartedDevice {
   /** The adapter's sign-in, as it was declared when the sign-in started. */
-  signIn: DeviceSignIn;
+  signIn: DeviceSignIn | RedirectSignIn;
   /** The handle `poll` takes, sent to nothing but the adapter. */
   handle: string;
   /** The poll's next run, or the cleanup that forgets a settled sign-in. */
@@ -259,8 +276,8 @@ interface StartedDevice {
  * and its poll instead of a verifier: the host asks the adapter, not a person.
  */
 interface StartedSignIn {
-  /** Which sign-in this is: the pasted code or the device flow. */
-  flow: 'code' | 'device';
+  /** Which sign-in this is: the pasted code, the device flow or the redirect. */
+  flow: 'code' | 'device' | 'redirect';
   /** The PKCE verifier, sent to nothing but the adapter's exchange. */
   verifier: string;
   /** What the put is made with once the code is exchanged. */
@@ -271,8 +288,13 @@ interface StartedSignIn {
   reader: Principal | undefined;
   /** When it stops being finishable, in epoch milliseconds. */
   expires: number;
-  /** The device half, on a device sign-in. */
+  /**
+   * The device half, on a device sign-in. A redirect sign-in keeps its outcome
+   * and its waiters here too, and never polls.
+   */
   device?: StartedDevice;
+  /** The redirect half: the redirect URI the URL named, and the config the exchange reads, each secret read back. */
+  redirect?: { uri: string; config: Record<string, unknown> };
 }
 
 /** What a put and a sign-in both check before anything is written. */
@@ -370,6 +392,16 @@ export interface ConnectorsChannel {
   refs(): readonly ConnectorRef[];
   /** Open every stored connector of a registered adapter, as a start does. */
   openAll(): Promise<void>;
+  /**
+   * The redirect sign-in's callback, served at `CONNECTORS_CALLBACK_PATH`.
+   *
+   * It takes `state` and `code`, or `state` and `error`, as the provider sends
+   * the person back. A state this host did not issue, one already used, and one
+   * past its ten minutes are refused with a page and nothing else. The exchange
+   * and the put run as the person who started the sign-in, and the page says
+   * whether the connector was made. No page carries the code or a token.
+   */
+  callback(request: Request): Promise<Response>;
 }
 
 export function connectorsChannel(options: ConnectorsChannelOptions): ConnectorsChannel {
@@ -896,7 +928,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * call that answers first leaves no unhandled rejection behind.
    */
   const LATE = Symbol('the exchange did not answer');
-  const exchangeWithin = async (work: Promise<string>): Promise<string> => {
+  const exchangeWithin = async <T>(work: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<typeof LATE>((done) => {
       timer = setTimeout(() => { done(LATE); }, EXCHANGE_LIMIT_MS);
@@ -1201,7 +1233,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     }
     let answer: DeviceSignInPoll;
     try {
-      answer = await device.signIn.poll(device.handle);
+      answer = await (device.signIn as DeviceSignIn).poll(device.handle);
     } catch (error) {
       endDevice(state, entry, { ok: false, error: refusalOf(device.signIn, error) });
       return;
@@ -1342,6 +1374,153 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     return { state, code: first.code, url: first.url, expires };
   };
 
+  /**
+   * The config a redirect sign-in's URL and exchange read: what the person
+   * filled, a secret they left empty read back from the record they edit, and
+   * each secret read back from the vault. Kept in memory with the state alone.
+   */
+  const exchangeConfig = async (ready: Prepared, secrets: readonly string[]): Promise<Record<string, unknown>> => {
+    const merged: Record<string, unknown> = { ...ready.config };
+    for (const field of secrets) {
+      if ((merged[field] === undefined || merged[field] === '') && ready.kept[field] !== undefined) merged[field] = ready.kept[field];
+    }
+    return await resolvedRecord(merged, ready.owner, options.vault(), CONNECTOR_SECRETS);
+  };
+
+  /** Start one redirect sign-in, and answer the URL a person opens. */
+  const startRedirect = async (
+    adapterName: string,
+    adapter: ServedAdapter,
+    signIn: RedirectSignIn,
+    params: Record<string, unknown>,
+    reader: Principal | undefined,
+    caller: Owner | undefined,
+  ): Promise<Record<string, unknown>> => {
+    const secrets = secretFields(adapter.schema);
+    if (!secrets.includes(signIn.field) || (signIn.refreshField !== undefined && !secrets.includes(signIn.refreshField))) {
+      throw new RpcError(INVALID_PARAMS, `${adapterName} signs in to a field its schema does not keep`);
+    }
+    const uri = options.callbackUrl?.();
+    if (uri === undefined || uri === '') {
+      throw new RpcError(INVALID_PARAMS, 'This host has no address a browser comes back to, so it cannot run a redirect sign-in');
+    }
+    // The sign-in fills these, so none of them is a client's to send.
+    const filled = [signIn.field, ...(signIn.refreshField === undefined ? [] : [signIn.refreshField]), ...(signIn.account === undefined ? [] : [signIn.account])];
+    const ready = await prepare(params, reader, { command: SIGNIN, filled });
+    const config = await exchangeConfig(ready, secrets);
+    const now = makeRoom(caller);
+    const state = random();
+    const verifier = signIn.pkce === false ? '' : random();
+    let url: string;
+    try {
+      url = authorizeUrl(signIn, {
+        state,
+        ...(verifier === '' ? {} : { challenge: challengeOf(verifier) }),
+        redirectUri: uri,
+        config,
+      });
+    } catch (error) {
+      throw new RpcError(INTERNAL_ERROR, `${signIn.title} could not make its sign-in URL: ${reason(error)}`);
+    }
+    const kept = { ...ready.config };
+    for (const field of filled) delete kept[field];
+    started.set(state, {
+      flow: 'redirect',
+      verifier,
+      params: {
+        id: ready.id,
+        adapter: adapterName,
+        owner: ready.owner,
+        ...(ready.title === undefined ? {} : { title: ready.title }),
+        ...(ready.tags === undefined ? {} : { tags: ready.tags }),
+        config: kept,
+      },
+      caller,
+      reader,
+      expires: now + SIGNIN_LIMIT_MS,
+      device: { signIn, handle: '', timer: undefined, waiting: [], outcome: undefined },
+      redirect: { uri, config },
+    });
+    return { url, state, expires: SIGNIN_LIMIT_MS / 1000 };
+  };
+
+  /** A page the callback answers a browser with, its words escaped. */
+  const page = (status: number, title: string, text: string): Response => {
+    const escape = (one: string): string => one.replace(/[&<>"']/gu, (char) => `&#${String(char.charCodeAt(0))};`);
+    const body = `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title></head><body><h1>${escape(title)}</h1><p>${escape(text)}</p></body></html>`;
+    return new Response(body, {
+      status,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        // The URL holds the code until the page is closed.
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'none'",
+      },
+    });
+  };
+
+  /*
+   * The callback takes a state this host issued for a redirect sign-in, once,
+   * within its ten minutes. Nothing else of the request is trusted: the code
+   * is exchanged with the verifier and the redirect URI the start kept, and the
+   * put runs as the reader who started the sign-in, whose grant and owner rule
+   * are asked again. A state it does not hold is told nothing about the
+   * sign-ins it does hold.
+   */
+  const callback = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    if (request.method !== 'GET' || url.pathname !== CONNECTORS_CALLBACK_PATH) return page(404, 'Not found', 'This host serves no page here.');
+    const state = url.searchParams.get('state') ?? '';
+    const entry = state === '' ? undefined : started.get(state);
+    const device = entry?.device;
+    if (entry === undefined || entry.flow !== 'redirect' || device === undefined || entry.redirect === undefined) {
+      return page(400, 'Sign-in not found', 'This host has no such sign-in, or it has already finished. Start it again.');
+    }
+    // Used once: a second arrival of the same state is refused.
+    if (device.finishing === true || device.outcome !== undefined) {
+      return page(400, 'Sign-in already used', 'This sign-in has already come back. Start it again.');
+    }
+    if (entry.expires <= Date.now()) {
+      dropStarted(state, expiredOutcome());
+      return page(400, 'Sign-in expired', 'This sign-in has expired. Start it again.');
+    }
+    const signIn = device.signIn as RedirectSignIn;
+    // Held while the provider answers, so a second arrival is refused and an
+    // expiry does not answer in the exchange's place.
+    device.finishing = true;
+    const refuse = (error: RpcError): Response => {
+      device.finishing = false;
+      endDevice(state, entry, { ok: false, error });
+      return page(400, 'Sign-in not finished', error.message);
+    };
+    const code = url.searchParams.get('code') ?? '';
+    // The provider's own error text is not shown: it came in the URL, from anybody.
+    if (url.searchParams.get('error') !== null || code === '') return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} did not finish the sign-in`));
+    let values: Record<string, string>;
+    try {
+      values = await exchangeWithin(exchangeCode(signIn, {
+        code,
+        ...(entry.verifier === '' ? {} : { verifier: entry.verifier }),
+        redirectUri: entry.redirect.uri,
+        config: entry.redirect.config,
+      }, options.fetch ?? fetch));
+    } catch (error) {
+      return refuse(refusalOf(signIn, error));
+    }
+    if (!isRecord(values) || typeof values[signIn.field] !== 'string' || values[signIn.field] === '') {
+      return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`));
+    }
+    // Only the fields the sign-in fills are taken from the exchange.
+    const fills = [signIn.field, signIn.refreshField, signIn.account].filter((one): one is string => one !== undefined);
+    const taken = Object.fromEntries(Object.entries(values).filter(([field, value]) => fills.includes(field) && typeof value === 'string' && value !== ''));
+    device.finishing = false;
+    await finishDevice(state, entry, taken);
+    const outcome = device.outcome as DeviceOutcome | undefined;
+    if (outcome?.ok === true) return page(200, 'Signed in', `${signIn.title} is connected. You can close this window.`);
+    return page(400, 'Sign-in not finished', outcome?.error.message ?? `${signIn.title} did not finish the sign-in`);
+  };
+
   /*
    * A sign-in start is a put that names an adapter with a `signIn`, and it
    * checks everything a put checks except the fields the sign-in fills. What it
@@ -1371,6 +1550,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       }
       if (signIn.flow === 'device') {
         return await startDevice(adapterName, adapter, signIn, params, reader, caller);
+      }
+      if (signIn.flow === 'redirect') {
+        return await startRedirect(adapterName, adapter, signIn, params, reader, caller);
       }
       // A plugin's adapter is checked when it registers, and a host adapter is
       // not: a field the schema does not keep would leave the key in the record.
@@ -1440,10 +1622,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       if (entry.caller !== caller) {
         throw new RpcError(DENIED, 'This sign-in is not yours to finish');
       }
-      if (entry.flow === 'device') {
+      if (entry.flow === 'device' || entry.flow === 'redirect') {
         // The device flow takes no code, and a client that sends one is told so.
+        // A redirect's code comes to the callback, never through a client.
         if (typeof params.code === 'string' && params.code !== '') {
-          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a device sign-in`);
+          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a ${entry.flow} sign-in`);
         }
         const outcome = await waitForDevice(state, entry);
         if (!outcome.ok) throw outcome.error;
@@ -1458,7 +1641,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const adapterName = String(entry.params['adapter']);
       const adapter = options.adapters()[adapterName];
       const signIn = adapter?.signIn;
-      if (signIn === undefined || signIn.flow === 'device') {
+      if (signIn === undefined || (signIn.flow !== undefined && signIn.flow !== 'code')) {
         throw new RpcError(INVALID_PARAMS, `${adapterName} has no sign-in`);
       }
       const id = String(entry.params['id']);
@@ -1889,6 +2072,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return channel.refresh();
     },
     refs: () => [...known.values()],
+    callback,
     /*
      * Every stored connector of a registered adapter, in id order, so two
      * connectors that answer on one URL open the same way on every start.

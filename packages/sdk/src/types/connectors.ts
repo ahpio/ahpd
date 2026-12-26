@@ -428,14 +428,100 @@ export interface DeviceSignIn {
   poll(handle: string): Promise<DeviceSignInPoll>;
 }
 
+/** What a redirect sign-in's authorization URL is built from. */
+export interface RedirectUrlAsked {
+  /** The value the host checks when the provider sends the person back. */
+  state: string;
+  /** The S256 challenge of the verifier the host keeps, absent when `pkce` is false. */
+  challenge?: string;
+  /** Where the provider sends the person back: the host's callback route. */
+  redirectUri: string;
+  /** The connector's config as the person filled it, each secret read back. */
+  config: Record<string, unknown>;
+}
+
+/** What a redirect sign-in's exchange is given. */
+export interface RedirectExchangeAsked {
+  /** The code the provider sent back. */
+  code: string;
+  /** The PKCE verifier, absent when `pkce` is false. */
+  verifier?: string;
+  /** The same redirect URI the authorization URL named. */
+  redirectUri: string;
+  /** The connector's config as the person filled it, each secret read back. */
+  config: Record<string, unknown>;
+}
+
+/**
+ * A sign-in where the provider sends the person back to the host: OAuth 2.0's
+ * authorization code flow.
+ *
+ * The host builds the authorization URL with a `state` it keeps and, unless
+ * `pkce` is false, an S256 challenge of a verifier it keeps. It serves the
+ * callback at `/plugins/connectors/callback`, takes only a state it issued
+ * and has not used, and exchanges the code within ten minutes of the start.
+ * The values fill `field`, `refreshField` and `account`, and the put moves the
+ * secret ones to the vault, as a device sign-in's values are kept.
+ *
+ * The adapter declares its provider's `authorize` and `token` URLs, its
+ * `scopes`, and the fields that hold the client id and the client secret, and
+ * the host runs the RFC's requests. A provider that does not follow the RFC
+ * is given by `url` and `exchange` instead. `refreshSignIn` in `@ahpd/sdk`
+ * asks the token endpoint again with the refresh token, and the plugin writes
+ * the values back with `x-ahpd/connectors/secret`.
+ */
+export interface RedirectSignIn {
+  /** This flow, which is what makes it a redirect sign-in. */
+  flow: 'redirect';
+  /** What a client prints on the button. */
+  title: string;
+  /** The field the access token is written to: one the schema marks `secret`. */
+  field: string;
+  /** The field the refresh token is written to, when the provider gives one: one marked `secret`. */
+  refreshField?: string;
+  /** The plain field the account is written to, as a device sign-in's `account`. */
+  account?: string;
+  /** Whether a second sign-in may replace the connector's account. */
+  switchAccount?: boolean;
+  /** The provider's authorization endpoint. */
+  authorize?: string;
+  /** The provider's token endpoint. */
+  token?: string;
+  /** The scopes the sign-in asks for. */
+  scopes?: string[];
+  /** What the scopes are joined with in the URL; a space when absent. */
+  scopeSeparator?: string;
+  /** The plain field of the schema that holds the client id. */
+  clientId?: string;
+  /** The field of the schema that holds the client secret: one marked `secret`. */
+  clientSecret?: string;
+  /** Whether the host sends a PKCE challenge; true when absent. */
+  pkce?: boolean;
+  /** More query parameters the authorization URL carries, such as `access_type`. */
+  params?: Record<string, string>;
+  /** The authorization URL, for a provider the declared fields cannot describe. */
+  url?(asked: RedirectUrlAsked): string;
+  /**
+   * The exchange, for a provider whose token answer is not the RFC's.
+   *
+   * It answers the values by the field of the adapter's schema. A refusal
+   * whose message is `HTTP <status>` alone is shown with that status, and any
+   * other message is not shown.
+   */
+  exchange?(asked: RedirectExchangeAsked): Promise<Record<string, string>>;
+  /** The refresh, for a provider whose refresh is not the RFC's, given the connector's resolved config. */
+  refresh?(config: Record<string, unknown>): Promise<Record<string, string>>;
+}
+
 /**
  * How a person signs in to a provider, as one adapter declares it.
  *
  * A `signIn` with no `flow` is the pasted code, so an adapter written before
  * the device flow keeps working unchanged. A `signIn` with `flow: 'device'`
- * is a code the host shows and waits on.
+ * is a code the host shows and waits on, and one with `flow: 'redirect'` is
+ * the provider sending the person back to the host's callback.
  */
-export type SignIn = CodeSignIn | DeviceSignIn;
+export type SignIn = CodeSignIn | DeviceSignIn | RedirectSignIn;
 
 /**
  * One adapter a plugin offers.

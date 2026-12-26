@@ -114,7 +114,7 @@ export { checkReferences, memoryAutomations, pluginTriggerTypes, RUN_HISTORY_LIM
 export { COMPLETIONS_COMMAND, COMPLETIONS_MARK, CONNECTOR_MARK, completionsCommand, connectorRefusal, markedAdapter, sameOwnerOrHost, withConnectorChoices } from './connectors/fields.js';
 export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.js';
 export type { AutomationsOptions } from './automations/automations.js';
-export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, SignIn } from './types/connectors.js';
+export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, RedirectExchangeAsked, RedirectSignIn, RedirectUrlAsked, SignIn } from './types/connectors.js';
 export { ACTION_EFFECTS, MODEL_DIALECTS } from './types/connectors.js';
 export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';
 export { disableConditionsOf } from './automations/automations.js';
@@ -179,7 +179,8 @@ export { linkAt } from './agents/links.js';
 export { removeAnsiEscapeCodes } from './host/shellcommand.js';
 export { hostAgent, mayUseAgent, mayUseAgentFor, ownershipOf } from './agents/usable.js';
 export type { Acting, Ownership } from './agents/usable.js';
-export { connectorsChannel } from './connectors/channel.js';
+export { CONNECTORS_CALLBACK_PATH, CONNECTORS_CALLBACK_ROUTE, connectorsChannel } from './connectors/channel.js';
+export { authorizeUrl, exchangeCode, refreshSignIn, tokenValues } from './connectors/oauth.js';
 export type { ConnectorsChannel, ConnectorsChannelOptions, ConnectorState } from './connectors/channel.js';
 export { tunnelsChannel } from './tunnels/channel.js';
 export type { TunnelsChannel, TunnelsChannelOptions } from './tunnels/channel.js';

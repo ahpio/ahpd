@@ -23,7 +23,7 @@ export type { Alert, GrantEntry, InstallAnswer, OwnerGrants, ChannelHandle, Chat
 export type {
   AuthenticatedEvent, AutomationFireEvent, ChildFinishedEvent, ClientConnectEvent, ClientDisconnectEvent, EventHandler, EventListener,
   EventName, HostEvent, HostEventOf, HostHandlers, InputNeededRemovedEvent, InputNeededSetEvent, ListeningEvent,
-  LogEvent, MessageEvent, ResourceWriteEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
+  LogEvent, MessageEvent, ResourceWriteEvent, ScheduledCallEvent, SessionEndEvent, SessionOpenedEvent, SessionStartEvent,
   StoppingEvent, TerminalOpenEvent, UsersChangedEvent,
   ToolCallEvent, TurnEndEvent, TurnEndReason, TurnStartEvent, PlanUpdateEvent, ConversationMessageEvent, ParticipantsChangedEvent, RuntimeStateChangedEvent,
 } from './events.js';
@@ -69,7 +69,7 @@ export type { CollectionOptions, RecordChange, RecordCollection, RecordStore, St
 export type { Engine, AgentOwner, AgentRecord, AgentState, AgentTemplate, AgentView, ServedEngine } from './agents.js';
 export type {
   ActionCall, ActionCaller, ActionEffect, Adapter, CallOutcome, Capability, CapabilityType, CheckResult, Connector, ConnectorOwner, ModelDialect,
-  ModelPricing, ModelProvider, ProviderConnector, ProviderModel, ServedAdapter,
+  ModelPricing, ModelProvider, ProviderConnector, ProviderModel, RedirectExchangeAsked, RedirectSignIn, RedirectUrlAsked, ServedAdapter,
 } from './connectors.js';
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {

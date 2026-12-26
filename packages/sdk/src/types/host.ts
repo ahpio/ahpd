@@ -2295,6 +2295,12 @@ export interface ToolCall {
    * when it falls due.
    */
   scheduleWake(delaySeconds: number, prompt: string): Date;
+  /**
+   * The scheduled tool calls of the person behind this call: schedule one,
+   * list them, remove one. Absent on a call with no session, and on a host
+   * built by hand that gives none.
+   */
+  scheduledCalls?: import('../host/scheduledcalls.js').ScheduledCallsAt;
   /** Cancel the calling chat's wake. Answers whether it held one. */
   cancelWake(): boolean;
   /**
@@ -2453,11 +2459,18 @@ export interface ToolCaller {
   root?: boolean;
   /**
    * The path the call comes in through, as an audit record names it: `mcp`
-   * for `/mcp`, `plugin` for a plugin's `toolsFor`. Absent is `mcp`.
+   * for `/mcp`, `plugin` for a plugin's `toolsFor`, `automation` for a
+   * scheduled tool call. Absent is `mcp`.
    */
-  via?: 'mcp' | 'plugin';
+  via?: 'mcp' | 'plugin' | 'automation';
   /** The plugin that asked, on `via: 'plugin'`. */
   plugin?: string;
+  /**
+   * True for a call its owner has already answered, as a scheduled call's
+   * owner does at run time. The operator's ask-every-time rule asked, and the
+   * person answered, so it does not refuse the call again.
+   */
+  answered?: boolean;
 }
 
 /**

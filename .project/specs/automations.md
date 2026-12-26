@@ -9,7 +9,11 @@ covers:
   - packages/sdk/src/automations/triggers.ts
   - packages/sdk/src/automations/wakemessage.ts
   - packages/server/src/scheduled.ts
+  - packages/sdk/src/automations/calls.ts
+  - packages/sdk/src/host/scheduledcalls.ts
 refs:
+  - "[code://packages/sdk/src/host/scheduledcalls.ts](../../packages/sdk/src/host/scheduledcalls.ts) - a scheduled tool call: the schedule, the rules at run time, the wait and the answer"
+  - "[code://packages/sdk/src/automations/calls.ts](../../packages/sdk/src/automations/calls.ts) - `_meta.ahpd.call`, its check and its wait limits"
   - "[code://packages/sdk/src/types/automations.ts#L216-L365](../../packages/sdk/src/types/automations.ts#L216-L365) - `AutomationStore`, the port"
   - "[code://packages/sdk/src/automations/automations.ts#L264-L293](../../packages/sdk/src/automations/automations.ts#L264-L293) - `checkTriggers` and `checkWake`, the checks at write"
   - "[code://packages/sdk/src/automations/automations.ts#L396](../../packages/sdk/src/automations/automations.ts#L396) - `memoryAutomations`, the store in memory"
@@ -176,3 +180,26 @@ The reason: a fast backend can end the turn before the start call returns.
 WHEN an automation has more than 50 runs that have ended
 THEN the store keeps the newest 50 of them
 AND it keeps every run that has not ended.
+
+### A scheduled tool call runs with no session
+
+WHEN an automation's definition holds `_meta.ahpd.call` with a `tool` and an `input`
+THEN a run of it starts no session, and the host calls the tool as the automation's owner through the sessionless door
+AND the run settles `completed` when the tool answers and `failed` when it throws.
+A `call` with no `tool`, an `input` that is not an object, or a `wait` outside 0 to 86400 seconds is refused at write.
+
+### A scheduled call reads the rules when it runs
+
+WHEN a scheduled call runs
+THEN a deny rule on the tool fails the run, and an allow rule or Allow All calls the tool
+AND an ask rule, the operator's ask-every-time rule, or no rule at all asks the owner.
+The schedule approved the call, but nothing said the call may run with nobody there.
+
+### A scheduled call waits for its owner
+
+WHEN the rules ask about a scheduled call
+THEN the run notes `ahpd.call` as `asking` with `until`, the host raises `scheduled_call`, and the run waits `wait` seconds
+AND `wait` is 1800 by default and 86400 at most, and `0` fails the run at once
+AND only the owner's `x-ahpd/answerScheduledCall` answers it, and a refusal, no answer or a cancel ends the run with no call.
+A restart loses the wait, and the store fails the run as interrupted.
+

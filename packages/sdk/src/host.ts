@@ -107,6 +107,7 @@ import { createShells } from './host/shells.js';
 import { createOutputs } from './host/outputs.js';
 import { createLocalTurns } from './host/localturns.js';
 import { createAutomations } from './host/automations.js';
+import { createScheduledCalls } from './host/scheduledcalls.js';
 import { createHistory } from './host/history.js';
 import { createSnapshots } from './host/snapshots.js';
 import { createSleep } from './host/sleep.js';
@@ -1925,6 +1926,7 @@ export function createHost(options: HostOptions): Host {
   Object.assign(ctx, createOutputs(ctx));
   Object.assign(ctx, createLocalTurns(ctx));
   Object.assign(ctx, createAutomations(ctx));
+  ctx.scheduledCalls = createScheduledCalls(ctx);
   Object.assign(ctx, createHistory(ctx));
   Object.assign(ctx, createSnapshots(ctx));
   Object.assign(ctx, createSleep(ctx));

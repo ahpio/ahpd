@@ -94,6 +94,10 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/tooling.ts', 'const hasDirectory = options.users !== undefined;', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/tooling.ts', 'if (!heldToGrants(caller, options.users !== undefined)) return true;', 'grant', 'callerMay, a sessionless tool call, through heldToGrants'],
   ['host/owners.ts', "const known = principalFor(owner) ?? (owner.startsWith('user:') ? await options.users?.principalOf?.(owner.slice('user:'.length)) : undefined);", 'identity', "who work on a session acts for - a host tool call, a model gateway token - when this process has not met the session's owner since a restart"],
+  ['host/scheduledcalls.ts', 'const personRules = options.users === undefined || options.personPermissionsDir === undefined', 'identity', "where a scheduled call's owner keeps their rules"],
+  ['host/scheduledcalls.ts', "if (options.users === undefined || owner === undefined || owner.startsWith('root:')) return { root: true };", 'grant', "who a scheduled call runs as, an owner rather than a connection; with no directory it runs as the host"],
+  ['host/scheduledcalls.ts', 'const person = options.users === undefined ? undefined : personOf(owner);', 'identity', "whose own rules a scheduled call reads"],
+  ['host/scheduledcalls.ts', 'if (options.users !== undefined && held.owner !== by) return false;', 'grant', "who answers a scheduled call's ask, an owner rule; the command's gate asks heldToGrants, and with no directory there is no second person"],
   ['host/spawn.ts', 'if (acting === undefined && options.users !== undefined) {', 'identity', "a model gateway token for a session whose owner the users file does not name"],
 ];
 

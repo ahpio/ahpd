@@ -1032,9 +1032,12 @@ export function memoryAutomations(options: AutomationsOptions = {}): AutomationS
         try {
           const session = await start(options);
           markRunning();
-          persistRuns(resource, { ...run, sessions: [session], primarySession: session });
-          run.sessions = [session];
-          run.primarySession = session;
+          // An empty answer is a run with no session, as a scheduled tool call's.
+          if (session !== '') {
+            persistRuns(resource, { ...run, sessions: [session], primarySession: session });
+            run.sessions = [session];
+            run.primarySession = session;
+          }
         }
         catch (error) {
           // A run the host already ended, as one whose queued message was

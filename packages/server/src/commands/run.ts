@@ -23,6 +23,8 @@ import {
   agentsChannel,
   clientsChannel,
   clientPluginsIn,
+  CONNECTORS_CALLBACK_PATH,
+  CONNECTORS_CALLBACK_ROUTE,
   connectorsChannel,
   countFrame,
   completionsCommand,
@@ -154,6 +156,21 @@ const clientOrigins = [
   'ahpio://localhost',
   'http://ahpio.localhost',
 ] as const;
+
+/**
+ * Where a provider sends a person back after a connector's redirect sign-in.
+ *
+ * The public `resource` when one is named, because that is the origin a
+ * browser outside the host reaches. Otherwise the listener the routes are
+ * served on, with a wildcard bind read as `localhost`. With no port bound,
+ * over stdio or before the socket opens, there is none.
+ */
+export function connectorsCallbackUrl(at: { resource: string | undefined; host: string; port: number }): string | undefined {
+  if (at.resource !== undefined) return `${at.resource.replace(/\/+$/, '')}${CONNECTORS_CALLBACK_PATH}`;
+  if (at.port === 0) return undefined;
+  const named = at.host === '' || at.host === '0.0.0.0' || at.host === '::' ? 'localhost' : at.host;
+  return `http://${urlHost(named)}:${String(at.port)}${CONNECTORS_CALLBACK_PATH}`;
+}
 
 /**
  * The names the API answers to.
@@ -1158,6 +1175,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       tunnelLists?.refreshOperations();
       void engineRefresh?.();
     },
+    // Where a provider sends a person back after a redirect sign-in: on the listener the routes are served on.
+    callbackUrl: () => connectorsCallbackUrl(routesPort === undefined
+      ? { resource: options.resource, host: options.stdio ? '' : boundHost, port: options.stdio ? 0 : boundPort }
+      : { resource: options.resource, host: routesHost, port: routesBoundPort }),
   });
   /*
    * The tunnel list, beside the connectors.
@@ -2069,6 +2090,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   let liveRoutes: Record<string, Route> = {};
   /*
+   * The routes served: the plugins' and the host's own redirect sign-in
+   * callback, set last so a plugin that took the same name cannot answer it.
+   */
+  const servedRoutes = (): Record<string, Route> => ({ ...liveRoutes, [CONNECTORS_CALLBACK_ROUTE]: (request) => connectorLists.callback(request) });
+  /*
    * The handlers of every plugin held now, which the way down raises `stopping`
    * to: a plugin loaded later is in it, and one unloaded since is not.
    */
@@ -2275,7 +2301,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   pluginRequests = pluginRoutes({
     // With a port of their own, the routes are not on this listener, and a
     // path under `/plugins/` here is told there is nothing there.
-    routes: () => (routesPort === undefined ? liveRoutes : {}),
+    routes: () => (routesPort === undefined ? servedRoutes() : {}),
     // What a plugin announced, and each tunnel's URL the list holds now. The
     // host of a tunnel is a fresh name on every start, so it is read here
     // rather than configured.
@@ -2293,9 +2319,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   const routesAllow = options.routes?.allow;
   const allowedRoutes = (): Record<string, Route> => {
-    if (routesAllow === undefined || routesAllow.length === 0) return liveRoutes;
+    if (routesAllow === undefined || routesAllow.length === 0) return servedRoutes();
     const filtered: Record<string, Route> = {};
-    for (const [pluginName, handler] of Object.entries(liveRoutes)) {
+    for (const [pluginName, handler] of Object.entries(servedRoutes())) {
       const prefix = `/plugins/${pluginName}`;
       const matched = routesAllow.some((entry) => {
         const clean = entry.trim().replace(/\/+$/, '');

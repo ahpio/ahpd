@@ -1,6 +1,7 @@
 import { MULTIPLE_CHAT_PROVIDERS } from '../vscoderootconfig.js';
 import { APPROVAL_KEYS, filePersonRules } from '../access/personrules.js';
 import { oneTimeProblem, oneTimeRunOf } from '../automations/onetime.js';
+import { callProblem } from '../automations/calls.js';
 import { targetProblem } from '../automations/targets.js';
 import { isDeepStrictEqual } from 'node:util';
 import { IS_CLIENT_DISPATCHABLE } from '@microsoft/agent-host-protocol';
@@ -824,7 +825,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         return;
       }
       const becomes = type === 'automation/createRequested' ? written : { ...existing?.definition, ...written };
-      const oneTimeRefusal = oneTimeProblem(becomes) ?? targetProblem(becomes);
+      const oneTimeRefusal = oneTimeProblem(becomes) ?? targetProblem(becomes) ?? callProblem(becomes);
       if (oneTimeRefusal !== undefined) { no(oneTimeRefusal); return; }
       /*
        * A chat target names a chat this host has, which the automation's owner

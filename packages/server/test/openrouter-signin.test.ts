@@ -35,7 +35,7 @@ const openrouter = (fetcher?: typeof fetch): Adapter =>
 /** The pasted-code sign-in of an adapter, which is the one OpenRouter declares. */
 const signInOf = (adapter: Adapter): CodeSignIn => {
   const signIn = adapter.signIn;
-  if (signIn === undefined || signIn.flow === 'device') throw new Error('openrouter has a pasted-code sign-in');
+  if (signIn === undefined || signIn.flow === 'device' || signIn.flow === 'redirect') throw new Error('openrouter has a pasted-code sign-in');
   return signIn;
 };
 
