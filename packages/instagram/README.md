@@ -26,6 +26,7 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | Option | Default | What it does |
 | --- | --- | --- |
 | `graphVersion` | `v27.0` | The Graph API version, for a connector that sets none |
+| `profileEveryMs` | `21600000` (6 hours) | How often each open connector's Account view is read again |
 
 ## Setups
 
@@ -86,6 +87,23 @@ The check reads the token's first letters, and refuses a token of the wrong side
 In the Meta app, set the webhook URL to `https://<host>/plugins/instagram` and the verify token to the connector's `verifyToken`. When a connector opens, the plugin subscribes to the fields it reads with `subscribed_apps`. It subscribes the Page on Facebook Login, and the account on the other setups. One URL serves every account.
 
 Each entry of a call is taken only when the `appSecret` of its own account's connector signed the call. A call that no connector of its accounts signed is refused with `401`. The entries of an account whose connector did not sign it are dropped. An event seen in the last 48 hours is dropped, so Meta's retries do nothing twice. The connector's Webhook activity view shows the last calls and the ones refused.
+
+## The account view
+
+The connector's Account view shows what Meta serves for the account: the picture, username, name, biography, website, followers, follows and media count. It also shows the account id, the setup and the app id the connector names, and when the profile was last read.
+
+| Setup | The read |
+| --- | --- |
+| `instagram` | `graph.instagram.com/me?fields=user_id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website` |
+| `facebook`, `unified` | `graph.facebook.com/{ig-id}?fields=id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website` |
+
+When Meta refuses the read, the plugin asks once more without `biography` and `website`, which not every setup is known to serve. On `unified` with no `accountId`, the view says the account is not found yet, and the first check that finds it reads the profile.
+
+The plugin reads the profile when the connector opens, after each check, and every 6 hours (`profileEveryMs`). The open does not wait for it. A read that fails is a line on the view, and the view keeps what Meta sent before. A token of the wrong side is named on the view with no call to Meta.
+
+Each value is shown as Meta sent it. A field Meta did not send is left out of the view, so it shows as missing rather than as empty text.
+
+The picture is read once per read of the profile, with no token, and put in the view as a `data:` URL. So it shows wherever the view shows, to whoever may read the connector, after Meta's link expires. A picture larger than 40 KiB, or one that is not a PNG, JPEG, GIF or WebP, is not shown, and the view says why.
 
 ## Messages
 
