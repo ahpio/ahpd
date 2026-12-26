@@ -55,7 +55,10 @@ export const webhookMid = (raw: string): string => {
   return match?.[1] === undefined ? raw : encodeMetaBase64(match[2]!);
 };
 
-/** The form Meta takes as a reaction's or a reply's target: the `new_` form, any id that is not this form as it came. */
+/**
+ * The form Meta takes as a reaction's target: the `new_` form, any id that is not this form as it came.
+ * A reply's `reply_to.mid` takes the webhook form instead (`webhookMid`); the `new_` form is refused there.
+ */
 export const targetMid = (raw: string): string => {
   const decoded = decodeMetaBase64(raw);
   const match = decoded === undefined ? null : ITEM.exec(decoded);

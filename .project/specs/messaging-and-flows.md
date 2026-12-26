@@ -61,7 +61,7 @@ WHEN the echo is of a message the plugin sent, in either id form, also when it c
 THEN the plugin drops it, so messaging keeps one message and no takeover happens.
 The plugin waits at most 10 seconds for a send in flight to the same chat.
 Messaging keeps the webhook form of a sent message's id, which inbound reactions and read receipts name.
-A reaction or a reply the plugin sends names the message in the `new_` form, the only one Meta takes.
+A reaction the plugin sends names the message in the `new_` form, and a reply in the webhook form: Meta refuses each in the other form.
 WHEN a person last wrote more than 24 hours ago
 THEN a send fails with `window_closed`, since Instagram has no templates.
 WHEN an agent calls `instagram_publish_media`
