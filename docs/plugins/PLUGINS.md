@@ -283,6 +283,7 @@ against its contract before it is recorded.
 | `registerComputers(computers)` | set | how a backend runs its process in a named machine |
 | `registerContainers(containers)` | set | whether a dev container can be made, made, written to, stopped and removed; present, the host serves `vscode/devContainers/*` and advertises the capability |
 | `registerUsage(usage, when?)` | set | where records are kept and what a pool has been charged: `record`, `total`, `pools`, `records` and `groups`, all five |
+| `registerAudit(audit, when?)` | set | where the record of each act is kept: `append` and `list`, both - [Audit records](#audit-records) |
 | `registerPolicies(policies, when?)` | set | where policies are kept: `list`, `get`, `put` and `remove`, all four |
 | `registerVault(vault, when?)` | set | where this host's secrets are kept: `get`, `set`, `delete` and `list`, all four |
 | `registerCommandParser(split, when?)` | set | reads a shell command before the terminal rules match it: `(line, shell)` in, `{ subCommands, writeDests, unanalyzable }` or `undefined` out |
@@ -771,12 +772,18 @@ host.registerAdapter({
 - `run(connector, action, input, call?)` is optional, and runs one `action`
   capability of an open connector. `connector` is the row `open` got, secrets
   read back; `input` is what the model passed, without the `connector` argument
-  when it named one. `call.files` is the folder where the calling session's
+  when it named one. `call.caller` says who made the call: `via` is the path
+  it came in through (`session`, `mcp` or `plugin`), `owner` whose work it is,
+  `person` who acted, `plugin` the plugin on `via: 'plugin'`, and `session`,
+  `chat` and `toolCall` where a session made it. An adapter that acts later,
+  as a publish job does, keeps it to know whom it acts for.
+  `call.target(...ids)` names the ids the call touched, such as a comment id,
+  for the call's [audit record](#audit-records); name ids only, never text or
+  a token. `call.files` is the folder where the calling session's
   attachments are kept, when its store keeps one; it is absent on a session
   with no folder. `call.setContent(content)` replaces what the running call
   has produced so far, which a client is shown as the call's partial content,
-  `chat/toolCallContentChanged`; it is there where the host can say it. A call
-  with neither is handed no `call`. It answers a promise of the result, which the host hands the
+  `chat/toolCallContentChanged`; it is there where the host can say it. It answers a promise of the result, which the host hands the
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
 - `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
@@ -1151,6 +1158,41 @@ An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
+
+### Audit records
+
+The host keeps one record of each connector action call, on every path: a
+session's tool, `/mcp`, and a plugin's `toolsFor`, as a flow runs one. A call
+the channel refuses before it runs is kept too. A record holds:
+
+| Field | What it is |
+| --- | --- |
+| `at` | When the call ended, as an ISO time |
+| `kind` | `action` |
+| `actor` | `{ owner?, person? }`: whose work it was, and the person who acted |
+| `via` | `session`, `mcp` or `plugin`; `host` for a call with no caller |
+| `plugin` | The plugin that made the call, on `via: 'plugin'` |
+| `session`, `chat`, `toolCall` | Where a session made the call |
+| `connector`, `adapter`, `action` | What ran |
+| `targets` | The ids the adapter named with `call.target` |
+| `ok`, `error` | The outcome, with an error cut to 500 characters |
+| `ms` | How long the call took |
+
+A record never holds the call's input, a secret or a token.
+
+The daemon's store appends one JSON line per record to
+`<configDir>/audit/<YYYY-MM>.jsonl`, at mode `0600`. It keeps the current month
+and the five before it, and removes an older month file at start and when a
+month turns. `auditKeepMonths` in the configuration changes the count, and `0`
+keeps every file. A plugin replaces the store with
+`registerAudit(store, 'replace')`: `append(record)` keeps one record, and
+`list(filter)` answers `{ records, next? }`, newest first.
+
+`x-ahpd/audit/list` reads the records. Its params are `from`, `until`, `kind`,
+`connector`, `adapter`, `action`, `actor` (an owner or a person), `limit` (100
+by default, 500 at most) and `cursor`, the `next` of the page before. It needs
+`audit:all`, which no built-in role holds but `admin`: a role names it, or
+`audit:*`, to read the records. `*:read` does not hold it.
 
 ### A command of your own
 

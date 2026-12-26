@@ -124,6 +124,8 @@ import type { Grant, Principal } from '../types/users.js';
 import type { Operation } from '../types/kinds.js';
 import type { Owner } from '../types/usage.js';
 import type { Vault } from '../types/vault.js';
+import type { Audit } from '../types/audit.js';
+import { actionAuditRecord as auditRecord, TARGET_LENGTH, TARGETS_KEPT } from '../audit/audit.js';
 
 /** The channel's scheme, and the domain its commands are named under. */
 const SCHEME = 'x-ahpd-connectors';
@@ -203,6 +205,13 @@ export interface ConnectorsChannelOptions {
   models?(connector: ProviderConnector, reader: Principal | undefined): Promise<ConnectorModels>;
   /** Where a connector that could not be opened is said. */
   onProblem?(message: string): void;
+  /**
+   * The store each action call is recorded in, read at each call.
+   *
+   * A function because a plugin may replace the store after the channel is
+   * built. Absent, or answering nothing, no call is recorded.
+   */
+  audit?(): Audit | undefined;
   /**
    * Called when the id, adapter, owner or title of a stored connector changes.
    *
@@ -312,6 +321,11 @@ export interface ConnectorsChannel {
    * adapter's `run` beside the input: its attachments folder, and where the
    * call's partial content is said. The answer is the adapter's own, passed
    * on unchanged.
+   *
+   * Every call, a refused one included, is kept as one record in the
+   * `audit` store: who made it from `call.caller`, the connector, the action,
+   * the ids the adapter named through `call.target`, the outcome and how long
+   * it took. No input is kept.
    */
   run(id: string, reader: Principal | undefined, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
   /**
@@ -771,23 +785,51 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     input: Record<string, unknown>,
     call?: ActionCall,
   ): Promise<unknown> => {
-    const entry = open.get(id);
-    if (entry === undefined) throw new Error(`${id} is not an open connector`);
-    const adapter = options.adapters()[entry.connector.adapter];
-    if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
-    if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
-    if (!adapter.capabilities.some((one) => one.type === 'action' && one.name === action)) {
-      throw new Error(`${adapter.name} has no action named ${action}`);
-    }
-    if (reader !== undefined && !mayRead(id, reader)) {
-      throw new Error(`${id} is not ${reader.id}'s to use`);
-    }
+    const started = Date.now();
+    const targets: string[] = [];
+    const adapterName = open.get(id)?.connector.adapter ?? '';
+    const keep = (ok: boolean, error?: unknown): void => {
+      const audit = options.audit?.();
+      if (audit === undefined) return;
+      void audit.append(auditRecord({
+        id, action, ok, ms: Date.now() - started, targets, adapter: adapterName, reader,
+        ...(call?.caller === undefined ? {} : { caller: call.caller }),
+        ...(error === undefined ? {} : { error: reason(error) }),
+      })).catch((failed: unknown) => { options.onProblem?.(`Could not keep the audit record of ${id}'s ${action}: ${reason(failed)}`); });
+    };
     try {
-      const answer = await adapter.run(entry.connector, action, input, call);
-      note(id, { ok: true });
-      return answer;
+      const entry = open.get(id);
+      if (entry === undefined) throw new Error(`${id} is not an open connector`);
+      const adapter = options.adapters()[entry.connector.adapter];
+      if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
+      if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
+      if (!adapter.capabilities.some((one) => one.type === 'action' && one.name === action)) {
+        throw new Error(`${adapter.name} has no action named ${action}`);
+      }
+      if (reader !== undefined && !mayRead(id, reader)) {
+        throw new Error(`${id} is not ${reader.id}'s to use`);
+      }
+      // The adapter is handed the caller and a place to name the ids it
+      // touched, which only the record reads.
+      const handed: ActionCall = {
+        ...call,
+        target: (...ids: string[]) => {
+          for (const one of ids) {
+            if (typeof one === 'string' && one !== '' && targets.length < TARGETS_KEPT) targets.push(one.slice(0, TARGET_LENGTH));
+          }
+        },
+      };
+      try {
+        const answer = await adapter.run(entry.connector, action, input, handed);
+        note(id, { ok: true });
+        keep(true);
+        return answer;
+      } catch (error) {
+        note(id, { ok: false, error: reason(error) });
+        throw error;
+      }
     } catch (error) {
-      note(id, { ok: false, error: reason(error) });
+      keep(false, error);
       throw error;
     }
   };

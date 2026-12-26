@@ -693,6 +693,8 @@ export function createTooling(ctx: HostContext): Tooling {
       // The store owns a session's folder, and the folder is what an action
       // reads a file from and writes one to.
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
+      // Whose work a call is, as its audit record names it.
+      ownerOf: (uri) => ctx.actingOwner(uri),
       principalOf: (uri) => {
         const owner = ctx.actingOwner(uri);
         const person = principalFor(owner);

@@ -97,6 +97,9 @@ export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Obj
   onPath: 'root-only',
   rootConfigWrite: 'root-only',
   stopWaitMs: 'root-only',
+  // How long the record of who did what is kept, which a person whose acts it
+  // holds should not be the one to shorten.
+  auditKeepMonths: 'root-only',
   paths: 'root-only',
   worktreesRoot: 'root-only',
   wire: 'root-only',

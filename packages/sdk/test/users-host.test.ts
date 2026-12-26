@@ -321,7 +321,7 @@ it('sends the same list to every connection when there is no directory', async (
  * else owns, which `session:read` and `session:write` must not confer on
  * every member.
  */
-const UNGROUPED: Record<string, string[]> = { plugin: ['install'], session: ['others'] };
+const UNGROUPED: Record<string, string[]> = { plugin: ['install'], session: ['others'], audit: ['all'] };
 
 interface Subject {
   title: string;
@@ -348,7 +348,7 @@ it('advertises the operations of every subject it gates, on both blocks', async 
 
   expect(Object.keys(grants)).toEqual([
     'session', 'chat', 'terminal', 'automation', 'file', 'config', 'plugin', 'connector', 'agent', 'diagnostics', 'container', 'tcp', 'node',
-    'trust', 'gateway', 'mcp', 'account',
+    'trust', 'gateway', 'mcp', 'account', 'audit',
   ]);
   // The root snapshot says the same thing the handshake said, to a client that
   // only ever subscribes.
@@ -428,7 +428,7 @@ it('advertises the schemes it serves beside the built-ins, so a role editor read
   // `file:put` is.
   expect(Object.keys(grants)).toEqual([
     'session', 'chat', 'terminal', 'automation', 'file', 'config', 'plugin', 'connector', 'agent', 'diagnostics', 'container', 'tcp', 'node',
-    'trust', 'gateway', 'mcp', 'account', 'user', 'team', 'project', 'role',
+    'trust', 'gateway', 'mcp', 'account', 'audit', 'user', 'team', 'project', 'role',
   ]);
   // The root snapshot says the same thing the handshake said.
   expect(await snapshotGrants(client)).toEqual(grants);

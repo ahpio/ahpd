@@ -17,11 +17,11 @@
 
 import { isRecordSlug } from '../resources/records.js';
 import { teamsOf } from '../usage/scopes.js';
-import { isRecord, reason } from '../utils/values.js';
+import { isRecord, ownerOfPrincipal, reason } from '../utils/values.js';
 import { bindingTarget } from './bindings.js';
 import type { ConnectorsChannel } from './channel.js';
 import type { ToolDefinition, ToolResultContent } from '@microsoft/agent-host-protocol';
-import type { ActionCall, Capability, ConnectorRef, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionCaller, Capability, ConnectorRef, ServedAdapter } from '../types/connectors.js';
 import type { HostTool, ToolCaller } from '../types/host.js';
 import type { BoundTool } from '../types/agent.js';
 import type { OnWire } from '../types/wire.js';
@@ -43,6 +43,11 @@ export interface ActionHost {
    * run unchecked.
    */
   principalOf(uri: string): Principal | 'nobody' | undefined;
+  /**
+   * Whose work one session's calls are, as an audit record names it:
+   * `user:<id>`, `team:<team>`, or nothing for the host's own.
+   */
+  ownerOf?(uri: string): string | undefined;
   /**
    * Where one session's attachments are kept, or nothing where its store
    * keeps no files.
@@ -163,15 +168,24 @@ const actionTool = (
         throw new Error(`${alias}: this session's owner has to sign in once before ${name} can run.`);
       }
       // The folder is read now, as the bindings are: it belongs to the session
-      // this call came from, and a call names no folder of its own. A call
-      // with nothing beside its input is handed no `call`.
+      // this call came from, and a call names no folder of its own.
       const files = host.attachmentsDir(at.session);
+      const owner = host.ownerOf?.(at.session);
+      const person = at.person();
       const call: ActionCall = {
+        caller: {
+          via: 'session',
+          owner: owner ?? 'host',
+          ...(person === undefined ? {} : { person }),
+          session: at.session,
+          ...(at.chat === undefined ? {} : { chat: at.chat }),
+          ...(at.toolCallId === undefined ? {} : { toolCall: at.toolCallId }),
+        },
         ...(files === undefined ? {} : { files }),
         ...(at.setContent === undefined ? {} : { setContent: (content: OnWire<ToolResultContent>[]) => { at.setContent?.(content); } }),
       };
       try {
-        const answer = await run(id, reader, action, rest, Object.keys(call).length === 0 ? undefined : call);
+        const answer = await run(id, reader, action, rest, call);
         return typeof answer === 'string' ? answer : JSON.stringify(answer) ?? 'Done.';
       }
       catch (error) {
@@ -227,6 +241,21 @@ const callerCanReadRef = (ref: ConnectorRef, caller: ToolCaller): boolean => {
   if (ref.owner === `user:${principal.id}`) return true;
   if (ref.owner.startsWith('team:') && teamsOf(principal).includes(ref.owner.slice(5))) return true;
   return principal.can('connector:read') === true;
+};
+
+/**
+ * Who a call with no session is, as an action call carries it: the path it
+ * came in through, the owner and the person.
+ */
+const callerOf = (caller: ToolCaller): ActionCaller => {
+  const owner = caller.root === true ? 'host' : caller.principal === undefined ? undefined : ownerOfPrincipal(caller.principal);
+  const person = caller.root === true ? 'host' : caller.principal?.id;
+  return {
+    via: caller.via ?? 'mcp',
+    ...(owner === undefined ? {} : { owner }),
+    ...(person === undefined ? {} : { person }),
+    ...(caller.plugin === undefined ? {} : { plugin: caller.plugin }),
+  };
 };
 
 /**
@@ -289,7 +318,7 @@ export const sessionlessActionTools = (
             throw new Error(`${id} is not an accessible ${adapter.name} connector.`);
           }
           const { connector: _asked, ...rest } = input;
-          const answer = await connectors.run(id, caller.principal, action, rest);
+          const answer = await connectors.run(id, caller.principal, action, rest, { caller: callerOf(caller) });
           return typeof answer === 'string' ? answer : JSON.stringify(answer) ?? 'Done.';
         },
       });

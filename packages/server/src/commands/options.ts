@@ -226,6 +226,13 @@ export interface Options {
    */
   usageTimezone?: string;
   /**
+   * How many months of audit files are kept: the current month and the ones
+   * before it. `auditKeepMonths` in the file, 6 when it says nothing, and 0
+   * keeps every file. It has no flag, as how long a record is kept is the
+   * deployment's rather than one run's.
+   */
+  auditKeepMonths: number;
+  /**
    * Whether the policies saying who may use which agent, model and computer are
    * enforced.
    *
@@ -927,6 +934,11 @@ export const serverFields = {
     description: 'How long ahpd start, and a restart starting the next daemon, waits for it to say where it is listening before stopping it. Default 60000; 0 waits for ever.',
     cli: { value: 'MS' },
   },
+  auditKeepMonths: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How many months of audit records the daemon keeps in <configDir>/audit: the current month and the ones before it. A month file older than that is removed at start and when a month turns. Default 6; 0 keeps every file. Set in the configuration file only.',
+  },
   stopWaitMs: {
     type: 'integer',
     minimum: 0,
@@ -1202,7 +1214,7 @@ export const serverFields = {
 } satisfies Record<string, Field>;
 
 /** The fields only the configuration file sets, which have no flag. */
-const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'ripgrepPath'] as const;
+const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'ripgrepPath'] as const;
 
 /** The flags that mean something only when typed, which the file does not set. */
 const TYPED_ONLY = ['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
@@ -1783,6 +1795,7 @@ const noCwd = input['noCwd'] === true;
     sessions: given('sessions') ?? 'file',
     usagePer: given('usage')?.per ?? 'turn',
     ...(usageZone === undefined ? {} : { usageTimezone: usageZone }),
+    auditKeepMonths: given('auditKeepMonths') ?? 6,
     policiesCheck: given('policies')?.check ?? false,
     policiesPayOrder: given('policies')?.payOrder ?? 'ending',
     policiesOwnLimits: given('policies')?.ownLimits ?? true,

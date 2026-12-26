@@ -32,6 +32,7 @@ import type { ComputerPort, HandedAgent, NestedStart, NestedStarted } from './co
 import type { ContainerPort } from './containers.js';
 import type { ClientPlugins } from './clientplugins.js';
 import type { Owner, Usage } from './usage.js';
+import type { Audit } from './audit.js';
 import type { MinuteMeter } from '../usage/minute.js';
 import type { Policies } from './policies.js';
 import type { PayOrder } from '../usage/charge.js';
@@ -730,6 +731,14 @@ export interface HostOptions {
    * with this package and the daemon uses it.
    */
   usage?: Usage;
+  /**
+   * Where this host keeps the record of each act done through it.
+   *
+   * The connectors channel appends one record for each action call, and
+   * `x-ahpd/audit/list` reads them. `fileAudit()` ships with this package and
+   * the daemon uses it; a plugin takes it over with `registerAudit`.
+   */
+  audit?: Audit;
   /**
    * Where the host's conversations are kept: each conversation's head, its
    * participants and its messages.
@@ -2424,6 +2433,13 @@ export interface ToolCaller {
   principal?: Principal;
   /** True for this host's own root connection. */
   root?: boolean;
+  /**
+   * The path the call comes in through, as an audit record names it: `mcp`
+   * for `/mcp`, `plugin` for a plugin's `toolsFor`. Absent is `mcp`.
+   */
+  via?: 'mcp' | 'plugin';
+  /** The plugin that asked, on `via: 'plugin'`. */
+  plugin?: string;
 }
 
 /**

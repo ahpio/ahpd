@@ -16,6 +16,7 @@
 import type { Icon, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { ServedMethod, ViewHandle } from './plugin.js';
 import type { OnWire } from './wire.js';
+import type { AuditVia } from './audit.js';
 
 /**
  * What a capability is, as a client files it.
@@ -505,8 +506,45 @@ export interface Adapter {
   run?(connector: Connector, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
 }
 
+/**
+ * Who made one action call, and through which path.
+ *
+ * The host fills it in on every path, so an adapter that acts later, as a
+ * publish job does, knows whom it acts for. It is also what the host's audit
+ * record of the call says.
+ */
+export interface ActionCaller {
+  /** The path the call came in through. */
+  via: AuditVia;
+  /**
+   * Whose work the call is: `user:<id>`, `team:<team>`, `root:<host>`,
+   * `plugin:<name>`, or `host` for the daemon's own.
+   */
+  owner?: string;
+  /** The person behind the call, when one is: a person's id, or `host`. */
+  person?: string;
+  /** The plugin that made the call, on `via: 'plugin'`. */
+  plugin?: string;
+  /** The session channel URI the call was made in, when a session made it. */
+  session?: string;
+  /** The chat channel URI the call was made from, when a session made it. */
+  chat?: string;
+  /** The call's own id, when the backend named it. */
+  toolCall?: string;
+}
+
 /** What one action call carries beside its input. */
 export interface ActionCall {
+  /** Who made the call. The host fills it in on every path it runs an action from. */
+  caller?: ActionCaller;
+  /**
+   * Name the ids this call touched, such as a comment id or a media id.
+   *
+   * The host keeps them in the audit record of the call. Name ids only: never
+   * a message's text, a token or any other part of the input. Given by the
+   * host on every call it runs.
+   */
+  target?(...ids: string[]): void;
   /**
    * The folder where one session's attachments are kept, when its store keeps
    * one. An adapter that reads or writes a file reads it there. It is absent

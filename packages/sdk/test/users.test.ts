@@ -773,7 +773,8 @@ it('keeps every operation in one group or out of both, and no subject a read or 
     // names itself out of both, which only a grant naming it holds. Nothing is
     // listed twice, and nothing is listed that is not an operation.
     // `session:others` is in neither group either: only a grant naming it holds it.
-    const loose = subject === 'plugin' ? ['install'] : subject === 'session' ? ['others'] : [];
+    // `audit:all` is in neither group: only a grant naming it holds it.
+    const loose = subject === 'plugin' ? ['install'] : subject === 'session' ? ['others'] : subject === 'audit' ? ['all'] : [];
     expect([...every].sort()).toEqual(operations.filter((op) => !loose.includes(op)).sort());
     expect(operations.filter((op) => !every.includes(op))).toEqual(loose);
     expect(new Set(every).size).toBe(operations.length - loose.length);

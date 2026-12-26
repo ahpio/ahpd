@@ -532,6 +532,11 @@ export interface Config {
    */
   stopWaitMs?: number;
   /**
+   * How many months of audit files the daemon keeps: the current month and
+   * the ones before it. 6 by default; 0 keeps every file.
+   */
+  auditKeepMonths?: number;
+  /**
    * How `ahpd configure` and `ahpd doctor` find a command on PATH.
    *
    * `runnable`, the default, takes a regular file with an execute bit, tries
