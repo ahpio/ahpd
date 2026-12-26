@@ -9,10 +9,12 @@ import type { PluginHost } from '@ahpd/sdk';
 import type {
   DeployCheckConfig,
   DeployDeclaration,
+  DeployImageAuth,
   DeployOptions,
   DeployStepCommand,
   DeployStrategy,
   DeployToolsOptions,
+  ImageRuntime,
   ToolsReadMode,
   ToolsWriteMode,
 } from './types.js';
@@ -29,6 +31,11 @@ const SHA256_HEX_RE = /^(?:sha256:)?([0-9a-fA-F]{64})$/u;
 export const DEFAULT_PASS_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ'];
 export const DEFAULT_KINDS = ['systemd', 'launchd', 'process-compose'];
 export const DEFAULT_STRATEGIES: DeployStrategy[] = ['git', 'artifact'];
+export const DEFAULT_IMAGE_RUNTIME: ImageRuntime = 'docker';
+
+const OCI_REGISTRY_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/u;
+const OCI_REPO_SEGMENT_RE = /^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*$/u;
+const OCI_TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/u;
 
 /** Parse a duration string (`30s`, `5m`, `1h`) or positive ms number. */
 export const parseDurationMs = (raw: unknown, fallbackMs: number): number => {
@@ -258,6 +265,141 @@ export const validateGitRepoSpec = (
   return raw;
 };
 
+/**
+ * Validate a fully-qualified OCI `registry/repository` reference (no short names,
+ * no `:tag`, no `@digest`, no scheme, no `..`, and no uppercase repository segments).
+ *
+ * When `allowTrailingSlash` is true (for `image.allowedImages` prefix entries),
+ * a single trailing `/` is stripped and normalized away.
+ */
+export const validateImageRepo = (
+  raw: string,
+  label: string,
+  allowTrailingSlash = false,
+): string => {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 256) {
+    throw new RpcError(INVALID_PARAMS, `${label} must be a non-empty fully-qualified registry/repository image name`);
+  }
+  assertNoControlChars(raw, label);
+  if (/\s/u.test(raw) || raw.startsWith('-') || raw.includes('\\')) {
+    throw new RpcError(INVALID_PARAMS, `${label} must not contain whitespace, backslashes, or start with "-"`);
+  }
+  if (raw.includes('://') || raw.includes('@') || raw.includes('?') || raw.includes('#') || raw.includes('%') || raw.includes('*')) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `${label} must be a plain registry/repository without scheme, tag, digest, query, wildcard, or encoding: ${JSON.stringify(raw)}`,
+    );
+  }
+  const slashAt = raw.indexOf('/');
+  if (slashAt <= 0) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `${label} (${JSON.stringify(raw)}) must be a fully-qualified registry/repository (short names are refused)`,
+    );
+  }
+  const registry = raw.slice(0, slashAt);
+  let repoPath = raw.slice(slashAt + 1);
+
+  // Per OCI / Docker distribution rules, a registry hostname must contain `.` or `:` or equal `localhost`.
+  if (registry !== 'localhost' && !registry.includes('.') && !registry.includes(':')) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `${label} (${JSON.stringify(raw)}) is an unqualified short image name; specify an explicit registry host (for example docker.io/${raw})`,
+    );
+  }
+  const colonAt = registry.indexOf(':');
+  if (colonAt !== -1) {
+    if (registry.indexOf(':', colonAt + 1) !== -1) {
+      throw new RpcError(INVALID_PARAMS, `${label} has an invalid registry host: ${JSON.stringify(registry)}`);
+    }
+    const host = registry.slice(0, colonAt);
+    const portStr = registry.slice(colonAt + 1);
+    if (!OCI_REGISTRY_HOST_RE.test(host) || !/^\d{1,5}$/u.test(portStr)) {
+      throw new RpcError(INVALID_PARAMS, `${label} has an invalid registry host or port: ${JSON.stringify(registry)}`);
+    }
+    const port = Number(portStr);
+    if (port < 1 || port > 65535) {
+      throw new RpcError(INVALID_PARAMS, `${label} registry port out of range: ${JSON.stringify(registry)}`);
+    }
+  } else if (!OCI_REGISTRY_HOST_RE.test(registry)) {
+    throw new RpcError(INVALID_PARAMS, `${label} has an invalid registry host: ${JSON.stringify(registry)}`);
+  }
+
+  if (allowTrailingSlash && repoPath.endsWith('/')) {
+    repoPath = repoPath.slice(0, -1);
+  }
+  if (repoPath.length === 0) {
+    throw new RpcError(INVALID_PARAMS, `${label} must include a repository path segment after registry ${JSON.stringify(registry)}`);
+  }
+  if (repoPath.includes(':')) {
+    throw new RpcError(INVALID_PARAMS, `${label} must not include a tag (supply tags in the deploy version instead): ${JSON.stringify(raw)}`);
+  }
+  const segments = repoPath.split('/');
+  for (const seg of segments) {
+    if (seg === '' || seg === '.' || seg === '..' || !OCI_REPO_SEGMENT_RE.test(seg)) {
+      throw new RpcError(
+        INVALID_PARAMS,
+        `${label} contains an invalid repository segment (${JSON.stringify(seg)}): ${JSON.stringify(raw)}`,
+      );
+    }
+  }
+  return `${registry}/${repoPath}`;
+};
+
+/** Extract the registry host (with optional `:port`) from a validated `registry/path` image repository. */
+export const imageRegistryOf = (validatedRepo: string): string => {
+  const slashAt = validatedRepo.indexOf('/');
+  return slashAt === -1 ? validatedRepo : validatedRepo.slice(0, slashAt);
+};
+
+/** Check whether a fully-qualified `registry/repository` matches at least one segment prefix in `image.allowedImages`. */
+export const imageRepoAllowed = (repo: string, allowedImages: readonly string[]): boolean => {
+  if (allowedImages.length === 0) return false;
+  let normalizedRepo: string;
+  try {
+    normalizedRepo = validateImageRepo(repo, 'deploy.image', false);
+  } catch {
+    return false;
+  }
+  for (const raw of allowedImages) {
+    let allowed: string;
+    try {
+      allowed = validateImageRepo(raw, 'image.allowedImages', true);
+    } catch {
+      continue;
+    }
+    if (normalizedRepo === allowed || normalizedRepo.startsWith(`${allowed}/`)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Validate a requested `image` deploy version: either an OCI tag (`v1.2.3`) or
+ * an immutable digest (`sha256:<64-hex>`). Never allows switching repositories.
+ */
+export const validateImageVersion = (raw: unknown): { kind: 'tag' | 'digest'; value: string } => {
+  const version = validateVersionInput(raw);
+  if (version.startsWith('sha256:')) {
+    const hex = parseSha256Hex(version, 'image version digest');
+    return { kind: 'digest', value: `sha256:${hex}` };
+  }
+  if (version.includes('/') || version.includes(':') || version.includes('@') || !OCI_TAG_RE.test(version)) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `image version (${JSON.stringify(version)}) must be a valid OCI tag or sha256:<64-hex> digest`,
+    );
+  }
+  return { kind: 'tag', value: version };
+};
+
+/** Local OCI repository name managed by `@ahpd/deploy` for one service (`ahpd-deploy/<service>`). */
+export const localImageRepo = (service: string): string => {
+  const safe = assertSafeServiceName(service);
+  return `ahpd-deploy/${safe.toLowerCase()}`;
+};
+
 /** Check whether a git repository matches at least one entry in `git.allowedRepos`. */
 export const gitRepoAllowed = (repo: string, allowedRepos: readonly string[]): boolean => {
   if (allowedRepos.length === 0) return false;
@@ -334,11 +476,8 @@ export const normalizeDeployOptions = (
   } else if (Array.isArray(strategiesRaw)) {
     strategies = [];
     for (const item of strategiesRaw) {
-      if (item === 'image') {
-        throw new Error('strategy "image" is not implemented yet (planned for a later release)');
-      }
-      if (item !== 'git' && item !== 'artifact') {
-        throw new Error(`unsupported deploy strategy ${JSON.stringify(item)} (supported: git, artifact)`);
+      if (item !== 'git' && item !== 'artifact' && item !== 'image') {
+        throw new Error(`unsupported deploy strategy ${JSON.stringify(item)} (supported: git, artifact, image)`);
       }
       if (!strategies.includes(item)) strategies.push(item);
     }
@@ -381,6 +520,30 @@ export const normalizeDeployOptions = (
     return parsed.href;
   });
 
+  const imageRaw = isRecord(rawOptions['image']) ? rawOptions['image'] : {};
+  const runtimeRaw = imageRaw['runtime'] ?? DEFAULT_IMAGE_RUNTIME;
+  if (runtimeRaw !== 'docker' && runtimeRaw !== 'podman') {
+    throw new Error(`image.runtime (${JSON.stringify(runtimeRaw)}) must be "docker" or "podman"`);
+  }
+  let imageBinary: string | undefined;
+  if (imageRaw['binary'] !== undefined && imageRaw['binary'] !== '') {
+    if (typeof imageRaw['binary'] !== 'string') {
+      throw new Error('image.binary must be an absolute path string');
+    }
+    assertNoControlChars(imageRaw['binary'], 'image.binary');
+    if (imageRaw['binary'].trim() !== imageRaw['binary'] || !isAbsolute(imageRaw['binary'])) {
+      throw new Error(`image.binary (${JSON.stringify(imageRaw['binary'])}) must be an absolute path with no surrounding whitespace`);
+    }
+    imageBinary = imageRaw['binary'];
+  }
+  const allowedImages = stringList(imageRaw['allowedImages']).map((entry) =>
+    validateImageRepo(entry, 'image.allowedImages', true),
+  );
+  const allowRootfulRaw = imageRaw['allowRootfulDaemon'] ?? false;
+  if (typeof allowRootfulRaw !== 'boolean') {
+    throw new Error('image.allowRootfulDaemon must be a boolean');
+  }
+
   const tools = normalizeToolsOptions(rawOptions['tools']);
 
   return {
@@ -394,6 +557,12 @@ export const normalizeDeployOptions = (
     timeouts,
     git: { allowedRepos },
     artifact: { allowedSources },
+    image: {
+      runtime: runtimeRaw,
+      ...(imageBinary === undefined ? {} : { binary: imageBinary }),
+      allowedImages,
+      allowRootfulDaemon: allowRootfulRaw,
+    },
     tools,
   };
 };
@@ -534,11 +703,8 @@ export const parseDeployDeclaration = (
     throw new RpcError(INVALID_PARAMS, 'service has no deploy declaration');
   }
   const strategy = raw['strategy'];
-  if (strategy === 'image') {
-    throw new RpcError(INVALID_PARAMS, 'deploy strategy "image" is not implemented yet (planned for a later release)');
-  }
-  if (strategy !== 'git' && strategy !== 'artifact') {
-    throw new RpcError(INVALID_PARAMS, `unsupported deploy strategy ${JSON.stringify(strategy)} (supported: git, artifact)`);
+  if (strategy !== 'git' && strategy !== 'artifact' && strategy !== 'image') {
+    throw new RpcError(INVALID_PARAMS, `unsupported deploy strategy ${JSON.stringify(strategy)} (supported: git, artifact, image)`);
   }
   if (!options.strategies.includes(strategy)) {
     throw new RpcError(DENIED, `deploy strategy "${strategy}" is disabled in plugin options`);
@@ -548,6 +714,8 @@ export const parseDeployDeclaration = (
   let source: string | undefined;
   let checksum: string | undefined;
   let checksumUrl: string | undefined;
+  let image: string | undefined;
+  let auth: DeployImageAuth | undefined;
 
   if (strategy === 'git') {
     if (typeof raw['repo'] !== 'string' || raw['repo'].length === 0) {
@@ -581,6 +749,44 @@ export const parseDeployDeclaration = (
     }
   }
 
+  if (strategy === 'image') {
+    if (typeof raw['image'] !== 'string' || raw['image'].length === 0) {
+      throw new RpcError(INVALID_PARAMS, 'image deploy requires deploy.image (a fully-qualified registry/repository)');
+    }
+    image = validateImageRepo(raw['image'], 'deploy.image', false);
+    if (!imageRepoAllowed(image, options.image.allowedImages)) {
+      throw new RpcError(
+        DENIED,
+        `image repository ${JSON.stringify(image)} is not allowed by image.allowedImages`,
+      );
+    }
+    if (raw['build'] !== undefined) {
+      throw new RpcError(INVALID_PARAMS, 'deploy.build is not supported for strategy "image" (images are pre-built)');
+    }
+    if (raw['auth'] !== undefined) {
+      if (!isRecord(raw['auth'])) {
+        throw new RpcError(INVALID_PARAMS, 'deploy.auth must be an object with username and { "$secret": "<ref>" } password');
+      }
+      const username = raw['auth']['username'];
+      if (typeof username !== 'string' || username.length === 0) {
+        throw new RpcError(INVALID_PARAMS, 'deploy.auth.username must be a non-empty string');
+      }
+      assertNoControlChars(username, 'deploy.auth.username');
+      if (username.startsWith('-')) {
+        throw new RpcError(INVALID_PARAMS, 'deploy.auth.username must not start with "-"');
+      }
+      const passwordRef = secretRef(raw['auth']['password']);
+      if (passwordRef === undefined) {
+        throw new RpcError(
+          INVALID_PARAMS,
+          'deploy.auth.password must be a { "$secret": "<ref>" } reference (plain values and fromEnv are refused)',
+        );
+      }
+      assertNoControlChars(passwordRef, 'deploy.auth.password');
+      auth = { username, password: { $secret: passwordRef } };
+    }
+  }
+
   const fetchEnv = validateStepEnvSecrets(raw['fetchEnv'], 'deploy.fetchEnv');
   const build = raw['build'] !== undefined ? validateStepCommand(raw['build'], 'deploy.build') : undefined;
   const beforeSwitch = raw['beforeSwitch'] !== undefined
@@ -610,6 +816,8 @@ export const parseDeployDeclaration = (
     ...(source === undefined ? {} : { source }),
     ...(checksum === undefined ? {} : { checksum }),
     ...(checksumUrl === undefined ? {} : { checksumUrl }),
+    ...(image === undefined ? {} : { image }),
+    ...(auth === undefined ? {} : { auth }),
     ...(fetchEnv === undefined ? {} : { fetchEnv }),
     ...(build === undefined ? {} : { build }),
     ...(beforeSwitch === undefined ? {} : { beforeSwitch }),

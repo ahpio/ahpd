@@ -22,6 +22,12 @@ Anyone holding `service:get` for a service row sees `deployed` and `deploying`. 
 - **Cross-subject visibility:** Reading rows in `deployments` or `releases` requires both the list grant (`deployment:get` / `release:get`) and `service:get` on that row's service.
 - **Isolated steps & secrets:** Every step runs with `shell: false` in its own detached process group, with an empty environment containing only `passEnv` entries plus non-secret deploy metadata. Step `{ "$secret": "<ref>" }` entries run through `ahpd vault exec service:<name>`, which enforces `vault.bindings.json` and that service's own secrets. Step output is scrubbed and written only to mode-`0600` `deploy.log` (never returned in RPC responses).
 - **HTTPS-only artifacts & safe `untar`:** `artifact.allowedSources` and `deploy.source` never allow `http:` or `file:`. SHA-256 verification is mandatory, and archive extraction refuses absolute paths, `..` traversal, symlinks, hardlinks, and special files.
+- **OCI `image` strategy (opt-in, rootless by default, zero unit edits):**
+  - Default `strategies` stays `["git", "artifact"]`; root must explicitly add `"image"` to `strategies` and list fully-qualified `registry/path` prefixes in `image.allowedImages` (short names like `nginx` or `acme/web` are refused).
+  - **Rootful daemon refusal (beside `allowedUsers`):** Container operations through a rootful Docker/Podman daemon can escalate to host root. Before pulling or rolling back, `@ahpd/deploy` queries `docker info` / `podman info` and refuses rootful daemons unless file-only `image.allowRootfulDaemon: true` (`readOnly: true`) is set in `config.json`. Rootless Docker and Podman work without that opt-in.
+  - **Isolated per-deploy credentials:** Every pull uses a fresh mode-`0700` temporary `DOCKER_CONFIG` and `REGISTRY_AUTH_FILE` directory deleted in `finally` — `~/.docker/config.json` is never inherited. Private registry logins come only from `deploy.auth` (`username` + `{ "$secret": "<ref>" }` password via `ahpd vault exec service:<name>` feeding `--password-stdin`) and target only `deploy.image`'s registry.
+  - **Local tags under `remoteCommands: false`:** On switch, `@ahpd/deploy` pins the pulled digest (`RepoDigests`) to local tags `ahpd-deploy/<service>:<releaseId>` and `ahpd-deploy/<service>:current`, swaps `current`, and calls `<kind>/restart` using only `service:control`. Unit files are never edited, so `remoteCommands: false` stays intact. Configure the service unit once to run `ahpd-deploy/<service>:current` (for example with `--pull=never`).
+  - **Steps, prune, and offline rollback:** `deploy.build` is refused on `image` (images are pre-built). `beforeSwitch` and `check.exec` receive `AHPD_IMAGE` and `AHPD_IMAGE_DIGEST` env vars and replace exact `{image}` argv tokens with `<repo>@sha256:<64-hex>`. `prune` untags stale `ahpd-deploy/<service>:<releaseId>` tags beyond `keep` (never `current`, `previous`, or `pinned`). `rollback` checks that the digest exists locally and never contacts a registry.
 
 ## Folder Layout
 
@@ -43,11 +49,15 @@ Anyone holding `service:get` for a service row sees `deployed` and `deploying`. 
 | --- | --- | --- | --- |
 | `allowedUsers` | `readOnly` (file-only) | `[]` | OS users allowed to run deploy and rollback steps. Must name `ahpd`'s OS user. |
 | `stateDir` | `rootOnly` | `<configDir>` | Base directory for `deploy/` stores and per-service folders. |
-| `strategies` | `rootOnly` | `["git", "artifact"]` | Enabled fetch strategies (`image` is planned for later). |
+| `strategies` | `rootOnly` | `["git", "artifact"]` | Enabled fetch strategies (`"git"`, `"artifact"`, `"image"`). |
 | `kinds` | `rootOnly` | `["systemd", "launchd", "process-compose"]` | Service kinds to attach `<kind>/deploy` onto. |
 | `passEnv` | `rootOnly` | `["PATH", "HOME", "LANG", "LC_ALL", "TZ"]` | Host environment variables passed to deploy steps. |
 | `git.allowedRepos` | `rootOnly` | `[]` | Allowed git repository URLs or prefixes (empty refuses all). |
 | `artifact.allowedSources` | `rootOnly` | `[]` | Allowed HTTPS URL prefixes for artifacts (empty refuses all; never `http:` or `file:`). |
+| `image.runtime` | `rootOnly` | `"docker"` | Container runtime CLI on `PATH` (`"docker"` or `"podman"`). |
+| `image.binary` | `readOnly` (file-only) | unset | Optional absolute path to the `docker` or `podman` executable. |
+| `image.allowedImages` | `rootOnly` | `[]` | Allowed fully-qualified `registry/path` prefixes matched by path segment (short names refused; empty refuses all). |
+| `image.allowRootfulDaemon` | `readOnly` (file-only) | `false` | Allow pulling or rolling back through a rootful Docker/Podman daemon. Rootless daemons work without this opt-in. |
 | `tools.read` | `rootOnly` | `"on"` | Mode for `deploy_list` and `deploy_releases` (`"on"`, `"optIn"`, `"off"`). |
 | `tools.write` | `rootOnly` | `"optIn"` | Mode for `deploy_run`, `deploy_rollback`, and `deploy_pin` (`"optIn"`, `"off"`; never `"on"`). |
 | `keep` | `plugin:options` | `3` | Latest releases kept on disk per service (besides `current`, `previous`, and `pinned`). |

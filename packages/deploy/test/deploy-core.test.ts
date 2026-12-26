@@ -261,9 +261,14 @@ it('enforces architecture invariants: services never imports deploy, manifest ma
   expect(pkg.ahpd.grants).toEqual(expect.arrayContaining(['operation:invoke', 'service:get', 'service:control']));
   const props = pkg.ahpd.optionsSchema.properties;
   expect(props['allowedUsers']?.['readOnly']).toBe(true);
-  for (const rootKey of ['stateDir', 'strategies', 'kinds', 'passEnv', 'git', 'artifact', 'tools']) {
+  for (const rootKey of ['stateDir', 'strategies', 'kinds', 'passEnv', 'git', 'artifact', 'image', 'tools']) {
     expect(props[rootKey]?.['rootOnly'], `${rootKey} must be rootOnly`).toBe(true);
   }
+  const imageProps = props['image']?.['properties'] as Record<string, Record<string, unknown>>;
+  expect(imageProps['binary']?.['readOnly']).toBe(true);
+  expect(imageProps['allowRootfulDaemon']?.['readOnly']).toBe(true);
+  expect(imageProps['allowRootfulDaemon']?.['default']).toBe(false);
+  expect(props['strategies']?.['default']).toEqual(['git', 'artifact']);
   expect(props['keep']?.['rootOnly']).toBeUndefined();
   expect(props['keep']?.['readOnly']).toBeUndefined();
   expect(props['timeouts']?.['rootOnly']).toBeUndefined();
@@ -305,8 +310,8 @@ it('enforces allowedUsers on deploy and rollback, refuses image strategy, and re
     await fxBlocked.close();
   }
 
-  // `image` strategy refused at plugin load AND in deploy declaration.
-  expect(() => harness({ pluginOptions: { strategies: ['image'] } })).toThrow(/image.*later/i);
+  // Default strategies exclude `image`; an unknown strategy is still refused at load.
+  expect(() => harness({ pluginOptions: { strategies: ['unknown'] } })).toThrow(/unsupported deploy strategy/i);
 
   // `tools` modes: default, optIn read + off write, all off, and refusal of `write: "on"`.
   const fxDef = harness();
