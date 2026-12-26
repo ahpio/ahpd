@@ -82,6 +82,7 @@ export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Obj
   managedSettingsSandbox: 'root-only',
   managedRules: 'root-only',
   eligibleForAutoApproval: 'root-only',
+  sessionlessActionAsks: 'root-only',
   terminalAutoApproveDefaults: 'root-only',
   unattendedAutoApprove: 'root-only',
   shellEnv: 'root-only',

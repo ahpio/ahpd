@@ -181,6 +181,8 @@ export interface Options {
   eligibleForAutoApproval?: Record<string, boolean>;
   /** Who checks the managed rules on a tool question: the host, or the backends it hands them to. */
   managedRules: 'checked' | 'handed';
+  /** What a connector action with no session does where a session's call would ask every time. */
+  sessionlessActionAsks: 'run' | 'refuse';
   /** Whether a turn nobody at a keyboard sent gets the session owner's approvals, on a host with users. */
   unattendedAutoApprove: boolean;
   /**
@@ -1037,6 +1039,11 @@ export const serverFields = {
     enum: ['checked', 'handed'],
     description: 'Who checks managedSettingsPermissions and eligibleForAutoApproval on a tool question: checked has the host check each on every question of its kind; handed hands them to the backends and checks none, putting a question a backend marked managed with Allow Once and Skip, as VS Code does.',
   },
+  sessionlessActionAsks: {
+    type: 'string',
+    enum: ['run', 'refuse'],
+    description: 'What a connector action called with no session, at /mcp or through a plugin such as a flow, does where a session\'s call of it would ask every time: eligibleForAutoApproval sets it false, or it is destructive and not set true. run, the default, runs it as before; refuse refuses it with an error naming the rule. Under managedRules handed the call runs. Set in the configuration file only.',
+  },
   unattendedAutoApprove: {
     type: 'boolean',
     description: 'On a host with users, whether a turn nobody at a keyboard sent gets the session owner\'s approvals: an automation\'s run, a resumed turn, one an agent or a tool started. The approvals are the permission allow rules, the terminal rules, the edit patterns, the reads in the working folders, auto-approve and workspace trust. On by default; false makes such a turn ask about every call its agent asks about. A person\'s turn gets them only in a session that person owns. Set in the configuration file only.',
@@ -1214,7 +1221,7 @@ export const serverFields = {
 } satisfies Record<string, Field>;
 
 /** The fields only the configuration file sets, which have no flag. */
-const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'ripgrepPath'] as const;
+const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'sessionlessActionAsks', 'ripgrepPath'] as const;
 
 /** The flags that mean something only when typed, which the file does not set. */
 const TYPED_ONLY = ['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
@@ -1783,6 +1790,7 @@ const noCwd = input['noCwd'] === true;
     ...(managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox }),
     ...(eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval }),
     managedRules: given('managedRules') ?? 'checked',
+    sessionlessActionAsks: given('sessionlessActionAsks') ?? 'run',
     unattendedAutoApprove: given('unattendedAutoApprove') ?? true,
     ...(commandParser === undefined ? {} : { commandParser }),
     ...(deltaWindowMs === undefined ? {} : { deltaWindowMs }),

@@ -649,6 +649,12 @@ export interface Config {
    */
   managedRules?: 'checked' | 'handed';
   /**
+   * What a connector action called with no session does where a session's
+   * call would ask every time: `run`, the default, runs it as before; `refuse`
+   * refuses it.
+   */
+  sessionlessActionAsks?: 'run' | 'refuse';
+  /**
    * On a host with users, whether a turn nobody at a keyboard sent - an
    * automation's run, a resumed turn, one an agent or a tool started - gets
    * the session owner's approvals and trust. On by default.

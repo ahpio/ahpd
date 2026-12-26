@@ -108,6 +108,7 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   readyTimeoutMs: 5000,
   stopWaitMs: 4000,
   auditKeepMonths: 3,
+  sessionlessActionAsks: 'refuse',
   rootConfigWrite: 'merged',
   daemonRecord: 'fields',
   onPath: 'runnable',
@@ -396,8 +397,8 @@ describe('single key classification table', () => {
     for (const key of schemaKeys) {
       byClass[configKeyClass(key)] += 1;
     }
-    expect(byClass).toEqual({ 'file-only': 4, 'root-only': 41, 'config:change': 40 });
-    expect(EXPOSED_KEYS.length).toBe(81);
+    expect(byClass).toEqual({ 'file-only': 4, 'root-only': 42, 'config:change': 40 });
+    expect(EXPOSED_KEYS.length).toBe(82);
     // Unclassified key fails closed to file-only at runtime.
     expect(configKeyClass('unclassifiedFutureSetting')).toBe('file-only');
   });

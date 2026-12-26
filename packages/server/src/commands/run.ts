@@ -1712,6 +1712,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     ...(options.managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox: options.managedSettingsSandbox }),
     ...(options.eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval: options.eligibleForAutoApproval }),
     managedRules: options.managedRules,
+    // What a connector action with no session does where a session's call would ask.
+    sessionlessActionAsks: options.sessionlessActionAsks,
     unattendedAutoApprove: options.unattendedAutoApprove,
     // Each person's own permission rules, a file per person.
     personPermissionsDir: join(configDir(), 'permissions'),

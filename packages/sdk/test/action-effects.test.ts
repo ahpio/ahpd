@@ -188,3 +188,48 @@ describe('a destructive action in a session', () => {
     expect(await optionsFor('social_reply')).toBe('ran');
   });
 });
+
+describe('an action with no session where a session would ask', () => {
+  /** Run one action tool with no session, and answer what it said or the error. */
+  const calling = async (tool: string, over: Partial<HostOptions> = {}): Promise<string> => {
+    const ran: string[] = [];
+    const made = createHost({
+      path: dir, agents: [echo({ path: dir, pace: 0 })],
+      adapters: { social: adapter },
+      connectors: { refs: () => [{ id: 'acct', adapter: 'social', owner: 'host' }], run: async (_id, _reader, name) => { ran.push(name); return 'ok'; } },
+      ...over,
+    });
+    try {
+      const found = made.sessionlessTools({ root: true }).find((one) => one.definition.name === tool);
+      if (found?.run === undefined) throw new Error(`no ${tool}`);
+      try {
+        await found.run({});
+        return ran.length === 1 ? 'ran' : 'did not run';
+      } catch (error) {
+        expect(ran).toEqual([]);
+        return error instanceof Error ? error.message : String(error);
+      }
+    } finally {
+      await made.close();
+    }
+  };
+
+  it('runs as it always has by default, whatever the rule says', async () => {
+    expect(await calling('social_reply', { eligibleForAutoApproval: { 'host/social_reply': false } })).toBe('ran');
+    expect(await calling('social_delete_comment')).toBe('ran');
+  });
+
+  it('refuses where sessionlessActionAsks is refuse, naming why', async () => {
+    const refusing = { sessionlessActionAsks: 'refuse' } as const;
+    expect(await calling('social_reply', { ...refusing, eligibleForAutoApproval: { 'host/social_reply': false } }))
+      .toContain('eligibleForAutoApproval names host/social_reply');
+    expect(await calling('social_delete_comment', refusing)).toContain('social_delete_comment is destructive and asks every time');
+    // What a session would not ask about still runs.
+    expect(await calling('social_reply', refusing)).toBe('ran');
+    expect(await calling('social_delete_comment', { ...refusing, eligibleForAutoApproval: { 'host/social_delete_comment': true } })).toBe('ran');
+  });
+
+  it('runs under managedRules handed, where the host checks no managed rule', async () => {
+    expect(await calling('social_delete_comment', { sessionlessActionAsks: 'refuse', managedRules: 'handed' })).toBe('ran');
+  });
+});

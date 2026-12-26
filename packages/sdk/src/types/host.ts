@@ -1271,6 +1271,19 @@ export interface HostOptions {
    */
   managedRules?: 'checked' | 'handed';
   /**
+   * What a connector action called with no session does when a session's
+   * call of it would ask a person every time: `/mcp`, and a plugin's
+   * `toolsFor`, as a flow runs one.
+   *
+   * A call asks every time where `eligibleForAutoApproval` sets the tool
+   * `false`, or where the action is `destructive` and the rule does not set it
+   * `true`. `run`, the default, runs it as it always has: no session means
+   * nobody to ask. `refuse` refuses it, with an error that names the rule, as
+   * `/mcp` refuses any other host tool the rule names. Under
+   * `managedRules: 'handed'` the host checks no managed rule, and the call runs.
+   */
+  sessionlessActionAsks?: 'run' | 'refuse';
+  /**
    * How a session's shell commands are read before their rules are matched.
    *
    * The port the sdk's own splitter fills by default: the host's approval

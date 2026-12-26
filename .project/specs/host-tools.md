@@ -94,6 +94,14 @@ AND the operator's `eligibleForAutoApproval` naming the tool `true`, or `host/*`
 WHEN a capability says no effect
 THEN its tool is as it was: `readOnlyHint: false` and no `effects`.
 
+### An action with no session where a session would ask
+
+WHEN `/mcp` or a plugin's `toolsFor` runs a connector action
+AND a session's call of it would ask every time, because `eligibleForAutoApproval` sets it `false` or it is `destructive` and not set `true`
+THEN with `sessionlessActionAsks: 'run'`, the default, the call runs as it did before the setting
+AND with `sessionlessActionAsks: 'refuse'` the call is refused with an error that names the rule, and an access line says `asks-every-time`
+AND under `managedRules: 'handed'` the call runs.
+
 ### An artifact is added
 
 WHEN an agent calls `add_artifact_or_reference` with a value that the session does not hold

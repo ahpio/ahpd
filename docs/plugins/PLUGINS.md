@@ -1171,6 +1171,12 @@ backend asks about the call, under `managedRules: 'checked'`. An `effect` on a
 capability that is not an `action`, or a word other than the three, is
 refused when the adapter registers.
 
+A call with no session, at `/mcp` or through a plugin's `toolsFor`, has nobody
+to ask. By default it runs a destructive action, and a tool
+`eligibleForAutoApproval` sets `false`, as it always has. The daemon's
+`sessionlessActionAsks: "refuse"` refuses such a call instead, with an error
+that names the rule. Under `managedRules: 'handed'` it runs either way.
+
 An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
