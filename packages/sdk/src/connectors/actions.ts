@@ -58,6 +58,11 @@ export interface ActionHost {
   attachmentsDir(uri: string): string | undefined;
   /** Where a tool name two actions claim is reported. */
   onProblem(message: string): void;
+  /**
+   * Whether one connector runs one action, as its adapter's `actions` says.
+   * Absent, every connector runs every action of its adapter.
+   */
+  supports?(id: string, action: string): boolean;
 }
 
 /** Every character a tool name may not hold, written as `_` instead. */
@@ -74,11 +79,24 @@ const UNSAFE = /[^A-Za-z0-9_]/gu;
 export const actionToolName = (adapter: string, action: string): string =>
   `${adapter}_${action}`.replace(UNSAFE, '_');
 
-/** The aliases a session binds for one adapter, in the order they were declared. */
-const aliasesFor = (bindings: Record<string, string> | undefined, adapter: string): string[] => {
+/**
+ * The aliases a session binds for one adapter, in the order they were declared.
+ *
+ * With `runs`, only the aliases whose connector runs the action: a connector
+ * whose adapter's `actions` leaves it out is not offered for it.
+ */
+const aliasesFor = (
+  bindings: Record<string, string> | undefined,
+  adapter: string,
+  runs?: (id: string) => boolean,
+): string[] => {
   if (bindings === undefined) return [];
   return Object.entries(bindings)
-    .filter(([alias, value]) => isRecordSlug(alias) && bindingTarget(value)?.adapter === adapter)
+    .filter(([alias, value]) => {
+      if (!isRecordSlug(alias)) return false;
+      const target = bindingTarget(value);
+      return target?.adapter === adapter && (runs === undefined || runs(target.id));
+    })
     .map(([alias]) => alias);
 };
 
@@ -152,6 +170,8 @@ const actionTool = (
 ): HostTool => {
   const action = capability.name;
   const { annotations, effects } = hintsOf(capability);
+  // Whether one connector runs this action, as its adapter's `actions` says.
+  const runs = host.supports === undefined ? undefined : (id: string) => host.supports?.(id, action) !== false;
   return {
     definition: {
       name,
@@ -166,13 +186,13 @@ const actionTool = (
      * adapter, and shaped by which and how many. Read at each list, so a
      * binding that arrived since the last one reaches it.
      */
-    isEnabledForSession: ({ bindings }) => aliasesFor(bindings, adapter.name).length > 0,
-    forSession: ({ bindings }) => ({ definition: { inputSchema: formOf(capability, aliasesFor(bindings, adapter.name)) } }),
+    isEnabledForSession: ({ bindings }) => aliasesFor(bindings, adapter.name, runs).length > 0,
+    forSession: ({ bindings }) => ({ definition: { inputSchema: formOf(capability, aliasesFor(bindings, adapter.name, runs)) } }),
     run: async (input, at) => {
       // Read now, not when the list was built: a binding removed since is a
       // connector this call may not use, whatever the model was offered.
       const held = host.bindings(at.session);
-      const aliases = aliasesFor(held, adapter.name);
+      const aliases = aliasesFor(held, adapter.name, runs);
       const asked = typeof input.connector === 'string' ? input.connector : undefined;
       if (asked === undefined && aliases.length !== 1) {
         throw new Error(aliases.length === 0
@@ -186,6 +206,7 @@ const actionTool = (
       if (id === undefined) {
         throw new Error(`${alias} is not a ${adapter.name} connector this session binds.`);
       }
+      if (runs !== undefined && !runs(id)) throw new Error(`${alias} does not offer ${name}.`);
       const { connector: _asked, ...rest } = input;
       const reader = host.principalOf(at.session);
       if (reader === 'nobody') {
@@ -290,7 +311,7 @@ const callerOf = (caller: ToolCaller): ActionCaller => {
  */
 export const sessionlessActionTools = (
   adapters: Record<string, ServedAdapter>,
-  connectors: Pick<ConnectorsChannel, 'refs' | 'run'>,
+  connectors: Pick<ConnectorsChannel, 'refs' | 'run'> & Partial<Pick<ConnectorsChannel, 'supports'>>,
   caller: ToolCaller,
   onProblem: (message: string) => void,
 ): BoundTool[] => {
@@ -308,9 +329,12 @@ export const sessionlessActionTools = (
     if (typeof adapter.run !== 'function') continue;
     const owned = byAdapter.get(adapter.name);
     if (owned === undefined || owned.length === 0) continue;
-    const ids = owned.map((one) => one.id);
     for (const capability of adapter.capabilities) {
       if (capability.type !== 'action') continue;
+      // Only the connectors that run this action, as their adapter's `actions` says.
+      const runs = (id: string): boolean => connectors.supports?.(id, capability.name) !== false;
+      const ids = owned.map((one) => one.id).filter(runs);
+      if (ids.length === 0) continue;
       const name = actionToolName(adapter.name, capability.name);
       if (named.has(name)) {
         onProblem(`${adapter.name}'s ${capability.name} is offered as ${name}, and another action already is - the first is kept`);
@@ -332,7 +356,7 @@ export const sessionlessActionTools = (
         run: async (input: Record<string, unknown>): Promise<string> => {
           const asked = typeof input['connector'] === 'string' ? input['connector'] : undefined;
           const liveIds = connectors.refs()
-            .filter((one) => one.adapter === adapter.name && callerCanReadRef(one, caller))
+            .filter((one) => one.adapter === adapter.name && callerCanReadRef(one, caller) && runs(one.id))
             .map((one) => one.id);
           if (asked === undefined && liveIds.length !== 1) {
             throw new Error(liveIds.length === 0

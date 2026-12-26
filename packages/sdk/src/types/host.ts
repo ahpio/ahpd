@@ -499,6 +499,11 @@ export interface HostOptions {
     refs: () => readonly ConnectorRef[];
     /** Run one action on one open connector for one reader. */
     run: ConnectorsChannel['run'];
+    /**
+     * Whether one connector runs one action, as its adapter's `actions` says.
+     * Absent, every connector runs every action of its adapter.
+     */
+    supports?: ConnectorsChannel['supports'];
   };
   /**
    * The plugin that draws a session's Plan call, if one does.

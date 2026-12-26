@@ -695,6 +695,8 @@ export function createTooling(ctx: HostContext): Tooling {
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
       // Whose work a call is, as its audit record names it.
       ownerOf: (uri) => ctx.actingOwner(uri),
+      // Which connectors run which action, as each adapter's `actions` says.
+      ...(options.connectors.supports === undefined ? {} : { supports: options.connectors.supports }),
       principalOf: (uri) => {
         const owner = ctx.actingOwner(uri);
         const person = principalFor(owner);

@@ -521,6 +521,18 @@ export interface Adapter {
    * nothing either.
    */
   run?(connector: Connector, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
+  /**
+   * The `action` capabilities one connector can run, by name.
+   *
+   * For an adapter whose connectors differ, such as one whose sign-in grants
+   * some calls and not others. It is handed the open connector, secrets read
+   * back, and answers at once from what the connector holds. The host offers an
+   * action's tool only where a bound connector answers its name, narrows the
+   * `connector` choices to those, and refuses a call of any other. A name the
+   * adapter declares no capability for is ignored. Absent, or answering
+   * nothing, every connector runs every action, as before.
+   */
+  actions?(connector: Connector): readonly string[] | undefined;
 }
 
 /**

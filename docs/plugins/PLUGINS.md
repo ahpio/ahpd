@@ -786,6 +786,7 @@ host.registerAdapter({
   `chat/toolCallContentChanged`; it is there where the host can say it. It answers a promise of the result, which the host hands the
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
+- `actions(connector)` is optional, and answers the names of the `action` capabilities one connector runs, at once, from what the connector holds. It is for an adapter whose connectors differ, such as one whose sign-in grants some calls and not others. `connector` is the row `open` got. The host offers an action's tool only where a bound connector runs it, narrows the `connector` choices to those, and refuses a call of any other. An adapter with no `actions`, or one that answers nothing or throws, runs every action on every connector.
 - `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
 
 - `provider(connector)` is optional, and is how the model gateway calls a
@@ -1139,7 +1140,8 @@ each session the bot started, through `registerBindings` - read live, so an
 edit to a bot reaches a session that is already running. [BOTS.md](BOTS.md)
 says what the field is.
 
-A session sees the tool only when it binds a connector of the tool's adapter,
+A session sees the tool only when it binds a connector of the tool's adapter
+that runs the action, as the adapter's `actions` says,
 and the schema is that session's: with one binding there is no `connector`
 argument at all, because the session has already said whose account this is,
 and the host fills it in; with two or more, `connector` is required, with an
@@ -1150,7 +1152,8 @@ while the session runs:
 
 - the connector the alias names is one this host has, and it is ready;
 - it is a connector of the tool's adapter;
-- the adapter has the action, and a `run` to run it;
+- the adapter has the action, and a `run` to run it, and its `actions`, when
+  it has them, name the action for this connector;
 - the session's owner may read the connector, by the rule the connectors
   channel applies to every call.
 

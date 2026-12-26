@@ -329,6 +329,14 @@ export interface ConnectorsChannel {
    */
   run(id: string, reader: Principal | undefined, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
   /**
+   * Whether one connector runs one action, by its adapter's `actions`.
+   *
+   * True for a connector that is not open, whose adapter has no `actions`, or
+   * whose `actions` answers nothing or throws: those are offered as before,
+   * and `run` gives the reason a call cannot run.
+   */
+  supports(id: string, action: string): boolean;
+  /**
    * Record the outcome of one call for one connector, as `run` and a host part
    * do.
    *
@@ -809,6 +817,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const capability = adapter.capabilities.find((one) => one.type === 'action' && one.name === action);
       if (capability === undefined) throw new Error(`${adapter.name} has no action named ${action}`);
       effect = capability.effect;
+      if (!supports(id, action)) throw new Error(`${id} does not offer ${action}`);
       if (reader !== undefined && !mayRead(id, reader)) {
         throw new Error(`${id} is not ${reader.id}'s to use`);
       }
@@ -835,6 +844,21 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       keep(false, error);
       throw error;
     }
+  };
+
+  /** Whether one connector runs one action, read from its adapter's `actions`. */
+  const supports = (id: string, action: string): boolean => {
+    const entry = open.get(id);
+    if (entry === undefined) return true;
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (typeof adapter?.actions !== 'function') return true;
+    let names: readonly string[] | undefined;
+    try { names = adapter.actions(entry.connector); }
+    catch (error) {
+      options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
+      return true;
+    }
+    return !Array.isArray(names) || names.includes(action);
   };
 
   /** A string param that names one connector, or a refusal saying what the command needs. */
@@ -1856,6 +1880,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     methods,
     operations,
     run,
+    supports,
     note,
     providers,
     refresh: () => {

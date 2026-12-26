@@ -94,6 +94,15 @@ AND the operator's `eligibleForAutoApproval` naming the tool `true`, or `host/*`
 WHEN a capability says no effect
 THEN its tool is as it was: `readOnlyHint: false` and no `effects`.
 
+### A connector runs only some actions
+
+WHEN an adapter has `actions(connector)`
+THEN a session sees an action's tool only when a bound connector's answer names the action
+AND the `connector` choices hold only those aliases, on a session and on `/mcp`
+AND the channel's `run` refuses a call of an action the connector's answer does not name.
+WHEN an adapter has no `actions`, or it answers nothing or throws
+THEN every connector of the adapter runs every action, as before.
+
 ### An action with no session where a session would ask
 
 WHEN `/mcp` or a plugin's `toolsFor` runs a connector action

@@ -1023,6 +1023,9 @@ export const checkAdapter = (value: unknown, by: string): { name: string; checke
   if (object.run !== undefined && typeof object.run !== 'function') {
     throw new Error(miss(by, 'registerAdapter', 'run', 'a function running one action of a connector, or nothing'));
   }
+  if (object.actions !== undefined && typeof object.actions !== 'function') {
+    throw new Error(miss(by, 'registerAdapter', 'actions', 'a function answering the actions one connector runs, or nothing'));
+  }
   return { name, checked };
 };
 
