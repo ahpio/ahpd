@@ -252,6 +252,8 @@ export interface Root {
    * Nothing when the root is not held yet: its first snapshot reads the port.
    */
   daemonValuesChanged(): Promise<void>;
+  /** Apply live daemon settings in `held` for each key in `touched` to the running host context. */
+  applyLiveDaemonValues(touched: ReadonlySet<string>, held: Record<string, unknown>): void;
   /**
    * Keep the root config this host holds for its clients in
    * `HostOptions.rootConfigStore`, whole, a backend's account aside: what
@@ -638,7 +640,8 @@ export function createRoot(ctx: HostContext): Root {
     return typeof properties === 'object' && properties !== null ? properties as Record<string, unknown> : {};
   };
   /** Whether a key is the daemon's rather than this host's. */
-  const daemonKey = (key: string): boolean => Object.hasOwn(daemonProperties(), key);
+  const daemonKey = (key: string): boolean =>
+    Object.hasOwn(daemonProperties(), key) || options.rootConfig?.owns?.(key) === true;
   /**
    * Every key the daemon's port has declared or answered since the root
    * opened, filled by `rootSeed` and `daemonValuesChanged`.
@@ -836,6 +839,93 @@ export function createRoot(ctx: HostContext): Root {
     return isDeepStrictEqual(replace ? config : { ...values, ...config }, values);
   };
 
+  const applyLiveDaemonValues = (touched: ReadonlySet<string>, held: Record<string, unknown>): void => {
+    if (touched.has('sessionTools') || touched.has('sessionToolsProviders')) {
+      const heldOn = held['sessionTools'];
+      const offering = heldOn === false ? false : true;
+      const named = held['sessionToolsProviders'];
+      const narrowing = Array.isArray(named)
+        ? named.filter((one): one is string => typeof one === 'string')
+        : [];
+      if (offering !== ctx.sessionTools || JSON.stringify(narrowing) !== JSON.stringify(ctx.sessionToolsProviders)) {
+        ctx.sessionTools = offering;
+        ctx.sessionToolsProviders = narrowing;
+        for (const uri of ctx.sessions.keys()) {
+          ctx.serverToolsMoved(uri);
+          ctx.retool(uri);
+        }
+      }
+    }
+    if (touched.has('closedChats')) {
+      const value = held['closedChats'];
+      ctx.closedChats = value === 'delete' ? 'delete' : 'hidden';
+    }
+    if (touched.has('unofferedModel')) {
+      const value = held['unofferedModel'];
+      ctx.unofferedModel = value === 'keep' ? 'keep' : 'fail';
+    }
+    if (touched.has('workspacelessFolder')) {
+      const value = held['workspacelessFolder'];
+      ctx.workspacelessFolder = value === 'scratch' ? 'scratch' : 'first';
+    }
+    if (touched.has('rootOwner')) {
+      const value = held['rootOwner'];
+      ctx.rootOwner = value === 'none' ? 'none' : 'host';
+    }
+    if (touched.has('turnSenders')) {
+      const value = held['turnSenders'];
+      ctx.turnSenders = value === 'kept' ? 'kept' : 'said';
+    }
+    if (touched.has('steerReadBack')) {
+      const value = held['steerReadBack'];
+      ctx.steerReadBack = value === 'ownTurn' ? 'ownTurn' : 'inTurn';
+    }
+    if (touched.has('backendBackgroundWork')) {
+      const value = held['backendBackgroundWork'];
+      ctx.backendBackgroundWork = value === 'say' ? 'say' : 'drop';
+    }
+    if (touched.has('agentOrchestrationLimitsScope')) {
+      const value = held['agentOrchestrationLimitsScope'];
+      ctx.agentOrchestrationLimitsScope = value === 'session' ? 'session' : 'sessionTree';
+    }
+    if (touched.has('archiveDirtyWorktree')) {
+      const value = held['archiveDirtyWorktree'];
+      ctx.archiveDirtyWorktree = value === 'commit' ? 'commit' : 'keep';
+    }
+    if (touched.has('turnWrites')) {
+      const value = held['turnWrites'];
+      ctx.turnWrites = value === 'watch' ? 'watch' : 'poll';
+    }
+    if (touched.has('branchChangesBase')) {
+      const value = held['branchChangesBase'];
+      ctx.branchChangesBase = value === 'cut' ? 'cut' : 'ref';
+    }
+    if (touched.has('pullRequestLookup')) {
+      const value = held['pullRequestLookup'];
+      ctx.pullRequestLookup = value === 'branch' ? 'branch' : 'url';
+    }
+    if (touched.has('silentClients')) {
+      const value = held['silentClients'];
+      ctx.silentClients = value === 'keep' ? 'keep' : 'close';
+    }
+    if (touched.has('agentOffSessions')) {
+      const value = held['agentOffSessions'];
+      ctx.agentOffSessions = value === 'finish' ? 'finish' : 'sleep';
+    }
+    if (touched.has('sideChatSelection')) {
+      const value = held['sideChatSelection'];
+      ctx.sideChatSelection = value === 'omit' ? 'omit' : 'send';
+    }
+    if (touched.has('orphanSessions')) {
+      const value = held['orphanSessions'];
+      ctx.orphanSessions = value === 'dispose' ? 'dispose' : 'refuse';
+    }
+    if (touched.has('queueAfterOwnCancel')) {
+      const value = held['queueAfterOwnCancel'];
+      ctx.queueAfterOwnCancel = value === 'start' ? 'start' : 'wait';
+    }
+  };
+
   const daemonValuesChanged = async (): Promise<void> => {
     if (ctx.stateOf(ROOT) === undefined) return;
     const now = await daemonValues();
@@ -853,6 +943,8 @@ export function createRoot(ctx: HostContext): Root {
      * https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/docs/specification/root-channel.md#L100
      */
     const gone = Object.keys(held).filter((key) => daemonHeld(key) && !Object.hasOwn(now, key));
+    const touched = new Set<string>([...Object.keys(moved), ...gone]);
+    if (touched.size > 0) applyLiveDaemonValues(touched, now);
     if (gone.length > 0) {
       const values = { ...rootConfig, ...now, ...accountValues(), ...(ctx.restartNeeded ? { [RESTART_KEY]: true } : {}) };
       ctx.dispatch(ROOT, { type: 'root/configChanged', replace: true, config: values });
@@ -883,6 +975,42 @@ export function createRoot(ctx: HostContext): Root {
     };
   };
 
+  /**
+   * Project `rootOnly: true` nodes in a config property schema to `readOnly: true`
+   * for non-root connections, stripping `rootOnly` from the wire schema for all
+   * callers so clients only see standard `readOnly`.
+   */
+  const projectRootOnly = (node: unknown, nonRoot: boolean): unknown => {
+    if (typeof node !== 'object' || node === null) return node;
+    if (Array.isArray(node)) return node.map((one) => projectRootOnly(one, nonRoot));
+    const record = node as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    let hadRootOnly = false;
+    for (const [key, value] of Object.entries(record)) {
+      if (key === 'rootOnly') {
+        if (value === true) hadRootOnly = true;
+        continue;
+      }
+      if (key === 'properties' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        out[key] = Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).map(([name, sub]) => [name, projectRootOnly(sub, nonRoot)]),
+        );
+        continue;
+      }
+      if ((key === 'additionalProperties' || key === 'items') && typeof value === 'object' && value !== null) {
+        out[key] = projectRootOnly(value, nonRoot);
+        continue;
+      }
+      if ((key === 'allOf' || key === 'anyOf' || key === 'oneOf') && Array.isArray(value)) {
+        out[key] = value.map((branch) => projectRootOnly(branch, nonRoot));
+        continue;
+      }
+      out[key] = value;
+    }
+    if (hadRootOnly && nonRoot) out['readOnly'] = true;
+    return out;
+  };
+
   const rootFor = (held: Bag, connection?: Connection): Bag => {
     const config = (held.config ?? { schema: ROOT_CONFIG_SCHEMA, values: {} }) as { schema: Bag; values: Bag };
     /*
@@ -896,6 +1024,8 @@ export function createRoot(ctx: HostContext): Root {
      */
     const directory = options.users !== undefined;
     const reads = seesConfig(connection, directory);
+    const nonRoot = connection !== undefined && connection.root !== true
+      && (directory || connection.principal?.plugin !== undefined);
     /*
      * And a person's own approval settings in place of the host's, the keys
      * each person keeps for their own sessions on a host with users, so a
@@ -913,6 +1043,10 @@ export function createRoot(ctx: HostContext): Root {
     // The agents this connection is told of, as the choices of the default one.
     const agentsHere = (Array.isArray(held.agents) ? held.agents : []) as Bag[];
     const offered = properties[DEFAULT_AGENT] === undefined ? properties : { ...properties, [DEFAULT_AGENT]: withAgentChoices(properties[DEFAULT_AGENT] as Bag, agentsHere, values[DEFAULT_AGENT]) };
+    const visibleProps = reads ? offered : Object.fromEntries(Object.entries(offered).filter(([key]) => !daemonHeld(key)));
+    const projectedProps = Object.fromEntries(
+      Object.entries(visibleProps).map(([key, prop]) => [key, projectRootOnly(prop, nonRoot)]),
+    );
     const meta = metaFor(connection);
     return {
       ...held,
@@ -922,7 +1056,7 @@ export function createRoot(ctx: HostContext): Root {
       // And the terminals it may see: one another person owns is left off.
       ...(connection === undefined || held.terminals === undefined ? {} : { terminals: ctx.terminalsFor(connection, held.terminals) }),
       config: {
-        schema: { ...config.schema, properties: reads ? offered : Object.fromEntries(Object.entries(offered).filter(([key]) => !daemonHeld(key))) },
+        schema: { ...config.schema, properties: projectedProps },
         values,
       },
       ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }),
@@ -1000,6 +1134,6 @@ export function createRoot(ctx: HostContext): Root {
   return {
     rootConfig, descriptors, daemonSchema, daemonProperties,
     daemonKey, daemonHeld, advertisedSchemes, advertisedChannels, advertisedMethods, advertisedGrants,
-    daemonValues, rootSeed, rootFor, keptOnReplace, changesNothing, daemonValuesChanged, persistRootConfig,
+    daemonValues, rootSeed, rootFor, keptOnReplace, changesNothing, daemonValuesChanged, applyLiveDaemonValues, persistRootConfig,
   };
 }

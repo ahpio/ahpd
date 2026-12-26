@@ -689,7 +689,7 @@ describe('a request signs in', () => {
     const url = `http://127.0.0.1:${String(one.port)}/api/config`;
     const refused = await get(url, member);
     expect(refused.status).toBe(403);
-    expect((await refused.json() as { message: string }).message).toBe('ada may not config:write here');
+    expect((await refused.json() as { message: string }).message).toBe('ada may not config:settings here');
   }, 30000);
 
   it('refuses a member the commands whose grant it does not hold', async () => {
@@ -976,7 +976,7 @@ describe('a request signs in', () => {
     expect(answered.status).toBe(200);
     const body = await answered.text();
     expect(body).not.toContain('the-config-secret');
-    expect((JSON.parse(body) as { config: Record<string, unknown> }).config['connectionToken']).toBe('<set>');
+    expect((JSON.parse(body) as { config: Record<string, unknown> }).config['connectionToken']).toBeUndefined();
   }, 30000);
 
   it('answers a missing person with the sentence, and the daemon keeps running', async () => {
@@ -1042,11 +1042,11 @@ describe('what a served command reads', () => {
 
   it('masks the credentials in a plugin spec URL, in the file and in a served row', async () => {
     writeFileSync(usersFile, JSON.stringify({
-      roles: { writer: ['config:write'], reader: ['plugin:list'] },
+      roles: { configReader: ['config:read'], reader: ['plugin:list'] },
       users: [],
     }));
     const directory = fileUsers({ path: usersFile });
-    await directory.add('wri', ['writer']);
+    await directory.add('wri', ['configReader']);
     const writer = await directory.mint('wri');
     await directory.add('rea', ['reader']);
     const reader = await directory.mint('rea');

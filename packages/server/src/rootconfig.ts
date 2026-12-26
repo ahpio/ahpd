@@ -1,14 +1,21 @@
 /**
- * The daemon's own settings, as the keys root config carries.
+ * The daemon's own settings, as one key classification, one served read view,
+ * and one shared writer for HTTP, WebSocket and the local CLI.
  *
  * `config.json` is the source: `values` reads it and `write` edits it in place,
  * beside every entry nothing here touches. The host is handed this as a port
  * rather than given the file, because the host is the protocol and a daemon's
  * settings are not its own.
  *
+ * Every key in `configSchema.properties` belongs to one of three classes in
+ * `CONFIG_KEY_CLASS`, and any unclassified key fails closed to `file-only`:
+ * - `file-only`: nobody remote, root included; local CLI and file only.
+ * - `root-only`: the deployment token over HTTP and WS, plus local CLI and file.
+ * - `config:change`: any caller holding `config:change` (including root).
+ *
  * A write is checked before the file is touched, so a value this daemon would
  * refuse at the next start never reaches it - and is said in one message naming
- * the key, which is the `rejectionReason` the client that pushed it is given.
+ * the key, which is the `rejectionReason` over WS and the error over HTTP.
  *
  * The daemon's `rootConfigWrite` says how an object a client sends is written:
  * `merged`, the default, over what the key holds, a `null` taking a key back
@@ -19,7 +26,7 @@
 
 import type { Field, JsonSchema } from '@cofold/commands';
 import { check } from '@cofold/commands';
-import type { PluginSpec, RootConfigPort } from '@ahpd/sdk';
+import type { PluginSpec, RootConfigAnswer, RootConfigPort, ToolCaller } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
 import { asSpec, configDir, configPath, oldNameOf } from './config.js';
 import { SET, keyed, maskValue } from './commands/config.js';
@@ -29,15 +36,139 @@ import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
 import { deploymentOnly } from './commands/scopes.js';
 import { preserveReadOnly, preserveRootOnly, readOnlyChangeIn, rootOnlyChangeIn } from './readonly.js';
 
+/** The three remote access classes for every key in `configSchema.properties`. */
+export type ConfigKeyClass = 'file-only' | 'root-only' | 'config:change';
+
 /**
- * The keys a client may edit.
+ * Single source of truth classifying every key in `configSchema.properties`.
  *
- * Not every key a run takes. The ones that are how this daemon was started or
- * who may reach it - `stdio`, `configFile`, the connection token, `users` - are
- * left out on purpose: a form that could change them would be a form that could
- * take the door off its hinges and leave nothing behind that would open it.
+ * Moving a key between classes is a one-line change here plus its test. Any
+ * key not listed here fails closed to `'file-only'` via `configKeyClass`.
+ *
+ * `plugins` is marked `'file-only'` here because the array itself is managed
+ * exclusively by `ahpd plugin` commands (never via `config set`/`unset` or
+ * `root/configChanged`), while individual `plugins.<id>` entries are edited
+ * over WS with per-option `readOnly` and `rootOnly` checks.
  */
-const DAEMON_KEYS = ['paths', 'port', 'host', 'httpApi', 'modelApi', 'routes', 'modelGateway', 'updateCheck', 'advancedTools', 'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel', 'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack', 'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree', 'turnWrites', 'branchChangesBase', 'pullRequestLookup', 'silentClients', 'agentOffSessions', 'sideChatSelection', 'orphanSessions', 'queueAfterOwnCancel', 'clientToolTimeoutMs', 'wire', 'mcpServers'] as const;
+export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Object.freeze({
+  // file-only: nobody remote, root included (local CLI and file only)
+  connectionToken: 'file-only',
+  connectionTokenFile: 'file-only',
+  withoutConnectionToken: 'file-only',
+  plugins: 'file-only',
+
+  // root-only: deployment token over HTTP and WS, plus local CLI and file
+  users: 'root-only',
+  // code keys
+  commandParser: 'root-only',
+  ripgrepPath: 'root-only',
+  pluginEntryOutside: 'root-only',
+  pluginMarketplaces: 'root-only',
+  mcpServers: 'root-only',
+  // listener keys
+  host: 'root-only',
+  port: 'root-only',
+  httpApi: 'root-only',
+  modelApi: 'root-only',
+  routes: 'root-only',
+  origins: 'root-only',
+  tunnelHosts: 'root-only',
+  resource: 'root-only',
+  mcpTools: 'root-only',
+  // guardrail, policy, and path keys
+  policies: 'root-only',
+  fileAccess: 'root-only',
+  managedSettingsPermissions: 'root-only',
+  managedSettingsSandbox: 'root-only',
+  managedRules: 'root-only',
+  eligibleForAutoApproval: 'root-only',
+  terminalAutoApproveDefaults: 'root-only',
+  unattendedAutoApprove: 'root-only',
+  shellEnv: 'root-only',
+  childEnvPass: 'root-only',
+  issuer: 'root-only',
+  issuerVerify: 'root-only',
+  requireIssuer: 'root-only',
+  tokensPerPerson: 'root-only',
+  standingCheck: 'root-only',
+  service: 'root-only',
+  daemonRecord: 'root-only',
+  zshFolder: 'root-only',
+  onPath: 'root-only',
+  rootConfigWrite: 'root-only',
+  stopWaitMs: 'root-only',
+  paths: 'root-only',
+  worktreesRoot: 'root-only',
+  wire: 'root-only',
+  rootOwner: 'root-only',
+
+  // config:change: writable by any caller holding `config:change` (including root)
+  updateCheck: 'config:change',
+  advancedTools: 'config:change',
+  sessionTools: 'config:change',
+  sessionToolsProviders: 'config:change',
+  closedChats: 'config:change',
+  unofferedModel: 'config:change',
+  workspacelessFolder: 'config:change',
+  turnSenders: 'config:change',
+  steerReadBack: 'config:change',
+  backendBackgroundWork: 'config:change',
+  agentOrchestrationLimitsScope: 'config:change',
+  archiveDirtyWorktree: 'config:change',
+  turnWrites: 'config:change',
+  branchChangesBase: 'config:change',
+  pullRequestLookup: 'config:change',
+  silentClients: 'config:change',
+  agentOffSessions: 'config:change',
+  sideChatSelection: 'config:change',
+  orphanSessions: 'config:change',
+  queueAfterOwnCancel: 'config:change',
+  clientToolTimeoutMs: 'config:change',
+  modelGateway: 'config:change',
+  logLevel: 'config:change',
+  logTime: 'config:change',
+  deltaWindowMs: 'config:change',
+  sleepAfterMinutes: 'config:change',
+  sessionResidencyLimit: 'config:change',
+  attachmentFetchLimitBytes: 'config:change',
+  toolResultResourceLimitBytes: 'config:change',
+  iconLimitBytes: 'config:change',
+  iconTimeoutMs: 'config:change',
+  readyTimeoutMs: 'config:change',
+  mcpStreamMaxMs: 'config:change',
+  clientToolCallDisconnectTimeoutMs: 'config:change',
+  pluginCheckHours: 'config:change',
+  nodeRestart: 'config:change',
+  automations: 'config:change',
+  unownedAutomations: 'config:change',
+  sessions: 'config:change',
+  usage: 'config:change',
+});
+
+/** Look up a key's class; any unclassified key fails closed to `'file-only'`. */
+export const configKeyClass = (key: string): ConfigKeyClass =>
+  (Object.hasOwn(CONFIG_KEY_CLASS, key) ? CONFIG_KEY_CLASS[key as ConfigKey] : 'file-only');
+
+/** All daemon keys visible to served readers (every non-`file-only` key). */
+export const EXPOSED_KEYS: readonly ConfigKey[] = Object.freeze(
+  (Object.keys(CONFIG_KEY_CLASS) as ConfigKey[]).filter((key) => CONFIG_KEY_CLASS[key] !== 'file-only'),
+);
+
+/** Plain-language warning shown on `users` schema and returned when people are turned off remotely. */
+export const PEOPLE_OFF_NOTE = 'Off: every person loses access at the next restart; only the deployment token connects.';
+
+/** Refusal raised when a write tries to modify the top-level `plugins` array directly. */
+export const PLUGINS_REFUSAL = 'plugins is kept by the plugin commands: ahpd plugin install, remove, enable and disable.';
+
+/** Typed write error so HTTP maps authorization refusals to 403 and invalid inputs to 400. */
+export class ConfigWriteError extends Error {
+  readonly kind: 'forbidden' | 'invalid';
+  constructor(kind: 'forbidden' | 'invalid', message: string) {
+    super(message);
+    this.name = 'ConfigWriteError';
+    this.kind = kind;
+  }
+}
 
 /**
  * The keys this daemon can apply while it runs.
@@ -45,7 +176,14 @@ const DAEMON_KEYS = ['paths', 'port', 'host', 'httpApi', 'modelApi', 'routes', '
  * Every other key is written to the file and answered `restartNeeded`, which is
  * the notice in root state that a setting is not in force yet.
  */
-const LIVE = new Set<string>(['sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel', 'workspacelessFolder', 'rootOwner', 'turnSenders', 'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree', 'turnWrites', 'branchChangesBase', 'pullRequestLookup', 'silentClients', 'agentOffSessions', 'sideChatSelection', 'orphanSessions', 'queueAfterOwnCancel', 'wire', 'mcpServers']);
+export const LIVE_DAEMON_KEYS = new Set<string>([
+  'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel',
+  'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack',
+  'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree',
+  'turnWrites', 'branchChangesBase', 'pullRequestLookup', 'silentClients',
+  'agentOffSessions', 'sideChatSelection', 'orphanSessions', 'queueAfterOwnCancel',
+  'wire', 'mcpServers',
+]);
 
 /** The keys that are `true`, `false` or a listener's `{ port, host }`. */
 const LISTENERS = new Set<string>(['httpApi', 'modelApi']);
@@ -74,6 +212,72 @@ const heldName = (held: Record<string, unknown>, key: string): string | undefine
   if (Object.hasOwn(held, key)) return key;
   const was = oldNameOf(key);
   return was !== undefined && Object.hasOwn(held, was) ? was : undefined;
+};
+
+/** Mask `shellEnv` values as `<set>` while preserving variable names and explicit `null` removals. */
+const maskShellEnv = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([name, one]) => [name, one === null ? null : SET]),
+  );
+};
+
+/**
+ * Merge a client-submitted `shellEnv` map over what `config.json` currently holds.
+ *
+ * A `<set>` entry leaves the stored variable untouched (never writing the literal
+ * word `<set>`), `null` removes the variable, and any other value replaces it.
+ */
+const mergeShellEnv = (held: unknown, asked: unknown, replaceMode: boolean): unknown => {
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) return asked;
+  const stored = typeof held === 'object' && held !== null && !Array.isArray(held)
+    ? held as Record<string, unknown>
+    : {};
+  const out: Record<string, unknown> = replaceMode ? {} : { ...stored };
+  for (const [name, one] of Object.entries(asked as Record<string, unknown>)) {
+    if (one === SET) {
+      if (replaceMode && Object.hasOwn(stored, name)) out[name] = stored[name];
+      continue;
+    }
+    if (one === null) {
+      delete out[name];
+      continue;
+    }
+    out[name] = one;
+  }
+  return out;
+};
+
+/**
+ * What one served daemon key answers, shared by WebSocket `values()` and HTTP
+ * `GET /config`.
+ *
+ * An env entry or a header on an MCP server and every value in `shellEnv` are
+ * treated as credentials, so they answer as `<set>` while preserving names.
+ * `httpApi` and `modelApi` are normalized to the object form (`true` -> `{}`).
+ */
+export const servedKeyValue = (key: string, value: unknown): unknown => {
+  if (key === 'mcpServers') return maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (key === 'shellEnv') return maskShellEnv(value);
+  if (LISTENERS.has(key)) return value === true ? {} : value;
+  return value;
+};
+
+/**
+ * Project a config object to the served read view shared by HTTP `GET /config`
+ * and WebSocket `rootConfig.values()`.
+ *
+ * Omits all `file-only` keys (`connectionToken`, `connectionTokenFile`,
+ * `withoutConnectionToken`, `plugins`), omits `httpApi`/`modelApi` when stored
+ * as `false`, normalizes old key names to canonical names, and masks
+ * `mcpServers` env and headers.
+ */
+export const servedDaemonValues = (held: Record<string, unknown>): Record<string, unknown> => {
+  const carried = EXPOSED_KEYS.filter((key) => {
+    const name = heldName(held, key);
+    return name !== undefined && !(LISTENERS.has(key) && held[name] === false);
+  });
+  return Object.fromEntries(carried.map((key) => [key, servedKeyValue(key, held[heldName(held, key) as string])]));
 };
 
 /** The types a property may be, which is the five the protocol declares. */
@@ -129,12 +333,9 @@ const typeOf = (of: Record<string, unknown>): string => {
  * to check a file. A client reads the protocol's property schema, which
  * declares one type, a title, and no bound - so a bound and a pattern are said
  * in the description, an `integer` is a `number`, and every other keyword is
- * dropped. What a value may be is unchanged: a write is still checked against
- * the schema as written.
- *
- * `key` names the level, because the protocol requires a title and a plugin's
- * options have only their keys. A level that declares no title of its own
- * takes the one of the level above it, which is the `key` it is handed.
+ * dropped. `rootOnly` is preserved here so the host's `rootFor` projection can
+ * convert it into `readOnly: true` for non-root callers and strip `rootOnly`
+ * before sending the schema on the wire.
  */
 const conforming = (key: string, schema: unknown): Record<string, unknown> => {
   const of = (typeof schema === 'object' && schema !== null ? schema : {}) as Record<string, unknown>;
@@ -146,7 +347,7 @@ const conforming = (key: string, schema: unknown): Record<string, unknown> => {
     title: typeof written === 'string' && written.length > 0 ? written : titleOf(key),
     ...(said.length === 0 ? {} : { description: said.join(' ') }),
   };
-  for (const kept of ['default', 'enum', 'enumLabels', 'enumDescriptions', 'readOnly', 'required']) {
+  for (const kept of ['default', 'enum', 'enumLabels', 'enumDescriptions', 'readOnly', 'rootOnly', 'required']) {
     if (of[kept] !== undefined) out[kept] = of[kept];
   }
   if (type === 'array') {
@@ -237,9 +438,278 @@ const mergedServers = (held: unknown, asked: unknown): unknown => {
   return out;
 };
 
+/** Every `plugins` entry the file holds, with its key, id, spec, and index. */
+const pluginEntriesOf = (held: Record<string, unknown>): { key: string; name: string; spec: PluginSpec; at: number }[] => {
+  if (!Array.isArray(held.plugins)) return [];
+  const specs = held.plugins.map((one, at) => ({ spec: asSpec(one), at }))
+    .filter((one): one is { spec: PluginSpec; at: number } => one.spec !== undefined);
+  return keyed(specs.map(({ spec }) => spec)).map(({ key, spec }, index) =>
+    ({ key, name: key.slice('plugins.'.length), spec, at: (specs[index] as { at: number }).at }));
+};
+
+/** Where a plugin spec is resolved when its schema is not already loaded. */
+const pluginWhere = (): { configDir: string; cwd: string } => ({ configDir: configDir(), cwd: process.cwd() });
+
+/** Options for the single shared daemon configuration writer. */
+export interface WriteDaemonConfigOptions {
+  /** Configuration file to read, validate, and write atomically. */
+  file: string;
+  /** How top-level objects merge (`merged` default, or `replaced`). */
+  rootConfigWrite?: Options['rootConfigWrite'];
+  /** True for remote HTTP/WS callers; false for the local CLI editing the file directly. */
+  remote: boolean;
+  /** True when the daemon runs with a people directory, so missing remote callers fail closed. */
+  hasUsers?: boolean;
+  /** Caller identity for remote writes (`root: true` for deployment token, `principal` for non-root). */
+  caller?: ToolCaller | undefined;
+  /** Live wire-capture handler when running inside a daemon. */
+  openWire?: (at: string | undefined) => void;
+  /** Live MCP-server handler when running inside a daemon. */
+  holdMcpServers?: (servers: unknown) => void;
+  /** Live plugin-reconfigure handler when running inside a daemon. */
+  applyPlugins?: () => Promise<boolean>;
+}
+
+/** Result of one write through `writeDaemonConfig`. */
+export interface WriteDaemonConfigResult extends RootConfigAnswer {
+  /** Whether the change cannot apply while this process runs. */
+  restartNeeded: boolean;
+  /** False when every requested unset targeted keys already absent from the file. */
+  changed: boolean;
+  /** Plain-language warnings to log and return to HTTP callers. */
+  warnings?: string[];
+}
+
 /**
- * The port a run hands the host, for the file `options` was folded from, the
- * flags `typed` was started with, and the capture `openWire` moves.
+ * The single shared configuration writer used by HTTP `POST /config/set` and
+ * `POST /config/unset`, WebSocket `root/configChanged`, and the local CLI
+ * `ahpd config set` and `unset`.
+ *
+ * Enforces key classification, caller checks, `mcpServers` credential merge,
+ * plugin-option `readOnly`/`rootOnly` checks, `oldNameOf` cleanup, and full
+ * `checkConfig` validation inside `oneAtATime` before touching disk.
+ */
+export function writeDaemonConfig(
+  values: Record<string, unknown>,
+  writeOptions: WriteDaemonConfigOptions,
+): Promise<WriteDaemonConfigResult> {
+  const {
+    file,
+    rootConfigWrite,
+    remote,
+    hasUsers = false,
+    caller,
+    openWire = () => {},
+    holdMcpServers = () => {},
+    applyPlugins = async () => true,
+  } = writeOptions;
+
+  return oneAtATime(async () => {
+    if (remote && hasUsers && caller?.root !== true && caller?.principal === undefined) {
+      throw new ConfigWriteError('forbidden', 'Sign in to use this host');
+    }
+    const nonRoot = caller?.principal !== undefined && caller.root !== true;
+    const held = readEntry(file);
+    let restartNeeded = false;
+    let pluginKeysWritten = false;
+    let changed = false;
+    const warnings: string[] = [];
+
+    for (const [key, value] of Object.entries(values)) {
+      if (!key.startsWith('plugins.')) {
+        if (key === 'plugins') {
+          throw new ConfigWriteError('invalid', PLUGINS_REFUSAL);
+        }
+        if (!Object.hasOwn(configSchema.properties, key)) {
+          throw new ConfigWriteError('invalid', `${key} is not a setting ahpd knows.`);
+        }
+        const keyClass = configKeyClass(key);
+        if (remote) {
+          if (keyClass === 'file-only') {
+            throw new ConfigWriteError('forbidden', `${key} can only be changed in the configuration file or with the local CLI.`);
+          }
+          if (keyClass === 'root-only' && nonRoot) {
+            throw new ConfigWriteError('forbidden', deploymentOnly(caller!.principal!.id, `change ${key}`));
+          }
+        }
+
+        const existed = heldName(held, key) !== undefined;
+        // `null` or `undefined` removes the key (and its old name).
+        if (value === null || value === undefined) {
+          if (!existed) continue;
+          changed = true;
+          restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
+          if (remote && key === 'users') warnings.push(PEOPLE_OFF_NOTE);
+          delete held[key];
+          const was = oldNameOf(key);
+          if (was !== undefined) delete held[was];
+          continue;
+        }
+
+        changed = true;
+        restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
+        /*
+         * The servers are merged rather than replaced, because an env entry
+         * or a header on one is answered as `<set>`: a client that sends the
+         * map back is saying the credentials are left as they are, and
+         * writing what it was shown would put the word over every one of them.
+         * Under `rootConfigWrite` `replaced` the map sent is the map, a `<set>`
+         * in it taken out, as the protocol's reducer replaces each top-level
+         * key's value whole.
+         */
+        if (key === 'mcpServers') {
+          const merged = rootConfigWrite === 'replaced' ? askedOf(value) : mergedServers(held[key], askedOf(value));
+          if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete held[key];
+          else held[key] = merged;
+          continue;
+        }
+        if (key === 'shellEnv') {
+          const merged = mergeShellEnv(held[key], value, rootConfigWrite === 'replaced');
+          if (merged === undefined || (typeof merged === 'object' && merged !== null && !Array.isArray(merged) && Object.keys(merged as Record<string, unknown>).length === 0)) {
+            delete held[key];
+          }
+          else {
+            held[key] = merged;
+          }
+          continue;
+        }
+        held[key] = value;
+        // A write is under the new name, and the old one has no other place
+        // here: leaving it beside would make the next start refuse the file.
+        const was = oldNameOf(key);
+        if (was !== undefined) delete held[was];
+        continue;
+      }
+
+      // A key of a plugin's is one the plugin is configured with, so the
+      // plugins are loaded again once the file holds it. Whether that can
+      // happen while the daemon runs is `applyPlugins`' answer, below.
+      pluginKeysWritten = true;
+      changed = true;
+      const list = Array.isArray(held.plugins) ? [...held.plugins] : [];
+      const found = pluginEntriesOf(held).find((one) => one.key === key);
+      if (found === undefined) throw new ConfigWriteError('invalid', `${key} is not in plugins in ${file}.`);
+      const { at, spec, name } = found;
+      // A string entry is a name and nothing else, so it becomes an object
+      // entry here for the first time it says anything else.
+      const entry: Record<string, unknown> = { ...editableEntry(spec, list[at]) };
+      const asked = (typeof value === 'object' && value !== null ? value : {}) as { enabled?: unknown; options?: unknown };
+      // A string entry is already on and holds nothing else, so asking for
+      // that is asking for no change: the name stays a name, as
+      // `plugin enable` leaves it.
+      if (typeof spec === 'string' && asked.enabled !== false && asked.options === undefined) continue;
+      let schema = optionsSchemaLoaded(name);
+      if (asked.options !== undefined && schema === undefined) {
+        try {
+          schema = optionsSchemaOfSync(spec, pluginWhere());
+        }
+        catch (error) {
+          const why = error instanceof Error ? error.message : String(error);
+          throw new ConfigWriteError('invalid', `Could not read ${name}'s options schema (${why}); refusing to change ${key}.options.`);
+        }
+      }
+      const known = schema?.['properties'];
+      const cleaned = askedOf(asked.options);
+      const given = (cleaned !== null && typeof cleaned === 'object' && !Array.isArray(cleaned) ? cleaned : {}) as Record<string, unknown>;
+      let merged: unknown;
+      if (asked.options !== undefined) {
+        // Over what the entry holds rather than instead of it: a client that
+        // was never shown a credential sends it back as `<set>`, and an
+        // option it did not name is not one it decided to remove. Under
+        // `rootConfigWrite` `replaced` what was sent is the options whole,
+        // except omitted `readOnly: true` options which are kept as stored.
+        merged = cleaned === null
+          ? undefined
+          : rootConfigWrite === 'replaced'
+            ? (() => {
+              const keptReadOnly = preserveReadOnly(schema, entry.options, given, mergedWith({}, given));
+              return nonRoot ? preserveRootOnly(schema, entry.options, given, keptReadOnly) : keptReadOnly;
+            })()
+            : mergedWith(entry.options, given);
+        const readOnlyAt = readOnlyChangeIn(schema, entry.options, merged);
+        if (readOnlyAt !== undefined) {
+          const atPath = readOnlyAt === '' ? `${key}.options` : `${key}.options.${readOnlyAt}`;
+          throw new ConfigWriteError('forbidden', `${atPath} is read-only; edit the configuration file directly.`);
+        }
+        if (nonRoot) {
+          const rootOnlyAt = rootOnlyChangeIn(schema, entry.options, merged);
+          if (rootOnlyAt !== undefined) {
+            const atPath = rootOnlyAt === '' ? `${key}.options` : `${key}.options.${rootOnlyAt}`;
+            throw new ConfigWriteError('forbidden', deploymentOnly(caller!.principal!.id, `change ${atPath}`));
+          }
+        }
+      }
+      for (const [option, one] of Object.entries(given)) {
+        // A null takes the option back, as it does everywhere else here, and
+        // there is nothing left of it to check.
+        if (one === null) continue;
+        // A reference is held to the name rule rather than to the option's
+        // schema: what it will resolve to is the plugin's business, read
+        // through `host.secret` once it loads.
+        const ref = secretRef(one);
+        if (ref !== undefined) {
+          scopeOf(ref);
+          continue;
+        }
+        // Only an option the schema names is checked: the defaults a plugin
+        // merges under its own are not in the file, so holding the whole
+        // object to `required` would refuse what the plugin itself accepts.
+        if (known === undefined || typeof known !== 'object' || known === null) continue;
+        if (!Object.hasOwn(known, option)) continue;
+        check(one, (known as Record<string, JsonSchema>)[option] as JsonSchema, `${key}.options.${option}`);
+      }
+      // A string entry is already on, so switching one on leaves the file as
+      // it was, the way `plugin enable` does.
+      if (asked.enabled !== undefined && !(typeof spec === 'string' && asked.enabled === true)) {
+        entry.enabled = asked.enabled === true;
+      }
+      if (asked.options !== undefined) {
+        if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete entry.options;
+        else entry.options = merged;
+      }
+      list[at] = entry;
+      held.plugins = list;
+    }
+
+    if (!changed) return { restartNeeded: false, changed: false };
+
+    try {
+      checkConfig(held, () => file);
+    }
+    catch (error) {
+      if (error instanceof ConfigWriteError) throw error;
+      throw new ConfigWriteError('invalid', error instanceof Error ? error.message : String(error));
+    }
+    writeEntry(file, held);
+    if (pluginKeysWritten) restartNeeded = await applyPlugins();
+    // The capture follows the file, and only once the file is what it says.
+    if ('wire' in values) openWire(typeof values['wire'] === 'string' ? values['wire'] : undefined);
+    /*
+     * The servers as the file now holds them, credentials included, for the
+     * next session, and through the same check a start applies: an entry the
+     * file holds but a server cannot be built from is left in the file, where
+     * the next start says what is wrong with it, rather than handed to a
+     * session that would fail on it.
+     */
+    if ('mcpServers' in values) holdMcpServers(mcpServers(held['mcpServers'], () => file).servers);
+    return {
+      restartNeeded,
+      changed: true,
+      ...(warnings.length === 0 ? {} : { warnings }),
+    };
+  });
+}
+
+/** The port a daemon shares between `createHost` (WS) and `ServedFacts` (HTTP). */
+export interface DaemonRootConfigPort extends RootConfigPort {
+  /** Same write as `write`, additionally reporting whether any key changed on disk. */
+  writeDetailed(values: Record<string, unknown>, caller?: ToolCaller): Promise<WriteDaemonConfigResult>;
+}
+
+/**
+ * The port a run hands both the host (WS) and `ServedFacts` (HTTP), for the
+ * file `options` was folded from, the flags `typed` was started with, and the
+ * live handlers `openWire`, `holdMcpServers`, and `applyPlugins`.
  *
  * The file is what a form edits, so a value a start flag overrode is said in
  * that key's description rather than shown in place of it: a client that saved
@@ -260,48 +730,15 @@ export function daemonRootConfig(
    * a restart as it always was.
    */
   applyPlugins: () => Promise<boolean> = async () => true,
-): RootConfigPort {
+): DaemonRootConfigPort {
   const file = options.configFile ?? configPath();
-
-  /**
-   * What one daemon key answers, which is the file's own value for every key
-   * but two.
-   *
-   * An env entry or a header on a server is a credential wherever it is, so
-   * those answer as set and the rest of the server is answered as it was
-   * written - the same mask a plugin's own options go through.
-   *
-   * `httpApi` and `modelApi` are the object a client reads, whatever way the
-   * file spells them out: `true` is on with every default, which is the object
-   * with nothing in it.
-   */
-  const answered = (key: string, value: unknown): unknown => {
-    if (key === 'mcpServers') return maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
-    if (LISTENERS.has(key)) return value === true ? {} : value;
-    return value;
-  };
-
-  /**
-   * Every `plugins` entry the file holds, with the key it is carried under, its
-   * plugin's id, and where it is in the file's list, entries `asSpec` refuses
-   * included.
-   */
-  const entries = (held: Record<string, unknown>): { key: string; name: string; spec: PluginSpec; at: number }[] => {
-    if (!Array.isArray(held.plugins)) return [];
-    const specs = held.plugins.map((one, at) => ({ spec: asSpec(one), at }))
-      .filter((one): one is { spec: PluginSpec; at: number } => one.spec !== undefined);
-    return keyed(specs.map(({ spec }) => spec)).map(({ key, spec }, index) =>
-      ({ key, name: key.slice('plugins.'.length), spec, at: (specs[index] as { at: number }).at }));
-  };
-  /** Where a plugin spec is resolved when its schema is not already loaded. */
-  const where = (): { configDir: string; cwd: string } => ({ configDir: configDir(), cwd: process.cwd() });
 
   /** The schema for a plugin entry, from the loaded copy or its manifest on disk. */
   const manifestSchemaOf = (name: string, spec: PluginSpec): Record<string, unknown> | undefined => {
     const loaded = optionsSchemaLoaded(name);
     if (loaded !== undefined) return loaded;
     try {
-      return optionsSchemaOfSync(spec, where());
+      return optionsSchemaOfSync(spec, pluginWhere());
     }
     catch {
       return undefined;
@@ -314,10 +751,10 @@ export function daemonRootConfig(
     // A plugin switched off was never loaded, so nothing masks its values as
     // credentials and every value it holds still answers `<set>`. Its manifest
     // schema is still read without importing so clients see `readOnly: true`
-    // options even while the plugin is disabled.
+    // and `rootOnly: true` options even while the plugin is disabled.
     const loaded = off ? undefined : optionsSchemaLoaded(name);
     const schema = loaded ?? manifestSchemaOf(name, spec);
-    const options = (typeof spec === 'string' ? {} : spec.options) ?? {};
+    const pluginOptions = (typeof spec === 'string' ? {} : spec.options) ?? {};
     return {
       schema: {
         type: 'object',
@@ -334,17 +771,18 @@ export function daemonRootConfig(
       // back, only whether it is set, wherever in the plugin's options it is.
       // Using the manifest schema when available keeps values aligned with the
       // declared types (while a plugin with no schema still masks every value).
-      value: { enabled: !off, options: maskValue(schema, options) },
+      value: { enabled: !off, options: maskValue(schema, pluginOptions) },
     };
   };
 
   return {
+    owns: (key: string): boolean => Object.hasOwn(configSchema.properties, key) || key.startsWith('plugins.'),
     schema: () => {
       const held = readEntry(file);
       return {
         type: 'object',
         properties: {
-          ...Object.fromEntries(DAEMON_KEYS.map((key) => {
+          ...Object.fromEntries(EXPOSED_KEYS.map((key) => {
             const said = serverFields[key].description;
             const name = heldName(held, key);
             const overrode = typed[key] !== undefined && !same(typed[key], name === undefined ? undefined : held[name]);
@@ -353,27 +791,25 @@ export function daemonRootConfig(
             // names them in: a file may hold `true` or `false`, and a client
             // reads the object.
             if (LISTENERS.has(key)) mapped['type'] = 'object';
-            return [key, overrode
-              ? { ...mapped, description: `${said} This run was started with ${flagOf(key)}, so what is here is not what this daemon is using.` }
-              : mapped];
+            if (configKeyClass(key) === 'root-only') mapped['rootOnly'] = true;
+            const parts = [
+              typeof mapped['description'] === 'string' ? mapped['description'] : said,
+              ...(key === 'users' ? [PEOPLE_OFF_NOTE] : []),
+              ...(overrode ? [`This run was started with ${flagOf(key)}, so what is here is not what this daemon is using.`] : []),
+            ].filter((one): one is string => typeof one === 'string' && one.length > 0);
+            if (parts.length > 0) mapped['description'] = parts.join(' ');
+            return [key, mapped];
           })),
-          ...Object.fromEntries(entries(held).map(({ key, name, spec }) => [key, conforming(key, pluginKey(name, spec).schema)])),
+          ...Object.fromEntries(pluginEntriesOf(held).map(({ key, name, spec }) => [key, conforming(key, pluginKey(name, spec).schema)])),
         },
       };
     },
-    /** What the file holds, and no key the file does not hold. */
+    /** What the file holds (shared served view), and no `file-only` key. */
     values: () => {
       const held = readEntry(file);
-      // A stored `false` is the key switched off, which holding no value at
-      // all already says. Every other shape is answered as the file holds it,
-      // under the new name whichever of the two the file spells it with.
-      const carried = DAEMON_KEYS.filter((key) => {
-        const name = heldName(held, key);
-        return name !== undefined && !(LISTENERS.has(key) && held[name] === false);
-      });
       return {
-        ...Object.fromEntries(carried.map((key) => [key, answered(key, held[heldName(held, key) as string])])),
-        ...Object.fromEntries(entries(held).map(({ key, name, spec }) => [key, pluginKey(name, spec).value])),
+        ...servedDaemonValues(held),
+        ...Object.fromEntries(pluginEntriesOf(held).map(({ key, name, spec }) => [key, pluginKey(name, spec).value])),
       };
     },
     /**
@@ -382,147 +818,31 @@ export function daemonRootConfig(
      * Inside `oneAtATime`, so an edit arriving while `plugin install` is
      * rewriting the file cannot read the half it wrote.
      */
-    write: (values, caller) => oneAtATime(async () => {
-      const nonRoot = caller?.principal !== undefined && caller.root !== true;
-      const held = readEntry(file);
-      let restartNeeded = false;
-      let pluginKeysWritten = false;
-      for (const [key, value] of Object.entries(values)) {
-        if (!key.startsWith('plugins.')) {
-          restartNeeded = restartNeeded || !LIVE.has(key);
-          // `null` is how a client says a key is taken back, as it is everywhere
-          // else on the root channel. The old name goes with it: the two are one
-          // setting, and a file that kept the old one would still say it is on.
-          if (value === null || value === undefined) {
-            delete held[key];
-            const was = oldNameOf(key);
-            if (was !== undefined) delete held[was];
-            continue;
-          }
-          /*
-           * The servers are merged rather than replaced, because an env entry
-           * or a header on one is answered as `<set>`: a client that sends the
-           * map back is saying the credentials are left as they are, and
-           * writing what it was shown would put the word over every one of them.
-           * Under `rootConfigWrite` `replaced` the map sent is the map, a `<set>`
-           * in it taken out, as the protocol's reducer replaces each top-level
-           * key's value whole.
-           */
-          if (key === 'mcpServers') {
-            const merged = options.rootConfigWrite === 'replaced' ? askedOf(value) : mergedServers(held[key], askedOf(value));
-            if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete held[key];
-            else held[key] = merged;
-            continue;
-          }
-          held[key] = value;
-          // A write is under the new name, and the old one has no other place
-          // here: leaving it beside would make the next start refuse the file.
-          const was = oldNameOf(key);
-          if (was !== undefined) delete held[was];
-          continue;
-        }
-        // A key of a plugin's is one the plugin is configured with, so the
-        // plugins are loaded again once the file holds it. Whether that can
-        // happen while the daemon runs is `applyPlugins`' answer, below.
-        pluginKeysWritten = true;
-        const list = Array.isArray(held.plugins) ? [...held.plugins] : [];
-        const found = entries(held).find((one) => one.key === key);
-        if (found === undefined) throw new Error(`${key} is not in plugins in ${file}.`);
-        const { at, spec, name } = found;
-        // A string entry is a name and nothing else, so it becomes an object
-        // entry here for the first time it says anything else.
-        const entry: Record<string, unknown> = { ...editableEntry(spec, list[at]) };
-        const asked = (typeof value === 'object' && value !== null ? value : {}) as { enabled?: unknown; options?: unknown };
-        // A string entry is already on and holds nothing else, so asking for
-        // that is asking for no change: the name stays a name, as
-        // `plugin enable` leaves it.
-        if (typeof spec === 'string' && asked.enabled !== false && asked.options === undefined) continue;
-        let schema = optionsSchemaLoaded(name);
-        if (asked.options !== undefined && schema === undefined) {
-          try {
-            schema = optionsSchemaOfSync(spec, where());
-          }
-          catch (error) {
-            const why = error instanceof Error ? error.message : String(error);
-            throw new Error(`Could not read ${name}'s options schema (${why}); refusing to change ${key}.options.`);
-          }
-        }
-        const known = schema?.['properties'];
-        const cleaned = askedOf(asked.options);
-        const given = (cleaned !== null && typeof cleaned === 'object' && !Array.isArray(cleaned) ? cleaned : {}) as Record<string, unknown>;
-        let merged: unknown;
-        if (asked.options !== undefined) {
-          // Over what the entry holds rather than instead of it: a client that
-          // was never shown a credential sends it back as `<set>`, and an
-          // option it did not name is not one it decided to remove. Under
-          // `rootConfigWrite` `replaced` what was sent is the options whole,
-          // except omitted `readOnly: true` options which are kept as stored.
-          merged = cleaned === null
-            ? undefined
-            : options.rootConfigWrite === 'replaced'
-              ? (() => {
-                const keptReadOnly = preserveReadOnly(schema, entry.options, given, mergedWith({}, given));
-                return nonRoot ? preserveRootOnly(schema, entry.options, given, keptReadOnly) : keptReadOnly;
-              })()
-              : mergedWith(entry.options, given);
-          const readOnlyAt = readOnlyChangeIn(schema, entry.options, merged);
-          if (readOnlyAt !== undefined) {
-            const atPath = readOnlyAt === '' ? `${key}.options` : `${key}.options.${readOnlyAt}`;
-            throw new Error(`${atPath} is read-only; edit the configuration file directly.`);
-          }
-          if (nonRoot) {
-            const rootOnlyAt = rootOnlyChangeIn(schema, entry.options, merged);
-            if (rootOnlyAt !== undefined) {
-              const atPath = rootOnlyAt === '' ? `${key}.options` : `${key}.options.${rootOnlyAt}`;
-              throw new Error(deploymentOnly(caller.principal!.id, `change ${atPath}`));
-            }
-          }
-        }
-        for (const [option, one] of Object.entries(given)) {
-          // A null takes the option back, as it does everywhere else here, and
-          // there is nothing left of it to check.
-          if (one === null) continue;
-          // A reference is held to the name rule rather than to the option's
-          // schema: what it will resolve to is the plugin's business, read
-          // through `host.secret` once it loads.
-          const ref = secretRef(one);
-          if (ref !== undefined) {
-            scopeOf(ref);
-            continue;
-          }
-          // Only an option the schema names is checked: the defaults a plugin
-          // merges under its own are not in the file, so holding the whole
-          // object to `required` would refuse what the plugin itself accepts.
-          if (known === undefined || typeof known !== 'object' || known === null) continue;
-          if (!Object.hasOwn(known, option)) continue;
-          check(one, (known as Record<string, JsonSchema>)[option] as JsonSchema, `${key}.options.${option}`);
-        }
-        // A string entry is already on, so switching one on leaves the file as
-        // it was, the way `plugin enable` does.
-        if (asked.enabled !== undefined && !(typeof spec === 'string' && asked.enabled === true)) {
-          entry.enabled = asked.enabled === true;
-        }
-        if (asked.options !== undefined) {
-          if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete entry.options;
-          else entry.options = merged;
-        }
-        list[at] = entry;
-        held.plugins = list;
-      }
-      checkConfig(held, () => file);
-      writeEntry(file, held);
-      if (pluginKeysWritten) restartNeeded = await applyPlugins();
-      // The capture follows the file, and only once the file is what it says.
-      if ('wire' in values) openWire(typeof values['wire'] === 'string' ? values['wire'] : undefined);
-      /*
-       * The servers as the file now holds them, credentials included, for the
-       * next session, and through the same check a start applies: an entry the
-       * file holds but a server cannot be built from is left in the file, where
-       * the next start says what is wrong with it, rather than handed to a
-       * session that would fail on it.
-       */
-      if ('mcpServers' in values) holdMcpServers(mcpServers(held['mcpServers'], () => file).servers);
-      return { restartNeeded };
+    writeDetailed: (values, caller) => writeDaemonConfig(values, {
+      file,
+      rootConfigWrite: options.rootConfigWrite,
+      remote: true,
+      hasUsers: options.users !== undefined,
+      caller,
+      openWire,
+      holdMcpServers,
+      applyPlugins,
     }),
+    write: async (values, caller) => {
+      const { restartNeeded, warnings } = await writeDaemonConfig(values, {
+        file,
+        rootConfigWrite: options.rootConfigWrite,
+        remote: true,
+        hasUsers: options.users !== undefined,
+        caller,
+        openWire,
+        holdMcpServers,
+        applyPlugins,
+      });
+      return {
+        restartNeeded,
+        ...(warnings === undefined ? {} : { warnings }),
+      };
+    },
   };
 }

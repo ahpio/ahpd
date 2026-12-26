@@ -101,7 +101,7 @@ import { fileRecords } from '../records.js';
 import { applyPresets, planPresets, splitModels } from '../agents/migrate.js';
 import { handedAgent } from '../agents/handed.js';
 import { fileVault, fileVaultBindings } from '../vault.js';
-import { daemonRootConfig } from '../rootconfig.js';
+import { daemonRootConfig, type DaemonRootConfigPort } from '../rootconfig.js';
 import { fileRootConfigStore } from '../rootconfigstore.js';
 import { fileArtifactLedgerStorage } from '../artifactledgerstore.js';
 import { fileResourceAnnotations } from '../resourceannotationstore.js';
@@ -711,6 +711,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       return { restart: answer.restart, changed: answer.changed };
     },
     valuesMoved: () => valuesMoved(),
+    rootConfig: () => sharedRootConfig,
+    markRestart: () => markRestart(),
+    warn: (message) => { stamp(message, 'warn'); },
     // The Windows update's own way down: the helper it started runs npm once
     // this process is gone, so there is no successor to start from here.
     down: () => { wayDown?.(); },
@@ -986,6 +989,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * once there is a host, through the same closure.
    */
   let valuesMoved: () => Promise<void> = async () => {};
+  /** Shared daemon root config port handed to both `createHost` (WS) and `ServedFacts` (HTTP). */
+  let sharedRootConfig: DaemonRootConfigPort | undefined;
   /*
    * Whom an owner acts for, once there is a host: a plugin asks it through
    * `ownerGrants` long after it applied, and every `apply` runs before
@@ -1720,7 +1725,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * `config:write` can send it back. The port knows the file and the flags;
      * the host only shows what it is given and hands writes on.
      */
-    rootConfig: daemonRootConfig(options, typed, openWire, (servers) => { mcpServers = servers as typeof mcpServers; }, async () => (await applyNow()).restart),
+    rootConfig: (sharedRootConfig = daemonRootConfig(options, typed, openWire, (servers) => { mcpServers = servers as typeof mcpServers; }, async () => (await applyNow()).restart)),
     // The machine's idle sleep held while a chat works, as `keepAwakeWhileWorking` says.
     keepAwake: (allowOnBattery) => holdIdleSleep(allowOnBattery, keepAwakeLog),
     // The worktree removals still to make, kept beside the configuration so a restart tries them again.

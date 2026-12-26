@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { daemonRootConfig } from '../src/rootconfig.js';
+import { CONFIG_KEY_CLASS, EXPOSED_KEYS, daemonRootConfig } from '../src/rootconfig.js';
 import { loadPlugins, optionsSchemaLoaded, pluginIdOf } from '../src/plugins.js';
 import { fileRootConfigStore } from '../src/rootconfigstore.js';
 import { optionsFrom } from '../src/commands/options.js';
@@ -69,13 +69,14 @@ const keySchema = (root: RootConfigPort, key: string): Record<string, unknown> =
   ((root.schema() as { properties: Record<string, { properties: Record<string, unknown> }> }).properties[key] ?? { properties: {} }).properties;
 
 describe('the daemon keys root config carries', () => {
-  it('are the thirty-one of them, and none of the others', () => {
+  it('are all eighty non-file-only keys, and none of the file-only ones', () => {
     const { schema } = port();
     const properties = (schema() as { properties: Record<string, unknown> }).properties;
-    expect(Object.keys(properties)).toEqual(['paths', 'port', 'host', 'httpApi', 'modelApi', 'routes', 'modelGateway', 'updateCheck', 'advancedTools', 'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel', 'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack', 'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree', 'turnWrites', 'branchChangesBase', 'pullRequestLookup', 'silentClients', 'agentOffSessions', 'sideChatSelection', 'orphanSessions', 'queueAfterOwnCancel', 'clientToolTimeoutMs', 'wire', 'mcpServers']);
-    for (const key of ['stdio', 'configFile', 'connectionToken', 'connectionTokenFile', 'requireIssuer', 'issuer', 'resource', 'users', 'automations', 'sessions']) {
+    expect(Object.keys(properties)).toEqual([...EXPOSED_KEYS]);
+    for (const key of ['stdio', 'configFile', 'connectionToken', 'connectionTokenFile', 'withoutConnectionToken', 'plugins']) {
       expect(Object.keys(properties)).not.toContain(key);
     }
+    expect(Object.keys(CONFIG_KEY_CLASS).length).toBe(EXPOSED_KEYS.length + 4);
   });
 
   it('say what the file holds, and nothing the file does not', async () => {
