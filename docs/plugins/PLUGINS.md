@@ -122,7 +122,7 @@ An option the daemon would not print is one the schema marks `writeOnly`, and th
 
 A map of variables holds a credential wherever the thing it configures keeps one, so the mark goes on the values rather than on the map.
 
-A credential is marked one of two ways, and the difference is whether the host keeps the value. `writeOnly: true` says a read never answers the value: your option is answered `<set>`, and the value stays in the file as it was written. `secret: true` says the host keeps the value in the vault: an engine's or an adapter's field marked that way is moved there on a put, and the record holds `{ "$secret": "<name>" }` in its place, so a read answers the reference and never the value.
+A credential is marked one of two ways, and the difference is whether the host keeps the value. `writeOnly: true` says a read never answers the value: your option is answered `<set>`, and the value stays in the file as it was written. `secret: true` says the host keeps the value in the vault: an engine's or an adapter's field marked that way is moved there on a put, and the record holds `{ "$secret": "<name>" }` in its place, so a read answers the reference and never the value. A record that still holds a plain value in a field the schema marks `secret`, as one saved before the field was marked, is moved to the vault the next time the host opens it; until then a read answers that value as `<set>`, and a vault that refuses leaves the value working with a `plain-secret` alert that asks for a save.
 
 An engine's or an adapter's schema marks a vault field `secret`. A plugin written before the keyword marks it `writeOnly`, which the host still reads as one so the value stays out of the record, and the load says so with one warning line naming the field:
 
