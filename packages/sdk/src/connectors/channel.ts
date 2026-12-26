@@ -817,10 +817,10 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const capability = adapter.capabilities.find((one) => one.type === 'action' && one.name === action);
       if (capability === undefined) throw new Error(`${adapter.name} has no action named ${action}`);
       effect = capability.effect;
-      if (!supports(id, action)) throw new Error(`${id} does not offer ${action}`);
       if (reader !== undefined && !mayRead(id, reader)) {
         throw new Error(`${id} is not ${reader.id}'s to use`);
       }
+      if (!supports(id, action)) throw new Error(`${id} does not offer ${action}`);
       // The adapter is handed the caller and a place to name the ids it
       // touched, which only the record reads.
       const handed: ActionCall = {
