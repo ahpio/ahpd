@@ -1354,7 +1354,9 @@ export function createVscodeMethods(ctx: HostContext, conn: ConnectionContext): 
      *
      * The run's `_meta['ahpd.call']` says `asking` while it waits. Only the
      * call's owner answers it; an answer from anybody else, to a run that does
-     * not wait, or after the wait ran out, is `{ answered: false }`.
+     * not wait, or after the wait ran out, is `{ answered: false }`. The run's
+     * item on the host's list is what it answers, so this is an alias of
+     * `x-ahpd/approvals/answer` for that item, Allow or Deny alone.
      */
     'x-ahpd/answerScheduledCall': async (params) => {
       const run = stringParam(params, 'run', 'an automation run URI');

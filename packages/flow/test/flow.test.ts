@@ -479,3 +479,70 @@ it('reports flow nodes that go to a flow or a node that does not exist', () => {
   ]);
   expect(validateFlow({ id: 'x', locale: 'pt BR', entry: 'a', nodes: { a: { type: 'end' } } }).errors).toEqual(['Flow locale must be a language tag, such as pt-BR']);
 });
+
+it('does not count the time a tool call waits for its owner against the node\'s timeout, and says nothing while it waits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-flow-wait-'));
+  const store = createFlowStore(minimalHost(), dir);
+  await store.save({
+    id: 'waits',
+    entry: 'delete',
+    nodes: {
+      delete: { type: 'tool', tool: 'social_delete', params: {}, timeout: '50ms', wait: '2m', as: 'run.done', next: 'end', on_error: 'failed' },
+      failed: { type: 'say', text: 'failed: {{run.lastError}}', next: 'end' },
+      end: { type: 'end' },
+    },
+  });
+  const runs = await memoryRecords().collection('flow-runs');
+  const engine = createFlowEngine(store, runs);
+  const facts: { wait?: number; aborted?: boolean }[] = [];
+  const tool: BoundTool = {
+    definition: { name: 'social_delete', description: 'Deletes.', inputSchema: { type: 'object' } },
+    run: async (_input, call) => {
+      facts.push({ ...(call?.wait === undefined ? {} : { wait: call.wait }) });
+      // Waits for its owner for longer than the node's timeout, then runs quickly.
+      call?.waiting?.(true);
+      await new Promise((done) => { setTimeout(done, 150); });
+      call?.waiting?.(false);
+      facts.push({ aborted: call?.signal?.aborted === true });
+      return '{"ok":true}';
+    },
+  };
+  const sent: unknown[] = [];
+  const ctx = { runId: 'chat://waits-1', tools: [tool], say: async (payload: unknown) => { sent.push(payload); }, handoff: async () => {} };
+  const { state } = await engine.step({ flowId: 'waits', input: { text: 'go' }, ctx });
+  expect(state.done).toBe(true);
+  expect(sent).toEqual([]);
+  expect(facts).toEqual([{ wait: 120 }, { aborted: false }]);
+  engine.close();
+});
+
+it('times a tool call out, and aborts its wait, when it runs past its timeout outside a wait', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-flow-slow-'));
+  const store = createFlowStore(minimalHost(), dir);
+  await store.save({
+    id: 'slow',
+    entry: 'call',
+    nodes: {
+      call: { type: 'tool', tool: 'slow', params: {}, timeout: '30ms', next: 'end', on_error: 'failed' },
+      failed: { type: 'say', text: 'failed: {{run.lastError}}', next: 'end' },
+      end: { type: 'end' },
+    },
+  });
+  const runs = await memoryRecords().collection('flow-runs');
+  const engine = createFlowEngine(store, runs);
+  let signal: AbortSignal | undefined;
+  const tool: BoundTool = {
+    definition: { name: 'slow', description: 'Slow.', inputSchema: { type: 'object' } },
+    run: async (_input, call) => {
+      signal = call?.signal;
+      await new Promise((done) => { setTimeout(done, 200); });
+      return 'late';
+    },
+  };
+  const sent: unknown[] = [];
+  const ctx = { runId: 'chat://slow-1', tools: [tool], say: async (payload: unknown) => { sent.push(payload); }, handoff: async () => {} };
+  await engine.step({ flowId: 'slow', input: { text: 'go' }, ctx });
+  expect(sent).toEqual([{ text: 'failed: tool slow timed out after 30ms' }]);
+  expect(signal?.aborted).toBe(true);
+  engine.close();
+});

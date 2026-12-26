@@ -21,7 +21,7 @@ import { WAIT_MS } from '../../../tools/wait.ts';
 import type { Agent, Start } from '../src/types/agent.js';
 import type { Bag } from '../src/types/common.js';
 import type { Capability, ServedAdapter } from '../src/types/connectors.js';
-import type { HostOptions } from '../src/types/host.js';
+import type { HostOptions, ToolCaller } from '../src/types/host.js';
 import type { LoaderContext } from '../src/types/plugin.js';
 import type { Peer } from '../src/types/rpc.js';
 import type { Session } from '../src/types/session.js';
@@ -191,7 +191,7 @@ describe('a destructive action in a session', () => {
 
 describe('an action with no session where a session would ask', () => {
   /** Run one action tool with no session, and answer what it said or the error. */
-  const calling = async (tool: string, over: Partial<HostOptions> = {}): Promise<string> => {
+  const calling = async (tool: string, over: Partial<HostOptions> = {}, caller: ToolCaller = { root: true, via: 'plugin', plugin: 'flow' }): Promise<string> => {
     const ran: string[] = [];
     const made = createHost({
       path: dir, agents: [echo({ path: dir, pace: 0 })],
@@ -200,7 +200,7 @@ describe('an action with no session where a session would ask', () => {
       ...over,
     });
     try {
-      const found = made.sessionlessTools({ root: true }).find((one) => one.definition.name === tool);
+      const found = made.sessionlessTools(caller).find((one) => one.definition.name === tool);
       if (found?.run === undefined) throw new Error(`no ${tool}`);
       try {
         await found.run({});
@@ -214,9 +214,30 @@ describe('an action with no session where a session would ask', () => {
     }
   };
 
-  it('runs as it always has by default, whatever the rule says', async () => {
-    expect(await calling('social_reply', { eligibleForAutoApproval: { 'host/social_reply': false } })).toBe('ran');
-    expect(await calling('social_delete_comment')).toBe('ran');
+  it('runs at /mcp whatever the setting and the rule say', async () => {
+    const mcp: ToolCaller = { root: true };
+    expect(await calling('social_reply', { eligibleForAutoApproval: { 'host/social_reply': false } }, mcp)).toBe('ran');
+    expect(await calling('social_delete_comment', {}, mcp)).toBe('ran');
+    expect(await calling('social_delete_comment', { sessionlessActionAsks: 'refuse' }, mcp)).toBe('ran');
+  });
+
+  it('runs a plugin\'s call as before where sessionlessActionAsks is run', async () => {
+    expect(await calling('social_reply', { sessionlessActionAsks: 'run', eligibleForAutoApproval: { 'host/social_reply': false } })).toBe('ran');
+    expect(await calling('social_delete_comment', { sessionlessActionAsks: 'run' })).toBe('ran');
+  });
+
+  it('fails a plugin\'s call at once where it would ask and waits for nobody', async () => {
+    const made = createHost({
+      path: dir, agents: [echo({ path: dir, pace: 0 })],
+      adapters: { social: adapter },
+      connectors: { refs: () => [{ id: 'acct', adapter: 'social', owner: 'host' }], run: async () => 'ok' },
+    });
+    try {
+      const found = made.sessionlessTools({ root: true, via: 'plugin', plugin: 'flow' }).find((one) => one.definition.name === 'social_delete_comment');
+      await expect(found?.run?.({}, { wait: 0 })).rejects.toThrow('social_delete_comment needs its owner\'s answer, and this call waits for none');
+    } finally {
+      await made.close();
+    }
   });
 
   it('refuses where sessionlessActionAsks is refuse, naming why', async () => {
@@ -231,5 +252,81 @@ describe('an action with no session where a session would ask', () => {
 
   it('runs under managedRules handed, where the host checks no managed rule', async () => {
     expect(await calling('social_delete_comment', { sessionlessActionAsks: 'refuse', managedRules: 'handed' })).toBe('ran');
+  });
+});
+
+describe('a plugin\'s call that asks its owner', () => {
+  /** A host whose plugin call of `tool` waits, and a client to list and answer it. */
+  const world = async (over: Partial<HostOptions> = {}) => {
+    const ran: string[] = [];
+    const made = createHost({
+      path: dir, agents: [echo({ path: dir, pace: 0 })],
+      adapters: { social: adapter },
+      connectors: { refs: () => [{ id: 'acct', adapter: 'social', owner: 'host' }], run: async (_id, _reader, name) => { ran.push(name); return 'ok'; } },
+      ...over,
+    });
+    const p = listening();
+    const client = made.accept(p);
+    await client.handle({ method: 'initialize', params: { clientId: 'window', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+    const list = async (): Promise<Bag[]> => ((await client.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
+    const answer = async (params: Bag): Promise<unknown> => await client.handle({ method: 'x-ahpd/approvals/answer', params });
+    const call = (tool: string, facts: Parameters<NonNullable<ReturnType<typeof made.sessionlessTools>[number]['run']>>[1] = {}): Promise<string> => {
+      const found = made.sessionlessTools({ root: true, via: 'plugin', plugin: 'flow' }).find((one) => one.definition.name === tool);
+      if (found?.run === undefined) throw new Error(`no ${tool}`);
+      return Promise.resolve(found.run({ connector: 'acct' }, facts));
+    };
+    return { made, ran, list, answer, call };
+  };
+
+  it('waits on the host\'s list by default, and runs once its owner allows it', async () => {
+    const one = await world();
+    try {
+      const said: boolean[] = [];
+      const running = one.call('social_delete_comment', { waiting: (now) => { said.push(now); } });
+      await settle();
+      const items = await one.list();
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'tool', source: 'plugin', plugin: 'flow', tool: 'social_delete_comment', connector: 'acct', input: '{"connector":"acct"}' });
+      expect(one.ran).toEqual([]);
+      expect(await one.answer({ id: items[0]?.id, approved: true })).toEqual({ answered: true });
+      expect(await running).toBe('ok');
+      expect(one.ran).toEqual(['delete_comment']);
+      expect(said).toEqual([true, false]);
+      expect(await one.list()).toEqual([]);
+    } finally {
+      await one.made.close();
+    }
+  });
+
+  it('fails when its owner refuses it, and is withdrawn when its caller stops waiting', async () => {
+    const one = await world();
+    try {
+      const refused = one.call('social_delete_comment');
+      await settle();
+      const [item] = await one.list();
+      await one.answer({ id: item?.id, approved: false });
+      await expect(refused).rejects.toThrow('The owner refused social_delete_comment');
+      const stop = new AbortController();
+      const stopped = one.call('social_delete_comment', { signal: stop.signal });
+      await settle();
+      const [next] = await one.list();
+      stop.abort();
+      await expect(stopped).rejects.toThrow('social_delete_comment was withdrawn: its caller stopped waiting');
+      expect(await one.list()).toEqual([]);
+      await expect(one.answer({ id: next?.id, approved: true })).rejects.toThrow(`${String(next?.id)} no longer waits: it was withdrawn`);
+      expect(one.ran).toEqual([]);
+    } finally {
+      await one.made.close();
+    }
+  });
+
+  it('runs what a session would not ask about without asking', async () => {
+    const one = await world();
+    try {
+      expect(await one.call('social_reply')).toBe('ok');
+      expect(await one.list()).toEqual([]);
+    } finally {
+      await one.made.close();
+    }
   });
 });

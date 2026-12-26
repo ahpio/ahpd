@@ -192,14 +192,19 @@ A `call` with no `tool`, an `input` that is not an object, or a `wait` outside 0
 
 WHEN a scheduled call runs
 THEN a deny rule on the tool fails the run, and an allow rule or Allow All calls the tool
-AND an ask rule, the operator's ask-every-time rule, or no rule at all asks the owner.
+AND an ask rule, the operator's ask-every-time rule, a destructive action, or no rule at all asks the owner.
 The schedule approved the call, but nothing said the call may run with nobody there.
 
 ### A scheduled call waits for its owner
 
 WHEN the rules ask about a scheduled call
-THEN the run notes `ahpd.call` as `asking` with `until`, the host raises `scheduled_call`, and the run waits `wait` seconds
+THEN the run notes `ahpd.call` as `asking` with `until`, and the host raises `scheduled_call`
+AND the run waits `wait` seconds as an item on the host's list
 AND `wait` is 1800 by default and 86400 at most, and `0` fails the run at once
-AND only the owner's `x-ahpd/answerScheduledCall` answers it, and a refusal, no answer or a cancel ends the run with no call.
+AND the owner answers it with `x-ahpd/approvals/answer`, or with `x-ahpd/answerScheduledCall`, its alias
+AND a refusal, no answer or a cancel ends the run with no call.
+
+WHEN the owner answers Always, where no rule asked and they keep rules of their own
+THEN `Mcp(host/<tool>)` is added to their allow rules, every waiting run that the rule now allows goes, and the next run does not ask.
 A restart loses the wait, and the store fails the run as interrupted.
 

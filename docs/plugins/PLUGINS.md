@@ -1175,16 +1175,49 @@ backend asks about the call, under `managedRules: 'checked'`. An `effect` on a
 capability that is not an `action`, or a word other than the three, is
 refused when the adapter registers.
 
-A call with no session, at `/mcp` or through a plugin's `toolsFor`, has nobody
-to ask. By default it runs a destructive action, and a tool
-`eligibleForAutoApproval` sets `false`, as it always has. The daemon's
-`sessionlessActionAsks: "refuse"` refuses such a call instead, with an error
-that names the rule. Under `managedRules: 'handed'` it runs either way.
+A call with no session through a plugin's `toolsFor`, as a flow makes one,
+waits for its owner on the host's list where a session's call would ask, as
+[Waiting for a person](#waiting-for-a-person) says. The daemon's
+`sessionlessActionAsks` is `ask` by default; `run` runs such a call, and
+`refuse` refuses it with an error that names the rule. A call at `/mcp` runs
+whatever the setting says: the caller is a signed-in person whose own client
+asks them. Under `managedRules: 'handed'` every call runs.
 
 An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
+
+### Waiting for a person
+
+The host keeps one list of what waits for a person:
+
+| Source | Item | Its id |
+| --- | --- | --- |
+| A session | Each tool confirmation and each question its chats wait on | The session's `inputNeeded` id, such as `toolConfirmation:<chat>:<turn>:<call>` |
+| A scheduled tool call | A run whose rules ask its owner | `approval:<uuid>` |
+| A plugin's call through `toolsFor` | A call a rule asks about, under `sessionlessActionAsks: ask` | `approval:<uuid>` |
+
+A call at `/mcp` is never on the list. Its caller is a signed-in person whose own client asks them, so the call runs and is audited.
+
+| Command | Params | Answers |
+| --- | --- | --- |
+| `x-ahpd/approvals/list` | none | `{ items }`, the items the caller may answer, oldest first |
+| `x-ahpd/approvals/answer` | `id`, and `approved` with `option` for a tool, or `response` (`accept`, `decline`, `cancel`) with `answers` for a question | `{ answered: true }`, or an error that says the item is already answered, was withdrawn, or is not waiting |
+
+Both need `approval:answer`, which every built-in role holds. Each change is said on the root channel as `x-ahpd/approvals/changed`, `{ item }` or `{ removed: { id, why } }`, to each connection that may answer the item, and to plugins as the `approval` event.
+
+An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input names, the `input` as a session's confirmation of the call shows it, its `options`, and `since`; a session's item carries `session` and `chat`, a question its `request`, a sessionless item `until`. It never carries a secret.
+
+| Item | Who sees and answers it |
+| --- | --- |
+| A session's | Whoever may answer in its chat: `chat:answer`, and the session's owner, a person it acts for, a member, or a holder of `session:others` |
+| A sessionless one owned by a person | That person |
+| A sessionless one owned by the host or a plugin | A holder of `*:*` |
+
+One item has one answer. The first answer wins, from the chat, the list, or `x-ahpd/answerScheduledCall` for a scheduled run, and the item goes everywhere at once. An answer to a session's item from the list is the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted`, sent as the person who answers, so a grant it picks, such as Allow in this Session, is kept as the chat keeps it and answers every other waiting item it now covers. Always on a scheduled call adds `Mcp(host/<tool>)` to its owner's allow rules and lets every waiting run of the tool go. A plugin's call offers Allow and Deny alone, because the operator's ask-every-time rule asked.
+
+A plugin's call waits `ToolCallFacts.wait` seconds: 1800 when absent, 86400 at most, and `0` fails it at once. The host tells `ToolCallFacts.waiting` when the wait starts and ends, so the caller's own timeout can leave it out, and the call's `signal` withdraws the item. A flow's `tool` node names the wait as `wait`, such as `2h`; its `timeout` does not count it, and the conversation is told nothing while the call waits. A refusal, a wait that runs out, and a withdrawn item each fail the call with no run.
 
 ### Audit records
 
@@ -1730,6 +1763,7 @@ does not stop the next handler or the action it observed.
 | `authenticated` | `client`, `resource` |
 | `automation_fire` | `automation`, `run` |
 | `scheduled_call` | `automation`, `run`, `tool`, `owner` where the automation names one, and `state`: `asking` with `until`, when the rules ask the owner about a scheduled tool call and the run waits, or `completed`, or `failed` with `error`. Never the call's input or answer |
+| `approval` | `id`, `state` (`waiting`, `answered` or `withdrawn`), `source` (`session`, `plugin` or `scheduled`), `kind` (`tool` or `question`), and where they apply `owner`, `session`, `chat`, `plugin`, `automation`, `run`, `tool`, `connector`. One event per item and change, wherever it was answered, as [Waiting for a person](#waiting-for-a-person) says. Never the call's input |
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |

@@ -108,6 +108,7 @@ import { createOutputs } from './host/outputs.js';
 import { createLocalTurns } from './host/localturns.js';
 import { createAutomations } from './host/automations.js';
 import { createScheduledCalls } from './host/scheduledcalls.js';
+import { createApprovalMethods, createApprovals } from './host/approvals.js';
 import { createHistory } from './host/history.js';
 import { createSnapshots } from './host/snapshots.js';
 import { createSleep } from './host/sleep.js';
@@ -1249,6 +1250,8 @@ export function createHost(options: HostOptions): Host {
      */
     if (action.type === 'session/inputNeededSet') {
       const request = (action.request ?? {}) as Record<string, unknown>;
+      // A tool confirmation or a question is an item on the host's list, under the entry's own id.
+      ctx.approvals.sessionSet(channel, request);
       void ctx.fire({
         type: 'input_needed_set',
         session: channel,
@@ -1257,7 +1260,10 @@ export function createHost(options: HostOptions): Host {
         kind: request.kind as `${SessionInputRequestKind}`,
       });
     }
-    else if (action.type === 'session/inputNeededRemoved') void ctx.fire({ type: 'input_needed_removed', session: channel, id: String(action.id ?? '') });
+    else if (action.type === 'session/inputNeededRemoved') {
+      ctx.approvals.sessionRemoved(channel, String(action.id ?? ''));
+      void ctx.fire({ type: 'input_needed_removed', session: channel, id: String(action.id ?? '') });
+    }
     /*
      * A turn that ends in an error it cannot be resumed from is kept for its
      * chat, and a read after a restart puts it back where the backend's
@@ -1913,6 +1919,9 @@ export function createHost(options: HostOptions): Host {
   // Under its own name, because a config change in `dispatch` starts it, which
   // is before `createSpawn` keeps the questions it later answers.
   ctx.pendingCheck = createPendingCheck(ctx);
+  // The one list of what waits for a person, which a session's entries are
+  // put on from `dispatch`, so it is there before any session starts.
+  ctx.approvals = createApprovals(ctx);
   Object.assign(ctx, createSpawn(ctx));
   // Under its own name rather than spread flat, because `heldTasks`, `rows`
   // and `forgetSession` are words other areas could reach for.
@@ -2713,6 +2722,7 @@ export function createHost(options: HostOptions): Host {
       const terminalMethods = createTerminalMethods(ctx, conn);
       const automationMethods = createAutomationMethods(ctx);
       const vscode = createVscodeMethods(ctx, conn);
+      const approvalMethods = createApprovalMethods(ctx, conn);
       const { applyDispatch } = createActions(ctx, conn);
 
       const handlers: Record<string, (params: Record<string, unknown>, defer?: Defer) => Promise<unknown>> = {
@@ -2722,6 +2732,7 @@ export function createHost(options: HostOptions): Host {
         ...terminalMethods,
         ...automationMethods,
         ...vscode,
+        ...approvalMethods,
         ...tcp.methods,
       };
       /** The id this connection's dispatches wait under, with every other connection of its client. */

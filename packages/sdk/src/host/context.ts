@@ -101,6 +101,8 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
   agentMerge: AgentMerge;
   /** The tool calls an automation runs with no session, and the runs that wait for an answer. */
   scheduledCalls: import('./scheduledcalls.js').ScheduledCalls;
+  /** The one list of what waits for a person: a session's questions, scheduled calls and plugin calls. */
+  approvals: import('./approvals.js').Approvals;
   /** The canvases each chat shows, and the plugin that opened each one. */
   canvases: Canvases;
   /** The shells each chat's agent runs its commands in, one set a chat. */

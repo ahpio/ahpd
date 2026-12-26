@@ -63,6 +63,18 @@ THEN the plugin logs `push: the host's session list could not be read: <reason>`
 AND it still tells the sessions that the root channel adds from then on
 AND a session that existed before is never held, so its moves are never told.
 
+### A call waits for an answer
+
+WHEN the host raises `approval` with `waiting` for a scheduled call or a plugin's call
+THEN the owner's `person` devices get one notice, `Approval: <tool>`, with the item's id in `data.approval`
+AND a retry stops once the item is answered or withdrawn.
+
+WHEN the item is a session's
+THEN push sends no notice for it, because the session's move into `needsInput` is its notice.
+
+WHEN a scheduled call ends
+THEN `scheduled_call` with `completed` or `failed` is told as before, and its `asking` state is told by the item alone.
+
 ### What `session:list` is for
 
 WHEN the host has a users file

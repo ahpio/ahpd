@@ -1263,6 +1263,7 @@ is described. A request in neither the package nor this table is refused
 | `vscode/devContainers/output` | A notification of that surface: the CLI's and the container's own output, which a person watches while an image builds. [CONTAINERS.md](../plugins/CONTAINERS.md) |
 | `vscode/devContainers/relayClose` | A notification of that surface: the relay ended, and it was not this client that ended it. [CONTAINERS.md](../plugins/CONTAINERS.md) |
 | `vscode/devContainers/closeConnection` | A notification of that surface: the connection is gone, so forget it. [CONTAINERS.md](../plugins/CONTAINERS.md) |
+| `x-ahpd/approvals/changed` | A notification on the root channel: an item on this host's list of what waits for a person was put on it or taken off, said to each connection that may answer it. [PLUGINS.md](../plugins/PLUGINS.md#waiting-for-a-person) |
 
 A plain HTTP request on the WebSocket port is not AHP either, and `listen` answers it 401 when the handshake would refuse its token and 426 when it would admit it, both with no `Access-Control-Allow-Origin` ([Test a token](../server/REMOTE.md#test-a-token)). The 401, there and at a refused handshake, carries the bearer challenge `bearerChallenge` words ([AUTHENTICATION.md](AUTHENTICATION.md)).
 

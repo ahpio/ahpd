@@ -97,7 +97,10 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/scheduledcalls.ts', 'const personRules = options.users === undefined || options.personPermissionsDir === undefined', 'identity', "where a scheduled call's owner keeps their rules"],
   ['host/scheduledcalls.ts', "if (options.users === undefined || owner === undefined || owner.startsWith('root:')) return { root: true };", 'grant', "who a scheduled call runs as, an owner rather than a connection; with no directory it runs as the host"],
   ['host/scheduledcalls.ts', 'const person = options.users === undefined ? undefined : personOf(owner);', 'identity', "whose own rules a scheduled call reads"],
-  ['host/scheduledcalls.ts', 'if (options.users !== undefined && held.owner !== by) return false;', 'grant', "who answers a scheduled call's ask, an owner rule; the command's gate asks heldToGrants, and with no directory there is no second person"],
+  ['host/scheduledcalls.ts', 'if (options.users !== undefined && item.owner !== by) return false;', 'grant', "who answers a scheduled call's ask, an owner rule; the command's gate asks heldToGrants, and with no directory there is no second person"],
+  ['host/scheduledcalls.ts', 'const person = options.users === undefined ? undefined : personOf(owner);', 'identity', "whose own rules Always writes to"],
+  ['host/approvals.ts', 'if (!heldToGrants(who, options.users !== undefined)) return true;', 'grant', 'who may answer an item on the list, through heldToGrants'],
+  ['host/approvals.ts', 'if (options.users === undefined) return true;', 'grant', "the session-owner rule for a session's item, a directory rule; with no directory there is no second person"],
   ['host/spawn.ts', 'if (acting === undefined && options.users !== undefined) {', 'identity', "a model gateway token for a session whose owner the users file does not name"],
 ];
 

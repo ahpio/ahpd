@@ -7,7 +7,7 @@ import { actionToolName } from '../connectors/actions.js';
 import { bindingTarget } from '../connectors/bindings.js';
 import { filePersonRules, personOf } from '../access/personrules.js';
 import { matchesPermissionRule } from '../access/permissionrules.js';
-import { asksForTool, permissionRulesOf } from './permissions.js';
+import { asksByEffect, asksForTool, permissionRulesOf } from './permissions.js';
 import { bag, reason } from '../utils/values.js';
 import { isRecordSlug } from '../resources/records.js';
 import type { ScheduledCall } from '../automations/calls.js';
@@ -17,6 +17,7 @@ import type { ToolCaller } from '../types/host.js';
 import type { Owner } from '../types/usage.js';
 import type { Principal } from '../types/users.js';
 import type { HostContext } from './context.js';
+import type { WaitAnswer } from './approvals.js';
 
 /*
  * A scheduled tool call, as this host runs one.
@@ -87,12 +88,6 @@ export interface ScheduledCalls {
   cancelled(run: string): void;
 }
 
-/** One run that waits for its owner's answer. */
-interface Waiting {
-  owner: Owner | undefined;
-  done(answer: 'allow' | 'deny' | 'cancelled' | 'late'): void;
-}
-
 /** The most of a failure an event and a note keep. */
 const ERROR_LIMIT = 500;
 
@@ -108,7 +103,6 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
   const personRules = options.users === undefined || options.personPermissionsDir === undefined
     ? undefined
     : filePersonRules(options.personPermissionsDir);
-  const waiting = new Map<string, Waiting>();
   const now = (): number => (options.now?.() ?? new Date()).getTime();
 
   /** Who a run calls the tool as: the host itself, or the owner's principal. */
@@ -132,22 +126,35 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
    * What the permission rules say about one call now, with no session.
    *
    * The owner's own rules and the host's, as a session's question reads them
-   * less the session's. A deny refuses. The operator's ask-every-time rule, an
-   * ask rule and the owner's own ask rules ask. An allow rule, or the host's
+   * less the session's. A deny refuses. The operator's ask-every-time rule, a
+   * destructive action, an ask rule and the owner's own ask rules ask. An allow rule, or the host's
    * Allow All, runs the call. A call no rule names asks: the person approved
    * the schedule, but nothing said the call may run with nobody there.
    */
-  const decide = (owner: Owner | undefined, principal: Principal | undefined, tool: string): 'allow' | 'ask' | 'deny' => {
+  const decide = (owner: Owner | undefined, principal: Principal | undefined, tool: string, destructive: boolean): 'allow' | 'ask' | 'deny' => {
+    const said = asking(owner, principal, tool, destructive);
+    return said === 'allow' || said === 'deny' ? said : 'ask';
+  };
+
+  /**
+   * The same reading, with why it asks: an `ask` rule or the operator's
+   * ask-every-time rule, which a person's Always cannot answer for good, or
+   * no rule at all, which an allow rule of the owner's answers. A destructive
+   * connector action asks every time, as a session's call of it does, unless
+   * the operator names it `true`.
+   */
+  const asking = (owner: Owner | undefined, principal: Principal | undefined, tool: string, destructive: boolean): 'allow' | 'deny' | 'ruled' | 'unnamed' => {
     const person = options.users === undefined ? undefined : personOf(owner);
     const rules = permissionRulesOf(person === undefined ? undefined : personRules?.read(person), ctx.rootConfig.permissions);
     if (rules.deny.some((rule) => names(rule, tool))) return 'deny';
-    if (options.managedRules !== 'handed' && asksForTool(options.eligibleForAutoApproval, `host/${tool}`)) return 'ask';
-    if (rules.ask.some((rule) => names(rule, tool))) return 'ask';
-    if ((principal?.askRules ?? []).some((rule) => names(rule, tool))) return 'ask';
+    if (options.managedRules !== 'handed' && asksForTool(options.eligibleForAutoApproval, `host/${tool}`)) return 'ruled';
+    if (options.managedRules !== 'handed' && asksByEffect(options.eligibleForAutoApproval, `host/${tool}`, destructive)) return 'ruled';
+    if (rules.ask.some((rule) => names(rule, tool))) return 'ruled';
+    if ((principal?.askRules ?? []).some((rule) => names(rule, tool))) return 'ruled';
     if (rules.allow.some((rule) => names(rule, tool))) return 'allow';
     const locked = options.managedSettingsPermissions?.disableBypassPermissionsMode === 'disable';
     if (!locked && ctx.rootConfig.globalAutoApproveEnabled === true) return 'allow';
-    return 'ask';
+    return 'unnamed';
   };
 
   /** Say where a run's call stands, on the run and as an event. */
@@ -170,19 +177,34 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
     log.warn(`scheduled call ${automation} (${tool}) failed: ${message}`);
   };
 
-  /** Wait for the owner's answer, no longer than `seconds`. */
-  const ask = (run: string, owner: Owner | undefined, seconds: number): Promise<'allow' | 'deny' | 'cancelled' | 'late'> =>
-    new Promise((resolve) => {
-      const timer = setTimeout(() => { finish('late'); }, seconds * 1000);
-      timer.unref?.();
-      const finish = (answer: 'allow' | 'deny' | 'cancelled' | 'late'): void => {
-        if (waiting.get(run) === undefined) return;
-        waiting.delete(run);
-        clearTimeout(timer);
-        resolve(answer);
-      };
-      waiting.set(run, { owner, done: finish });
-    });
+  /**
+   * Wait for the owner's answer on the host's list, no longer than `seconds`.
+   *
+   * Always is offered where no rule asked and the owner keeps rules of their
+   * own: it writes `Mcp(host/<tool>)` to their allow rules, so this run and
+   * every other waiting run that rule now allows go, and the next run does
+   * not ask.
+   */
+  const ask = (automation: string, run: string, call: ScheduledCall, owner: Owner | undefined, principal: Principal | undefined, destructive: boolean): Promise<WaitAnswer> => {
+    const { tool } = call;
+    const person = options.users === undefined ? undefined : personOf(owner);
+    const always = person === undefined || personRules === undefined || asking(owner, principal, tool, destructive) !== 'unnamed'
+      ? undefined
+      : () => { personRules.grant(person, [`Mcp(host/${tool})`]); };
+    const connector = typeof call.input['connector'] === 'string' ? call.input['connector'] : undefined;
+    return ctx.approvals.wait({
+      source: 'scheduled',
+      tool,
+      automation,
+      run,
+      ...(owner === undefined ? {} : { owner }),
+      ...(connector === undefined ? {} : { connector }),
+      input: JSON.stringify(call.input),
+      seconds: call.wait,
+      ...(always === undefined ? {} : { always }),
+      allowed: () => asking(owner, principal, tool, destructive) === 'allow',
+    }).answer;
+  };
 
   /** The words a wait that ran out says, by its length. */
   const waited = (seconds: number): string =>
@@ -198,11 +220,13 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
         .find((one) => one.definition.name === tool);
       // Asked now, as the call would be offered with no session: a grant or a
       // connector the owner lost since the schedule leaves the tool out.
-      if (offered(false)?.run === undefined) {
+      const first = offered(false);
+      if (first?.run === undefined) {
         fail(automation, run, tool, owner, `${tool} is not a tool its owner may run with no session now`);
         return;
       }
-      const decision = decide(owner, caller.principal, tool);
+      const destructive = first.effects?.destructive === true;
+      const decision = decide(owner, caller.principal, tool, destructive);
       if (decision === 'deny') { fail(automation, run, tool, owner, `A permission rule refuses ${tool}`); return; }
       let answered = false;
       if (decision === 'ask') {
@@ -212,7 +236,7 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
         }
         const until = new Date(now() + call.wait * 1000).toISOString();
         tell(automation, run, tool, owner, 'asking', { until });
-        const answer = await ask(run, owner, call.wait);
+        const answer = await ask(automation, run, call, owner, caller.principal, destructive);
         if (answer === 'cancelled' || !going(run)) return;
         if (answer === 'late') { fail(automation, run, tool, owner, `Nobody answered ${tool} in ${waited(call.wait)}`); return; }
         if (answer === 'deny') { fail(automation, run, tool, owner, `The owner refused ${tool}`); return; }
@@ -286,6 +310,12 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
     };
   };
 
+  /** End the wait of a run, when it waits on the list. */
+  const withdrawRun = (run: string): void => {
+    const item = ctx.approvals.ofRun(run);
+    if (item !== undefined) ctx.approvals.withdraw(item.id);
+  };
+
   const at = (session: string, chat: string, who: () => Owner | undefined): ScheduledCallsAt => ({
     schedule: (asked) => {
       const store = options.automations;
@@ -344,7 +374,7 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
       if (store === undefined || entry === undefined || callOf(entry.definition) === undefined || ownerOfEntry(entry) !== who()) return false;
       for (const one of entry.runs) {
         const run = String(bag(one)['resource'] ?? '');
-        waiting.get(run)?.done('cancelled');
+        withdrawRun(run);
         if (going(run)) store.settle?.(run, { status: 'cancelled' });
       }
       return store.remove(automation);
@@ -362,13 +392,12 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
       return '';
     },
     answer: (run, by, allow) => {
-      const held = waiting.get(run);
-      if (held === undefined) return false;
+      const item = ctx.approvals.ofRun(run);
+      if (item === undefined) return false;
       // Only the call's owner answers it; a host with no users has one person.
-      if (options.users !== undefined && held.owner !== by) return false;
-      held.done(allow ? 'allow' : 'deny');
-      return true;
+      if (options.users !== undefined && item.owner !== by) return false;
+      return ctx.approvals.settle(item.id, { root: true }, { approved: allow }) === true;
     },
-    cancelled: (run) => { waiting.get(run)?.done('cancelled'); },
+    cancelled: (run) => { withdrawRun(run); },
   };
 }

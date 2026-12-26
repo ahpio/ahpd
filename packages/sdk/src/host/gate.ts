@@ -126,6 +126,14 @@ export const NEEDS: Record<string, Grant> = {
    * takes the answer only from the call's owner.
    */
   'x-ahpd/answerScheduledCall': 'automation:run',
+  /*
+   * The host's one list of what waits for a person, and an answer to one of
+   * its items. Each item is shown and answered only where its own rules say:
+   * a session's needs what its chat's answer needs, and a sessionless call's
+   * is its owner's.
+   */
+  'x-ahpd/approvals/list': 'approval:answer',
+  'x-ahpd/approvals/answer': 'approval:answer',
 
   // chat
   createChat: 'chat:create',
