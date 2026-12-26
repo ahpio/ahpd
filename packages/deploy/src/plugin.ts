@@ -26,6 +26,7 @@ import type {
   Principal,
 } from '@ahpd/sdk';
 import {
+  DEFAULT_IMAGE_RUNTIME,
   DEFAULT_KINDS,
   DEFAULT_PASS_ENV,
   DEFAULT_STRATEGIES,
@@ -48,6 +49,7 @@ export const defaults: Record<string, unknown> = {
   timeouts: { fetch: '5m', build: '10m', beforeSwitch: '5m', check: '1m' },
   git: { allowedRepos: [] },
   artifact: { allowedSources: [] },
+  image: { runtime: DEFAULT_IMAGE_RUNTIME, allowedImages: [], allowRootfulDaemon: false },
   tools: { read: 'on', write: 'optIn' },
 };
 
@@ -66,6 +68,8 @@ export interface DeployRuntimeOverrides {
   currentOsUser?: string;
   /** Override `git` executable path (defaults to `'git'`). */
   gitBin?: string;
+  /** Override OCI container runtime executable path or argv prefix for tests (`docker` or `podman`). */
+  imageBin?: string | readonly string[];
   /** Override `ahpd` executable path or argv prefix for `vault exec` wrappers (defaults to `'ahpd'`). */
   vaultExecBin?: string | readonly string[];
   /** Extra env passed only when running `vault exec` (for tests pointing at temp configDir). */
@@ -88,7 +92,7 @@ const DEPLOYMENT_SCHEMA: Record<string, unknown> = {
     id: { type: 'string', readOnly: true },
     service: { type: 'string', readOnly: true },
     machine: { type: 'string', readOnly: true },
-    strategy: { type: 'string', enum: ['git', 'artifact'], readOnly: true },
+    strategy: { type: 'string', enum: ['git', 'artifact', 'image'], readOnly: true },
     versionAsked: { type: 'string', readOnly: true },
     versionResolved: { type: 'string', readOnly: true },
     from: { type: 'string', readOnly: true },
@@ -110,7 +114,7 @@ const RELEASE_SCHEMA: Record<string, unknown> = {
     service: { type: 'string', readOnly: true },
     sha: { type: 'string', readOnly: true },
     version: { type: 'string', readOnly: true },
-    strategy: { type: 'string', enum: ['git', 'artifact'], readOnly: true },
+    strategy: { type: 'string', enum: ['git', 'artifact', 'image'], readOnly: true },
     folder: { type: 'string', readOnly: true },
     createdAt: { type: 'string', readOnly: true },
     current: { type: 'boolean', readOnly: true },
@@ -145,7 +149,7 @@ const DEPLOYED_FIELD_SCHEMA: Record<string, unknown> = {
     releaseId: { type: 'string', readOnly: true },
     version: { type: 'string', readOnly: true },
     sha: { type: 'string', readOnly: true },
-    strategy: { type: 'string', enum: ['git', 'artifact'], readOnly: true },
+    strategy: { type: 'string', enum: ['git', 'artifact', 'image'], readOnly: true },
     deployedAt: { type: 'string', readOnly: true },
     deploymentId: { type: 'string', readOnly: true },
   },
@@ -424,6 +428,7 @@ export function apply(
     store,
     currentOsUser,
     gitBin,
+    ...(overrides.imageBin === undefined ? {} : { imageBin: overrides.imageBin }),
     vaultExecBin,
     ...(overrides.vaultExecEnv === undefined ? {} : { vaultExecEnv: overrides.vaultExecEnv }),
     ...(overrides.baseEnv === undefined ? {} : { baseEnv: overrides.baseEnv }),
