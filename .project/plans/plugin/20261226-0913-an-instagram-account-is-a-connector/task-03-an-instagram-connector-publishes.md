@@ -1,6 +1,6 @@
 ---
 title: An Instagram connector publishes, and recovers a publish after a restart
-status: todo
+status: done
 depends: [task-02-the-instagram-plugin.md]
 layer: instagram
 refs:
@@ -34,3 +34,14 @@ refs:
 - `pnpm test packages/instagram`.
 
 ## Resume
+
+Done 2026-12-26, with these choices:
+
+- A feed video is a reel, since Meta has no other feed video; `kind: video` is read as `reel`.
+- An image URL is refused by its name's extension, and a file by its first bytes. A URL with no extension goes to Meta, which refuses it with `media_rejected`.
+- **Note for later:** converting an image to JPEG is phase 3 work, a host or plugin feature that WhatsApp's audio needs too. The refusal's code names the brief.
+- After a restart, a container that says `PUBLISHED` is matched in the account's 10 latest media by its caption, so it is never published again.
+- A job cut before its container, whose served files expired, fails and asks to publish again.
+- A served file is held in memory only for a message attachment, for an hour. A post's file is read from its path, which the job keeps to serve it again after a restart.
+- A file sent in a message (`send_media` with `paths`) is served the same way, for an hour.
+- The job keeps no caller yet: `ActionCall` has none until the audit brief adds it.

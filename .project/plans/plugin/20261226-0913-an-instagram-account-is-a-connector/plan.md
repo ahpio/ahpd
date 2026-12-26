@@ -91,7 +91,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | --- | --- | --- |
 | [01 - WhatsApp checks each connector and its files](task-01-whatsapp-checks-each-connector.md) | done | - |
 | [02 - The Instagram plugin connects an account](task-02-the-instagram-plugin.md) | done | 01 |
-| [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | todo | 02 |
+| [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | done | 02 |
 | [04 - Facebook Login extras](task-04-facebook-login-extras.md) | todo | 03 |
 
 ## Risks and tradeoffs
@@ -102,8 +102,8 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, 2026-12-26.
-- **Next action:** [task-03-an-instagram-connector-publishes.md](task-03-an-instagram-connector-publishes.md).
+- **Done so far:** tasks 01 to 03, 2026-12-26.
+- **Next action:** [task-04-facebook-login-extras.md](task-04-facebook-login-extras.md).
 - **Open questions:**
   1. The default of WhatsApp's `files` - proposed: `session`, which the Instagram plugin uses; kept `any` until Softov answers.
 - **Watch out for:** the brief stays until tasks 02 to 04 cover it.
@@ -112,5 +112,5 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 ## Final verification checklist
 
 - [x] WhatsApp: a body signed by another connector's secret is refused for this connector; a path outside the allowed folders is refused.
-- [ ] Instagram: the unit tests of the brief's *Testing* pass with a fake Graph API (task 02's pass; publishing waits for task 03).
+- [ ] Instagram: the unit tests of the brief's *Testing* pass with a fake Graph API (tasks 02 and 03 pass).
 - [ ] `pnpm typecheck`, `pnpm build` and `pnpm test` pass.

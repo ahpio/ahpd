@@ -7,7 +7,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -54,9 +54,8 @@ const fakeGraph = (answer: (call: Call) => Response | Record<string, unknown> | 
 };
 
 /** A daemon with the plugin, its connectors, and what the plugin fired and wrote back. */
-const daemon = async (configs: Record<string, Record<string, unknown>>, seams: Record<string, unknown> = {}) => {
+const daemon = async (configs: Record<string, Record<string, unknown>>, seams: Record<string, unknown> = {}, records = memoryRecords()) => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-ig-'));
-  const records = memoryRecords();
   const lines: string[] = [];
   const ctx: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf((line: string) => { lines.push(line); }), say: () => {} };
   const plugin = pluginHost('instagram', ctx, { records: async () => records });
@@ -378,6 +377,149 @@ describe('sending', () => {
     expect(await adapter.run!(connector('ig-a'), 'list_media', {})).toEqual({ items: [] });
     const read = await adapter.run!(connector('ig-a'), 'read_conversation', { to: 'u1' }) as { stored?: unknown[] } & Record<string, unknown>;
     expect(JSON.stringify(read)).toContain('hi');
+    await host.close();
+  });
+});
+
+describe('publishing', () => {
+  /** A fake Graph API for a publish: the limit, the container, its status and the post. */
+  const publishGraph = (over: { used?: number; statuses?: string[]; latest?: Record<string, unknown>[] } = {}) => {
+    const statuses = [...(over.statuses ?? ['IN_PROGRESS', 'FINISHED'])];
+    let containers = 0;
+    return fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/content_publishing_limit')) return { data: [{ quota_usage: over.used ?? 1, config: { quota_total: 100, quota_duration: 86400 } }] };
+      if (url.pathname.endsWith('/111/media') && call.method === 'POST') {
+        containers += 1;
+        return { id: `c${String(containers)}` };
+      }
+      if (url.pathname.endsWith('/111/media') || url.pathname.endsWith('/111/stories')) return { data: over.latest ?? [] };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'm1' };
+      if (/\/c\d+$/.test(url.pathname)) return { status_code: statuses.length > 1 ? statuses.shift()! : statuses[0]! };
+      if (url.pathname.endsWith('/m1')) return { id: 'm1', permalink: 'https://www.instagram.com/p/abc/' };
+      return undefined;
+    });
+  };
+  const live = { 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-a', publicUrl: 'https://ahpd.example' } };
+
+  it('publishes an image: the container, its status, media_publish and the event', async () => {
+    const graph = publishGraph();
+    const { host, adapter, connector, fired } = await daemon(live, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/photo.jpg', caption: 'Hello' }) as Record<string, unknown>;
+    expect(out).toMatchObject({ state: 'published', mediaId: 'm1', permalink: 'https://www.instagram.com/p/abc/', caption: 'Hello' });
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    expect(new URL(container.url).searchParams.get('image_url')).toBe('https://cdn.example/photo.jpg');
+    expect(graph.calls.filter((one) => one.url.includes('media_publish'))).toHaveLength(1);
+    expect(fired.find((one) => one.event === 'publication_published')?.data).toMatchObject({ connector: 'ig-a', mediaId: 'm1', permalink: 'https://www.instagram.com/p/abc/' });
+    expect(await adapter.run!(connector('ig-a'), 'list_publications', { state: 'published' })).toMatchObject({ items: [{ id: out['id'], state: 'published' }] });
+    await host.close();
+  });
+
+  it('answers quota_exhausted when no post is left, and reads the limit', async () => {
+    const graph = publishGraph({ used: 100 });
+    const { host, adapter, connector } = await daemon(live, { fetch: graph.fetch });
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/photo.jpg' })).rejects.toThrow(/^quota_exhausted: /);
+    expect(await adapter.run!(connector('ig-a'), 'get_publishing_limit', {})).toEqual({ used: 100, total: 100, left: 0, window: '24 hours' });
+    await host.close();
+  });
+
+  it('refuses an image that is not JPEG, and a file outside the session attachments', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    const outside = mkdtempSync(join(tmpdir(), 'ahpd-ig-out-'));
+    writeFileSync(join(files, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    writeFileSync(join(outside, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+    const { host, adapter, connector } = await daemon(live, { fetch: publishGraph().fetch });
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/shot.png' })).rejects.toThrow(/^media_rejected: .*JPEG/);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: 'shot.png' }, { files })).rejects.toThrow(/^media_rejected: /);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: join(outside, 'photo.jpg') }, { files })).rejects.toThrow(/^files_refused: /);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: 'photo.jpg' }, {})).rejects.toThrow(/^files_refused: /);
+    await host.close();
+  });
+
+  it('serves a session file to Meta under a token, and ends it once the post is published', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    let served: Response | undefined;
+    let route: ((request: Request) => Promise<Response>) | undefined;
+    const graph = publishGraph();
+    const fetch: FetchLike = async (input, init) => {
+      const url = new URL(String(input));
+      // Meta fetches the image when the container is made.
+      if (url.pathname.endsWith('/111/media') && init?.method === 'POST') served = await route!(new Request(url.searchParams.get('image_url')!));
+      return await graph.fetch(input, init);
+    };
+    const made = await daemon(live, { fetch });
+    route = made.route;
+    await made.adapter.run!(made.connector('ig-a'), 'publish_media', { kind: 'image', path: 'photo.jpg' }, { files });
+    expect(served?.status).toBe(200);
+    expect(served?.headers.get('content-type')).toBe('image/jpeg');
+    expect(new Uint8Array(await served!.arrayBuffer())).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    const imageUrl = new URL(container.url).searchParams.get('image_url')!;
+    expect(imageUrl).toMatch(/^https:\/\/ahpd\.example\/plugins\/instagram\/media\/[\w-]{32}$/);
+    expect((await made.route(new Request(imageUrl))).status).toBe(404);
+    expect(JSON.stringify(await made.adapter.run!(made.connector('ig-a'), 'list_publications', {}))).not.toContain(imageUrl.split('/').at(-1)!);
+    await made.host.close();
+  });
+
+  it('serves a message file for an hour, then forgets it', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'menu.pdf'), '%PDF-1.4');
+    let clock = 1_000_000_000_000;
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.f1' } : undefined));
+    const { host, adapter, connector, route } = await daemon(live, { fetch: graph.fetch, now: () => clock });
+    await adapter.run!(connector('ig-a'), 'send_media', { to: 'u1', media: 'document', paths: ['menu.pdf'] }, { files });
+    const sent = JSON.parse(graph.calls.find((one) => one.url.includes('/messages'))!.body!) as { message: { attachment: { type: string; payload: { url: string } } } };
+    expect(sent.message.attachment.type).toBe('file');
+    const url = sent.message.attachment.payload.url;
+    expect((await route(new Request(url))).status).toBe(200);
+    clock += 2 * 3_600_000;
+    expect((await route(new Request(url))).status).toBe(404);
+    await host.close();
+  });
+
+  it('goes on with a video Meta is still processing, and fails it after 24 hours', async () => {
+    const graph = publishGraph({ statuses: ['IN_PROGRESS'] });
+    const { host, adapter, connector, fired, settle } = await daemon(live, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-a'), 'publish_media', { kind: 'reel', url: 'https://cdn.example/clip.mp4', caption: 'Clip' }) as Record<string, unknown>;
+    expect(out).toMatchObject({ state: 'publishing', note: expect.stringContaining('still processing') });
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    expect(new URL(container.url).searchParams.get('media_type')).toBe('REELS');
+    for (let i = 0; i < 400 && !fired.some((one) => one.event === 'publication_failed'); i += 1) await settle();
+    expect(fired.find((one) => one.event === 'publication_failed')?.data).toMatchObject({ jobId: out['id'], error: expect.stringContaining('24 hours') });
+    expect(graph.calls.filter((one) => one.url.includes('media_publish'))).toHaveLength(0);
+    await host.close();
+  });
+
+  it('after a restart, finds a container Meta published already, and publishes a finished one once', async () => {
+    const records = memoryRecords();
+    const collection = await records.collection('instagram-publications');
+    const at = new Date(1_766_000_000_000).toISOString();
+    const job = (id: string, containerId: string) => ({
+      id, connectorId: 'ig-a', kind: 'image', caption: id, media: [{ media: 'image', url: 'https://cdn.example/a.jpg' }], options: {},
+      state: 'publishing', containerId, createdAt: at, updatedAt: at, mediaExpiresAt: 1_766_000_000_000 + 86_400_000,
+    });
+    await collection.put(job('pdone', 'c7'));
+    await collection.put(job('pready', 'c8'));
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/c7')) return { status_code: 'PUBLISHED' };
+      if (url.pathname.endsWith('/c8')) return { status_code: 'FINISHED' };
+      if (url.pathname.endsWith('/111/media')) return { data: [{ id: 'm7', caption: 'pdone', permalink: 'https://www.instagram.com/p/m7/', timestamp: at }] };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'm8' };
+      return undefined;
+    });
+    const { host, fired, settle } = await daemon(live, { fetch: graph.fetch, now: () => 1_766_000_100_000 }, records);
+    for (let i = 0; i < 50 && fired.filter((one) => one.event === 'publication_published').length < 2; i += 1) await settle();
+    const published = fired.filter((one) => one.event === 'publication_published').map((one) => one.data);
+    expect(published).toEqual(expect.arrayContaining([
+      expect.objectContaining({ jobId: 'pdone', mediaId: 'm7', permalink: 'https://www.instagram.com/p/m7/' }),
+      expect.objectContaining({ jobId: 'pready', mediaId: 'm8' }),
+    ]));
+    const publishes = graph.calls.filter((one) => one.url.includes('media_publish'));
+    expect(publishes).toHaveLength(1);
+    expect(new URL(publishes[0]!.url).searchParams.get('creation_id')).toBe('c8');
+    expect(await collection.get('pdone')).toMatchObject({ state: 'published', mediaId: 'm7' });
     await host.close();
   });
 });

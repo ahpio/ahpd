@@ -80,13 +80,14 @@
       ],
       "routes": [
         "get /plugins/instagram",
-        "post /plugins/instagram"
+        "post /plugins/instagram",
+        "get /plugins/instagram/media/:token"
       ],
       "triggerTypes": [
         "instagram"
       ],
       "closers": [
-        "instagram token refresh timer and webhook work"
+        "instagram token refresh timer, webhook work and publish loops"
       ]
     }
   }

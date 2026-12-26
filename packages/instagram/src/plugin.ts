@@ -20,6 +20,7 @@ import { createGraphClient, InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
 import { DEFAULT_GRAPH_VERSION, INSTAGRAM, MESSAGING_PLATFORM_SLOT } from './types.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, MessagingRuntime, OutboundMessage, StoredInstagramMessage } from './types.js';
+import { publishingPart } from './publisher.js';
 import { createWebhookMonitor } from './views.js';
 import { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
 import type { WebhookItem } from './webhook.js';
@@ -157,9 +158,14 @@ export interface PluginPart {
   opened?(cfg: InstagramConnectorConfig): void;
   /** Make bytes reachable from Meta, for the messaging driver. */
   serveMedia?(connectorId: string, bytes: Uint8Array, mime: string, filename?: string): Promise<string>;
+  /** Stop the part's own work when the plugin closes. */
+  close?(): Promise<void>;
 }
 
-export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}, parts: ((state: PluginState) => PluginPart)[] = []): void {
+/** The parts the plugin is built of past its core. */
+export const PARTS: ((state: PluginState) => PluginPart)[] = [publishingPart];
+
+export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}, parts: ((state: PluginState) => PluginPart)[] = PARTS): void {
   const seams = rawOptions as Seams;
   const defaultGraphVersion = typeof rawOptions['graphVersion'] === 'string' && rawOptions['graphVersion'].trim() !== ''
     ? rawOptions['graphVersion'].trim()
@@ -486,7 +492,19 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     emitInbound: async (event) => { await ingestMessage(openOrConfig(event.connectorId), event, undefined); },
     permissionsOf: (connectorId) => accounts.get(connectorId)?.permissions,
   };
-  for (const part of built) Object.assign(adapterDeps, part.deps ?? {});
+  // Each part adds its actions: its capabilities and specs join the core's, and its `extra` runs in turn.
+  const extras = built.map((part) => part.deps?.extra).filter((one) => one !== undefined);
+  adapterDeps.capabilities = built.flatMap((part) => part.deps?.capabilities ?? []);
+  adapterDeps.specs = Object.assign({}, ...built.map((part) => part.deps?.specs ?? {})) as NonNullable<AdapterDeps['specs']>;
+  const serveFile = built.find((part) => part.deps?.serveFile !== undefined)?.deps?.serveFile;
+  if (serveFile !== undefined) adapterDeps.serveFile = serveFile;
+  adapterDeps.extra = async (cfg, action, input, call) => {
+    for (const extra of extras) {
+      const answer = await extra(cfg, action, input, call);
+      if (answer !== undefined) return answer;
+    }
+    return undefined;
+  };
   host.registerAdapter(createInstagramAdapter(adapterDeps));
 
   /** The open config of a connector, for an inbound event the adapter made. */
@@ -768,6 +786,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   timer.unref?.();
   host.registerClose(async () => {
     clearInterval(timer);
+    await Promise.allSettled(built.map(async (part) => { await part.close?.(); }));
     await work;
   });
 }

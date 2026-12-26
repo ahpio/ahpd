@@ -79,6 +79,17 @@ Text, media, story mentions and replies, shares, quick reply and button taps, re
 
 A reply someone sends from the Instagram app comes back as an echo. It is kept in the conversation and, with `echoTakeover`, pauses the flow or the bot there. While Meta's inbox holds a conversation, ahpd does not answer in it, until the inbox passes it back.
 
+## Publishing
+
+`publish_media` publishes an image, a reel, a story or a carousel of 2 to 10 items. It is a write tool, so the host asks before it runs, as its permission rules say, and a person may answer "always allow". A post at a later time is a scheduled call of the tool.
+
+- The plugin reads the account's daily limit first, and answers `quota_exhausted` when no post is left. `get_publishing_limit` says what is left.
+- A media is a public `https:` URL, or a file of the calling session's attachments. A path outside them is refused with `files_refused`.
+- The plugin serves a file at `https://<publicUrl>/plugins/instagram/media/<token>`, a random token per file, until the post ends or 24 hours pass. Meta fetches it from there.
+- An image must be a JPEG: any other image is refused with `media_rejected`. Converting it comes later.
+- The plugin creates the container, checks it every 5 seconds, then publishes it. A video Meta is still processing after 5 minutes goes on in the background, checked each minute for 24 hours.
+- Each publish is a job in the plugin's records, which `list_publications` lists. After a restart, the plugin resumes each job still `publishing`. A container Meta published already is never published twice.
+
 ## The trigger
 
 The `instagram` trigger fires for one account, which an automation names in `connector`:
@@ -90,6 +101,8 @@ The `instagram` trigger fires for one account, which an automation names in `con
 | `story_mention` | A story mentions the account |
 | `story_reply` | A person answered one of the account's stories |
 | `live_comment` | A comment on a live broadcast |
+| `publication_published` | A publication went live, with its permalink |
+| `publication_failed` | A publication failed, with the reason |
 | `token_expiring` | The token has fewer than 7 days left and could not be refreshed |
 
 ## Actions
@@ -98,11 +111,12 @@ The connector's actions are tools named `instagram_<action>`. A list answers `{ 
 
 - **Account:** `get_account`, which also says the setup and the actions it serves.
 - **Messages:** `send_message` (with up to 13 quick replies), `send_media`, `send_private_reply`, `react_to_message`, `mark_seen`, `list_conversations`, `read_conversation`, `get_user_profile` and `simulate_inbound`.
+- **Publishing:** `publish_media`, `list_publications` and `get_publishing_limit`.
 - **Media:** `list_media`, `get_media`, `list_stories` and `set_comments_enabled`.
 - **Comments:** `list_comments`, `reply_to_comment`, `create_comment`, `hide_comment`, `delete_comment`, `list_mentions` and `reply_to_mention`.
 - **Insights:** `get_account_insights` and `get_media_insights`.
 
-An action that the connector's setup does not serve answers `unsupported`, with the setup and the permission it needs. Meta's errors come back as one of `window_closed`, `quota_exhausted`, `rate_limited`, `token_invalid`, `permission_missing`, `media_rejected`, `not_found` and `meta_error`, with what to do next. The plugin keeps to Meta's limits per account, and slows down above 80 percent of Meta's usage. A failed read is tried twice more, and a write never is.
+An action that the connector's setup does not serve answers `unsupported`, with the setup and the permission it needs. A failure comes back as one of `files_refused`, `window_closed`, `quota_exhausted`, `rate_limited`, `token_invalid`, `permission_missing`, `media_rejected`, `not_found` and `meta_error`, with what to do next. The plugin keeps to Meta's limits per account, and slows down above 80 percent of Meta's usage. A failed read is tried twice more, and a write never is.
 
 ## License
 

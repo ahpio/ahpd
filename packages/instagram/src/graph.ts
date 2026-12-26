@@ -30,6 +30,7 @@ export type InstagramErrorCode =
   | 'media_rejected'
   | 'not_found'
   | 'token_invalid'
+  | 'files_refused'
   | 'meta_error';
 
 /** A failure with a code the caller can act on. */
