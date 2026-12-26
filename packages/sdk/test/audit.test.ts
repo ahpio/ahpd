@@ -152,7 +152,7 @@ const adapter: ServedAdapter = {
   by: 'test',
   schema: { type: 'object', properties: { token: { type: 'string', secret: true } } },
   capabilities: [
-    { type: 'action', name: 'hide_comment', title: 'Hide', description: 'Hides one comment.', input: { type: 'object', properties: { id: { type: 'string' } } } },
+    { type: 'action', name: 'hide_comment', title: 'Hide', description: 'Hides one comment.', input: { type: 'object', properties: { id: { type: 'string' } } }, effect: 'write' },
     { type: 'action', name: 'broken', title: 'Broken', description: 'Fails.', input: { type: 'object' } },
   ],
   open: () => undefined,
@@ -197,7 +197,7 @@ describe('an action call is recorded', () => {
     expect(kept).toMatchObject({
       kind: 'action', via: 'session', actor: { owner: 'user:ana', person: 'ana' },
       session: 'ahp-session:/s', chat: 'ahp-chat:/s/main', toolCall: 'call-9',
-      connector: 'ig-a', adapter: 'insta', action: 'hide_comment', targets: ['c-17'], ok: true,
+      connector: 'ig-a', adapter: 'insta', action: 'hide_comment', effect: 'write', targets: ['c-17'], ok: true,
     });
     expect(typeof kept?.ms).toBe('number');
     expect(JSON.stringify(kept)).not.toContain('private words');
@@ -209,6 +209,8 @@ describe('an action call is recorded', () => {
     await expect(connectors.run('ig-a', undefined, 'broken', {}, { caller: { via: 'mcp', owner: 'host', person: 'host' } })).rejects.toThrow('refused');
     await settled();
     expect(audit.held[0]).toMatchObject({ via: 'mcp', action: 'broken', ok: false });
+    // An action that declares no effect is recorded with none.
+    expect(audit.held[0]).not.toHaveProperty('effect');
     expect(audit.held[0]?.error).toHaveLength(500);
   });
 

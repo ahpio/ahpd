@@ -29,6 +29,12 @@ import type { AuditVia } from './audit.js';
  */
 export type CapabilityType = 'receive' | 'command' | 'action' | 'models' | 'view' | (string & {});
 
+/** What an action does to the world: it reads, it writes, or it destroys. */
+export type ActionEffect = 'read' | 'write' | 'destructive';
+
+/** Every effect an action may declare. */
+export const ACTION_EFFECTS: readonly ActionEffect[] = ['read', 'write', 'destructive'];
+
 /** One thing a connector of an adapter, or an agent of an engine, does. */
 export interface Capability {
   /** What kind of capability this is. */
@@ -51,6 +57,17 @@ export interface Capability {
    * setting from.
    */
   input?: Record<string, unknown>;
+  /**
+   * What an `action` does to the world, on an `action` only.
+   *
+   * `read` changes nothing, `write` changes something, and `destructive`
+   * removes something that cannot be brought back. The host sets the action
+   * tool's `readOnlyHint` and `destructiveHint` from it, and a `destructive`
+   * action asks a person every time unless the operator's
+   * `eligibleForAutoApproval` names its tool `true`. Absent, the tool is as it
+   * was before effects: a write with no hint beyond `readOnlyHint: false`.
+   */
+  effect?: ActionEffect;
   /**
    * Where a `receive` capability's connectors receive, on a `receive` only.
    *

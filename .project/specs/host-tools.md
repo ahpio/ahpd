@@ -85,6 +85,15 @@ An error names the alias the model used and the reason, and never the connector'
 A key the session was started with wins a shared alias over a reader's map.
 An action tool is not opt-in: a binding is what offers it.
 
+### An action says its effect
+
+WHEN an `action` capability says `effect: 'read'`, `'write'` or `'destructive'`
+THEN its tool says `readOnlyHint`, `destructiveHint` and `effects` to match, on a session and on `/mcp`
+AND `toolReady` asks about a `destructive` action every time with Allow Once and Skip, as for `eligibleForAutoApproval: false`
+AND the operator's `eligibleForAutoApproval` naming the tool `true`, or `host/*` `true`, lets it run as any tool.
+WHEN a capability says no effect
+THEN its tool is as it was: `readOnlyHint: false` and no `effects`.
+
 ### An artifact is added
 
 WHEN an agent calls `add_artifact_or_reference` with a value that the session does not hold

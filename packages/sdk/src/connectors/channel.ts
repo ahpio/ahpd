@@ -115,7 +115,7 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -788,11 +788,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const started = Date.now();
     const targets: string[] = [];
     const adapterName = open.get(id)?.connector.adapter ?? '';
+    // What the action does, once its capability is found.
+    let effect: ActionEffect | undefined;
     const keep = (ok: boolean, error?: unknown): void => {
       const audit = options.audit?.();
       if (audit === undefined) return;
       void audit.append(auditRecord({
         id, action, ok, ms: Date.now() - started, targets, adapter: adapterName, reader,
+        ...(effect === undefined ? {} : { effect }),
         ...(call?.caller === undefined ? {} : { caller: call.caller }),
         ...(error === undefined ? {} : { error: reason(error) }),
       })).catch((failed: unknown) => { options.onProblem?.(`Could not keep the audit record of ${id}'s ${action}: ${reason(failed)}`); });
@@ -803,9 +806,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const adapter = options.adapters()[entry.connector.adapter];
       if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
       if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
-      if (!adapter.capabilities.some((one) => one.type === 'action' && one.name === action)) {
-        throw new Error(`${adapter.name} has no action named ${action}`);
-      }
+      const capability = adapter.capabilities.find((one) => one.type === 'action' && one.name === action);
+      if (capability === undefined) throw new Error(`${adapter.name} has no action named ${action}`);
+      effect = capability.effect;
       if (reader !== undefined && !mayRead(id, reader)) {
         throw new Error(`${id} is not ${reader.id}'s to use`);
       }

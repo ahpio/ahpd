@@ -23,7 +23,7 @@ import type { ConnectorsChannel } from './channel.js';
 import type { ToolDefinition, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { ActionCall, ActionCaller, Capability, ConnectorRef, ServedAdapter } from '../types/connectors.js';
 import type { HostTool, ToolCaller } from '../types/host.js';
-import type { BoundTool } from '../types/agent.js';
+import type { BoundTool, ToolEffects } from '../types/agent.js';
 import type { OnWire } from '../types/wire.js';
 import type { Principal } from '../types/users.js';
 
@@ -120,6 +120,28 @@ const formOf = (capability: Capability, aliases: string[] | undefined): InputSch
   } as InputSchema;
 };
 
+/**
+ * What a tool says about itself, from its capability's `effect`.
+ *
+ * `read` is `readOnlyHint: true`, `write` is `destructiveHint: false`, and
+ * `destructive` is `destructiveHint: true` with `effects.destructive`, which
+ * a backend asks on. No effect is the tool as it was before effects: only
+ * `readOnlyHint: false`, and no `effects`.
+ */
+const hintsOf = (capability: Capability): { annotations: NonNullable<ToolDefinition['annotations']>; effects?: ToolEffects } => {
+  const base = { title: capability.title, openWorldHint: true };
+  switch (capability.effect) {
+    case 'read':
+      return { annotations: { ...base, readOnlyHint: true }, effects: { reads: true, network: true } };
+    case 'write':
+      return { annotations: { ...base, readOnlyHint: false, destructiveHint: false }, effects: { writes: true, network: true } };
+    case 'destructive':
+      return { annotations: { ...base, readOnlyHint: false, destructiveHint: true }, effects: { writes: true, network: true, destructive: true } };
+    default:
+      return { annotations: { ...base, readOnlyHint: false } };
+  }
+};
+
 /** One tool, for one action of one adapter. */
 const actionTool = (
   adapter: ServedAdapter,
@@ -129,14 +151,16 @@ const actionTool = (
   host: ActionHost,
 ): HostTool => {
   const action = capability.name;
+  const { annotations, effects } = hintsOf(capability);
   return {
     definition: {
       name,
       title: capability.title,
       description: capability.description,
       inputSchema: formOf(capability, undefined),
-      annotations: { title: capability.title, readOnlyHint: false, openWorldHint: true },
+      annotations,
     },
+    ...(effects === undefined ? {} : { effects }),
     /*
      * Offered to the sessions that bind at least one connector of this
      * adapter, and shaped by which and how many. Read at each list, so a
@@ -295,14 +319,16 @@ export const sessionlessActionTools = (
       named.add(name);
       const action = capability.name;
       const schema = formOf(capability, ids);
+      const { annotations, effects } = hintsOf(capability);
       tools.push({
         definition: {
           name,
           title: capability.title,
           description: capability.description,
           inputSchema: schema,
-          annotations: { title: capability.title, readOnlyHint: false, openWorldHint: true },
+          annotations,
         },
+        ...(effects === undefined ? {} : { effects }),
         run: async (input: Record<string, unknown>): Promise<string> => {
           const asked = typeof input['connector'] === 'string' ? input['connector'] : undefined;
           const liveIds = connectors.refs()

@@ -759,7 +759,7 @@ host.registerAdapter({
 - `schema` is checked as a whole, so a `oneOf` with an alternative for each kind
   of connector refuses a field that belongs to another kind, rather than letting
   `open` discover it.
-- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
+- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls, and it may say `effect`: `read`, `write` or `destructive` - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 - A `view` capability's `name` is its surface, and it is one the host knows: `main` now. Another name is refused when the adapter registers.
 - A `receive` capability may carry `path`: where its connectors receive, relative to the daemon's HTTP root, with `{id}` standing for the connector id, such as `/plugins/webhook/{id}`. A client puts the root before it to build a connector's URL. A `path` on any other type, or one that does not start with `/`, is refused when the adapter registers, and `x-ahpd-adapters` sends it with the capability.
 - `open(connector, view)` starts answering for one connector, which carries `id`,
@@ -1154,6 +1154,23 @@ while the session runs:
 - the session's owner may read the connector, by the rule the connectors
   channel applies to every call.
 
+An `action` capability may say what it does with `effect`:
+
+| `effect` | The tool's hints | `effects` | Asking |
+| --- | --- | --- | --- |
+| `read` | `readOnlyHint: true` | `reads`, `network` | as any tool |
+| `write` | `readOnlyHint: false`, `destructiveHint: false` | `writes`, `network` | as any tool |
+| `destructive` | `readOnlyHint: false`, `destructiveHint: true` | `writes`, `network`, `destructive` | every time, with Allow Once and Skip alone |
+| absent | `readOnlyHint: false` | none | as any tool, as before effects |
+
+A destructive action asks as a tool the operator's `eligibleForAutoApproval`
+sets `false` does, so a session's Allow All does not answer it. The operator
+names its tool `true`, as `{ "host/<adapter>_<action>": true }`, or `host/*`
+`true`, to let it run as any other tool. The question is put where the
+backend asks about the call, under `managedRules: 'checked'`. An `effect` on a
+capability that is not an `action`, or a word other than the three, is
+refused when the adapter registers.
+
 An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
@@ -1174,6 +1191,7 @@ the channel refuses before it runs is kept too. A record holds:
 | `plugin` | The plugin that made the call, on `via: 'plugin'` |
 | `session`, `chat`, `toolCall` | Where a session made the call |
 | `connector`, `adapter`, `action` | What ran |
+| `effect` | `read`, `write` or `destructive`, when the action declares it |
 | `targets` | The ids the adapter named with `call.target` |
 | `ok`, `error` | The outcome, with an error cut to 500 characters |
 | `ms` | How long the call took |

@@ -86,7 +86,7 @@ session tool | /mcp | toolsFor -> ActionCall.caller -> connectorsChannel.run -> 
 ## Resume state
 
 - **Done so far:** both tasks, 2026-12-26. See [implemented.md](implemented.md).
-- **Next action:** none. The `effect` field arrives with the plan for action effects.
+- **Next action:** none. The `effect` field came with [the plan for action effects](../20261226-0913-an-action-says-its-effect/plan.md).
 - **Open questions:**
   1. Should a person read the records of the connectors they may read, without `audit:all`? - proposed: yes, filtered by the channel's `mayRead`. It shows who acted on a shared connector, so it waits for Softov.
 - **Watch out for:** an adapter must name ids only through `call.target`, never text.

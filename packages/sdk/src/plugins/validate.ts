@@ -26,6 +26,7 @@ import { isSecret, secretFields } from '../channels/owners.js';
 import { RECORD_SLUG, isRecordSlug } from '../resources/records.js';
 import { schemaGaps, type SchemaGap } from './schemagaps.js';
 import { VIEW_SURFACES } from './view.js';
+import { ACTION_EFFECTS } from '../types/connectors.js';
 
 /**
  * The one message shape every check reports through.
@@ -971,6 +972,15 @@ const checkCapabilities = (
       }
       if (typeof capability.path !== 'string' || !capability.path.startsWith('/')) {
         throw new Error(miss(by, method, 'path', 'a path that starts with /, such as /plugins/webhook/{id}'));
+      }
+    }
+    // An effect says what an action does, so only an action carries one.
+    if (capability.effect !== undefined) {
+      if (capability.type !== 'action') {
+        throw new Error(miss(by, method, 'effect', `an effect only on an action capability, and ${String(capability.name)} is a ${String(capability.type)}`));
+      }
+      if (!(ACTION_EFFECTS as readonly unknown[]).includes(capability.effect)) {
+        throw new Error(miss(by, method, 'effect', `one of ${ACTION_EFFECTS.join(', ')}`));
       }
     }
     if (capability.type === 'view' && !(VIEW_SURFACES as readonly string[]).includes(capability.name as string)) {

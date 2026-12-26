@@ -20,7 +20,7 @@ refs:
   - "[code://.project/ideas/connectors-come-from-activepieces-pieces.md](../ideas/connectors-come-from-activepieces-pieces.md) - the earlier idea to reach Instagram through Activepieces"
   - "[code://.project/briefs/tool-policy.md](tool-policy.md) - the proposed `tool` policy kind, not built"
   - "[code://.project/briefs/toolsets-for-bots-and-sessions.md](toolsets-for-bots-and-sessions.md) - toolsets, which narrow what a bot may call, not built"
-  - "[code://.project/briefs/the-host-keeps-an-audit-of-what-was-done.md](the-host-keeps-an-audit-of-what-was-done.md) - the host's audit store, which keeps each action call"
+  - "[code://.project/specs/audit.md](../specs/audit.md) - the host's audit store, which keeps each action call"
   - npm://@activepieces/piece-instagram-business@1.1.6 - the code reference for the actions and the publish loop
   - https://developers.facebook.com/docs/instagram-platform/overview - the three setups
 ---
@@ -213,7 +213,7 @@ The driver declares:
   Each call is checked against the person it acts for.
   An owner narrows a bot with a toolset, once toolsets are built.
 - **Publishing asks like any write tool**, through *Publishing and schedules*.
-- **Every call is kept** in the host's audit store, as [The host keeps an audit of what was done](the-host-keeps-an-audit-of-what-was-done.md) says. The plugin keeps no audit of its own.
+- **Every call is kept** in the host's audit store, as [Audit records](../specs/audit.md) says. The plugin keeps no audit of its own.
   The plugin adds the ids a call touched, such as a comment id or a media id. It adds no message text and no token.
   The connector's view lists its last 50 records.
 
@@ -315,7 +315,7 @@ Each change is its own plan. The plugin's phase 1 needs the first three.
 
 | Change | What it adds | Needed by | Who else gains |
 | --- | --- | --- | --- |
-| **An audit store** | The `audit` port, monthly JSONL files by default, one record per action call on every path, and `ActionCall` carrying the caller. See [its brief](the-host-keeps-an-audit-of-what-was-done.md) | The audit of every call, and a publish job's caller (phase 1) | Every adapter |
+| **An audit store** | The `audit` port, monthly JSONL files by default, one record per action call on every path, and `ActionCall` carrying the caller. See [its spec](../specs/audit.md) | The audit of every call, and a publish job's caller (phase 1) | Every adapter |
 | **Helpers in the SDK for messaging plugins** | The four parts in *The SDK helpers* | Both WhatsApp fixes and the Instagram plugin (phase 1) | `@ahpd/webhook`, `@ahpd/messaging`, Telegram |
 | **Messaging without templates** | The window error says what the platform allows, not "use a template", when `window.template` is `false`. `quickReplies` draws a `choices` message. An echo the plugin passes is an outbound message and a takeover | The messaging driver (phase 1) | Telegram, Messenger |
 | **Action effects** | A `Capability` says `effect: 'read' \| 'write' \| 'destructive'`. The action tool sets `readOnlyHint` and `destructiveHint`, and a `destructive` tool asks by default | Default approval for deletes (phase 2) | WhatsApp, Activepieces |

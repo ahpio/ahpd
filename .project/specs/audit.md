@@ -34,6 +34,7 @@ AND a call that the channel refuses before the adapter runs is kept with `ok: fa
 
 WHEN the channel keeps a record
 THEN it holds the caller, the connector, the adapter, the action, the outcome and the time taken
+AND it holds the action's `effect` when its capability declares one
 AND it holds the ids the adapter named through `call.target`, at most 50
 AND it holds no input, no secret and no token
 AND an error is cut to 500 characters.

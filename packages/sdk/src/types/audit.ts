@@ -8,6 +8,8 @@
  * outcome.
  */
 
+import type { ActionEffect } from './connectors.js';
+
 /**
  * The path a call came in through.
  *
@@ -55,7 +57,7 @@ export interface AuditRecord {
   /** The action's name. */
   action: string;
   /** What the action does to the world, when its capability says. */
-  effect?: 'read' | 'write' | 'destructive';
+  effect?: ActionEffect;
   /** The ids the adapter named, such as a comment id or a media id. */
   targets?: string[];
   /** Whether the call succeeded. */
