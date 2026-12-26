@@ -101,7 +101,7 @@ function harness(opts: HarnessOptions = {}) {
     title: 'Services',
     operations: ['get', 'put', 'control', 'configure', 'command'],
   });
-  svcPlugin.host.registerList({ name: 'service', channel: 'x-ahpd-services', title: 'Services', instances: false });
+  svcPlugin.host.registerList({ name: 'service', channel: 'x-ahpd-services', title: 'Services', instances: false, acceptsFields: true });
   let svcHandle: ListKindHandle | undefined;
   svcHandle = svcPlugin.host.registerKind({
     channel: 'x-ahpd-services',
@@ -646,7 +646,7 @@ it('dynamically adds and removes host-owned instances as services appear and go 
   let svcHandle: ListKindHandle | undefined;
   const svcPlugin = pluginHost('services', ctx, { grants: ['operation:invoke'] });
   svcPlugin.host.registerGrants('service', { title: 'Services', operations: ['get', 'put', 'control'] });
-  svcPlugin.host.registerList({ name: 'service', channel: 'x-ahpd-services', title: 'Services', instances: false });
+  svcPlugin.host.registerList({ name: 'service', channel: 'x-ahpd-services', title: 'Services', instances: false, acceptsFields: true });
   svcHandle = svcPlugin.host.registerKind({
     channel: 'x-ahpd-services',
     name: 'mock',

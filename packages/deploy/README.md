@@ -2,7 +2,16 @@
 
 Versioned service deployments, persistent release history, and rollback for an `ahpd` host.
 
-`@ahpd/deploy` is completely independent of `@ahpd/services` (`@ahpd/services` never imports `@ahpd/deploy`). It attaches `<kind>/deploy` onto loaded service kinds via `registerOperation`, keeps persistent `deployments` (`x-ahpd-deployments://`) and `releases` (`x-ahpd-releases://`) instance lists keyed `<service>/<id>`, and triggers service restarts after switching the `current` symlink.
+`@ahpd/deploy` is completely independent of `@ahpd/services` (`@ahpd/services` never imports `@ahpd/deploy`). It attaches `<kind>/deploy` onto loaded service kinds via `registerOperation`, attaches read-only live `deployed` and `deploying` fields onto `service://` rows via `registerListFields`, keeps persistent `deployments` (`x-ahpd-deployments://`) and `releases` (`x-ahpd-releases://`) instance lists keyed `<service>/<id>`, and triggers service restarts after switching the `current` symlink.
+
+## Live Fields on `service://` Rows
+
+Because `@ahpd/services` opts into `acceptsFields: true` on `x-ahpd-services://`, `@ahpd/deploy` attaches two read-only live fields onto matching service rows (both omitted when absent):
+
+- `deployed`: `{ releaseId, version, sha, strategy, deployedAt, deploymentId }` — the current release on disk. `deployedAt` and `deploymentId` reflect the most recent finished deployment that switched that release to current (including rollbacks), falling back to `release.createdAt` and `release.deploymentId` if no matching deployment row exists.
+- `deploying`: `{ deploymentId, versionAsked, step, startedAt, rollbackOf? }` — the in-progress deployment or rollback, streamed live to `x-ahpd-services://` subscribers as steps change.
+
+Anyone holding `service:get` for a service row sees `deployed` and `deploying`. Deployer identity (`whoAsked`) is intentionally omitted from both objects and remains behind `deployment:get` on `deployment://` rows.
 
 ## Security Model & Authority
 
