@@ -2035,6 +2035,7 @@ export function fileUsers(options: FileUserOptions): Users {
       return teamPrincipalOf(minted.team, minted);
     },
 
+    empty: () => (read().file.users ?? []).length === 0,
     list: async () => {
       const { file } = read();
       return (file.users ?? []).map((one) => {

@@ -83,6 +83,11 @@ export interface Running {
    */
   argv?: string[];
   /**
+   * The users file path when people are enabled on this daemon. Used by
+   * detached `ahpd status` to report live empty-directory state.
+   */
+  usersFile?: string;
+  /**
    * What this daemon started without, one line each, in the order the plugins
    * found them: a plugin that failed, an item of a plugin's that it dropped.
    * Absent when nothing was skipped, and from a record an older daemon wrote.
@@ -413,6 +418,7 @@ export function recordOf(
   const api = apiOf(announced);
   const skipped = skippedOf(announced);
   const startFolder = /^start folder (.+)$/m.exec(announced)?.[1]?.trim();
+  const usersFile = /^people (?!:)(.+)$/m.exec(announced)?.[1]?.trim();
   const noAccessPolicy = new RegExp(`^${NO_ACCESS_POLICY}: (.+)$`, 'm').exec(announced)?.[1]?.trim();
   return {
     schemaVersion: RECORD_SCHEMA_VERSION,
@@ -426,6 +432,7 @@ export function recordOf(
     ...(api !== undefined ? { api } : {}),
     ...(automations !== undefined ? { automations } : {}),
     ...(argv !== undefined ? { argv } : {}),
+    ...(usersFile !== undefined ? { usersFile } : {}),
     ...(skipped.length > 0 ? { skipped } : {}),
     ...(noAccessPolicy === undefined ? {} : { noAccessPolicy }),
     ...(control === undefined ? {} : { control }),

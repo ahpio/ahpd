@@ -28,7 +28,8 @@ import type { Field, JsonSchema } from '@cofold/commands';
 import { check } from '@cofold/commands';
 import type { PluginSpec, RootConfigAnswer, RootConfigPort, ToolCaller } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
-import { asSpec, configDir, configPath, oldNameOf } from './config.js';
+import { asSpec, configDir, configPath, oldNameOf, PEOPLE_OFF_NOTE } from './config.js';
+export { PEOPLE_OFF_NOTE } from './config.js';
 import { SET, keyed, maskValue, withoutUserinfoIn } from './commands/config.js';
 import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
@@ -58,7 +59,7 @@ export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Obj
   plugins: 'file-only',
 
   // root-only: deployment token over HTTP and WS, plus local CLI and file
-  users: 'root-only',
+  people: 'root-only',
   // code keys
   commandParser: 'root-only',
   ripgrepPath: 'root-only',
@@ -154,8 +155,8 @@ export const EXPOSED_KEYS: readonly ConfigKey[] = Object.freeze(
   (Object.keys(CONFIG_KEY_CLASS) as ConfigKey[]).filter((key) => CONFIG_KEY_CLASS[key] !== 'file-only'),
 );
 
-/** Plain-language warning shown on `users` schema and returned when people are turned off remotely. */
-export const PEOPLE_OFF_NOTE = 'Off: every person loses access at the next restart; only the deployment token connects.';
+/** Refusal raised when a write tries to modify the deprecated `users` key directly. */
+export const DEPRECATED_USERS_REFUSAL = 'users is deprecated; set people instead, e.g. {"enabled": true, "file": "./users.json"}.';
 
 /** Refusal raised when a write tries to modify the top-level `plugins` array directly. */
 export const PLUGINS_REFUSAL = 'plugins is kept by the plugin commands: ahpd plugin install, remove, enable and disable.';
@@ -210,6 +211,7 @@ const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === 
  */
 const heldName = (held: Record<string, unknown>, key: string): string | undefined => {
   if (Object.hasOwn(held, key)) return key;
+  if (key === 'people' && typeof held['users'] === 'string') return 'users';
   const was = oldNameOf(key);
   return was !== undefined && Object.hasOwn(held, was) ? was : undefined;
 };
@@ -426,7 +428,13 @@ export const servedDaemonValues = (held: Record<string, unknown>): Record<string
     const name = heldName(held, key);
     return name !== undefined && !(LISTENERS.has(key) && held[name] === false);
   });
-  return Object.fromEntries(carried.map((key) => [key, servedKeyValue(key, held[heldName(held, key) as string])]));
+  return Object.fromEntries(carried.map((key) => {
+    const name = heldName(held, key) as string;
+    const raw = key === 'people' && name === 'users' && typeof held[name] === 'string'
+      ? { enabled: true, file: held[name] }
+      : held[name];
+    return [key, servedKeyValue(key, raw)];
+  }));
 };
 
 /** The types a property may be, which is the five the protocol declares. */
@@ -669,6 +677,9 @@ export function writeDaemonConfig(
         if (key === 'plugins') {
           throw new ConfigWriteError('invalid', PLUGINS_REFUSAL);
         }
+        if (key === 'users') {
+          throw new ConfigWriteError('invalid', DEPRECATED_USERS_REFUSAL);
+        }
         if (!Object.hasOwn(configSchema.properties, key)) {
           throw new ConfigWriteError('invalid', `${key} is not a setting ahpd knows.`);
         }
@@ -683,13 +694,19 @@ export function writeDaemonConfig(
         }
 
         const existed = heldName(held, key) !== undefined;
+        const peopleWasOn = key === 'people' && (
+          typeof held['users'] === 'string'
+          || (typeof held['people'] === 'object' && held['people'] !== null && !Array.isArray(held['people'])
+            && (held['people'] as Record<string, unknown>)['enabled'] === true)
+        );
         // `null` or `undefined` removes the key (and its old name).
         if (value === null || value === undefined) {
           if (!existed) continue;
           changed = true;
           restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
-          if (remote && key === 'users') warnings.push(PEOPLE_OFF_NOTE);
+          if (remote && peopleWasOn) warnings.push(PEOPLE_OFF_NOTE);
           delete held[key];
+          if (key === 'people') delete held['users'];
           const was = oldNameOf(key);
           if (was !== undefined) delete held[was];
           continue;
@@ -697,6 +714,14 @@ export function writeDaemonConfig(
 
         changed = true;
         restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
+        if (key === 'people') {
+          const willBeOn = typeof value === 'object' && value !== null && !Array.isArray(value)
+            && (value as Record<string, unknown>)['enabled'] === true;
+          if (remote && peopleWasOn && !willBeOn) warnings.push(PEOPLE_OFF_NOTE);
+          held['people'] = value;
+          delete held['users'];
+          continue;
+        }
         /*
          * The servers are merged rather than replaced, because an env entry
          * or a header on one is answered as `<set>`: a client that sends the
@@ -946,7 +971,7 @@ export function daemonRootConfig(
   };
 
   return {
-    owns: (key: string): boolean => Object.hasOwn(configSchema.properties, key) || key.startsWith('plugins.'),
+    owns: (key: string): boolean => key === 'users' || Object.hasOwn(configSchema.properties, key) || key.startsWith('plugins.'),
     schema: () => {
       const held = readEntry(file);
       return {
@@ -955,17 +980,19 @@ export function daemonRootConfig(
           ...Object.fromEntries(EXPOSED_KEYS.map((key) => {
             const said = serverFields[key].description;
             const name = heldName(held, key);
-            const overrode = typed[key] !== undefined && !same(typed[key], name === undefined ? undefined : held[name]);
+            const overrode = key === 'people'
+              ? typed['users'] !== undefined
+              : typed[key] !== undefined && !same(typed[key], name === undefined ? undefined : held[name]);
             const mapped = conforming(key, configSchema.properties[key]);
             // `httpApi` and `modelApi` are one type whatever order the field
             // names them in: a file may hold `true` or `false`, and a client
             // reads the object.
             if (LISTENERS.has(key)) mapped['type'] = 'object';
             if (configKeyClass(key) === 'root-only') mapped['rootOnly'] = true;
+            const flag = key === 'people' ? '--users' : flagOf(key);
             const parts = [
               typeof mapped['description'] === 'string' ? mapped['description'] : said,
-              ...(key === 'users' ? [PEOPLE_OFF_NOTE] : []),
-              ...(overrode ? [`This run was started with ${flagOf(key)}, so what is here is not what this daemon is using.`] : []),
+              ...(overrode ? [`This run was started with ${flag}, so what is here is not what this daemon is using.`] : []),
             ].filter((one): one is string => typeof one === 'string' && one.length > 0);
             if (parts.length > 0) mapped['description'] = parts.join(' ');
             return [key, mapped];

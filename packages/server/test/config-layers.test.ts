@@ -92,6 +92,13 @@ describe('the layers', () => {
     expect(() => loadConfig()).toThrow(`${user} holds http and ${environment} holds httpApi, and they name the same setting: remove http, the old name of httpApi.`);
   });
 
+  it('refuses when one file sets users and another sets people, naming both files', () => {
+    write(user, { users: './u.json' });
+    write(environment, { people: { enabled: true } });
+    process.env['AHPD_CONFIG'] = environment;
+    expect(() => loadConfig()).toThrow(`${user} holds users and ${environment} holds people`);
+  });
+
   it('refuses a $AHPD_CONFIG that names no file', () => {
     process.env['AHPD_CONFIG'] = join(elsewhere, 'nowhere.json');
     expect(() => loadConfig()).toThrow('nowhere.json');
@@ -140,6 +147,15 @@ describe('a --plugin', () => {
 });
 
 describe('a relative path', () => {
+  it('in the $AHPD_CONFIG file resolves people.file against that file\'s directory, and defaults file beside that file', () => {
+    write(environment, { people: { enabled: true, file: 'team.json' } });
+    process.env['AHPD_CONFIG'] = environment;
+    expect(optionsFrom({}).users).toBe(join(elsewhere, 'team.json'));
+
+    write(environment, { people: { enabled: true } });
+    expect(optionsFrom({}).users).toBe(join(elsewhere, 'users.json'));
+  });
+
   it('in the $AHPD_CONFIG file resolves against that file\'s directory', () => {
     write(environment, {
       paths: ['work', '/abs'],
@@ -275,5 +291,21 @@ describe('the startup', () => {
     );
     expect(said.code).toBe(0);
     expect(said.stderr).toContain(`config ${user}, ${environment}\n`);
+  }, 20000);
+
+  it('starts with people enabled and a missing users file, announcing that no one has been added yet', async () => {
+    write(user, { people: { enabled: true }, automations: 'memory', sessions: 'memory' });
+    const said = await cli(['--stdio', '--plugin', BACKEND, '--no-update-check'], home);
+    expect(said.code).toBe(0);
+    expect(said.stderr).toContain(`people ${join(home, 'ahpd', 'users.json')}\n`);
+    expect(said.stderr).toContain('people: on, no one added yet (only the deployment token connects; run "ahpd user add <id>")\n');
+  }, 20000);
+
+  it('refuses to start when withoutConnectionToken is combined with people enabled', async () => {
+    write(user, { withoutConnectionToken: true, people: { enabled: true }, automations: 'memory', sessions: 'memory' });
+    const said = await cli(['--stdio', '--plugin', BACKEND, '--no-update-check'], home);
+    expect(said.code).not.toBe(0);
+    expect(said.stderr).toContain('withoutConnectionToken cannot be used with people enabled');
+    expect(said.stderr).toContain('connectionTokenFile');
   }, 20000);
 });
