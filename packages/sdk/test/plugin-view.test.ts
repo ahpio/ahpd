@@ -2,6 +2,7 @@ import { loggerOf } from '../src/log.js';
 import { describe, expect, it } from 'vitest';
 import { createCanvases } from '../src/host/canvases.js';
 import { pluginHost } from '../src/plugins/plugins.js';
+import { recordViews } from '../src/plugins/views.js';
 import { checkView, MAX_COMPONENTS } from '../src/plugins/view.js';
 import { sdkVersion } from '../src/version.js';
 import { isWebUrl } from '../src/weburl.js';
@@ -119,7 +120,7 @@ describe('a view a client cannot draw', () => {
   });
 
   it('refuses a component name that is not one of the kinds', () => {
-    const view = { root: 'a', components: { a: { id: 'a', component: 'Image', src: 'x' } } };
+    const view = { root: 'a', components: { a: { id: 'a', component: 'Video', src: 'x' } } };
     expect(denied(view, 'main')).toContain('to be one of Text, Link, Button, Card, Row, Column, List, Divider, Icon');
   });
 
@@ -294,8 +295,33 @@ describe('a view bound to its data model', () => {
   });
 
   it('refuses a component kind a client is not promised', () => {
-    const view = { root: 'a', components: { a: { id: 'a', component: 'Image', src: 'x' } } };
-    expect(refusedBound(view)).toContain('to be one of Text, Link, Button, Card, Row, Column, List, Divider, Icon');
+    const view = { root: 'a', components: { a: { id: 'a', component: 'Video', src: 'x' } } };
+    expect(refusedBound(view)).toContain('to be one of Text, Link, Button, Card, Row, Column, List, Divider, Icon, Progress, DateTime, KeyValue, Image');
+  });
+
+  it('passes an Image whose url is bound, an http(s) URL or a raster data: URL', () => {
+    const view: PluginView = {
+      root: 'col',
+      components: {
+        col: { id: 'col', component: 'Column', children: ['bound', 'web', 'inline'] },
+        bound: { id: 'bound', component: 'Image', url: { path: '/picture' }, variant: 'avatar', label: 'Profile picture' },
+        web: { id: 'web', component: 'Image', url: 'https://example.test/a.png' },
+        inline: { id: 'inline', component: 'Image', url: 'data:image/jpeg;base64,/9j/4AAQ', variant: 'icon' },
+      },
+      dataModel: { picture: 'data:image/png;base64,iVBORw0KGgo=' },
+    };
+    expect(() => { checkView(view, 'main', 'board', GO); }).not.toThrow();
+  });
+
+  it('refuses an Image with no url, a url it cannot draw, or a variant it does not know', () => {
+    const one = (component: Record<string, unknown>) => ({ root: 'a', components: { a: { id: 'a', component: 'Image', ...component } } });
+    const rule = 'plugin board: showView needs the url of the Image a to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, or a { path } binding';
+    expect(refusedBound(one({}))).toBe(rule);
+    expect(refusedBound(one({ url: 'javascript:alert(1)' }))).toBe(rule);
+    expect(refusedBound(one({ url: 'data:image/svg+xml;base64,PHN2Zz4=' }))).toBe(rule);
+    expect(refusedBound(one({ url: '/plugins/x/picture' }))).toBe(rule);
+    expect(refusedBound(one({ url: { path: '/p' }, variant: 'huge' })))
+      .toBe('plugin board: showView needs the variant of the Image a to be one of icon, avatar, smallFeature, mediumFeature, largeFeature, header');
   });
 
   it('refuses a cycle, over the component a list repeats too', () => {
@@ -318,5 +344,28 @@ describe('a canvas', () => {
       .rejects.toThrow('plugin board: openCanvas needs state.uri to be an absolute http(s) URL with a host');
     expect(isWebUrl('https://example.test/x')).toBe(true);
     expect(isWebUrl('https://')).toBe(false);
+  });
+});
+
+describe('a record\'s surfaces', () => {
+  const VIEW: PluginView = { root: 'a', components: { a: { id: 'a', component: 'Text', text: { path: '/name' } } }, dataModel: { name: 'shop' } };
+
+  it('keeps a view on account beside main, when a view capability names both', () => {
+    const problems: string[] = [];
+    const views = recordViews({ problem: (line) => { problems.push(line); }, changed: () => {}, data: () => {} });
+    const handle = views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main', 'account'], methods: {} });
+    handle.showView(VIEW);
+    handle.showView(VIEW, 'account');
+    expect(Object.keys(views.of('ig') ?? {})).toEqual(['main', 'account']);
+    expect(problems).toEqual([]);
+  });
+
+  it('refuses account on a record no view capability names it for, and account on a plugin\'s page', () => {
+    const problems: string[] = [];
+    const views = recordViews({ problem: (line) => { problems.push(line); }, changed: () => {}, data: () => {} });
+    views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main'], methods: {} }).showView(VIEW, 'account');
+    expect(views.of('ig')).toBeUndefined();
+    expect(problems).toEqual(['ig: showView on account, a surface no view capability of instagram names']);
+    expect(denied(VIEW, 'account')).toBe('plugin board: showView needs the surface to be one a client draws: main');
   });
 });

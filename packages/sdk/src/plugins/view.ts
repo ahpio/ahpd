@@ -12,11 +12,21 @@
  * for a plugin's page and for a connector's or an agent's view.
  */
 
-import type { ServedMethod, ViewComponent, ViewSurface } from '../types/plugin.js';
+import type { RecordSurface, ServedMethod, ViewComponent, ViewSurface } from '../types/plugin.js';
 import { isWebUrl } from '../weburl.js';
 
-/** The surfaces a view may be shown on, for a plugin's page and for a record alike. */
+/** The surfaces a plugin's own page may show a view on. */
 export const VIEW_SURFACES: readonly ViewSurface[] = ['main'];
+
+/**
+ * The surfaces a connector or an agent may show a view on.
+ *
+ * `main` is the record's own view. `account` is the account the record signed
+ * in as: its name, its picture and what its provider says of it. A client
+ * draws each surface the record's `views` holds, under the title of the
+ * `view` capability that names it.
+ */
+export const RECORD_SURFACES: readonly RecordSurface[] = ['main', 'account'];
 
 /**
  * The component kinds a view may hold: a small set each client can draw.
@@ -28,8 +38,21 @@ export const VIEW_SURFACES: readonly ViewSurface[] = ['main'];
  * `KeyValue` is one line: its `label` at the start and its `value` at the end,
  * or its `child` at the end in place of `value`, as a `DateTime` that is the
  * line's value.
+ * `Image` is a picture: `url` is an absolute http(s) URL, a `data:` URL of a
+ * PNG, JPEG, GIF or WebP in base64, or a `{ path }`, `variant` is one of
+ * `IMAGE_VARIANTS` and `label` is its text for a reader who cannot see it.
  */
-export const VIEW_KINDS: readonly string[] = ['Text', 'Link', 'Button', 'Card', 'Row', 'Column', 'List', 'Divider', 'Icon', 'Progress', 'DateTime', 'KeyValue'];
+export const VIEW_KINDS: readonly string[] = ['Text', 'Link', 'Button', 'Card', 'Row', 'Column', 'List', 'Divider', 'Icon', 'Progress', 'DateTime', 'KeyValue', 'Image'];
+
+/** How big an `Image` is drawn, A2UI's own names: `avatar` is a small round picture of a person or an account. */
+export const IMAGE_VARIANTS: readonly string[] = ['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header'];
+
+/** A `data:` URL an `Image` may draw: a raster picture in base64, never an SVG, which can carry a script. */
+const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** Whether an `Image` can draw this URL: an absolute http(s) URL, or a raster `data:` URL. */
+export const isImageUrl = (value: unknown): boolean =>
+  isWebUrl(value) || (typeof value === 'string' && IMAGE_DATA_URL.test(value));
 
 /**
  * How a `DateTime` shows its time: the hour, the day, both, or `auto`, which is
@@ -164,19 +187,21 @@ const belowOf = (component: Record<string, unknown>): string[] => {
  *
  * `by` is the plugin that sent it, `surface` is where it is drawn and
  * `methods` is what the plugin registered, which a Button's event must name.
- * Everything the check refuses names the rule it broke.
+ * `surfaces` are the ones the caller draws: a plugin's page by default, or a
+ * record's. Everything the check refuses names the rule it broke.
  */
 export const checkView = (
   view: unknown,
   surface: string,
   by: string,
   methods: Record<string, ServedMethod>,
+  surfaces: readonly string[] = VIEW_SURFACES,
 ): void => {
   const fail: Fail = (rule) => {
     throw new Error(`plugin ${by}: showView needs ${rule}`);
   };
-  if (!(VIEW_SURFACES as readonly string[]).includes(surface)) {
-    fail(`the surface to be one a client draws: ${VIEW_SURFACES.join(', ')}`);
+  if (!surfaces.includes(surface)) {
+    fail(`the surface to be one a client draws: ${surfaces.join(', ')}`);
   }
   const { components, entries } = treeOf(view, 'the view', fail);
   /*
@@ -206,11 +231,13 @@ export const checkView = (
 };
 
 /**
- * Refuse a literal prop a `Progress` or a `DateTime` cannot draw.
+ * Refuse a literal prop a `Progress`, a `DateTime` or an `Image` cannot draw.
  *
  * A bound prop is read from the data, which the check cannot see, so only a
- * literal is checked: a bar's `value` and `max` are numbers, and a time's
- * `value` is an ISO time and its `format` one of `DATE_TIME_FORMATS`.
+ * literal is checked: a bar's `value` and `max` are numbers, a time's
+ * `value` is an ISO time and its `format` one of `DATE_TIME_FORMATS`, and a
+ * picture's `url` is one `isImageUrl` takes and its `variant` one of
+ * `IMAGE_VARIANTS`. A picture has a `url`, bound or literal.
  */
 const checkKindProps = (component: Record<string, unknown>, key: string, fail: Fail): void => {
   const literal = (prop: string): unknown => (bindingOf(component[prop]) === undefined ? component[prop] : undefined);
@@ -230,6 +257,15 @@ const checkKindProps = (component: Record<string, unknown>, key: string, fail: F
     const format = literal('format');
     if (format !== undefined && (typeof format !== 'string' || !DATE_TIME_FORMATS.includes(format))) {
       fail(`the format of the DateTime ${key} to be one of ${DATE_TIME_FORMATS.join(', ')}`);
+    }
+  }
+  if (component['component'] === 'Image') {
+    if (component['url'] === undefined || (bindingOf(component['url']) === undefined && !isImageUrl(component['url']))) {
+      fail(`the url of the Image ${key} to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, or a { path } binding`);
+    }
+    const variant = literal('variant');
+    if (variant !== undefined && (typeof variant !== 'string' || !IMAGE_VARIANTS.includes(variant))) {
+      fail(`the variant of the Image ${key} to be one of ${IMAGE_VARIANTS.join(', ')}`);
     }
   }
 };

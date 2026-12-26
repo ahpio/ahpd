@@ -13,8 +13,8 @@
  */
 
 import { reason } from '../utils/values.js';
-import { checkView, MAX_VIEW_BYTES } from './view.js';
-import type { PluginView, ServedMethod, ViewHandle, ViewSurface } from '../types/plugin.js';
+import { checkView, MAX_VIEW_BYTES, RECORD_SURFACES } from './view.js';
+import type { PluginView, RecordSurface, ServedMethod, ViewHandle } from '../types/plugin.js';
 
 /** `/`, or one or more `/`-led segments with no empty one: `/plan`, `/windows/0/left`. */
 const PATH = /^\/$|^(?:\/[^/]+)+$/;
@@ -99,7 +99,7 @@ export interface RecordViewsOptions {
   /** A record's views changed whole, so its row goes out again. */
   changed(id: string): void;
   /** One value of a record's view data changed, which its readers get alone. */
-  data(id: string, surface: ViewSurface, path: string, value: unknown): void;
+  data(id: string, surface: RecordSurface, path: string, value: unknown): void;
 }
 
 /** The views of the open records of one channel. */
@@ -142,7 +142,7 @@ export function recordViews(options: RecordViewsOptions): RecordViews {
         try {
           // A copy, so the view kept is the one checked, whatever the plugin does to its own object later.
           kept = structuredClone(view);
-          checkView(kept, surface, opening.by, opening.methods);
+          checkView(kept, surface, opening.by, opening.methods, RECORD_SURFACES);
         }
         catch (error) {
           options.problem(`${id}'s view was not kept: ${reason(error)}`);
