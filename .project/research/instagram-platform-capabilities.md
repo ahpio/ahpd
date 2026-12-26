@@ -148,6 +148,7 @@ A live Unified Login test on Graph v27.0, on 2026-12-26, gave one outbound messa
 - A reaction is taken only with the `new_` form: `{"recipient_id": ...}` came back for an inbound message.
   The webhook form of the same message was refused with code 100, subcode 2534002, "message id invalid or deleted".
   Checked by hand on 2026-12-26 with `sender_action: react` and `reaction: love`.
+- A reply's `reply_to.mid` is the other way round: the webhook form works, and the `new_` form was refused with the same "invalid or deleted" error (seen from ahpw on 2026-12-26).
 - The echo of a send came about 0.5 s **before** the Send API answered.
 - No Meta page describes either form or the escapes.
   [`code://packages/instagram/src/ids.ts`](../../packages/instagram/src/ids.ts) decodes both forms, and keeps any other id as it came.

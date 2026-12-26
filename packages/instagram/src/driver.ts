@@ -9,7 +9,7 @@
 
 import { InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
-import { targetMid } from './ids.js';
+import { targetMid, webhookMid } from './ids.js';
 import { INSTAGRAM } from './types.js';
 import type { InstagramConnectorConfig, MessagingRuntime, OutboundMessage, PlatformAddress } from './types.js';
 
@@ -48,7 +48,7 @@ export const sendPathOf = (cfg: InstagramConnectorConfig): string => {
 export const buildMessageBody = (to: PlatformAddress, message: OutboundMessage): Record<string, unknown> => {
   const recipient = { id: to.chatId };
   // A message kept from a send answer has the send form, which Meta does not take as a target.
-  const replyTo = (one: { replyTo?: string }): Record<string, unknown> => (one.replyTo === undefined ? {} : { reply_to: { mid: targetMid(one.replyTo) } });
+  const replyTo = (one: { replyTo?: string }): Record<string, unknown> => (one.replyTo === undefined ? {} : { reply_to: { mid: webhookMid(one.replyTo) } });
 
   if (message.kind === 'text') {
     return { recipient, message: { text: message.text }, ...replyTo(message) };

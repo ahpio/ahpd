@@ -801,8 +801,9 @@ describe('the two forms of a message id', () => {
     expect(decodeMetaBase64(standard)).toBeUndefined();
   });
 
-  it('answers a reply with the new_ form of the message it answers', () => {
-    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: ECHO_MID })).toMatchObject({ reply_to: { mid: SEND_MID } });
+  it('answers a reply with the webhook form of the message it answers', () => {
+    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: SEND_MID })).toMatchObject({ reply_to: { mid: ECHO_MID } });
+    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: ECHO_MID })).toMatchObject({ reply_to: { mid: ECHO_MID } });
     expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: 'm_x' })).toMatchObject({ reply_to: { mid: 'm_x' } });
   });
 });
