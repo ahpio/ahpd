@@ -9,6 +9,7 @@
 
 import { InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
+import { webhookMid } from './ids.js';
 import { INSTAGRAM } from './types.js';
 import type { InstagramConnectorConfig, MessagingRuntime, OutboundMessage, PlatformAddress } from './types.js';
 
@@ -46,7 +47,8 @@ export const sendPathOf = (cfg: InstagramConnectorConfig): string => {
 /** The JSON body of a send, from a normalized message. */
 export const buildMessageBody = (to: PlatformAddress, message: OutboundMessage): Record<string, unknown> => {
   const recipient = { id: to.chatId };
-  const replyTo = (one: { replyTo?: string }): Record<string, unknown> => (one.replyTo === undefined ? {} : { reply_to: { mid: one.replyTo } });
+  // A message kept from a send answer has the send form, which Meta does not take as a target.
+  const replyTo = (one: { replyTo?: string }): Record<string, unknown> => (one.replyTo === undefined ? {} : { reply_to: { mid: webhookMid(one.replyTo) } });
 
   if (message.kind === 'text') {
     return { recipient, message: { text: message.text }, ...replyTo(message) };
@@ -101,6 +103,17 @@ export const buildMessageBody = (to: PlatformAddress, message: OutboundMessage):
   return { recipient, message: { text: `${message.name}${message.phone === undefined ? '' : ` ${message.phone}`}` } };
 };
 
+/**
+ * The body of a reaction, or of its removal when `emoji` is empty.
+ * The target is sent in its webhook form, the one Meta takes.
+ * Meta's messaging API takes any emoji as `reaction`, so the picked one is sent as it is.
+ */
+export const reactionBody = (chatId: string, targetExternalId: string, emoji: string): Record<string, unknown> => ({
+  recipient: { id: chatId },
+  sender_action: emoji === '' ? 'unreact' : 'react',
+  payload: { message_id: webhookMid(targetExternalId), ...(emoji === '' ? {} : { reaction: emoji }) },
+});
+
 /** What the driver needs from the plugin. */
 export interface DriverDeps {
   graph: GraphClient;
@@ -110,8 +123,16 @@ export interface DriverDeps {
   chatOf(connectorId: string, externalId: string): Promise<string | undefined>;
   /** Whether Meta's inbox holds this chat, so the plugin does not answer. */
   heldByInbox(connectorId: string, chatId: string): boolean;
-  /** Keep a message the plugin sent, so its echo is not taken for a person on the app. */
-  sent(connectorId: string, chatId: string, externalId: string, message: OutboundMessage, payload: Record<string, unknown>): Promise<void>;
+  /**
+   * Run one send to a chat, so an echo that comes before the send answers waits for it.
+   * Answers what `work` answers.
+   */
+  sending<T>(connectorId: string, chatId: string, work: () => Promise<T>): Promise<T>;
+  /**
+   * Keep a message the plugin sent, so its echo is not taken for a person on the app.
+   * Answers the id messaging keeps: the webhook form of the send answer.
+   */
+  sent(connectorId: string, chatId: string, externalId: string, message: OutboundMessage, payload: Record<string, unknown>): Promise<string>;
   /** Make a file reachable from Meta, and answer its URL; absent until the media route is built. */
   serveMedia?(connectorId: string, bytes: Uint8Array, mime: string, filename?: string): Promise<string>;
   /** Hand the messaging runtime to the plugin. */
@@ -130,23 +151,16 @@ export const createDriver = (deps: DriverDeps) => ({
     }
     const body = buildMessageBody(to, message);
     const limit = message.kind === 'media' && (message.media === 'audio' || message.media === 'video') ? 'sendMedia' : 'send';
-    const answer = await deps.graph.request(cfg, sendPathOf(cfg), { method: 'POST', json: body, limit });
-    const externalId = typeof answer['message_id'] === 'string' ? answer['message_id'] : '';
-    if (externalId === '') throw new InstagramError('meta_error', 'Meta answered no message id');
-    await deps.sent(connectorId, to.chatId, externalId, message, body);
-    return { externalId };
+    return await deps.sending(connectorId, to.chatId, async () => {
+      const answer = await deps.graph.request(cfg, sendPathOf(cfg), { method: 'POST', json: body, limit });
+      const answered = typeof answer['message_id'] === 'string' ? answer['message_id'] : '';
+      if (answered === '') throw new InstagramError('meta_error', 'Meta answered no message id');
+      return { externalId: await deps.sent(connectorId, to.chatId, answered, message, body) };
+    });
   },
   react: async (connectorId: string, to: PlatformAddress, targetExternalId: string, emoji: string): Promise<void> => {
     const cfg = deps.config(connectorId);
-    await deps.graph.request(cfg, sendPathOf(cfg), {
-      method: 'POST',
-      limit: 'send',
-      json: {
-        recipient: { id: to.chatId },
-        sender_action: emoji === '' ? 'unreact' : 'react',
-        payload: { message_id: targetExternalId, ...(emoji === '' ? {} : { reaction: 'love' }) },
-      },
-    });
+    await deps.graph.request(cfg, sendPathOf(cfg), { method: 'POST', limit: 'send', json: reactionBody(to.chatId, targetExternalId, emoji) });
   },
   markRead: async (connectorId: string, externalId: string, typing?: boolean): Promise<void> => {
     const cfg = deps.config(connectorId);

@@ -9,6 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ActionCall, ActionEffect, Adapter, Capability, CheckResult, Connector, ViewHandle } from '@ahpd/sdk';
+import { reactionBody } from './driver.js';
 import { InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
 import { DEFAULT_GRAPH_VERSION, INSTAGRAM, LOGIN_TITLES, loginOf } from './types.js';
@@ -125,9 +126,10 @@ export const INSTAGRAM_CAPABILITIES: Capability[] = [
     commentId: { type: 'string', description: 'The comment to answer.' },
     text: { type: 'string', description: 'The text.' },
   }, ['commentId', 'text']),
-  action('react_to_message', 'React to Instagram message', 'React to a message with a heart, or take the reaction back.', {
+  action('react_to_message', 'React to Instagram message', 'React to a message with an emoji, a heart by default, or take the reaction back.', {
     to: { type: 'string', description: 'The person\'s IGSID.' },
     messageId: { type: 'string', description: 'The message id (mid).' },
+    emoji: { type: 'string', description: 'The reaction, any emoji; `love`, a heart, when absent.' },
     unreact: { type: 'boolean', description: 'Take the reaction back.' },
   }, ['to', 'messageId']),
   action('mark_seen', 'Mark Instagram chat seen', 'Mark a person\'s messages seen, and optionally show typing.', {
@@ -371,11 +373,8 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
         const to = need(input, 'to');
         const messageId = need(input, 'messageId');
         const unreact = input['unreact'] === true;
-        await deps.send(cfg, to, {
-          kind: 'raw',
-          text: '',
-          body: { recipient: { id: to }, sender_action: unreact ? 'unreact' : 'react', payload: { message_id: messageId, ...(unreact ? {} : { reaction: 'love' }) } },
-        });
+        const emoji = typeof input['emoji'] === 'string' && input['emoji'].trim() !== '' ? input['emoji'].trim() : 'love';
+        await deps.send(cfg, to, { kind: 'raw', text: '', body: reactionBody(to, messageId, unreact ? '' : emoji) });
         return { ok: true, simulated: cfg.simulate };
       }
 
