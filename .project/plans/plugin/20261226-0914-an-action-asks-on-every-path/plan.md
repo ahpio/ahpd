@@ -73,7 +73,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 ## Resume state
 
 - **Done so far:** task 01, 2026-12-26. See [implemented.md](implemented.md).
-- **Next action:** Softov chooses the default.
+- **Next action:** none; [host/20261226-1150](../../host/20261226-1150-one-list-of-what-waits-for-a-person/plan.md) answers both questions with `ask`, the default for a plugin's call.
 - **Open questions:**
   1. Which default should `sessionlessActionAsks` have? - proposed: keep `run` until `ask-owner` exists, then make `ask-owner` the default. `refuse` breaks a flow that deletes today.
   2. Should there be an `ask-owner` value? - proposed: yes, on the machinery that the scheduled tool call adds.

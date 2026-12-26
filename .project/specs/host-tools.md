@@ -105,11 +105,41 @@ THEN every connector of the adapter runs every action, as before.
 
 ### An action with no session where a session would ask
 
-WHEN `/mcp` or a plugin's `toolsFor` runs a connector action
+WHEN a plugin's `toolsFor` runs a connector action, as a flow does
 AND a session's call of it would ask every time, because `eligibleForAutoApproval` sets it `false` or it is `destructive` and not set `true`
-THEN with `sessionlessActionAsks: 'run'`, the default, the call runs as it did before the setting
+THEN with `sessionlessActionAsks: 'ask'`, the default, the call waits for its owner on the host's list, as *A call waits for a person* says
+AND with `sessionlessActionAsks: 'run'` the call runs as it did before the setting
 AND with `sessionlessActionAsks: 'refuse'` the call is refused with an error that names the rule, and an access line says `asks-every-time`
 AND under `managedRules: 'handed'` the call runs.
+
+WHEN `/mcp` runs the same call
+THEN it runs whatever the setting says, and the connectors channel audits it.
+The caller is a signed-in person whose own client asks them from the tool's hints.
+
+### A call waits for a person
+
+WHEN a session's chat waits on a tool confirmation or a question, a scheduled call asks, or a plugin's call asks
+THEN the host puts one item on its list, a session's under its `inputNeeded` id, and says it with `x-ahpd/approvals/changed` and the `approval` event
+AND `x-ahpd/approvals/list` shows it to a holder of `approval:answer` who may answer it
+AND the first answer wins, from the chat, `x-ahpd/approvals/answer`, or `x-ahpd/answerScheduledCall`
+AND the item goes from the list and the session, and a later answer is refused as already answered.
+
+WHEN a session's item is answered from the list
+THEN the host sends the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted` as the person who answers
+AND the gate refuses what it would refuse in the chat, and a grant the answer picks is kept as the chat keeps it
+AND every other waiting item the grant now allows is answered with it.
+
+WHEN a sessionless item waits
+THEN it shows its tool, the connector its input names, and the input
+AND it offers Allow and Deny, and Always on a scheduled call where no rule asked
+AND it waits the call's `wait` seconds, 1800 by default and 86400 at most, and `0` fails the call at once
+AND a refusal, a wait that runs out, or a caller that stops waiting fails the call with no run.
+
+| Item | Who sees and answers it |
+| --- | --- |
+| A session's | A holder of `chat:answer` who owns the session, acts for it, is a member, or holds `session:others` |
+| A scheduled call's or a plugin's call's, owned by a person | That person |
+| Owned by the host or a plugin | A holder of `*:*` |
 
 ### An artifact is added
 

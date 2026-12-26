@@ -1,7 +1,7 @@
 ---
 title: One list of what waits for a person
 domain: host
-status: active
+status: built
 priority: high
 created: 2026-12-26
 revalidated: 2026-12-26
@@ -75,7 +75,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | A scheduled call answered at run is not asked again | Softov, 2026-12-26: "A scheduled call already answered isn't asked again at run" | 02 |
 | Push sends one notice per item, not one per place | Softov, 2026-12-26: "Push sends one notice per item, not one per place" | 04 |
 | An item is seen and answered by the source's owner and by whoever can answer in that session today | Softov, 2026-12-26: "the source's owner, plus anyone who can answer in that session today" | 01 |
-| A flow or plugin item's owner is the owner its `toolsFor` acts for: the conversation connector's owner, else the flow's owner, else the flow plugin | [code://packages/flow/src/plugin.ts#L306-L320](../../../../packages/flow/src/plugin.ts#L306-L320) | 03 |
+| A flow or plugin item's owner is the owner its `toolsFor` acts for: the conversation connector's owner, else the flow's owner; a connector the host owns makes it `root:<host>` | [code://packages/flow/src/plugin.ts#L306-L320](../../../../packages/flow/src/plugin.ts#L306-L320) | 03 |
 | The grant is `approval:answer`, held by every built-in role | Softov, 2026-12-26: "A new grant ... ENABLED BY DEFAULT for every user" | 01 |
 | A flow's customer gets no message while its call waits | Softov, 2026-12-26: "Flows wait silently" | 03 |
 | A plugin call waits as a scheduled call does: 30 minutes by default, 24 hours at most, `0` fails at once | Softov, 2026-12-26: "Wait time per call as scheduled calls (default 30 min, max 24h, 0 fails at once)" | 03 |
@@ -111,7 +111,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | [02 - scheduled calls wait on the list](task-02-scheduled-calls-wait-on-the-list.md) | done | 01 |
 | [03 - a plugin call asks its owner](task-03-a-plugin-call-asks-its-owner.md) | done | 01 |
 | [04 - push tells each item once](task-04-push-tells-each-item-once.md) | done | 01 |
-| [05 - specs and docs](task-05-specs-and-docs.md) | todo | 02, 03, 04 |
+| [05 - specs and docs](task-05-specs-and-docs.md) | done | 02, 03, 04 |
 
 ## Risks and tradeoffs
 
@@ -121,8 +121,8 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-26.
-- **Next action:** [task-05-specs-and-docs.md](task-05-specs-and-docs.md).
+- **Done so far:** every task, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
+- **Next action:** Softov answers the open questions.
 - **Open questions:**
   1. Who answers a flow item whose owner is the host or a plugin? - proposed: a holder of `*:*`, as built.
   2. Should a sessionless item show its input? - proposed: yes, as a session's confirmation of that tool shows it, to the owner alone.
@@ -132,7 +132,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 ## Final verification checklist
 
-- [ ] `pnpm test packages/sdk/test/approvals.test.ts` passes, with the double-asking cases.
-- [ ] `pnpm test packages/sdk/test/scheduled-tool-call.test.ts packages/sdk/test/action-effects.test.ts` passes.
-- [ ] `pnpm test packages/push packages/flow` passes.
-- [ ] `pnpm typecheck`, `pnpm build` and the full `pnpm test` pass.
+- [x] `pnpm test packages/sdk/test/approvals.test.ts` passes, with the double-asking cases.
+- [x] `pnpm test packages/sdk/test/scheduled-tool-call.test.ts packages/sdk/test/action-effects.test.ts` passes.
+- [x] `pnpm test packages/push packages/flow` passes.
+- [x] `pnpm typecheck`, `pnpm build` and the full `pnpm test` pass.
