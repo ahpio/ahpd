@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isRecord, secretRef } from '@ahpd/sdk';
+import { validateSafePrefix } from '../core/policy.js';
 import type {
   ServiceAdapterRow,
   ServiceDrift,
@@ -142,7 +143,7 @@ export interface SystemdKindOptions {
 export function createSystemdKind(cfg: SystemdKindOptions): ServiceKindAdapter {
   const { configDir, options, currentOsUser } = cfg;
   const unitDir = cfg.unitDir ?? defaultSystemdUnitDir();
-  const prefix = cfg.prefix !== undefined && cfg.prefix !== '' ? cfg.prefix : DEFAULT_SYSTEMD_PREFIX;
+  const prefix = cfg.prefix !== undefined ? validateSafePrefix(cfg.prefix, 'systemd.prefix') : DEFAULT_SYSTEMD_PREFIX;
   const sidecarDir = join(configDir, 'services', 'systemd');
   const vaultExecBin = cfg.vaultExecBin ?? 'ahpd';
   const systemctl = createSystemctlClient(cfg.runCommand ?? defaultRunCommand);

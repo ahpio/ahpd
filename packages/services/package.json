@@ -146,6 +146,8 @@
             },
             "prefix": {
               "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!.*\\.\\.)[^/\\\\\\s\\u0000-\\u001f\\u007f]+$",
               "default": "ahpd-",
               "rootOnly": true,
               "description": "Unit filename prefix. Units without this prefix are never touched. Root-only."
@@ -162,6 +164,8 @@
             },
             "labelPrefix": {
               "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!.*\\.\\.)[^/\\\\\\s\\u0000-\\u001f\\u007f]+$",
               "default": "dev.ahpd.svc.",
               "rootOnly": true,
               "description": "LaunchAgent label and filename prefix. Plists without this prefix are never touched. Root-only."

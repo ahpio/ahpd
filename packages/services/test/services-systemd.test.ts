@@ -16,6 +16,7 @@ import type { Grant, LoaderContext, Principal, ServedChannel, ServedRow, Vault }
 import {
   apply,
   CONFIGURE_INPUT_SCHEMA,
+  createSystemdKind,
   parseServiceUnit,
   renderServiceUnit,
   renderTimerUnit,
@@ -642,5 +643,28 @@ it('flags hand-edited unescaped WorkingDirectory= specifiers as unclassified dri
     expect(web2.rowOperations?.find((o) => o.id === 'systemd/accept')?.grant).toBe('service:command');
   } finally {
     await fx.close();
+  }
+});
+
+it('refuses unsafe systemd.prefix values at plugin load and kind creation', () => {
+  const badPrefixes = ['', '../x', 'a/b', 'a\\b', 'a..b', '.', 'ahpd svc', 'ahpd-\t', 'ahpd-\n', 'ahpd-\x00'];
+  const ctx: LoaderContext = {
+    configDir: dir,
+    cwd: dir,
+    hostName: 'test-host',
+    sdkVersion,
+    base: { path: dir, agents: [] },
+    log: loggerOf(() => {}),
+  };
+  for (const bad of badPrefixes) {
+    const { host } = pluginHost('services', ctx);
+    expect(() => apply(host, { kinds: ['systemd'], systemd: { unitDir, prefix: bad } }, { platform: 'linux' })).toThrow(/systemd\.prefix/);
+    expect(() => createSystemdKind({
+      configDir: dir,
+      options: { machine: 'm', plainEnv: [], remoteCommands: false, allowedUsers: [], changeLog: join(dir, 'c.jsonl'), checkEveryMs: 60_000 },
+      currentOsUser: 'softov',
+      unitDir,
+      prefix: bad,
+    })).toThrow(/systemd\.prefix/);
   }
 });

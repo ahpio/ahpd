@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isRecord, RpcError, secretRef } from '@ahpd/sdk';
+import { validateSafePrefix } from '../core/policy.js';
 import type {
   ServiceAdapterRow,
   ServiceDrift,
@@ -125,8 +126,8 @@ export interface LaunchdKindOptions {
 export function createLaunchdKind(cfg: LaunchdKindOptions): ServiceKindAdapter {
   const { configDir, options, currentOsUser } = cfg;
   const agentDir = cfg.agentDir ?? defaultLaunchdAgentDir();
-  const labelPrefix = cfg.labelPrefix !== undefined && cfg.labelPrefix !== ''
-    ? cfg.labelPrefix
+  const labelPrefix = cfg.labelPrefix !== undefined
+    ? validateSafePrefix(cfg.labelPrefix, 'launchd.labelPrefix')
     : DEFAULT_LAUNCHD_LABEL_PREFIX;
   const logDir = cfg.logDir ?? defaultLaunchdLogDir(configDir);
   const sidecarDir = join(configDir, 'services', 'launchd');

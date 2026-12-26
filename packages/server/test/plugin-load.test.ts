@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { IMPORT_CASE_MS } from '../../../tools/wait.ts';
 import { loadPlugins, pluginIdOf, pluginSet } from '../src/plugins.js';
@@ -721,6 +722,36 @@ describe('a plugin id', () => {
       clearFolder(root);
     }
   });
+
+  it('reports a clear plugin problem when @ahpd/services gets a path-escaping prefix', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ahpd-services-prefix-'));
+    try {
+      const shipped = join(REPO, 'packages/services');
+      const pkg = JSON.parse(readFileSync(join(shipped, 'package.json'), 'utf8')) as Record<string, any>;
+      pkg['ahpd'] = { ...pkg['ahpd'], entry: './index.ts' };
+      delete pkg['exports'];
+      delete pkg['main'];
+      writeFileSync(join(root, 'package.json'), JSON.stringify(pkg));
+      writeFileSync(join(root, 'index.ts'), `export * from ${JSON.stringify(pathToFileURL(join(shipped, 'src/index.ts')).href)};\n`);
+
+      const grants = pkg['ahpd']?.grants as string[] | undefined;
+      for (const options of [
+        { kinds: [], launchd: { labelPrefix: '../escape.' } },
+        { kinds: [], systemd: { prefix: 'bad/prefix-' } },
+      ]) {
+        const { loaded, problems } = await loadPlugins(
+          [{ name: root, options, ...(grants === undefined ? {} : { grants }) }],
+          { base: base(), configDir: root, cwd: REPO, log: () => {} },
+        );
+        expect(loaded).toEqual([]);
+        expect(problems.length).toBeGreaterThan(0);
+        expect(problems.join('\n')).toMatch(/labelPrefix|systemd\.prefix|prefix/);
+      }
+    }
+    finally {
+      clearFolder(root);
+    }
+  }, IMPORT_CASE_MS);
 });
 
 describe('an entry is written with its source', () => {

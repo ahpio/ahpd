@@ -16,6 +16,7 @@ export {
   validateActions,
   validateCapabilities,
   validateEnvRules,
+  validateSafePrefix,
 } from './core/policy.js';
 export { registerServiceKind } from './core/register.js';
 export type { RegisteredServiceKind } from './core/register.js';
