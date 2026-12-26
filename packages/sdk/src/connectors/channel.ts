@@ -34,6 +34,12 @@
  * environment when it opens the connector; a team's or a person's connector
  * that names one is refused.
  *
+ * A record whose secret field still holds the value itself, as one written
+ * before its adapter marked the field, is moved the same way when the channel
+ * opens it, and written with the reference. A read answers such a value as
+ * `<set>` until then. When the vault cannot take it, the record keeps the
+ * value, the connector still opens, and a `plain-secret` alert asks for a save.
+ *
  * Three commands serve a connector. `x-ahpd/connectors/put` takes
  * `{ id, adapter, owner, title?, tags?, config }`, checks `config` against the
  * adapter's schema, closes the connector with that id, writes the record, calls
@@ -226,6 +232,52 @@ const MAX_ALERTS = 50;
 
 /** The least time between two refreshes that a call outcome sends. */
 const NOTE_REFRESH_MS = 1000;
+
+/** The ref of the alert a record raises while a secret field still holds its value in plain text. */
+const PLAIN_SECRET = 'plain-secret';
+
+/** Whether a stored value is a secret held in plain text: a string that is neither empty nor a reference. */
+const isPlain = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** The secret fields of a schema whose value a config holds in plain text, with each value. */
+const plainSecrets = (schema: Record<string, unknown>, config: Record<string, unknown>): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const field of secretFields(schema)) {
+    const value = config[field];
+    if (isPlain(value)) out[field] = value;
+  }
+  return out;
+};
+
+/**
+ * A config with each plain value of a secret field stood in for by `HELD`.
+ *
+ * A record written before its adapter marked a field `secret`, or one whose
+ * move to the vault failed, still holds the value. A read never answers it.
+ */
+const plainHeld = (schema: Record<string, unknown>, config: Record<string, unknown>): Record<string, unknown> => {
+  const plain = Object.keys(plainSecrets(schema, config));
+  if (plain.length === 0) return config;
+  const out = { ...config };
+  for (const field of plain) out[field] = HELD;
+  return out;
+};
+
+/**
+ * A config with every string stood in for by `HELD`, at any depth, references aside.
+ *
+ * The config of a connector whose adapter no plugin registers: with no schema,
+ * no field can be told apart from a secret, so none is answered.
+ */
+const everyValueHeld = (config: Record<string, unknown>): Record<string, unknown> => {
+  const hold = (value: unknown): unknown => {
+    if (isPlain(value)) return HELD;
+    if (Array.isArray(value)) return value.map(hold);
+    if (!isRecord(value) || secretRef(value) !== undefined || fromEnvRef(value) !== undefined) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, hold(one)]));
+  };
+  return hold(config) as Record<string, unknown>;
+};
 
 /** The states a connector row can be in. */
 export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
@@ -635,11 +687,17 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const held = alerts.get(record.id)?.list() ?? [];
     const shows = views.of(record.id);
     // A value its adapter marks `writeOnly` is never answered, a vault field's
-    // reference aside.
+    // reference aside, and neither is a plain value a secret field still holds.
+    // With no adapter to say which fields are secret, no value is answered.
     const adapter = options.adapters()[String(record.adapter)];
-    const shown = adapter === undefined || record.config === undefined
+    const shown = record.config === undefined
       ? record
-      : { ...record, config: writeOnlyHeld(adapter.schema, configOf(record)) };
+      : {
+          ...record,
+          config: adapter === undefined
+            ? everyValueHeld(configOf(record))
+            : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record))),
+        };
     const state = stateOf(record);
     return {
       ...shown,
@@ -833,17 +891,66 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /** Open one stored connector through its adapter, and keep what stops it. */
-  const openOne = async (adapter: ServedAdapter, record: StoredRecord, owner: ConnectorOwner): Promise<void> => {
+  const openOne = async (adapter: ServedAdapter, stored: StoredRecord, owner: ConnectorOwner): Promise<void> => {
+    const { record, plain } = await movePlain(adapter, stored, owner);
     try {
       await openRecord(adapter, record, owner);
     } catch (error) {
       // The row lists why, as a failed check does, so a client shows it.
       raiseOpen(record.id, error);
       openFailures.add(record.id);
+      raisePlain(record.id, plain);
       throw error;
     }
     clearOpen(record.id);
+    raisePlain(record.id, plain);
     scheduleRefresh(adapter, record);
+  };
+
+  /**
+   * Move each plain value of a secret field into the vault, once, and answer
+   * the record that points at it.
+   *
+   * A record written before its adapter marked a field `secret` holds the
+   * value itself. The value goes through `keepSecrets`, under the name and in
+   * the scope a put uses, and the record is written with the reference. The
+   * log names the connector and the fields, never a value. When the vault is
+   * missing or refuses, the record keeps the value, so the connector still
+   * works, and `plain` names the fields for the alert that asks for a save.
+   */
+  const movePlain = async (
+    adapter: ServedAdapter,
+    record: StoredRecord,
+    owner: ConnectorOwner,
+  ): Promise<{ record: StoredRecord; plain: string[] }> => {
+    const values = plainSecrets(adapter.schema, configOf(record));
+    const fields = Object.keys(values);
+    if (fields.length === 0) return { record, plain: [] };
+    try {
+      const { after, changed } = await keepSecrets(record, owner, values);
+      if (changed) await options.collection.put(after);
+      problem(`${record.id}'s ${fields.join(', ')} moved from the record to the vault`);
+      return { record: after, plain: [] };
+    } catch (error) {
+      // Only the host's own refusals are quoted: a store's error might carry the value it was handed.
+      const why = error instanceof RpcError ? `: ${error.message}` : '';
+      problem(`${record.id}'s ${fields.join(', ')} could not be moved to the vault, so the record still holds ${fields.length === 1 ? 'it' : 'them'}${why}`);
+      return { record, plain: fields };
+    }
+  };
+
+  /** Raise the alert of a record whose secret fields still hold their values, or clear it. */
+  const raisePlain = (id: string, plain: readonly string[]): void => {
+    if (plain.length === 0) {
+      alerts.get(id)?.drop(PLAIN_SECRET);
+      settle(id);
+      return;
+    }
+    alertsOf(id).add({
+      level: 'warning',
+      text: `${plain.join(', ')} ${plain.length === 1 ? 'is' : 'are'} kept in plain text, because the vault could not take ${plain.length === 1 ? 'it' : 'them'}. Save the connector again to move ${plain.length === 1 ? 'it' : 'them'} to the vault.`,
+      ref: PLAIN_SECRET,
+    });
   };
 
   /** Open one stored record with its adapter, in place of whatever was open under its id. */
@@ -1065,8 +1172,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (owner === undefined) {
       throw new RpcError(INVALID_PARAMS, `${asked.command} needs owner, one of host, team:<team> or user:<id>`);
     }
-    const config = params.config ?? {};
-    if (!isRecord(config)) {
+    const sent = params.config ?? {};
+    if (!isRecord(sent)) {
       throw new RpcError(INVALID_PARAMS, "A connector's config is a JSON object, and that is not one");
     }
     const title = params.title;
@@ -1079,6 +1186,15 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const { before, was } = await ownerChecks(id, owner, reader);
     // Nothing of an old owner's is kept, so nothing of it is read either.
     const kept = before !== undefined && was === owner ? configOf(before) : {};
+    /*
+     * A secret field the record still holds in plain text was shown as `HELD`.
+     * Sent back empty or as `HELD`, it keeps that value, which the put then
+     * moves to the vault as one a person typed.
+     */
+    const config: Record<string, unknown> = { ...sent };
+    for (const [field, value] of Object.entries(plainSecrets(adapter.schema, kept))) {
+      if (config[field] === '' || config[field] === HELD) config[field] = value;
+    }
     /*
      * What the client sent, with a secret it kept stood in for by `HELD`: the
      * rules are asked of what a person filled in, and an empty field that
@@ -2295,10 +2411,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     openAll: async () => {
       const adapters = options.adapters();
       for (const record of [...(await stored())].sort((one, two) => one.id.localeCompare(two.id))) {
-        // A record that is off is not opened and reads none of its secrets.
-        if (record.enabled === false) continue;
         const owner = owners.get(record.id);
         const adapter = adapters[String(record.adapter)];
+        // A record that is off is not opened and reads none of its secrets. A
+        // plain value it holds still moves to the vault, which reads nothing.
+        if (record.enabled === false) {
+          if (owner !== undefined && adapter !== undefined) raisePlain(record.id, (await movePlain(adapter, record, owner)).plain);
+          continue;
+        }
         if (owner === undefined) {
           problem(`${record.id} names no owner, so it is not opened`);
           continue;

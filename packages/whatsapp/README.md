@@ -49,9 +49,9 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | --- | --- |
 | `phoneNumberId` | The phone number's id in Meta's WhatsApp Manager |
 | `wabaId` | The WhatsApp Business Account id, for the template actions |
-| `token` | A system user access token. |
-| `appSecret` | The Meta app's secret, which signs each webhook call. |
-| `verifyToken` | The word Meta sends to verify the webhook URL. |
+| `token` | A system user access token. Kept in the vault |
+| `appSecret` | The Meta app's secret, which signs each webhook call. Kept in the vault |
+| `verifyToken` | The word Meta sends to verify the webhook URL. Kept in the vault |
 | `responder` | Who answers a new conversation: `flow://<id>` or `bot://<slug>`. With none, it waits in the queue |
 | `graphVersion` | The Graph API version for this number |
 | `allowPersons` | Whether host persons can link their phone on this number. Default `true` |
@@ -60,6 +60,8 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | `simulate` | Send nothing to Meta, and keep what would be sent. To try flows and the inbox with no Meta account |
 
 The connector's owner sees its conversations, and its flows run tools as that owner.
+
+A save moves `token`, `appSecret` and `verifyToken` to the vault, under `connector/<id>/<field>` in the owner's scope, and the record keeps `{ "$secret": "<name>" }` in their place. A client reads the reference and never the value, and a field sent empty keeps the secret it holds. A connector saved by an older version kept them in its record. The daemon moves them to the vault the next time it opens the connector, and a read answers each one as `<set>` until then.
 
 ## The webhook
 
