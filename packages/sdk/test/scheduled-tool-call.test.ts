@@ -107,7 +107,7 @@ const serving = async (options: { eligible?: Record<string, boolean>; sessionOnl
     automations,
     tools: [...scheduledCallTools(), note],
     ...(options.eligible === undefined ? {} : { eligibleForAutoApproval: options.eligible }),
-    ...(options.people === true ? { users: directory({ alice: ['*:*'], bob: ['*:*'] }) } : {}),
+    ...(options.people === true ? { users: directory({ alice: ['*:*'], bob: ['*:*'] }), personPermissionsDir: join(dir, 'people') } : {}),
     events: { scheduled_call: [{ by: 'test', context: {} as never, handle: (event) => { events.push(event); } }] },
   });
   const client = host.accept(peer());
@@ -149,7 +149,12 @@ const serving = async (options: { eligible?: Record<string, boolean>; sessionOnl
   const answer = async (run: string, allow: boolean): Promise<unknown> =>
     await client.handle({ method: 'x-ahpd/answerScheduledCall', params: { run, allow } });
 
-  return { host, client, other, automations, calls, ran, events, open, press, runOf, status, answer, permissions };
+  const list = async (who = client): Promise<Bag[]> =>
+    ((await who.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
+  const approve = async (params: Bag): Promise<unknown> =>
+    await client.handle({ method: 'x-ahpd/approvals/answer', params }).then((result) => result, (error: { message: string }) => ({ error: error.message }));
+
+  return { host, client, other, automations, calls, ran, events, open, press, runOf, status, answer, permissions, list, approve, dir };
 };
 
 const scheduled = async (world: Awaited<ReturnType<typeof serving>>, extra: Bag = {}): Promise<string> => {
@@ -315,4 +320,52 @@ it('runs as the person who scheduled it, and takes the answer from them alone', 
   expect(await world.answer(run, true)).toEqual({ answered: true });
   await until(() => world.status(run) === 'completed', 'the run completing');
   expect(world.calls).toEqual([{ text: 'hi' }]);
+});
+
+it('waits as an item on the host\'s list, answered there once', async () => {
+  const world = await serving();
+  const automation = await scheduled(world);
+  const run = await world.press(automation);
+  await until(() => (world.runOf(run)?.notes?.['ahpd.call'] as Bag | undefined)?.state === 'asking', 'the ask');
+  const items = await world.list();
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ kind: 'tool', source: 'scheduled', automation, run, tool: 'note_it', input: '{"text":"hi"}' });
+  expect(typeof items[0]?.until).toBe('string');
+  expect(await world.approve({ id: items[0]?.id, approved: true })).toEqual({ answered: true });
+  await until(() => world.status(run) === 'completed', 'the run completing');
+  expect(world.calls).toEqual([{ text: 'hi' }]);
+  expect(await world.list()).toEqual([]);
+  // The alias finds nothing waiting, and the list says it was answered.
+  expect(await world.answer(run, true)).toEqual({ answered: false });
+  expect(await world.approve({ id: items[0]?.id, approved: true })).toEqual({ error: `${String(items[0]?.id)} is already answered` });
+});
+
+it('lets every waiting run of the tool go on one Always, and asks no more', async () => {
+  const world = await serving({ people: true });
+  const automation = await scheduled(world);
+  const call = await world.open();
+  const said = await call('schedule_tool_call', { tool: 'note_it', input: { text: 'hi' }, at: '2099-01-02T09:00:00Z' });
+  const another = /ahp-automation:\/call-[\w-]+/.exec(said)?.[0] ?? '';
+  const first = await world.press(automation);
+  const second = await world.press(another);
+  await until(() => [first, second].every((run) => (world.runOf(run)?.notes?.['ahpd.call'] as Bag | undefined)?.state === 'asking'), 'both asks');
+  const items = await world.list();
+  expect(items).toHaveLength(2);
+  // Bob holds `*:*`, but the call is Alice's alone.
+  expect(await world.list(world.other)).toEqual([]);
+  expect((items[0]?.options as Bag[]).map((one) => one.id)).toEqual(['allow', 'always', 'deny']);
+  expect(await world.approve({ id: items[0]?.id, approved: true, option: 'always' })).toEqual({ answered: true });
+  await until(() => world.status(first) === 'completed' && world.status(second) === 'completed', 'both runs completing');
+  expect(world.calls).toEqual([{ text: 'hi' }, { text: 'hi' }]);
+  const third = await world.press(automation);
+  await until(() => world.status(third) === 'completed', 'the next run completing unasked');
+});
+
+it('offers no Always where the operator says the tool asks every time', async () => {
+  const world = await serving({ people: true, eligible: { 'host/note_it': false } });
+  const run = await world.press(await scheduled(world));
+  await until(() => (world.runOf(run)?.notes?.['ahpd.call'] as Bag | undefined)?.state === 'asking', 'the ask');
+  const [item] = await world.list();
+  expect((item?.options as Bag[]).map((one) => one.id)).toEqual(['allow', 'deny']);
+  expect(await world.approve({ id: item?.id, approved: true, option: 'always' })).toEqual({ error: `always is not an option of ${String(item?.id)}` });
 });

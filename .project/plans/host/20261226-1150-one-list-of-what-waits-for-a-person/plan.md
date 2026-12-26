@@ -89,6 +89,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | A plugin item offers Allow and Deny; a scheduled item also offers Always where the owner has a rules file and no managed rule asked | (defaulted: a plugin call asks only by the operator's ask-every-time rule, which a person cannot answer for good) | 02, 03 |
 | Always on a scheduled item writes `Mcp(host/<tool>)` to the owner's own allow rules | (defaulted: the rule the scheduled call's check reads) | 02 |
 | A second answer is refused with "already answered" for 10 minutes after the first | (defaulted: a client needs a clear refusal, and a bounded memory keeps it) | 01 |
+| A scheduled call of a destructive action asks every time unless the operator names it `true` | [code://packages/sdk/src/host/permissions.ts#L80](../../../../packages/sdk/src/host/permissions.ts#L80) | 02 |
 | A session keeps its one status notice; push adds no notice for a session item | (defaulted: one notice per item, and the status notice is the session's) | 04 |
 | A notice already shown on a device is not taken back; the notice's data names the item so a client can drop it | (defaulted: neither transport takes a shown notice back; open point 3) | 04 |
 | The wait of a plugin call is given per call as `ToolCallFacts.wait`, and a flow's tool node names it as `wait` | (defaulted: the scheduled call's per-call wait) | 03 |
@@ -107,7 +108,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - the list, its grant and its commands](task-01-the-list-its-grant-and-its-commands.md) | done | - |
-| [02 - scheduled calls wait on the list](task-02-scheduled-calls-wait-on-the-list.md) | todo | 01 |
+| [02 - scheduled calls wait on the list](task-02-scheduled-calls-wait-on-the-list.md) | done | 01 |
 | [03 - a plugin call asks its owner](task-03-a-plugin-call-asks-its-owner.md) | todo | 01 |
 | [04 - push tells each item once](task-04-push-tells-each-item-once.md) | todo | 01 |
 | [05 - specs and docs](task-05-specs-and-docs.md) | todo | 02, 03, 04 |
@@ -120,8 +121,8 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 ## Resume state
 
-- **Done so far:** task 01, 2026-12-26.
-- **Next action:** [task-02-scheduled-calls-wait-on-the-list.md](task-02-scheduled-calls-wait-on-the-list.md).
+- **Done so far:** tasks 01 and 02, 2026-12-26.
+- **Next action:** [task-03-a-plugin-call-asks-its-owner.md](task-03-a-plugin-call-asks-its-owner.md).
 - **Open questions:**
   1. Who answers a flow item whose owner is the host or a plugin? - proposed: a holder of `*:*`, as built.
   2. Should a sessionless item show its input? - proposed: yes, as a session's confirmation of that tool shows it, to the owner alone.

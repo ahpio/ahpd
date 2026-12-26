@@ -1,6 +1,6 @@
 ---
 title: Scheduled calls wait on the list
-status: todo
+status: done
 depends: [task-01-the-list-its-grant-and-its-commands.md]
 layer: "sdk"
 refs:
@@ -34,3 +34,6 @@ A scheduled call that asks is an item on the list, and its own map of waits is g
 
 ## Resume
 
+Done 2026-12-26.
+A scheduled call of a destructive action now asks every time, as a session's call of it does, unless the operator names it `true`.
+The plan did not say it; it is the rule `asksByEffect` already applies on the other paths.
