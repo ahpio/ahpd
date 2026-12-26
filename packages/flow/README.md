@@ -145,9 +145,10 @@ An `ask` node shows its `options` and waits. An answer picks an option in this o
 
 | `menu` | Draws |
 | --- | --- |
-| `auto` (default) | Up to 3 as buttons, up to 10 as a list, more as numbered text |
+| `auto` (default) | Quick replies where the channel has them (Instagram, up to 13). Else up to 3 as buttons, up to 10 as a list. More than the channel draws as numbered text |
 | `buttons` | Buttons. More than 3 options is an error |
 | `list` | A list of up to 10 rows, opened with the `button` text (at most 20 characters) |
+| `quickReplies` | Quick replies, up to 13. More is an error. A channel without them draws `auto` |
 | `none` | Text only. The options go where the text says `{{OPTIONS}}` |
 
 `attempts` (default 3) counts each time the question is sent. An answer that matches nothing sends `on_invalid.text` (else the question) again, or goes to `on_invalid.next`. One more than `attempts` sends `on_max.text` and goes to `on_max.next`, and with no `next` the run ends. A menu pick starts the count again, and an option with `var` does not.

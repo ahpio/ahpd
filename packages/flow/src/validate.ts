@@ -3,7 +3,7 @@ import type { AskOption, FlowDefinition, FlowNode, Matcher } from './types.js';
 const VALID_TYPES = new Set(['say', 'text', 'ask', 'router', 'set', 'call', 'tool', 'flow', 'handoff', 'agent', 'wait', 'end']);
 const MATCHER_TYPES = new Set(['any', 'exact', 'contains', 'prefix', 'regex', 'br_document', 'date', 'email', 'phone', 'key']);
 const VALUE_MATCHERS = new Set(['exact', 'contains', 'prefix', 'key']);
-const MENUS = new Set(['none', 'auto', 'buttons', 'list']);
+const MENUS = new Set(['none', 'auto', 'buttons', 'list', 'quickReplies']);
 
 export interface FlowValidationResult {
   ok: boolean;
@@ -125,7 +125,7 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
       const twice = keys.find((key, i) => keys.indexOf(key) !== i);
       if (twice !== undefined) errors.push(`Node ${id}: option key ${JSON.stringify(twice)} is used twice`);
       if (node.menu !== undefined && !MENUS.has(node.menu)) {
-        errors.push(`Node ${id}: menu must be one of none, auto, buttons, list`);
+        errors.push(`Node ${id}: menu must be one of none, auto, buttons, list, quickReplies`);
       }
       const labelled = list.filter((opt) => typeof opt.label === 'string' && opt.label !== '').length;
       if (node.menu === 'buttons' && labelled > 3) {
@@ -133,6 +133,9 @@ export const validateFlow = (raw: unknown): FlowValidationResult => {
       }
       if (node.menu === 'list' && labelled > 10) {
         errors.push(`Node ${id}: menu list shows at most 10 options, and ${labelled} have labels`);
+      }
+      if (node.menu === 'quickReplies' && labelled > 13) {
+        errors.push(`Node ${id}: menu quickReplies shows at most 13 options, and ${labelled} have labels`);
       }
       if (node.button !== undefined && (typeof node.button !== 'string' || node.button.length > 20)) {
         errors.push(`Node ${id}: button must be text of at most 20 characters`);
