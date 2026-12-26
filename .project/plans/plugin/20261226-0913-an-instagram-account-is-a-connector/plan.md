@@ -74,7 +74,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | The default of WhatsApp's `files` is `any`, today's behaviour, until Softov picks one | Softov, 2026-12-26: "has not decided the default: keep the DEFAULT = today's behaviour" | 01 |
 | The Instagram plugin reads and writes local files only inside `call.files` | the Instagram connector brief at `git://64aee3813`, *Media* | 02, 03 |
 | Unified Login now: `login: unified` on `graph.facebook.com` with a system user token and no Page, moved from the brief's *Later* phase by the coordinator | Softov, 2026-12-26: could not make the current setups work; Meta recommends unified login | 05 |
-| A new connector's form starts on `unified`; a saved connector with no `login` stays `instagram` | (defaulted: Meta recommends Unified Login, and a saved connector never changes setup on its own) | 05 |
+| A new connector's form starts on `unified`; a saved connector with no `login` stays `instagram` | the coordinator's task 05, 2026-12-26: "`unified` is the form DEFAULT for new connectors; a stored connector without `login` keeps behaving as `instagram`" | 05 |
 | The Facebook Login extras are not offered on Unified Login until a live check shows Meta serves them there | (defaulted: Meta documents none of them for Unified Login) | 05 |
 | `delete_media` and `delete_comment` are `destructive`, on the host's action effects merged from `feat/instagram-host` | (defaulted: lane A built action effects first) | 04 |
 | The `HUMAN_AGENT` tag is refused for a call from an automation, a bot or a plugin | (defaulted: Meta allows it only for a person's reply) | 04 |

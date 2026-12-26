@@ -54,7 +54,9 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
 5. Answer a comment with `instagram_send_private_reply`. Pass: the reply arrives in the commenter's inbox.
 6. Set ice breakers with `instagram_set_ice_breakers`. Pass: Meta takes `{ig-id}/messenger_profile`.
 7. Publish a reel from a local `.mp4` session attachment. Pass: Meta fetches it from the served URL.
-8. Call each Facebook Login extra with the Unified Login token: delete a media, like a comment, search a hashtag, discover a business, list live media.
+8. Answer that person from the Instagram app on the phone. Pass: the echo arrives, and the conversation is taken over.
+   Fail: no echo arrives, since the plugin does not ask for `message_echoes` on Unified Login; add it if `subscribed_apps` takes it.
+9. Call each Facebook Login extra with the Unified Login token: delete a media, like a comment, search a hashtag, discover a business, list live media.
    Try a resumable video upload too.
    Write which ones Meta serves in the plan's *Answers*, so the plugin can offer them on Unified Login.
 
