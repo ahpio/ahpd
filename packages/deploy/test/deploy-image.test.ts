@@ -67,6 +67,12 @@ const user = (id: string, grants: string[]): Principal => {
 interface FakeRuntimeState {
   runtime: 'docker' | 'podman';
   rootless: boolean;
+  /** Optional map of context name -> daemon endpoint URI for `docker context inspect`. */
+  contextEndpoints?: Record<string, string>;
+  /** Default daemon endpoint returned by `docker context inspect` when no currentContext is configured. */
+  defaultEndpoint?: string;
+  /** Optional map of endpoint URI -> rootless boolean (to test context vs default daemon divergence). */
+  rootlessByEndpoint?: Record<string, boolean>;
   /** Map from pullRef (e.g. `ghcr.io/acme/web:v1` or `ghcr.io/acme/web@sha256:...`) to 64-hex digest. */
   remote: Record<string, string>;
   /** Require login for registry -> { username, password }. */
@@ -76,6 +82,8 @@ interface FakeRuntimeState {
   /** Logged invocations. */
   calls: {
     args: string[];
+    dockerHost?: string;
+    containerHost?: string;
     dockerConfig?: string;
     registryAuthFile?: string;
     home?: string;
@@ -87,7 +95,7 @@ interface FakeRuntimeState {
 
 /**
  * Create a cross-platform Node script that behaves like `docker` or `podman`
- * for `info`, `login`, `pull`, `image inspect`, `tag`, and `image rm`.
+ * for `context inspect`, `info`, `login`, `pull`, `image inspect`, `tag`, and `image rm`.
  */
 function createFakeRuntime(initial: Omit<FakeRuntimeState, 'calls' | 'local'> & { local?: Record<string, string> }) {
   const stateFile = join(dir, `fake-${initial.runtime}-state.json`);
@@ -95,6 +103,9 @@ function createFakeRuntime(initial: Omit<FakeRuntimeState, 'calls' | 'local'> & 
   const state: FakeRuntimeState = {
     runtime: initial.runtime,
     rootless: initial.rootless,
+    ...(initial.contextEndpoints === undefined ? {} : { contextEndpoints: initial.contextEndpoints }),
+    defaultEndpoint: initial.defaultEndpoint ?? 'unix:///run/user/1000/docker.sock',
+    ...(initial.rootlessByEndpoint === undefined ? {} : { rootlessByEndpoint: initial.rootlessByEndpoint }),
     remote: initial.remote,
     ...(initial.requireAuth === undefined ? {} : { requireAuth: initial.requireAuth }),
     local: initial.local ?? {},
@@ -111,6 +122,8 @@ const stateFile = ${JSON.stringify(stateFile)};
 const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const args = process.argv.slice(2);
 const save = () => fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+const dockerHost = process.env.DOCKER_HOST;
+const containerHost = process.env.CONTAINER_HOST;
 const dockerConfig = process.env.DOCKER_CONFIG;
 const registryAuthFile = process.env.REGISTRY_AUTH_FILE;
 const home = process.env.HOME;
@@ -119,7 +132,15 @@ let stdinText = '';
 if (args[0] === 'login') {
   stdinText = fs.readFileSync(0, 'utf8');
 }
-state.calls.push({ args, dockerConfig, registryAuthFile, home, ...(stdinText ? { stdin: stdinText } : {}) });
+state.calls.push({
+  args,
+  ...(dockerHost !== undefined ? { dockerHost } : {}),
+  ...(containerHost !== undefined ? { containerHost } : {}),
+  ...(dockerConfig !== undefined ? { dockerConfig } : {}),
+  ...(registryAuthFile !== undefined ? { registryAuthFile } : {}),
+  ...(home !== undefined ? { home } : {}),
+  ...(stdinText ? { stdin: stdinText } : {}),
+});
 save();
 
 const authStorePath = () => {
@@ -129,11 +150,37 @@ const authStorePath = () => {
   return undefined;
 };
 
+const activeContextEndpoint = () => {
+  const cfgPath = dockerConfig
+    ? path.join(dockerConfig, 'config.json')
+    : home
+      ? path.join(home, '.docker', 'config.json')
+      : undefined;
+  if (cfgPath && fs.existsSync(cfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (cfg && typeof cfg.currentContext === 'string' && state.contextEndpoints && state.contextEndpoints[cfg.currentContext]) {
+        return state.contextEndpoints[cfg.currentContext];
+      }
+    } catch {}
+  }
+  return state.defaultEndpoint || 'unix:///var/run/docker.sock';
+};
+
+if (args[0] === 'context' && args[1] === 'inspect') {
+  process.stdout.write(activeContextEndpoint() + '\\n');
+  process.exit(0);
+}
+
 if (args[0] === 'info') {
+  const effectiveEndpoint = dockerHost || activeContextEndpoint();
+  const isRootless = state.rootlessByEndpoint && (effectiveEndpoint in state.rootlessByEndpoint)
+    ? state.rootlessByEndpoint[effectiveEndpoint]
+    : state.rootless;
   if (state.runtime === 'podman') {
-    process.stdout.write(JSON.stringify(state.rootless) + '\\n');
+    process.stdout.write(JSON.stringify(isRootless) + '\\n');
   } else {
-    const opts = state.rootless
+    const opts = isRootless
       ? ['name=seccomp,profile=builtin', 'name=rootless']
       : ['name=seccomp,profile=builtin'];
     process.stdout.write(JSON.stringify(opts) + '\\n');
@@ -665,7 +712,7 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     expect(services.get('web')!.record['exec']).toEqual({
       argv: ['docker', 'run', '--rm', '--pull=never', 'ahpd-deploy/web:current'],
     });
-    const meta1 = readImageReleaseMetadata(join(dir, 'deploy', 'web', 'releases', rel1.folder));
+    const meta1 = readImageReleaseMetadata(join(dir, 'deploy', 'web', 'releases', rel1.folder), 'web', rel1.id);
     expect(meta1).toMatchObject({
       image: expectedRefV1,
       digest: `sha256:${SHA_V1}`,
@@ -843,5 +890,172 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     expect(failedV4.outcome).toBe('switched back');
     expect(store.currentRelease('web')!.id).toBe(r2.id);
     expect(rt.readState().local['ahpd-deploy/web:current']).toBe(SHA_V2);
+  });
+
+  it('pins the resolved Docker context endpoint via DOCKER_HOST across every runtime call in deploy, prune, and rollback', async () => {
+    const fakeHome = join(dir, 'ctx-home');
+    mkdirSync(join(fakeHome, '.docker'), { recursive: true });
+    const rootlessSock = 'unix:///run/user/1000/rootless-custom.sock';
+    const rootfulSock = 'unix:///var/run/docker.sock';
+    writeFileSync(
+      join(fakeHome, '.docker', 'config.json'),
+      JSON.stringify({ currentContext: 'rootless' }),
+    );
+
+    const rt = createFakeRuntime({
+      runtime: 'docker',
+      rootless: false,
+      defaultEndpoint: rootfulSock,
+      contextEndpoints: { rootless: rootlessSock },
+      rootlessByEndpoint: {
+        [rootlessSock]: true,
+        [rootfulSock]: false,
+      },
+      remote: {
+        'ghcr.io/acme/web:v1': SHA_V1,
+        'ghcr.io/acme/web:v2': SHA_V2,
+        'ghcr.io/acme/web:v3': SHA_V3,
+      },
+      requireAuth: {
+        'ghcr.io': { username: 'ci-bot', password: 'ctx-secret-password' },
+      },
+    });
+    const vaultExec = createMockVaultExec({ 'host:ctx_tok': 'ctx-secret-password' });
+    const options = normalizeDeployOptions(fakeHost(), {
+      stateDir: dir,
+      allowedUsers: ['ahpduser'],
+      strategies: ['image'],
+      keep: 1,
+      image: { runtime: 'docker', allowedImages: ['ghcr.io/acme/'], allowRootfulDaemon: false },
+    });
+    const store = createDeployStore(dir);
+    const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: fakeHome };
+    delete baseEnv['DOCKER_HOST'];
+
+    const deps: PipelineDeps = {
+      options,
+      store,
+      currentOsUser: 'ahpduser',
+      gitBin: 'git',
+      imageBin: rt.bin,
+      vaultExecBin: vaultExec.bin,
+      baseEnv,
+      fetchImpl: fetch,
+      readService: async () => ({
+        name: 'web',
+        kind: 'systemd',
+        record: {
+          name: 'web',
+          deploy: {
+            strategy: 'image',
+            image: 'ghcr.io/acme/web',
+            auth: { username: 'ci-bot', password: { $secret: 'host:ctx_tok' } },
+          },
+        },
+      }),
+      restartService: async () => undefined,
+      ensureInstance: () => undefined,
+      onDeploymentChanged: () => undefined,
+      onReleaseChanged: () => undefined,
+      emitTrigger: () => undefined,
+    };
+
+    // Deploy v1, v2, v3 (v3 triggers prune of v1 via `image rm`).
+    await executeDeploy(deps, 'web', 'v1', undefined);
+    const r2 = (await executeDeploy(deps, 'web', 'v2', undefined)).to!;
+    await executeDeploy(deps, 'web', 'v3', undefined);
+
+    const afterDeployCalls = rt.readState().calls;
+    const contextCalls = afterDeployCalls.filter((c) => c.args[0] === 'context' && c.args[1] === 'inspect');
+    expect(contextCalls).toHaveLength(3); // once per deploy
+    for (const c of contextCalls) {
+      expect(c.dockerConfig).toBeUndefined();
+      expect(c.dockerHost).toBeUndefined();
+    }
+    const nonContextCalls = afterDeployCalls.filter((c) => c.args[0] !== 'context');
+    const verbs = new Set(nonContextCalls.map((c) => `${c.args[0]}${c.args[1] === 'inspect' || c.args[1] === 'rm' ? ` ${c.args[1]}` : ''}`));
+    expect(verbs).toEqual(new Set(['info', 'login', 'pull', 'image inspect', 'tag', 'image rm']));
+    for (const c of nonContextCalls) {
+      expect(c.dockerHost, `call ${c.args.join(' ')} must receive pinned DOCKER_HOST`).toBe(rootlessSock);
+      if (c.args[0] === 'login' || c.args[0] === 'pull') {
+        expect(c.dockerConfig).toBeTruthy();
+        expect(c.dockerConfig).not.toContain(fakeHome);
+      }
+    }
+
+    // Now run a rollback and verify every call inside rollback gets the exact same pinned DOCKER_HOST.
+    const countBeforeRb = afterDeployCalls.length;
+    await executeRollback(deps, 'web', r2, undefined);
+    const rbCalls = rt.readState().calls.slice(countBeforeRb);
+    expect(rbCalls[0]!.args.slice(0, 2)).toEqual(['context', 'inspect']);
+    const rbRuntimeCalls = rbCalls.slice(1);
+    expect(rbRuntimeCalls.map((c) => c.args[0])).toEqual(['info', 'image', 'tag']);
+    for (const c of rbRuntimeCalls) {
+      expect(c.dockerHost, `rollback call ${c.args.join(' ')} must receive pinned DOCKER_HOST`).toBe(rootlessSock);
+    }
+  });
+
+  it('validates image.json strictly before rollback and prune and refuses tampered metadata', async () => {
+    const rt = createFakeRuntime({
+      runtime: 'docker',
+      rootless: true,
+      remote: {
+        'ghcr.io/acme/web:v1': SHA_V1,
+        'ghcr.io/acme/web:v2': SHA_V2,
+        'ghcr.io/acme/web:v3': SHA_V3,
+      },
+    });
+    const options = normalizeDeployOptions(fakeHost(), {
+      stateDir: dir,
+      allowedUsers: ['ahpduser'],
+      strategies: ['image'],
+      keep: 1,
+      image: { runtime: 'docker', allowedImages: ['ghcr.io/acme/'] },
+    });
+    const store = createDeployStore(dir);
+    const deps: PipelineDeps = {
+      options,
+      store,
+      currentOsUser: 'ahpduser',
+      gitBin: 'git',
+      imageBin: rt.bin,
+      vaultExecBin: 'ahpd',
+      fetchImpl: fetch,
+      readService: async () => ({
+        name: 'web',
+        kind: 'systemd',
+        record: { name: 'web', deploy: { strategy: 'image', image: 'ghcr.io/acme/web' } },
+      }),
+      restartService: async () => undefined,
+      ensureInstance: () => undefined,
+      onDeploymentChanged: () => undefined,
+      onReleaseChanged: () => undefined,
+      emitTrigger: () => undefined,
+    };
+
+    await executeDeploy(deps, 'web', 'v1', undefined);
+    const r1 = store.currentRelease('web')!;
+    await executeDeploy(deps, 'web', 'v2', undefined);
+
+    const r1Dir = join(dir, 'deploy', 'web', 'releases', r1.folder);
+    const r1MetaFile = join(r1Dir, 'image.json');
+    const validMeta = readImageReleaseMetadata(r1Dir, 'web', r1.id);
+
+    // 1. Mismatched digest in image.json -> refused on rollback.
+    writeFileSync(r1MetaFile, JSON.stringify({ ...validMeta, digest: `sha256:${SHA_V2}` }));
+    await expect(executeRollback(deps, 'web', r1.id, undefined)).rejects.toThrow(/digest.*does not match/i);
+
+    // 2. Unqualified/invalid image ref in image.json -> refused on rollback.
+    writeFileSync(r1MetaFile, JSON.stringify({ ...validMeta, image: `nginx@sha256:${SHA_V1}` }));
+    await expect(executeRollback(deps, 'web', r1.id, undefined)).rejects.toThrow(/short image name|fully-qualified/i);
+
+    // 3. Tampered localTag pointing at another service -> refused on rollback AND refused on prune without calling `image rm`!
+    writeFileSync(r1MetaFile, JSON.stringify({ ...validMeta, localTag: 'ahpd-deploy/other:current' }));
+    await expect(executeRollback(deps, 'web', r1.id, undefined)).rejects.toThrow(/localTag.*does not match/i);
+
+    const rmCallsBefore = rt.readState().calls.filter((c) => c.args[0] === 'image' && c.args[1] === 'rm').length;
+    await expect(executeDeploy(deps, 'web', 'v3', undefined)).rejects.toThrow(/localTag.*does not match/i);
+    const rmCallsAfter = rt.readState().calls.filter((c) => c.args[0] === 'image' && c.args[1] === 'rm').length;
+    expect(rmCallsAfter).toBe(rmCallsBefore);
   });
 });

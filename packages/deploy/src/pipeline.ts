@@ -16,7 +16,6 @@ import { acquireDeployLock } from './lock.js';
 import {
   assertSafeServiceName,
   INVALID_PARAMS,
-  localImageRepo,
   parseDeployDeclaration,
   requireAllowedUser,
   validateVersionInput,
@@ -33,6 +32,7 @@ import {
   readImageReleaseMetadata,
   resolveArtifactRelease,
   resolveGitRelease,
+  resolveImageDaemonEndpoint,
   resolveImageRelease,
   switchImageTag,
   untagImageRelease,
@@ -251,6 +251,7 @@ const pruneOldReleases = async (
   deps: PipelineDeps,
   service: string,
   logFile: string,
+  pinnedDaemonEndpoint?: string,
 ): Promise<number> => {
   const paths = deps.store.servicePaths(service);
   const all = deps.store.listReleases(service).filter((r) => !r.pruned);
@@ -262,22 +263,32 @@ const pruneOldReleases = async (
   }
   let prunedCount = 0;
   let prunedGit = false;
-  const imageRtCtx: ImageRuntimeContext = {
-    service,
-    cwd: paths.objectsDir,
-    logFile,
-    options: deps.options,
-    ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
-    ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
-  };
+  let daemonEndpoint = pinnedDaemonEndpoint;
+  let endpointResolved = pinnedDaemonEndpoint !== undefined;
   for (const r of all) {
     if (keepIds.has(r.id)) continue;
     const folderPath = join(paths.releasesDir, r.folder);
     if (r.strategy === 'image') {
-      const meta = readImageReleaseMetadata(folderPath);
-      const localTag = meta?.localTag ?? `${localImageRepo(service)}:${r.id}`;
+      // Strictly validate image.json before untagging; refuse tampered/mismatched metadata.
+      const meta = readImageReleaseMetadata(folderPath, service, r.id);
+      const baseRtCtx: ImageRuntimeContext = {
+        service,
+        cwd: paths.objectsDir,
+        logFile,
+        options: deps.options,
+        ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
+        ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
+      };
+      if (!endpointResolved) {
+        daemonEndpoint = await resolveImageDaemonEndpoint(baseRtCtx);
+        endpointResolved = true;
+      }
+      const imageRtCtx: ImageRuntimeContext = {
+        ...baseRtCtx,
+        ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
+      };
       try {
-        await untagImageRelease(imageRtCtx, localTag);
+        await untagImageRelease(imageRtCtx, meta.localTag);
       } catch {
         // Best-effort untagging during prune; still remove metadata folder and mark pruned.
       }
@@ -441,12 +452,14 @@ export async function executeDeploy(
 
     const imageRef = decl.strategy === 'image' ? resolved.imageRef : undefined;
     const imageDigest = decl.strategy === 'image' ? `sha256:${resolved.sha}` : undefined;
+    const daemonEndpoint = resolved.daemonEndpoint;
     const imageRtCtx: ImageRuntimeContext = {
       service,
       cwd: paths.objectsDir,
       logFile: paths.logFile,
       options: deps.options,
       ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
+      ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
       ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
       ...(work?.signal === undefined ? {} : { signal: work.signal }),
     };
@@ -454,7 +467,11 @@ export async function executeDeploy(
     // 2. fetch
     currentStep = beginStep('fetch');
     mkdirSync(paths.releasesDir, { recursive: true, mode: 0o755 });
-    const fetchCtx: FetchContext = { ...fetchCtxBase, releaseDir };
+    const fetchCtx: FetchContext = {
+      ...fetchCtxBase,
+      releaseDir,
+      ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
+    };
     if (decl.strategy === 'git') await fetchGitRelease(fetchCtx, resolved);
     else if (decl.strategy === 'artifact') await fetchArtifactRelease(fetchCtx, resolved);
     else await fetchImageRelease(fetchCtx, resolved, releaseId);
@@ -560,9 +577,12 @@ export async function executeDeploy(
           currentStep.detail = `${result.detail ?? 'check failed'}; switching back to ${priorCurrent.id}`;
           work?.report({ line: `[${service}] check failed; switching back to ${priorCurrent.id}` });
           if (priorCurrent.strategy === 'image') {
-            const priorMeta = readImageReleaseMetadata(priorDir);
-            if (priorMeta === undefined) {
-              throw failAt(currentStep, new Error(`health check failed (${result.detail ?? 'unhealthy'}) and previous image metadata is missing`));
+            let priorMeta;
+            try {
+              priorMeta = readImageReleaseMetadata(priorDir, service, priorCurrent.id);
+            } catch (metaErr) {
+              const reasonMsg = metaErr instanceof Error ? metaErr.message : String(metaErr);
+              throw failAt(currentStep, new Error(`health check failed (${result.detail ?? 'unhealthy'}) and previous image metadata is invalid: ${reasonMsg}`));
             }
             const switchBackTarget = (await inspectLocalImage(imageRtCtx, priorMeta.localTag))
               ? priorMeta.localTag
@@ -592,7 +612,7 @@ export async function executeDeploy(
 
     // 8. prune
     currentStep = beginStep('prune');
-    const prunedCount = await pruneOldReleases(deps, service, paths.logFile);
+    const prunedCount = await pruneOldReleases(deps, service, paths.logFile, daemonEndpoint);
     okStep(currentStep, `pruned ${String(prunedCount)}`);
 
     deployment.outcome = switchedBack
@@ -655,7 +675,7 @@ export async function executeRollback(
   let rollbackImageTarget: string | undefined;
   let rollbackImageRef: string | undefined;
   let rollbackImageDigest: string | undefined;
-  const rollbackImageRtCtx: ImageRuntimeContext = {
+  let rollbackImageRtCtx: ImageRuntimeContext = {
     service,
     cwd: paths.objectsDir,
     logFile: paths.logFile,
@@ -664,10 +684,12 @@ export async function executeRollback(
     ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
   };
   if (release.strategy === 'image') {
-    const meta = readImageReleaseMetadata(releaseDir);
-    if (meta === undefined) {
-      throw new RpcError(INVALID_PARAMS, `image release metadata for ${service}/${releaseId} is missing on disk`);
-    }
+    const meta = readImageReleaseMetadata(releaseDir, service, releaseId);
+    const rbDaemonEndpoint = await resolveImageDaemonEndpoint(rollbackImageRtCtx);
+    rollbackImageRtCtx = {
+      ...rollbackImageRtCtx,
+      ...(rbDaemonEndpoint === undefined ? {} : { daemonEndpoint: rbDaemonEndpoint }),
+    };
     await checkImageDaemonRootless(rollbackImageRtCtx);
     const hasLocalTag = await inspectLocalImage(rollbackImageRtCtx, meta.localTag);
     const hasDigest = hasLocalTag ? false : await inspectLocalImage(rollbackImageRtCtx, meta.image);

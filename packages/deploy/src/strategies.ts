@@ -18,6 +18,7 @@ import { RpcError } from '@ahpd/sdk';
 import {
   artifactSourceAllowed,
   assertHttpsUrl,
+  assertNoControlChars,
   DENIED,
   imageRegistryOf,
   imageRepoAllowed,
@@ -71,6 +72,8 @@ export interface FetchContext {
   gitBin: string;
   /** Optional test override for the container runtime binary (`options.image.binary ?? options.image.runtime`). */
   imageBin?: string | readonly string[];
+  /** Explicit daemon endpoint pinned for every runtime call in this deploy (`DOCKER_HOST` / `CONTAINER_HOST`). */
+  daemonEndpoint?: string;
   vaultExecBin: string | readonly string[];
   vaultExecEnv?: Record<string, string>;
   baseEnv?: NodeJS.ProcessEnv;
@@ -89,6 +92,8 @@ export interface ResolvedReleaseSource {
   /** For `image`, validated `registry/repository` and immutable `<repo>@sha256:<64-hex>` reference. */
   imageRepository?: string;
   imageRef?: string;
+  /** For `image`, resolved daemon endpoint pinned across all runtime calls in this deploy. */
+  daemonEndpoint?: string;
 }
 
 /** Shared context for local OCI runtime commands (rootless check, tag, inspect, untag). */
@@ -98,6 +103,8 @@ export interface ImageRuntimeContext {
   logFile: string;
   options: DeployOptions;
   imageBin?: string | readonly string[];
+  /** Explicit daemon endpoint pinned for every runtime call (`DOCKER_HOST` for docker, `CONTAINER_HOST` for podman). */
+  daemonEndpoint?: string;
   baseEnv?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -332,13 +339,19 @@ export const resolveImageBinary = (
 };
 
 const runtimeBaseExtraEnv = (
+  options: DeployOptions,
   baseEnv: NodeJS.ProcessEnv | undefined,
   authDir?: string,
+  daemonEndpoint?: string,
 ): Record<string, string> => {
   const out: Record<string, string> = {};
   const src = baseEnv ?? process.env;
   if (typeof src['XDG_RUNTIME_DIR'] === 'string' && src['XDG_RUNTIME_DIR'] !== '') {
     out['XDG_RUNTIME_DIR'] = src['XDG_RUNTIME_DIR'];
+  }
+  if (daemonEndpoint !== undefined && daemonEndpoint !== '') {
+    if (options.image.runtime === 'podman') out['CONTAINER_HOST'] = daemonEndpoint;
+    else out['DOCKER_HOST'] = daemonEndpoint;
   }
   if (authDir !== undefined) {
     out['DOCKER_CONFIG'] = authDir;
@@ -356,6 +369,7 @@ const runImageCli = async (
     timeoutMs?: number;
     authDir?: string;
     allowNonZero?: boolean;
+    skipDaemonEndpoint?: boolean;
   } = {},
 ): Promise<{ code: number; stdout: string }> => {
   mkdirSync(ctx.cwd, { recursive: true, mode: 0o700 });
@@ -369,7 +383,12 @@ const runImageCli = async (
     logFile: ctx.logFile,
     passEnv: ctx.options.passEnv,
     ...(ctx.baseEnv === undefined ? {} : { baseEnv: ctx.baseEnv }),
-    extraEnv: runtimeBaseExtraEnv(ctx.baseEnv, opts.authDir),
+    extraEnv: runtimeBaseExtraEnv(
+      ctx.options,
+      ctx.baseEnv,
+      opts.authDir,
+      opts.skipDaemonEndpoint === true ? undefined : ctx.daemonEndpoint,
+    ),
     timeoutMs,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(opts.captureStdout === true ? { captureStdout: true } : {}),
@@ -381,6 +400,50 @@ const runImageCli = async (
   }
   return { code: res.code, stdout: (res.stdout ?? '').trim() };
 };
+
+/**
+ * Resolve the container daemon endpoint once at the start of a deploy or
+ * rollback so `info`, `login`, `pull`, `inspect`, `tag`, and `rm` all target
+ * the exact same daemon even when `DOCKER_CONFIG` is isolated to a temp dir.
+ *
+ * - For `docker`: uses `DOCKER_HOST` if set in `baseEnv`, otherwise queries
+ *   `docker context inspect --format '{{.Endpoints.docker.Host}}'` using the
+ *   user's normal Docker config (which honours `currentContext`, e.g. `rootless`).
+ * - For `podman`: uses `CONTAINER_HOST` if set in `baseEnv`; otherwise `undefined`
+ *   (`REGISTRY_AUTH_FILE` only changes registry auth and does not alter Podman's
+ *   connection or `$XDG_RUNTIME_DIR/podman/podman.sock`).
+ */
+export async function resolveImageDaemonEndpoint(
+  ctx: ImageRuntimeContext,
+): Promise<string | undefined> {
+  const src = ctx.baseEnv ?? process.env;
+  if (ctx.options.image.runtime === 'podman') {
+    const raw = src['CONTAINER_HOST'];
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      return assertNoControlChars(raw.trim(), 'CONTAINER_HOST');
+    }
+    return undefined;
+  }
+  const envHost = src['DOCKER_HOST'];
+  if (typeof envHost === 'string' && envHost.trim() !== '') {
+    return assertNoControlChars(envHost.trim(), 'DOCKER_HOST');
+  }
+  const res = await runImageCli(
+    ctx,
+    'resolve',
+    ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+    {
+      captureStdout: true,
+      timeoutMs: Math.min(ctx.options.timeouts.fetchMs, 30_000),
+      skipDaemonEndpoint: true,
+    },
+  );
+  const endpoint = res.stdout.trim();
+  if (endpoint === '') {
+    throw new Error('docker context inspect returned no daemon endpoint; set DOCKER_HOST or check the active docker context');
+  }
+  return assertNoControlChars(endpoint, 'docker context endpoint');
+}
 
 /** Parse `docker info --format '{{json .SecurityOptions}}'` output for rootless mode. */
 export const isDockerSecurityOptionsRootless = (stdout: string): boolean => {
@@ -481,14 +544,21 @@ export async function resolveImageRelease(ctx: FetchContext): Promise<ResolvedRe
   const version = validateImageVersion(ctx.versionAsked);
   const pullRef = version.kind === 'digest' ? `${repo}@${version.value}` : `${repo}:${version.value}`;
 
-  const rtCtx: ImageRuntimeContext = {
+  const baseRtCtx: ImageRuntimeContext = {
     service: ctx.service,
     cwd: ctx.objectsDir,
     logFile: ctx.logFile,
     options: ctx.options,
     ...(ctx.imageBin === undefined ? {} : { imageBin: ctx.imageBin }),
+    ...(ctx.daemonEndpoint === undefined ? {} : { daemonEndpoint: ctx.daemonEndpoint }),
     ...(ctx.baseEnv === undefined ? {} : { baseEnv: ctx.baseEnv }),
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+  };
+
+  const daemonEndpoint = ctx.daemonEndpoint ?? (await resolveImageDaemonEndpoint(baseRtCtx));
+  const rtCtx: ImageRuntimeContext = {
+    ...baseRtCtx,
+    ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
   };
 
   await checkImageDaemonRootless(rtCtx);
@@ -509,7 +579,7 @@ export async function resolveImageRelease(ctx: FetchContext): Promise<ResolvedRe
         logFile: ctx.logFile,
         passEnv: ctx.options.passEnv,
         ...(ctx.baseEnv === undefined ? {} : { baseEnv: ctx.baseEnv }),
-        extraEnv: runtimeBaseExtraEnv(ctx.baseEnv, authDir),
+        extraEnv: runtimeBaseExtraEnv(ctx.options, ctx.baseEnv, authDir, daemonEndpoint),
         secretEnv: { AHPD_REGISTRY_PASSWORD: ctx.declaration.auth.password },
         vaultExecBin: ctx.vaultExecBin,
         ...(ctx.vaultExecEnv === undefined ? {} : { vaultExecEnv: ctx.vaultExecEnv }),
@@ -548,6 +618,7 @@ export async function resolveImageRelease(ctx: FetchContext): Promise<ResolvedRe
     versionResolved: imageRef,
     imageRepository: repo,
     imageRef,
+    ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
   };
 }
 
@@ -563,12 +634,14 @@ export async function fetchImageRelease(
   const localRepo = localImageRepo(ctx.service);
   const localTag = `${localRepo}:${releaseId}`;
   const currentTag = `${localRepo}:current`;
+  const daemonEndpoint = resolved.daemonEndpoint ?? ctx.daemonEndpoint;
   const rtCtx: ImageRuntimeContext = {
     service: ctx.service,
     cwd: ctx.objectsDir,
     logFile: ctx.logFile,
     options: ctx.options,
     ...(ctx.imageBin === undefined ? {} : { imageBin: ctx.imageBin }),
+    ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
     ...(ctx.baseEnv === undefined ? {} : { baseEnv: ctx.baseEnv }),
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
   };
@@ -591,26 +664,87 @@ export async function fetchImageRelease(
   return meta;
 }
 
-/** Read persisted `releases/<id>/image.json` metadata for an image release folder. */
-export const readImageReleaseMetadata = (releaseDir: string): ImageReleaseMetadata | undefined => {
+/**
+ * Read and strictly validate `releases/<id>/image.json` before rollback,
+ * switch-back, or prune uses it.
+ *
+ * Verifies:
+ * - `meta.image` is `<validated repo>@sha256:<64-hex>` matching `meta.repository`,
+ * - `meta.digest` matches `sha256:<64-hex>` from `meta.image`,
+ * - `meta.localTag` is `ahpd-deploy/<service>:<releaseId>` for this service,
+ * - `meta.currentTag` is `ahpd-deploy/<service>:current`.
+ *
+ * Refuses with a clear `INVALID_PARAMS` error on any missing or mismatched field.
+ */
+export const readImageReleaseMetadata = (
+  releaseDir: string,
+  service: string,
+  releaseId: string,
+): ImageReleaseMetadata => {
   const file = join(releaseDir, 'image.json');
-  if (!existsSync(file)) return undefined;
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<ImageReleaseMetadata>;
-    if (
-      parsed.version !== 1
-      || typeof parsed.image !== 'string'
-      || typeof parsed.repository !== 'string'
-      || typeof parsed.digest !== 'string'
-      || typeof parsed.localTag !== 'string'
-      || typeof parsed.currentTag !== 'string'
-    ) {
-      return undefined;
-    }
-    return parsed as ImageReleaseMetadata;
-  } catch {
-    return undefined;
+  if (!existsSync(file)) {
+    throw new RpcError(INVALID_PARAMS, `image release metadata for ${service}/${releaseId} is missing on disk`);
   }
+  let parsed: Partial<ImageReleaseMetadata>;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<ImageReleaseMetadata>;
+  } catch {
+    throw new RpcError(INVALID_PARAMS, `image release metadata for ${service}/${releaseId} is not valid JSON`);
+  }
+  if (parsed.version !== 1) {
+    throw new RpcError(INVALID_PARAMS, `image release metadata for ${service}/${releaseId} has unsupported version`);
+  }
+  if (typeof parsed.image !== 'string' || typeof parsed.repository !== 'string' || typeof parsed.digest !== 'string') {
+    throw new RpcError(INVALID_PARAMS, `image release metadata for ${service}/${releaseId} is missing image, repository, or digest`);
+  }
+  const validatedRepo = validateImageRepo(parsed.repository, `image.json repository (${service}/${releaseId})`, false);
+  const atIdx = parsed.image.indexOf('@');
+  if (atIdx <= 0 || parsed.image.indexOf('@', atIdx + 1) !== -1) {
+    throw new RpcError(INVALID_PARAMS, `image.json for ${service}/${releaseId} has invalid image reference ${JSON.stringify(parsed.image)}`);
+  }
+  const imgRepo = validateImageRepo(parsed.image.slice(0, atIdx), `image.json image (${service}/${releaseId})`, false);
+  const imgDigestRaw = parsed.image.slice(atIdx + 1);
+  if (!imgDigestRaw.startsWith('sha256:')) {
+    throw new RpcError(INVALID_PARAMS, `image.json for ${service}/${releaseId} image digest must use sha256:`);
+  }
+  const hex = parseSha256Hex(imgDigestRaw, `image.json image digest (${service}/${releaseId})`);
+  const canonicalDigest = `sha256:${hex}`;
+  const canonicalImage = `${imgRepo}@${canonicalDigest}`;
+  if (imgRepo !== validatedRepo || parsed.image !== canonicalImage) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `image.json for ${service}/${releaseId} has mismatched image (${JSON.stringify(parsed.image)}) and repository (${JSON.stringify(parsed.repository)})`,
+    );
+  }
+  if (parsed.digest !== canonicalDigest) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `image.json for ${service}/${releaseId} digest (${JSON.stringify(parsed.digest)}) does not match image digest (${canonicalDigest})`,
+    );
+  }
+  const expectedLocalTag = `${localImageRepo(service)}:${releaseId}`;
+  const expectedCurrentTag = `${localImageRepo(service)}:current`;
+  if (parsed.localTag !== expectedLocalTag) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `image.json for ${service}/${releaseId} localTag (${JSON.stringify(parsed.localTag)}) does not match expected ${JSON.stringify(expectedLocalTag)}`,
+    );
+  }
+  if (parsed.currentTag !== expectedCurrentTag) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `image.json for ${service}/${releaseId} currentTag (${JSON.stringify(parsed.currentTag)}) does not match expected ${JSON.stringify(expectedCurrentTag)}`,
+    );
+  }
+  return {
+    version: 1,
+    image: canonicalImage,
+    repository: validatedRepo,
+    digest: canonicalDigest,
+    versionAsked: typeof parsed.versionAsked === 'string' ? parsed.versionAsked : canonicalDigest,
+    localTag: expectedLocalTag,
+    currentTag: expectedCurrentTag,
+  };
 };
 
 /** Retag `ahpd-deploy/<service>:current` to `targetRef` (either `<repo>@sha256:<hex>` or local release tag). */

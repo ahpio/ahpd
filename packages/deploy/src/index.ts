@@ -49,6 +49,7 @@ export {
   resolveArtifactRelease,
   resolveGitRelease,
   resolveImageBinary,
+  resolveImageDaemonEndpoint,
   resolveImageRelease,
   switchImageTag,
   untagImageRelease,
