@@ -757,6 +757,7 @@ export function listChannel(
     }
     const { instance, id } = partsOf(key);
     const held = instance === undefined ? undefined : found?.kind.instances?.get(instance);
+    const readerAllowed = new Map<string, boolean>();
     let servedRow: ServedRow | undefined;
     for (const uri of watched()) {
       let query: ListQuery;
@@ -765,7 +766,16 @@ export function listChannel(
       const belongs = found !== undefined && takesPart(list, found.kind, query) && matches(list, found.row, query);
       for (const one of servedChannel.subscribers?.(uri) ?? []) {
         const ids = shownFor(uri, one.client, one.reader);
-        const visible = belongs && mayRead(held, one.reader) && mayReadRow(key, one.reader);
+        let visible = belongs && mayRead(held, one.reader) && mayReadRow(key, one.reader);
+        if (visible && one.reader !== undefined) {
+          let ok = readerAllowed.get(one.reader.id);
+          if (ok === undefined) {
+            try { ok = (await found!.kind.rows.read(id, instance, one.reader)) !== undefined; }
+            catch { ok = false; }
+            readerAllowed.set(one.reader.id, ok);
+          }
+          visible = ok;
+        }
         if (visible) {
           if (servedRow === undefined) servedRow = await served(found!.kind, found!.row, found!.live);
           const type = ids.has(key) ? 'changed' : 'added';
@@ -834,6 +844,16 @@ export function listChannel(
       }
       const withInstance = rows.map((row) => ({ ...row, instance: id }));
       const liveById = kind.class === 'runtime' ? await readLiveBatch(kind, withInstance, id) : undefined;
+      const readerVisibleIds = new Map<string, Set<string>>();
+      for (const one of subs) {
+        if (one.reader === undefined || !mayRead(instance, one.reader) || readerVisibleIds.has(one.reader.id)) continue;
+        try {
+          const allowedRows = await kind.rows.list(query, id, one.reader);
+          readerVisibleIds.set(one.reader.id, new Set(allowedRows.map((r) => r.id)));
+        } catch {
+          readerVisibleIds.set(one.reader.id, new Set());
+        }
+      }
       for (const row of withInstance) {
         const live = liveById?.get(row.id);
         const enriched = withLiveFields(kind, row, live);
@@ -842,6 +862,7 @@ export function listChannel(
         let servedRow: ServedRow | undefined;
         for (const one of subs) {
           if (!mayRead(instance, one.reader) || !mayReadRow(key, one.reader)) continue;
+          if (one.reader !== undefined && !readerVisibleIds.get(one.reader.id)?.has(row.id)) continue;
           if (servedRow === undefined) servedRow = await served(kind, enriched, live);
           const ids = shownFor(uri, one.client, one.reader);
           const type = ids.has(key) ? 'changed' : 'added';
