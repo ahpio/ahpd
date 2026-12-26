@@ -29,8 +29,8 @@ import type { HostContext } from './context.js';
  * a connector action checks the owner's right to read the connector again.
  *
  * Every run goes through `sessionlessTools(...).run`, the normal path of a
- * call with no session. The audit store that lane A adds on that path keeps
- * a record of each run with no code here.
+ * call with no session, with `via: 'automation'`, so a connector action's
+ * audit record names the run as an automation's.
  */
 
 /** What a person or an agent asks to schedule. */

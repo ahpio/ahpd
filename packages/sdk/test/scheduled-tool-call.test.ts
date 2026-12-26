@@ -18,7 +18,7 @@ import { memoryAutomations } from '../src/automations/automations.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { memoryRecords } from '../src/resources/records.js';
-import type { Connector, ServedAdapter } from '../src/types/connectors.js';
+import type { ActionCall, Connector, ServedAdapter } from '../src/types/connectors.js';
 import { scheduledCallTools } from '../src/tools/scheduledcalls.js';
 import { echo } from '../../../examples/echo/agent.js';
 import type { Agent, BoundTool, Start } from '../src/types/agent.js';
@@ -78,13 +78,17 @@ const serving = async (options: { eligible?: Record<string, boolean>; sessionOnl
   };
   const automations = memoryAutomations();
   // One adapter with one action, for the case of a connector the session names by alias.
-  const ran: { id: string; input: Bag }[] = [];
+  const ran: { id: string; input: Bag; via?: unknown }[] = [];
   const adapter: ServedAdapter = {
     name: 'mail', title: 'Mail', description: 'Sends mail.', by: 'test',
     schema: { type: 'object', properties: {} },
     capabilities: [{ type: 'action', name: 'send', title: 'Send', description: 'Sends one mail.', input: { type: 'object', properties: { to: { type: 'string' } } } }],
     open: () => undefined,
-    run: async (connector: Connector, _action: string, input: Record<string, unknown>) => { ran.push({ id: connector.id, input }); return 'sent'; },
+    run: async (connector: Connector, _action: string, input: Record<string, unknown>, call?: ActionCall) => {
+      // The caller is what the audit record names the call's path by.
+      ran.push({ id: connector.id, input, via: call?.caller?.via });
+      return 'sent';
+    },
   };
   const connectors = connectorsChannel({
     collection: await memoryRecords().collection('connectors', { format: 'json' }),
@@ -296,7 +300,8 @@ it('keeps the connector a session names by alias, by its id, and runs the action
   await expect(call('schedule_tool_call', { tool: 'mail_send', input: { to: 'a@b.c', connector: 'other' }, cron: '0 9 * * *' })).rejects.toThrow('other is not a mail connector this session binds');
   const run = await world.press(automation);
   await until(() => world.status(run) === 'completed', 'the run completing');
-  expect(world.ran).toEqual([{ id: 'acct-1', input: { to: 'a@b.c' } }]);
+  // The run goes through the sessionless path as an automation's, which the action's audit record names.
+  expect(world.ran).toEqual([{ id: 'acct-1', input: { to: 'a@b.c' }, via: 'automation' }]);
 });
 
 it('runs as the person who scheduled it, and takes the answer from them alone', async () => {
