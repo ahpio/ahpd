@@ -1,0 +1,93 @@
+{
+  "name": "@ahpd/instagram",
+  "version": "0.18.0",
+  "type": "module",
+  "description": "Instagram plugin for ahpd: a professional account as a connector, its direct messages in the messaging inbox, comments, mentions, media and insights as tools, and an instagram trigger.",
+  "keywords": [
+    "ahp",
+    "ahpd",
+    "agent-host-protocol",
+    "ahpio",
+    "plugin",
+    "instagram",
+    "instagram-api",
+    "messaging",
+    "mcp"
+  ],
+  "author": "Luiz Fernando Softov <lfs@softov.dev>",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/ahpio/ahpd/tree/main/packages/instagram#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahpio/ahpd.git",
+    "directory": "packages/instagram"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typings": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepack": "tsc -p .",
+    "test": "cd ../.. && node tools/test-run.mjs packages/instagram/test"
+  },
+  "peerDependencies": {
+    "@ahpd/sdk": ">=0.18.0 <0.19.0-0",
+    "@microsoft/agent-host-protocol": "^1.1.0"
+  },
+  "devDependencies": {
+    "@ahpd/sdk": "workspace:*",
+    "@microsoft/agent-host-protocol": "^1.1.0"
+  },
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "title": "Instagram",
+    "description": "Instagram professional accounts as connectors: direct messages, comments, mentions, media, insights and an instagram trigger.",
+    "categories": [
+      "connector"
+    ],
+    "links": [
+      {
+        "title": "Repository",
+        "url": "https://github.com/ahpio/ahpd"
+      }
+    ],
+    "icons": [
+      {
+        "src": "mark:instagram"
+      }
+    ],
+    "contracts": {
+      "adapters": [
+        "instagram"
+      ],
+      "routes": [
+        "get /plugins/instagram",
+        "post /plugins/instagram"
+      ],
+      "triggerTypes": [
+        "instagram"
+      ],
+      "closers": [
+        "instagram token refresh timer and webhook work"
+      ]
+    }
+  }
+}

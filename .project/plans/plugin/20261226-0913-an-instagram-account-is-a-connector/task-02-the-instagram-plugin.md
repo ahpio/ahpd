@@ -1,6 +1,6 @@
 ---
 title: The Instagram plugin connects an account, its messages, comments and insights
-status: todo
+status: done
 depends: [task-01-whatsapp-checks-each-connector.md]
 layer: instagram
 refs:
@@ -21,6 +21,8 @@ A connector serves one account on Instagram Login or Facebook Login, with a past
 - `CREATE: packages/instagram/src/webhook.ts` - the handshake, the signature and the parser.
 - `CREATE: packages/instagram/src/driver.ts` - the `messaging.platform` driver.
 - `CREATE: packages/instagram/src/plugin.ts` - the wiring, the token refresh and the trigger type.
+- `CREATE: packages/instagram/src/views.ts` - the webhook activity view, copied from WhatsApp.
+- `CREATE: packages/server/icons/instagram.svg` - the `mark:instagram` icon.
 - `CREATE: packages/instagram/test/instagram.test.ts` - the brief's unit tests, with a fake Graph API.
 - `UPDATE: package.json` - the build script.
 - `UPDATE: tsconfig.json` - the path of `@ahpd/instagram`.
@@ -49,3 +51,14 @@ A connector serves one account on Instagram Login or Facebook Login, with a past
 - `pnpm typecheck` and `pnpm build`.
 
 ## Resume
+
+Done 2026-12-26, with these choices:
+
+- A second connector for an account another one serves fails its check, and webhooks go to the first.
+- The check offers a pasted Instagram Login token to the exchange once. A token the exchange refuses is taken as long-lived already.
+- The plugin looks at the token on open and every 6 hours, and refreshes it once it is a day old.
+- A delivery from Meta's inbox in `standby` is not ingested: the chat is held until the inbox passes it back to this app.
+- On Instagram Login, a comment that names `@<username>` fires `mention` instead of `comment`.
+- A live comment fires `live_comment` now; its tools wait for task 04.
+- The origin Meta fetches served media from is learned only from a signed delivery, so a forged header cannot move it.
+- The live checks wait in [the pending checks](../../../pending/instagram-connector-checks.md).

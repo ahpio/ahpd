@@ -86,6 +86,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
       page('@ahpd/webhook', '/plugins/webhook'),
       page('Webhooks', '/plugins/WEBHOOKS'),
       page('@ahpd/whatsapp', '/plugins/whatsapp'),
+      page('@ahpd/instagram', '/plugins/instagram'),
     ],
   },
 ];

@@ -1,0 +1,493 @@
+/**
+ * The `instagram` adapter: the connector's form, and one action per tool.
+ *
+ * Each action is the host tool `instagram_<name>`, so a permission rule can
+ * allow a read and ask for a write. An action names the setups it works on, and
+ * on another one it answers `unsupported` with what it needs. A list answers
+ * `{ items, next }`, and a call passes `next` back for the next page.
+ */
+
+import { randomUUID } from 'node:crypto';
+import type { ActionCall, Adapter, Capability, CheckResult, Connector, ViewHandle } from '@ahpd/sdk';
+import { InstagramError } from './graph.js';
+import type { GraphClient } from './graph.js';
+import { DEFAULT_GRAPH_VERSION, INSTAGRAM } from './types.js';
+import type { InstagramConnectorConfig, InstagramLogin, MessageEvent, OutboundMessage, StoredInstagramMessage } from './types.js';
+
+/** Which setups an action works on, and the permission it needs on each. */
+export interface ActionSpec {
+  setups: readonly InstagramLogin[];
+  permission: string;
+}
+
+const BOTH: readonly InstagramLogin[] = ['instagram', 'facebook'];
+
+/** The setups and permissions of each action, which `run` checks and `get_account` reports. */
+export const ACTION_SPECS: Record<string, ActionSpec> = {
+  get_account: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
+  send_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  send_media: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  send_private_reply: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments and pages_messaging' },
+  react_to_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  mark_seen: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  list_conversations: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  read_conversation: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  get_user_profile: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
+  simulate_inbound: { setups: BOTH, permission: 'none' },
+  list_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
+  get_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
+  list_stories: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
+  set_comments_enabled: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  list_comments: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  reply_to_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  create_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  hide_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  delete_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  list_mentions: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  reply_to_mention: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
+  get_account_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights' },
+  get_media_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights' },
+};
+
+const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+const need = (input: Record<string, unknown>, key: string): string => {
+  const value = str(input[key]);
+  if (value === undefined) throw new Error(`${key} is required`);
+  return value;
+};
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map((one) => str(one)).filter((one): one is string => one !== undefined) : []);
+const limitOf = (input: Record<string, unknown>, most = 100): number | undefined =>
+  typeof input['limit'] === 'number' && input['limit'] > 0 ? Math.min(Math.floor(input['limit']), most) : undefined;
+
+const NEXT = { type: 'string', description: 'The `next` cursor a previous page answered.' } as const;
+const LIMIT = { type: 'number', description: 'How many items a page holds.' } as const;
+
+const MEDIA_FIELDS = 'id,caption,media_type,media_product_type,media_url,permalink,shortcode,thumbnail_url,timestamp,username,like_count,comments_count,is_comment_enabled';
+const COMMENT_FIELDS = 'id,text,timestamp,username,like_count,hidden,parent_id,from{id,username},replies{id,text,timestamp,username,hidden}';
+const PROFILE_FIELDS = 'name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user,is_verified_user';
+const ACCOUNT_METRICS = ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'replies', 'follows_and_unfollows', 'profile_links_taps'];
+const MEDIA_METRICS = ['reach', 'views', 'likes', 'comments', 'saved', 'shares', 'total_interactions'];
+
+/** One action capability. */
+const action = (name: string, title: string, description: string, properties: Record<string, unknown>, required: string[] = []): Capability => ({
+  type: 'action',
+  name,
+  title,
+  description,
+  input: { type: 'object', properties, ...(required.length === 0 ? {} : { required }) },
+});
+
+export const INSTAGRAM_CAPABILITIES: Capability[] = [
+  { type: 'view', name: 'main', title: 'Webhook activity', description: 'The last webhook deliveries of this account, and the ones refused.' },
+  { type: 'receive', name: 'webhook', title: 'Meta webhook', description: 'Messages, echoes, reactions, comments and mentions of this account.', path: '/plugins/instagram' },
+  // --- account ---
+  action('get_account', 'Get Instagram account', 'The profile, the setup, the permissions the token holds and the tool groups this setup serves.', {}),
+  // --- messaging ---
+  action('send_message', 'Send Instagram message', 'Send text to a person who wrote in the last 24 hours, with optional quick replies (up to 13) and a message to reply to.', {
+    to: { type: 'string', description: 'The person\'s Instagram-scoped id (IGSID).' },
+    text: { type: 'string', description: 'The text, at most 1000 bytes.' },
+    quickReplies: {
+      type: 'array',
+      description: 'Up to 13 quick replies; each title is cut at 20 characters.',
+      items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' } }, required: ['key', 'label'] },
+    },
+    replyTo: { type: 'string', description: 'The message id (mid) to reply to.' },
+  }, ['to', 'text']),
+  action('send_media', 'Send Instagram media', 'Send images (up to 10), an audio, a video or a PDF to a person who wrote in the last 24 hours. Each is a public https: URL or a file of the session\'s attachments.', {
+    to: { type: 'string', description: 'The person\'s IGSID.' },
+    media: { type: 'string', enum: ['image', 'audio', 'video', 'document'], description: 'The kind of media; a document is a PDF.' },
+    urls: { type: 'array', items: { type: 'string' }, description: 'Public https: URLs, up to 10 images or one of another kind.' },
+    paths: { type: 'array', items: { type: 'string' }, description: 'Files of the session\'s attachments, instead of URLs.' },
+  }, ['to', 'media']),
+  action('send_private_reply', 'Send private reply', 'Answer one comment in the commenter\'s inbox: once per comment, within 7 days.', {
+    commentId: { type: 'string', description: 'The comment to answer.' },
+    text: { type: 'string', description: 'The text.' },
+  }, ['commentId', 'text']),
+  action('react_to_message', 'React to Instagram message', 'React to a message with a heart, or take the reaction back.', {
+    to: { type: 'string', description: 'The person\'s IGSID.' },
+    messageId: { type: 'string', description: 'The message id (mid).' },
+    unreact: { type: 'boolean', description: 'Take the reaction back.' },
+  }, ['to', 'messageId']),
+  action('mark_seen', 'Mark Instagram chat seen', 'Mark a person\'s messages seen, and optionally show typing.', {
+    to: { type: 'string', description: 'The person\'s IGSID.' },
+    typing: { type: 'boolean', description: 'Show typing after marking seen.' },
+  }, ['to']),
+  action('list_conversations', 'List Instagram conversations', 'The account\'s threads, newest first.', { next: NEXT, limit: LIMIT }),
+  action('read_conversation', 'Read Instagram conversation', 'The messages ahpd kept with a person, and Meta\'s 20 latest of the thread.', {
+    to: { type: 'string', description: 'The person\'s IGSID.' },
+    conversationId: { type: 'string', description: 'The thread id list_conversations answered.' },
+  }),
+  action('get_user_profile', 'Get Instagram user profile', 'Name, username and follow flags of a person who wrote to the account.', {
+    userId: { type: 'string', description: 'The person\'s IGSID.' },
+  }, ['userId']),
+  action('simulate_inbound', 'Simulate Instagram message', 'Put in a message as if a person sent it, to test flows, bots and the inbox.', {
+    from: { type: 'string', description: 'A made-up IGSID.' },
+    name: { type: 'string', description: 'The sender\'s name.' },
+    text: { type: 'string', description: 'The text.' },
+    choiceKey: { type: 'string', description: 'A quick reply key, as if the person tapped it.' },
+  }, ['from', 'text']),
+  // --- publishing ---
+  action('list_media', 'List Instagram media', 'The account\'s published media, newest first, with permalinks.', { next: NEXT, limit: LIMIT }),
+  action('get_media', 'Get Instagram media', 'One media, its carousel children and its counts.', { mediaId: { type: 'string', description: 'The media id.' } }, ['mediaId']),
+  action('list_stories', 'List Instagram stories', 'The stories live now.', { next: NEXT }),
+  action('set_comments_enabled', 'Turn Instagram comments on or off', 'Turn comments on or off for one media.', {
+    mediaId: { type: 'string', description: 'The media id.' },
+    enabled: { type: 'boolean', description: 'Whether comments are on.' },
+  }, ['mediaId', 'enabled']),
+  // --- engagement ---
+  action('list_comments', 'List Instagram comments', 'The comments of one media, with their replies.', { mediaId: { type: 'string', description: 'The media id.' }, next: NEXT, limit: LIMIT }, ['mediaId']),
+  action('reply_to_comment', 'Reply to Instagram comment', 'Answer a comment in public.', {
+    commentId: { type: 'string', description: 'The comment to answer.' },
+    text: { type: 'string', description: 'The text.' },
+  }, ['commentId', 'text']),
+  action('create_comment', 'Comment on Instagram media', 'Comment on one of the account\'s own media.', {
+    mediaId: { type: 'string', description: 'The media id.' },
+    text: { type: 'string', description: 'The text.' },
+  }, ['mediaId', 'text']),
+  action('hide_comment', 'Hide Instagram comment', 'Hide or unhide a comment.', {
+    commentId: { type: 'string', description: 'The comment id.' },
+    hidden: { type: 'boolean', description: 'Hide it (true, the default) or show it again (false).' },
+  }, ['commentId']),
+  action('delete_comment', 'Delete Instagram comment', 'Delete a comment on the account\'s media.', { commentId: { type: 'string', description: 'The comment id.' } }, ['commentId']),
+  action('list_mentions', 'List Instagram mentions', 'Media the account is tagged in.', { next: NEXT, limit: LIMIT }),
+  action('reply_to_mention', 'Reply to Instagram mention', 'Answer a caption or a comment that mentions the account.', {
+    mediaId: { type: 'string', description: 'The media that mentions the account.' },
+    commentId: { type: 'string', description: 'The comment that mentions it, when the mention is in a comment.' },
+    text: { type: 'string', description: 'The text.' },
+  }, ['mediaId', 'text']),
+  // --- insights ---
+  action('get_account_insights', 'Get Instagram account insights', 'Account metrics and demographics over a period.', {
+    metrics: { type: 'array', items: { type: 'string' }, description: `The metrics. Default: ${ACCOUNT_METRICS.join(', ')}.` },
+    period: { type: 'string', enum: ['day', 'week', 'days_28', 'month', 'lifetime'], description: 'The period, default day.' },
+    since: { type: 'string', description: 'The start, as a date or a Unix time.' },
+    until: { type: 'string', description: 'The end, as a date or a Unix time.' },
+    breakdown: { type: 'string', description: 'A breakdown for a demographic metric, such as country or age.' },
+    metricType: { type: 'string', enum: ['total_value', 'time_series'], description: 'Default total_value.' },
+  }),
+  action('get_media_insights', 'Get Instagram media insights', 'One media\'s metrics.', {
+    mediaId: { type: 'string', description: 'The media id.' },
+    metrics: { type: 'array', items: { type: 'string' }, description: `The metrics. Default: ${MEDIA_METRICS.join(', ')}.` },
+  }, ['mediaId']),
+];
+
+/** The connector's form. */
+export const INSTAGRAM_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    login: { type: 'string', title: 'Setup', enum: ['instagram', 'facebook'], default: 'instagram', description: 'Instagram Login (graph.instagram.com) or Facebook Login (graph.facebook.com, through a Page).' },
+    accountId: { type: 'string', title: 'Instagram Account ID', description: 'The professional account\'s id. The check finds it when empty.' },
+    pageId: { type: 'string', title: 'Facebook Page ID', description: 'The Page linked to the account, on Facebook Login only.' },
+    token: { type: 'string', title: 'Access Token', secret: true, description: 'An access token: Generate token in the App Dashboard, or your own app\'s. The plugin refreshes an Instagram Login token.' },
+    appId: { type: 'string', title: 'App ID', description: 'The Meta app id.' },
+    appSecret: { type: 'string', title: 'App Secret', secret: true, description: 'The Meta app secret, which signs each webhook and the token exchange.' },
+    verifyToken: { type: 'string', title: 'Webhook Verify Token', secret: true, description: 'A word you choose, which Meta sends to verify the webhook URL.' },
+    responder: { type: 'string', title: 'Default Responder', description: 'Who answers a new conversation: flow://<id> or bot://<slug>.' },
+    allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host persons link their Instagram account (default true).' },
+    echoTakeover: { type: 'boolean', title: 'Reply From App Takes Over', description: 'A reply sent from the Instagram app pauses the flow or the bot (default true).' },
+    graphVersion: { type: 'string', title: 'Graph API Version', description: `The Graph API version (default ${DEFAULT_GRAPH_VERSION}).` },
+    publicUrl: { type: 'string', title: 'Public URL', description: 'This daemon\'s public https: address, which Meta fetches post media from. Learned from the webhook when empty.' },
+    simulate: { type: 'boolean', title: 'Simulate Mode', description: 'Send nothing to Meta, and keep what would be sent.' },
+  },
+  required: ['token'],
+};
+
+/** A connector's config as the plugin reads it, with what the plugin learned of the account. */
+export const configOf = (connector: Connector, defaultGraphVersion: string, learned: { accountId?: string; appUserId?: string } = {}): InstagramConnectorConfig => {
+  const cfg = connector.config;
+  const text = (key: string): string | undefined => str(cfg[key]);
+  const login: InstagramLogin = cfg['login'] === 'facebook' ? 'facebook' : 'instagram';
+  const accountId = text('accountId') ?? learned.accountId ?? '';
+  const pageId = text('pageId');
+  const appId = text('appId');
+  const responder = text('responder');
+  const publicUrl = text('publicUrl');
+  return {
+    id: connector.id,
+    ...(connector.owner === undefined ? {} : { owner: connector.owner as InstagramConnectorConfig['owner'] & string }),
+    login,
+    accountId,
+    ...(learned.appUserId === undefined ? {} : { appUserId: learned.appUserId }),
+    ...(pageId === undefined ? {} : { pageId }),
+    token: text('token') ?? '',
+    ...(appId === undefined ? {} : { appId }),
+    appSecret: text('appSecret') ?? '',
+    verifyToken: text('verifyToken') ?? '',
+    ...(responder === undefined ? {} : { responder }),
+    allowPersons: cfg['allowPersons'] !== false,
+    echoTakeover: cfg['echoTakeover'] !== false,
+    graphVersion: text('graphVersion') ?? defaultGraphVersion,
+    ...(publicUrl === undefined ? {} : { publicUrl: publicUrl.replace(/\/+$/, '') }),
+    simulate: cfg['simulate'] === true,
+  };
+};
+
+/** The account's path in a call: its id, or `me` on Instagram Login before the check found it. */
+export const accountPathOf = (cfg: InstagramConnectorConfig): string => {
+  if (cfg.accountId !== '') return cfg.accountId;
+  if (cfg.login === 'instagram') return 'me';
+  throw new InstagramError('unsupported', 'the check has not found the Instagram account yet; set accountId or run the check');
+};
+
+/** What the adapter needs from the plugin. */
+export interface AdapterDeps {
+  graph: GraphClient;
+  defaultGraphVersion: string;
+  /** The connector's config, with what the plugin learned of its account. */
+  configOf(connector: Connector): InstagramConnectorConfig;
+  /** Start serving one connector. */
+  open(cfg: InstagramConnectorConfig, view: ViewHandle | undefined): () => void;
+  /** Check the token and find the account. */
+  check(cfg: InstagramConnectorConfig): Promise<CheckResult>;
+  /** Send a message through the same path the driver sends, so its echo is known. */
+  send(cfg: InstagramConnectorConfig, to: string, message: OutboundMessage | { kind: 'raw'; body: Record<string, unknown>; text: string }, limit?: string): Promise<{ externalId: string }>;
+  /** The messages the plugin kept with one person. */
+  readMessages(connectorId: string, chatId?: string, limit?: number): Promise<StoredInstagramMessage[]>;
+  /** Put a message in as if a person sent it. */
+  emitInbound(event: MessageEvent): Promise<void>;
+  /** The permissions the check found, for `get_account`. */
+  permissionsOf(connectorId: string): string[] | undefined;
+  /** A file of the session's attachments as a URL Meta can fetch. Absent until the media route exists. */
+  serveFile?(cfg: InstagramConnectorConfig, call: ActionCall | undefined, path: string): Promise<{ url: string; mime: string }>;
+  /** More actions, run before the ones here; answers `undefined` for an action it does not run. */
+  extra?(cfg: InstagramConnectorConfig, action: string, input: Record<string, unknown>, call: ActionCall | undefined): Promise<unknown>;
+  /** More capabilities and specs, from the parts built later. */
+  capabilities?: Capability[];
+  specs?: Record<string, ActionSpec>;
+}
+
+export function createInstagramAdapter(deps: AdapterDeps): Adapter {
+  const specs: Record<string, ActionSpec> = { ...ACTION_SPECS, ...deps.specs };
+
+  const refuseSetup = (cfg: InstagramConnectorConfig, name: string): void => {
+    const spec = specs[name];
+    if (spec === undefined || spec.setups.includes(cfg.login)) return;
+    const wanted = spec.setups.map((one) => (one === 'facebook' ? 'Facebook Login' : 'Instagram Login')).join(' or ');
+    throw new InstagramError('unsupported', `${name} needs ${wanted} with ${spec.permission}; this connector uses ${cfg.login === 'facebook' ? 'Facebook Login' : 'Instagram Login'}`);
+  };
+
+  const run = async (cfg: InstagramConnectorConfig, name: string, input: Record<string, unknown>, call: ActionCall | undefined): Promise<unknown> => {
+    refuseSetup(cfg, name);
+    const extra = await deps.extra?.(cfg, name, input, call);
+    if (extra !== undefined) return extra;
+    const account = (): string => accountPathOf(cfg);
+
+    switch (name) {
+      case 'get_account': {
+        const fields = cfg.login === 'instagram'
+          ? 'user_id,username,name,account_type,profile_picture_url,followers_count,follows_count,media_count'
+          : 'id,username,name,profile_picture_url,followers_count,follows_count,media_count';
+        const profile = await deps.graph.request(cfg, account(), { query: { fields } });
+        const groups = [...new Set(Object.entries(specs).filter(([, spec]) => spec.setups.includes(cfg.login)).map(([one]) => one))];
+        return { profile, setup: cfg.login, permissions: deps.permissionsOf(cfg.id) ?? 'unknown', actions: groups };
+      }
+
+      case 'send_message': {
+        const to = need(input, 'to');
+        const text = need(input, 'text');
+        const replyTo = str(input['replyTo']);
+        const quick = Array.isArray(input['quickReplies']) ? (input['quickReplies'] as Record<string, unknown>[]) : [];
+        if (quick.length > 13) throw new InstagramError('unsupported', 'a message takes at most 13 quick replies');
+        const message: OutboundMessage = quick.length > 0
+          ? { kind: 'choices', text, menu: 'quickReplies', options: quick.map((one) => ({ key: String(one['key']), label: String(one['label']) })), ...(replyTo === undefined ? {} : { replyTo }) }
+          : { kind: 'text', text, ...(replyTo === undefined ? {} : { replyTo }) };
+        const sent = await deps.send(cfg, to, message);
+        return { ok: true, messageId: sent.externalId, simulated: cfg.simulate };
+      }
+
+      case 'send_media': {
+        const to = need(input, 'to');
+        const media = str(input['media']) as 'image' | 'audio' | 'video' | 'document' | undefined;
+        if (media === undefined || !['image', 'audio', 'video', 'document'].includes(media)) throw new Error('media is one of image, audio, video, document');
+        const urls = strings(input['urls']);
+        const paths = strings(input['paths']);
+        if (paths.length > 0) {
+          if (deps.serveFile === undefined) throw new InstagramError('unsupported', 'this plugin cannot serve a local file yet; pass a public https: URL');
+          for (const path of paths) urls.push((await deps.serveFile(cfg, call, path)).url);
+        }
+        if (urls.length === 0) throw new Error('urls or paths is required');
+        if (media !== 'image' && urls.length > 1) throw new InstagramError('unsupported', `one message takes one ${media}`);
+        if (urls.length > 10) throw new InstagramError('unsupported', 'one message takes at most 10 images');
+        for (const url of urls) {
+          if (!/^https:\/\//i.test(url)) throw new InstagramError('unsupported', `${url} is not a public https: URL`);
+        }
+        const type = media === 'document' ? 'file' : media;
+        const body = urls.length === 1
+          ? { recipient: { id: to }, message: { attachment: { type, payload: { url: urls[0] } } } }
+          : { recipient: { id: to }, message: { attachments: urls.map((url) => ({ type, payload: { url } })) } };
+        const sent = await deps.send(cfg, to, { kind: 'raw', body, text: `[${media}]` }, media === 'audio' || media === 'video' ? 'sendMedia' : 'send');
+        return { ok: true, messageId: sent.externalId, simulated: cfg.simulate };
+      }
+
+      case 'send_private_reply': {
+        const commentId = need(input, 'commentId');
+        const text = need(input, 'text');
+        const path = cfg.login === 'facebook' ? `${cfg.pageId ?? ''}/messages` : `${account()}/messages`;
+        if (cfg.login === 'facebook' && (cfg.pageId ?? '') === '') throw new InstagramError('unsupported', 'a Facebook Login connector needs pageId to send messages');
+        const answer = await deps.graph.request(cfg, path, { method: 'POST', limit: 'privateReply', json: { recipient: { comment_id: commentId }, message: { text } } });
+        return { ok: true, messageId: answer['message_id'] ?? null, recipientId: answer['recipient_id'] ?? null, simulated: cfg.simulate };
+      }
+
+      case 'react_to_message': {
+        const to = need(input, 'to');
+        const messageId = need(input, 'messageId');
+        const unreact = input['unreact'] === true;
+        await deps.send(cfg, to, {
+          kind: 'raw',
+          text: '',
+          body: { recipient: { id: to }, sender_action: unreact ? 'unreact' : 'react', payload: { message_id: messageId, ...(unreact ? {} : { reaction: 'love' }) } },
+        });
+        return { ok: true, simulated: cfg.simulate };
+      }
+
+      case 'mark_seen': {
+        const to = need(input, 'to');
+        await deps.send(cfg, to, { kind: 'raw', text: '', body: { recipient: { id: to }, sender_action: 'mark_seen' } });
+        if (input['typing'] === true) await deps.send(cfg, to, { kind: 'raw', text: '', body: { recipient: { id: to }, sender_action: 'typing_on' } });
+        return { ok: true, simulated: cfg.simulate };
+      }
+
+      case 'list_conversations': {
+        const owner = cfg.login === 'facebook' ? (cfg.pageId ?? account()) : account();
+        return await deps.graph.list(cfg, `${owner}/conversations`, {
+          platform: 'instagram',
+          fields: 'id,updated_time,participants',
+          limit: limitOf(input, 50),
+        }, str(input['next']), 'conversations');
+      }
+
+      case 'read_conversation': {
+        const to = str(input['to']);
+        let conversationId = str(input['conversationId']);
+        const stored = await deps.readMessages(cfg.id, to, 100);
+        if (conversationId === undefined && to !== undefined) {
+          const owner = cfg.login === 'facebook' ? (cfg.pageId ?? account()) : account();
+          const found = await deps.graph.list(cfg, `${owner}/conversations`, { platform: 'instagram', user_id: to }, undefined, 'conversations');
+          conversationId = str(found.items[0]?.['id']);
+        }
+        if (conversationId === undefined) {
+          if (to === undefined) throw new Error('to or conversationId is required');
+          return { stored, latest: [] };
+        }
+        const thread = await deps.graph.request(cfg, conversationId, { query: { fields: 'messages{id,created_time,from,to,message}' }, limit: 'conversations' });
+        const latest = Array.isArray((thread['messages'] as Record<string, unknown> | undefined)?.['data'])
+          ? (thread['messages'] as Record<string, unknown>)['data']
+          : [];
+        return { conversationId, stored, latest };
+      }
+
+      case 'get_user_profile':
+        return await deps.graph.request(cfg, need(input, 'userId'), { query: { fields: PROFILE_FIELDS } });
+
+      case 'simulate_inbound': {
+        const from = need(input, 'from');
+        const text = String(input['text'] ?? '');
+        const choiceKey = str(input['choiceKey']);
+        const externalId = `mid.sim.in.${randomUUID()}`;
+        const senderName = str(input['name']);
+        await deps.emitInbound({
+          kind: 'message',
+          platform: INSTAGRAM,
+          connectorId: cfg.id,
+          ...(cfg.owner === undefined ? {} : { owner: cfg.owner }),
+          ...(cfg.responder === undefined ? {} : { responder: cfg.responder }),
+          allowPersons: cfg.allowPersons,
+          externalId,
+          timestamp: new Date().toISOString(),
+          chatId: from,
+          senderId: from,
+          ...(senderName === undefined ? {} : { senderName }),
+          text,
+          messageType: choiceKey === undefined ? 'text' : 'choice',
+          ...(choiceKey === undefined ? {} : { choiceKey, choiceLabel: text }),
+        });
+        return { ok: true, externalId, connectorId: cfg.id };
+      }
+
+      case 'list_media':
+        return await deps.graph.list(cfg, `${account()}/media`, { fields: MEDIA_FIELDS, limit: limitOf(input) }, str(input['next']));
+
+      case 'get_media':
+        return await deps.graph.request(cfg, need(input, 'mediaId'), { query: { fields: `${MEDIA_FIELDS},children{id,media_type,media_url,thumbnail_url}` } });
+
+      case 'list_stories':
+        return await deps.graph.list(cfg, `${account()}/stories`, { fields: MEDIA_FIELDS }, str(input['next']));
+
+      case 'set_comments_enabled': {
+        if (typeof input['enabled'] !== 'boolean') throw new Error('enabled is required');
+        await deps.graph.request(cfg, need(input, 'mediaId'), { method: 'POST', query: { comment_enabled: input['enabled'] } });
+        return { ok: true, mediaId: need(input, 'mediaId'), enabled: input['enabled'], simulated: cfg.simulate };
+      }
+
+      case 'list_comments':
+        return await deps.graph.list(cfg, `${need(input, 'mediaId')}/comments`, { fields: COMMENT_FIELDS, limit: limitOf(input, 50) }, str(input['next']));
+
+      case 'reply_to_comment': {
+        const answer = await deps.graph.request(cfg, `${need(input, 'commentId')}/replies`, { method: 'POST', query: { message: need(input, 'text') } });
+        return { ok: true, commentId: answer['id'] ?? null, simulated: cfg.simulate };
+      }
+
+      case 'create_comment': {
+        const answer = await deps.graph.request(cfg, `${need(input, 'mediaId')}/comments`, { method: 'POST', query: { message: need(input, 'text') } });
+        return { ok: true, commentId: answer['id'] ?? null, simulated: cfg.simulate };
+      }
+
+      case 'hide_comment': {
+        const hidden = input['hidden'] !== false;
+        await deps.graph.request(cfg, need(input, 'commentId'), { method: 'POST', query: { hide: hidden } });
+        return { ok: true, commentId: need(input, 'commentId'), hidden, simulated: cfg.simulate };
+      }
+
+      case 'delete_comment':
+        await deps.graph.request(cfg, need(input, 'commentId'), { method: 'DELETE' });
+        return { ok: true, commentId: need(input, 'commentId'), deleted: true, simulated: cfg.simulate };
+
+      case 'list_mentions':
+        return await deps.graph.list(cfg, `${account()}/tags`, { fields: 'id,caption,media_type,media_url,permalink,timestamp,username', limit: limitOf(input) }, str(input['next']));
+
+      case 'reply_to_mention': {
+        const commentId = str(input['commentId']);
+        const answer = await deps.graph.request(cfg, `${account()}/mentions`, {
+          method: 'POST',
+          query: { media_id: need(input, 'mediaId'), ...(commentId === undefined ? {} : { comment_id: commentId }), message: need(input, 'text') },
+        });
+        return { ok: true, commentId: answer['id'] ?? null, simulated: cfg.simulate };
+      }
+
+      case 'get_account_insights': {
+        const metrics = strings(input['metrics']);
+        const answer = await deps.graph.request(cfg, `${account()}/insights`, {
+          query: {
+            metric: (metrics.length === 0 ? ACCOUNT_METRICS : metrics).join(','),
+            period: str(input['period']) ?? 'day',
+            metric_type: str(input['metricType']) ?? 'total_value',
+            since: str(input['since']),
+            until: str(input['until']),
+            breakdown: str(input['breakdown']),
+          },
+        });
+        return { items: Array.isArray(answer['data']) ? answer['data'] : [] };
+      }
+
+      case 'get_media_insights': {
+        const metrics = strings(input['metrics']);
+        const answer = await deps.graph.request(cfg, `${need(input, 'mediaId')}/insights`, { query: { metric: (metrics.length === 0 ? MEDIA_METRICS : metrics).join(',') } });
+        return { items: Array.isArray(answer['data']) ? answer['data'] : [] };
+      }
+
+      default:
+        throw new Error(`Unknown Instagram action: ${name}`);
+    }
+  };
+
+  return {
+    name: INSTAGRAM,
+    title: 'Instagram',
+    description: 'One professional Instagram account: its messages, comments, media, insights and posts.',
+    icons: [{ src: 'mark:instagram' }],
+    schema: INSTAGRAM_SCHEMA,
+    capabilities: [...INSTAGRAM_CAPABILITIES, ...(deps.capabilities ?? [])],
+    open: (connector, view) => deps.open(deps.configOf(connector), view),
+    check: async (connector) => await deps.check(deps.configOf(connector)),
+    run: async (connector, name, input, call) => await run(deps.configOf(connector), name, input, call),
+  };
+}

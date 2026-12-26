@@ -20,6 +20,7 @@ Each folder in `packages/` is published to npm.
 - `packages/tunnel-devtunnel` - [`@ahpd/tunnel-devtunnel`](https://www.npmjs.com/package/@ahpd/tunnel-devtunnel), remote access through Microsoft Dev Tunnels.
 - `packages/messaging` - [`@ahpd/messaging`](https://www.npmjs.com/package/@ahpd/messaging), contacts and conversations from WhatsApp and other platforms, in one inbox.
 - `packages/whatsapp` - [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp), WhatsApp through the WhatsApp Business Cloud API.
+- `packages/instagram` - [`@ahpd/instagram`](https://www.npmjs.com/package/@ahpd/instagram), Instagram professional accounts: direct messages, comments, mentions, media and insights.
 - `packages/flow` - [`@ahpd/flow`](https://www.npmjs.com/package/@ahpd/flow), flows that answer conversations with no model: menus, questions, tools and handoffs.
 - `packages/activepieces` - [`@ahpd/activepieces`](https://www.npmjs.com/package/@ahpd/activepieces), Activepieces pieces as connectors and their actions as tools.
 
