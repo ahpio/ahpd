@@ -2590,7 +2590,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // nobody to sign in.
     + (users === undefined
       ? ''
-      : `sign-in ${advertisedResource()}${issuer === undefined ? '' : ` (issuer ${issuer.id})`}\n`)
+      : `sign-in ${advertisedResource()}${issuer === undefined ? '' : ` (issuer ${issuer.id})`}\n`
+        + `people ${options.users}\n`
+        + (folderCounts.length === 0 ? 'people: on, no one added yet (only the deployment token connects; run "ahpd user add <id>")\n' : ''))
     /*
      * A host with no users file admits every connection that passes its door
      * as root, with the whole disk. It keeps that, and says so once here,

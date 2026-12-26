@@ -16,7 +16,7 @@ import type { Command, CommandContext, Registry } from '@cofold/commands';
 import { HttpError } from '@cofold/remote';
 import { covers, fileUsers, refusalReason } from '@ahpd/sdk';
 import type { Grant, Principal, Users } from '@ahpd/sdk';
-import { loadConfig, personalUrl } from '../config.js';
+import { configPath, loadConfig, peopleFileOf, personalUrl, type Config } from '../config.js';
 import { isRoot, SIGN_IN } from './authorize.js';
 import { refusedCommand } from './scopes.js';
 import { conflict, servedUserAddFields, servedUserPrimaryFields, servedUserTokenFields, stop, unsetField, userAddFields, userAt, userPrimaryFields, userTokenFields } from './options.js';
@@ -52,23 +52,42 @@ export const bounded = (context: Pick<CommandContext, 'request' | 'surface'>, gr
  * a network. Served, the daemon's own directory and bound address are used, and
  * a daemon with no directory refuses.
  */
+/** Refusal shared across `user`, `team`, `token`, and `node` commands when people are off. */
+export const PEOPLE_OFF_REFUSAL = 'People are disabled on this host (no users file configured). Pass --users <file> or set "people": { "enabled": true } in config.json.';
+
+/**
+ * Resolve the effective people file path for `user`, `team`, `token`, and `node`
+ * commands, refusing with `PEOPLE_OFF_REFUSAL` when people are disabled.
+ */
+export const resolvePeoplePath = (
+  input: Readonly<Record<string, unknown>>,
+  served?: ServedFacts,
+): { path: string; from?: Config } => {
+  if (served !== undefined) {
+    const path = served.options.users;
+    if (path === undefined) stop(PEOPLE_OFF_REFUSAL);
+    return { path };
+  }
+  const named = typeof input['users'] === 'string' ? input['users'] : undefined;
+  const configFile = typeof input['configFile'] === 'string' ? input['configFile'] : undefined;
+  const loaded = loadConfig(configFile);
+  const path = named ?? peopleFileOf(loaded.values, loaded.sourceOf('people') ?? configFile ?? configPath());
+  if (path === undefined) stop(PEOPLE_OFF_REFUSAL);
+  return { path, from: loaded.values };
+};
+
 export function people(
   context: { input: Readonly<Record<string, unknown>>; surface?: string; error(text: string): void },
   served?: ServedFacts,
 ) {
   if (served !== undefined) {
-    const path = served.options.users;
-    if (path === undefined || served.users === undefined) {
-      stop('This daemon was started without a users file, so it has no people to manage.');
-    }
+    const { path } = resolvePeoplePath(context.input, served);
+    if (served.users === undefined) stop(PEOPLE_OFF_REFUSAL);
     const here = served.running();
     return { path, where: { host: here.host, port: here.port }, directory: served.users };
   }
   const input = context.input;
-  const named = typeof input['users'] === 'string' ? input['users'] : undefined;
-  const from = loadConfig(typeof input['configFile'] === 'string' ? input['configFile'] : undefined).values;
-  const path = named ?? from.users;
-  if (path === undefined) stop('No user file. Pass --users <file> or set "users" in the configuration.');
+  const { path, from = {} } = resolvePeoplePath(input);
   const where = {
     host: typeof input['host'] === 'string' ? input['host'] : typeof from.host === 'string' ? from.host : '127.0.0.1',
     port: typeof input['port'] === 'number' ? input['port'] : typeof from.port === 'number' ? from.port : 9187,

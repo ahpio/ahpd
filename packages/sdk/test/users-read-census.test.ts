@@ -78,6 +78,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/relay.ts', 'if (ctx.options.users === undefined || one.root === true) return true;', 'identity', 'claimsId: who answers for a client id'],
   ['host/root.ts', '(options.users !== undefined && connection !== undefined && connection.root !== true ? connection.principal?.id : undefined);', 'identity', 'the person a connection is'],
   ['host/root.ts', 'const directory = options.users !== undefined;', 'grant', 'fed to seesConfig and seesAccount, which ask heldToGrants'],
+  ['host/root.ts', 'const directory = options.users;', 'identity', 'advertises whether people are enabled and live empty status in root _meta'],
   ['host/routing.ts', 'if (ctx.options.users !== undefined', 'grant', 'the session-owner rule for visibility, a directory rule'],
   ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', 'mayUseAgent for the default agent, which asks heldToGrants'],
   ['host/sessionmethods.ts', 'hasDirectory: options.users !== undefined,', 'grant', 'mayUseAgent for a new session, which asks heldToGrants'],

@@ -13,7 +13,7 @@
 import { output } from '@cofold/commands';
 import type { Command, CommandContext, Registry } from '@cofold/commands';
 import { fileNodes, nodesFileOf, type Nodes } from '@ahpd/sdk';
-import { loadConfig } from '../config.js';
+import { resolvePeoplePath } from './user.js';
 import { running } from '../daemon.js';
 import { conflict, stop, userAt } from './options.js';
 import { API_PREFIX, reachable, tokenIn } from './paths.js';
@@ -66,34 +66,24 @@ const forward = async (verb: 'add' | 'rm', id: string): Promise<Record<string, u
 const toDaemon = (input: Readonly<Record<string, unknown>>, served?: ServedFacts): boolean =>
   served === undefined && input['users'] === undefined && input['configFile'] === undefined;
 
-/** Said where a hub cannot keep nodes, whichever verb asked. */
-const NO_USERS = 'No users file, so there is nowhere for the nodes file to sit. Pass --users <file> or set "users" in the configuration.';
-
 /**
  * The nodes file, and the store over it.
  *
- * Read from `--users` or the configuration key and from nowhere else, as the
- * people directory is: a verb that invented a path because neither was set would
- * write a file the next daemon to start would not read.
+ * Read from `--users` or the `people` configuration key via the shared
+ * `resolvePeoplePath` helper and from nowhere else, refusing with the same
+ * `"people": { "enabled": true }` message as `user`, `team`, and `token`.
  */
 const place = (
   context: { input: Readonly<Record<string, unknown>>; error(text: string): void },
   served?: ServedFacts,
 ): { path: string; nodes: Nodes } => {
+  const { path: users } = resolvePeoplePath(context.input, served);
+  const path = nodesFileOf(users);
   if (served !== undefined) {
-    const users = served.options.users;
-    if (users === undefined) stop(NO_USERS);
-    const path = nodesFileOf(users);
     // The daemon's own registry, so a node taken out or given a new token loses
     // the connection its old token opened.
     return { path, nodes: served.nodes ?? fileNodes({ path }) };
   }
-  const input = context.input;
-  const named = typeof input['users'] === 'string' ? input['users'] : undefined;
-  const from = loadConfig(typeof input['configFile'] === 'string' ? input['configFile'] : undefined).values;
-  const users = named ?? from.users;
-  if (users === undefined) stop(NO_USERS);
-  const path = nodesFileOf(users);
   return { path, nodes: fileNodes({ path, onProblem: (line) => { context.error(line); } }) };
 };
 

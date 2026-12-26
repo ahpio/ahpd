@@ -572,26 +572,59 @@ export async function configure(options: ConfigureOptions): Promise<Configured> 
   }
 
   /*
-   * The people, after the questions a daemon cannot start without.
+   * Whether this host manages people, asked separately from adding a person.
+   *
+   * On a first run (no `config.json` yet), Enter turns people on so the host
+   * starts with per-person sign-in and `controlled` file access. On an existing
+   * file, Enter keeps what the file holds (defaulting to no when neither
+   * `users` nor `people` is set, and rewriting legacy `users` into `people`
+   * even on Enter).
+   */
+  const legacyUsers = typeof held['users'] === 'string' && held['users'] !== '' ? held['users'] : undefined;
+  const existingPeople = isRecord(held.people) ? held.people : undefined;
+  const existingPeopleFile = legacyUsers
+    ?? (typeof existingPeople?.['file'] === 'string' && existingPeople['file'] !== '' ? existingPeople['file'] : undefined);
+  const defaultManagePeople = legacyUsers !== undefined
+    ? true
+    : existingPeople !== undefined
+      ? existingPeople['enabled'] === true
+      : firstRun;
+  const managePeople = await confirm('Manage people on this host?', defaultManagePeople, options.term);
+  if (managePeople) {
+    held.people = {
+      enabled: true,
+      ...(existingPeopleFile === undefined ? {} : { file: existingPeopleFile }),
+    };
+    delete held['users'];
+    delete held.withoutConnectionToken;
+  }
+  else if (legacyUsers !== undefined || existingPeople !== undefined) {
+    held.people = {
+      enabled: false,
+      ...(existingPeopleFile === undefined ? {} : { file: existingPeopleFile }),
+    };
+    delete held['users'];
+  }
+
+  /*
+   * Adding people, once people are enabled on this host.
    *
    * No is what Enter keeps, as `askToServe` keeps it for a folder: a person is
-   * a grant, and Enter should not make one. A host with no users file is
-   * given one beside the configuration, since a person needs a file to be
-   * kept in, and `ahpd user add` refuses without one.
+   * a grant, and Enter should not make one.
    */
   const added: string[] = [];
   let more = 'Add a person now?';
-  while (await confirm(more, false, options.term)) {
+  while (managePeople && await confirm(more, false, options.term)) {
     more = 'Add another person?';
     const id = (await ask('Their id', '', options.term)).trim();
     if (id === '' || id.startsWith('-')) {
       options.say('A person needs an id, such as alice. Nobody was added.');
       continue;
     }
-    // Read against the configuration folder, as the daemon reads it, and kept
-    // in the file as it was written.
-    const file = typeof held.users === 'string' ? besideFile(options.configFile, held.users) : join(options.configDir, USERS);
-    if (typeof held.users !== 'string') held.users = file;
+    // Read against the configuration folder, as the daemon reads it.
+    const file = existingPeopleFile !== undefined
+      ? besideFile(options.configFile, existingPeopleFile)
+      : join(options.configDir, USERS);
     const directory = usersAt(file, held, (line) => { options.say(line); });
     const names = await directory.roleNames?.() ?? [];
     // A role the host does not define is refused by the directory, in words
@@ -619,7 +652,7 @@ export async function configure(options: ConfigureOptions): Promise<Configured> 
    * Written only where the answer changes the key, so a No on a file that
    * never named it leaves it without one and the default moves with a release.
    */
-  if (typeof held.users === 'string') {
+  if (managePeople) {
     const wasFull = held.fileAccess === 'full';
     const full = await confirm('Full file access: every person reaches the whole disk?', wasFull, options.term);
     if (full !== wasFull || Object.hasOwn(held, 'fileAccess')) {
@@ -630,11 +663,11 @@ export async function configure(options: ConfigureOptions): Promise<Configured> 
   /*
    * The policy checks, on a host with people.
    *
-   * A host with no users file is never checked, so it is not asked. Enter
+   * A host with no people directory is never checked, so it is not asked. Enter
    * keeps what the file holds, and the other keys of `policies` stay.
    */
   const policies = isRecord(held.policies) ? { ...held.policies } : {};
-  if (typeof held.users === 'string') {
+  if (managePeople) {
     const was = policies['check'] === true;
     const check = await confirm('Turn the policy checks on? A person no policy allows is refused.', was, options.term);
     // Written only where it says something: a No on a file that never named
