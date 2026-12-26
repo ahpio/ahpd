@@ -29,7 +29,8 @@
     "sessions.notification.failed": "A sessão falhou.",
     "sessions.notification.failedWithWorkspace": "Falhou em {0}.",
     "scheduledCall.notification.title": "Chamada agendada: {0}",
-    "scheduledCall.notification.asking": "Aguardando sua resposta.",
+    "approval.notification.title": "Aprovação: {0}",
+    "approval.notification.waiting": "Aguardando sua resposta.",
     "scheduledCall.notification.completed": "Chamada concluída.",
     "scheduledCall.notification.failed": "A chamada falhou."
   }

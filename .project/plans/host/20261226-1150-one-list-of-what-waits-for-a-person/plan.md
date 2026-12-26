@@ -110,7 +110,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | [01 - the list, its grant and its commands](task-01-the-list-its-grant-and-its-commands.md) | done | - |
 | [02 - scheduled calls wait on the list](task-02-scheduled-calls-wait-on-the-list.md) | done | 01 |
 | [03 - a plugin call asks its owner](task-03-a-plugin-call-asks-its-owner.md) | done | 01 |
-| [04 - push tells each item once](task-04-push-tells-each-item-once.md) | todo | 01 |
+| [04 - push tells each item once](task-04-push-tells-each-item-once.md) | done | 01 |
 | [05 - specs and docs](task-05-specs-and-docs.md) | todo | 02, 03, 04 |
 
 ## Risks and tradeoffs
@@ -121,12 +121,13 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 ## Resume state
 
-- **Done so far:** tasks 01, 02 and 03, 2026-12-26.
-- **Next action:** [task-04-push-tells-each-item-once.md](task-04-push-tells-each-item-once.md).
+- **Done so far:** tasks 01 to 04, 2026-12-26.
+- **Next action:** [task-05-specs-and-docs.md](task-05-specs-and-docs.md).
 - **Open questions:**
   1. Who answers a flow item whose owner is the host or a plugin? - proposed: a holder of `*:*`, as built.
   2. Should a sessionless item show its input? - proposed: yes, as a session's confirmation of that tool shows it, to the owner alone.
   3. Should push take back a notice once its item is answered? - proposed: a client drops it on `x-ahpd/approvals/changed`; the host sends nothing more.
+  4. Should a host's or a plugin's item reach an admin's devices? - proposed: no, as built.
 - **Watch out for:** an answer to a session item must take the chat's path, so the gate and the kept grant stay one.
 
 ## Final verification checklist

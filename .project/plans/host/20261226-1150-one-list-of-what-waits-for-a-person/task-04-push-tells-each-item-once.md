@@ -1,6 +1,6 @@
 ---
 title: Push tells each item once
-status: todo
+status: done
 depends: [task-01-the-list-its-grant-and-its-commands.md]
 layer: "push"
 refs:
@@ -15,6 +15,9 @@ Push sends one notice per waiting sessionless item, and none for a session item,
 
 - `UPDATE: packages/push/src/plugin.ts` - a notice on `approval` for a scheduled or plugin item; `scheduled_call` tells outcomes alone.
 - `UPDATE: packages/push/test/plugin.test.ts` - one notice per item, none for a session item, no retry after an answer.
+- `UPDATE: packages/push/README.md` - when a waiting call is told.
+- `UPDATE: packages/push/i18n/pt.json` - the two new keys, the old ask key gone.
+- `UPDATE: packages/push/i18n/es.json` - the two new keys, the old ask key gone.
 
 ## Steps
 
@@ -28,3 +31,6 @@ Push sends one notice per waiting sessionless item, and none for a session item,
 
 ## Resume
 
+Done 2026-12-26.
+On a host with people, push tells nobody of an item that the host or a plugin owns.
+The retry stop reads the item's state; no test drives a retry, as the sender's own tests cover `due`.

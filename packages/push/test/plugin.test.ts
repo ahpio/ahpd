@@ -260,18 +260,32 @@ it('adds relayHosts to the hosts webPushHosts names', async () => {
  * A scheduled tool call that asks its owner, or that ended, is told to that
  * person's devices, by the tool's name alone.
  */
-it('tells the owner\'s devices of a scheduled call that asks, and of its outcome', async () => {
+it('tells the owner\'s devices once of a scheduled call that waits on the list, and of its outcome', async () => {
   const world = await up(PHONES, new Map(), true);
+  // The ask is the item's: the scheduled call's own asking state tells nothing more.
   await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', owner: 'user:ana', state: 'asking', until: '2026-12-26T10:30:00.000Z' });
+  await world.fire({ type: 'approval', id: 'approval:1', state: 'waiting', source: 'scheduled', kind: 'tool', owner: 'user:ana', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send' });
+  await world.fire({ type: 'approval', id: 'approval:1', state: 'answered', source: 'scheduled', kind: 'tool', owner: 'user:ana', tool: 'mail_send' });
   await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', owner: 'user:ana', state: 'failed', error: 'secret words' });
   await settle();
   expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[ana]', 'ExponentPushToken[ana]']);
   const told = world.sent as unknown as { title: string; body: string; data: Record<string, string> }[];
   expect(told.map((one) => [one.title, one.body])).toEqual([
-    ['Scheduled call: mail_send', 'Waiting for your answer.'],
+    ['Approval: mail_send', 'Waiting for your answer.'],
     ['Scheduled call: mail_send', 'Call failed.'],
   ]);
-  expect(told[0]?.data).toEqual({ uri: 'ahp-automation-run:/r1', automation: 'ahp-automation:/call-1', kind: 'needsInput' });
+  expect(told[0]?.data).toEqual({ approval: 'approval:1', uri: 'ahp-automation-run:/r1', automation: 'ahp-automation:/call-1', kind: 'needsInput' });
+});
+
+it('tells the owner once of a plugin\'s call that waits, and nothing of a session\'s item, which its session tells', async () => {
+  const world = await up(PHONES, new Map(), true);
+  await world.fire({ type: 'approval', id: 'approval:2', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'user:ana', plugin: 'flow', tool: 'social_delete_comment', connector: 'acct' });
+  await world.fire({ type: 'approval', id: 'toolConfirmation:ahp-chat:/s/c:t1:call-1', state: 'waiting', source: 'session', kind: 'tool', owner: 'user:ana', session: 'ahp-session:/s', tool: 'do_it' });
+  await world.fire({ type: 'approval', id: 'approval:3', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'social_delete_comment' });
+  await settle();
+  const told = world.sent as unknown as { to: string; title: string; data: Record<string, string> }[];
+  expect(told.map((one) => [one.to, one.title])).toEqual([['ExponentPushToken[ana]', 'Approval: social_delete_comment']]);
+  expect(told[0]?.data).toEqual({ approval: 'approval:2', kind: 'needsInput' });
 });
 
 it('tells nobody of a scheduled call with no owner on a host with people', async () => {
