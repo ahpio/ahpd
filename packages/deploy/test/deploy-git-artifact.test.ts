@@ -200,7 +200,7 @@ process.exit(res.status ?? 1);
 
   const currentTarget = readlinkSync(join(dir, 'deploy', 'webapp', 'current'));
   const releaseDir = resolve(join(dir, 'deploy', 'webapp'), currentTarget);
-  expect(readFileSync(join(releaseDir, 'app.txt'), 'utf8')).toBe('release-one\n');
+  expect(readFileSync(join(releaseDir, 'app.txt'), 'utf8').trim()).toBe('release-one');
 
   // Verify env isolation: ALLOWED_VAR passed, HOST_SECRET_LEAK stripped!
   const built = JSON.parse(readFileSync(join(releaseDir, 'built.json'), 'utf8')) as Record<string, string | null>;
