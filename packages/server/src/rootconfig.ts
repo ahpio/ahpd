@@ -29,7 +29,7 @@ import { check } from '@cofold/commands';
 import type { PluginSpec, RootConfigAnswer, RootConfigPort, ToolCaller } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
 import { asSpec, configDir, configPath, oldNameOf } from './config.js';
-import { SET, keyed, maskValue } from './commands/config.js';
+import { SET, keyed, maskValue, withoutUserinfoIn } from './commands/config.js';
 import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
 import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
@@ -248,17 +248,166 @@ const mergeShellEnv = (held: unknown, asked: unknown, replaceMode: boolean): unk
   return out;
 };
 
+/** Pattern matching a URL whose authority carries `<set>@` masked userinfo. */
+const MASKED_URL_USERINFO = /^([a-zA-Z][\w+.-]*:\/\/)<set>@([^/?#\s]+)(.*)$/u;
+
+/** Pattern matching a stored URL whose authority carries credentials (`userinfo@`). */
+const STORED_URL_USERINFO = /^([a-zA-Z][\w+.-]*:\/\/)([^/?#@\s]+)@([^/?#\s]+)(.*)$/u;
+
+/** Canonical origin (`scheme://host[:port]`) for a URL or `scheme://authority`, or `undefined`. */
+const originOfUrl = (raw: string): string | undefined => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.origin !== 'null') return parsed.origin;
+    return parsed.host !== '' ? `${parsed.protocol}//${parsed.host.toLowerCase()}` : undefined;
+  }
+  catch {
+    return undefined;
+  }
+};
+
+interface StoredUrlCandidate {
+  index: number;
+  raw: string;
+  masked: string;
+  userinfo: string;
+  origin: string | undefined;
+}
+
+const storedCandidatesOf = (stored: readonly string[]): StoredUrlCandidate[] => {
+  const out: StoredUrlCandidate[] = [];
+  for (let index = 0; index < stored.length; index++) {
+    const raw = stored[index];
+    if (typeof raw !== 'string') continue;
+    const match = STORED_URL_USERINFO.exec(raw);
+    if (match === null) continue;
+    out.push({
+      index,
+      raw,
+      masked: withoutUserinfoIn(raw),
+      userinfo: match[2] as string,
+      origin: originOfUrl(`${match[1] as string}${match[3] as string}`),
+    });
+  }
+  return out;
+};
+
+/**
+ * Restore stored URL userinfo when `asked` carries `<set>@` in its authority.
+ *
+ * Matches an exact masked URL first (preferring `preferredIndex` when duplicates
+ * exist), then a unique same-origin (`scheme://host[:port]`) stored URL. Refuses
+ * cross-origin, unmatched, or ambiguous `<set>@` URLs so credentials never leak
+ * across hosts and literal `<set>` is never written to disk.
+ */
+const restoreMaskedUrl = (
+  asked: string,
+  candidates: readonly StoredUrlCandidate[],
+  label: string,
+  preferredIndex?: number,
+  used?: Set<number>,
+): string => {
+  const match = MASKED_URL_USERINFO.exec(asked);
+  if (match === null) return asked;
+  const scheme = match[1] as string;
+  const authority = match[2] as string;
+  const rest = match[3] as string;
+  const askedOrigin = originOfUrl(`${scheme}${authority}`);
+
+  // 1. Exact masked URL match (with preferred index tie-breaker for arrays).
+  if (preferredIndex !== undefined) {
+    const sameSpot = candidates.find((c) => c.index === preferredIndex && c.masked === asked && !used?.has(c.index));
+    if (sameSpot !== undefined) {
+      used?.add(sameSpot.index);
+      return sameSpot.raw;
+    }
+  }
+  const exact = candidates.filter((c) => c.masked === asked && !used?.has(c.index));
+  if (exact.length === 1) {
+    const hit = exact[0] as StoredUrlCandidate;
+    used?.add(hit.index);
+    return hit.raw;
+  }
+  if (exact.length > 1) {
+    const distinct = new Set(exact.map((c) => c.userinfo));
+    if (distinct.size === 1) {
+      const hit = exact[0] as StoredUrlCandidate;
+      used?.add(hit.index);
+      return hit.raw;
+    }
+    throw new ConfigWriteError('invalid', `${label} matches multiple stored URLs with different credentials; provide the full URL.`);
+  }
+
+  // 2. Unique same-origin match (scheme, host, and port).
+  if (askedOrigin !== undefined) {
+    const sameOrigin = candidates.filter((c) => c.origin === askedOrigin && !used?.has(c.index));
+    if (sameOrigin.length === 1) {
+      const hit = sameOrigin[0] as StoredUrlCandidate;
+      used?.add(hit.index);
+      return `${scheme}${hit.userinfo}@${authority}${rest}`;
+    }
+    if (sameOrigin.length > 1) {
+      throw new ConfigWriteError('invalid', `${label} matches multiple stored URLs for ${askedOrigin}; provide the full URL.`);
+    }
+  }
+
+  throw new ConfigWriteError('invalid', `${label} cannot keep <set> credentials for a different or unstored host; provide the full URL.`);
+};
+
+/** Mask `mcpServers` env, headers, and URL userinfo while leaving `args` and query strings visible. */
+const maskMcpServers = (value: unknown): unknown => {
+  const masked = maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (typeof masked !== 'object' || masked === null || Array.isArray(masked)) return masked;
+  return Object.fromEntries(
+    Object.entries(masked as Record<string, unknown>).map(([name, entry]) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [name, entry];
+      const server = entry as Record<string, unknown>;
+      if (typeof server['url'] !== 'string') return [name, entry];
+      return [name, { ...server, url: withoutUserinfoIn(server['url']) }];
+    }),
+  );
+};
+
+/** Restore `<set>@` userinfo in `mcpServers.<name>.url` against the stored entry for each server. */
+const restoreMcpServerUrls = (stored: unknown, asked: unknown): unknown => {
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) return asked;
+  const prev = typeof stored === 'object' && stored !== null && !Array.isArray(stored)
+    ? stored as Record<string, unknown>
+    : {};
+  return Object.fromEntries(
+    Object.entries(asked as Record<string, unknown>).map(([name, entry]) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [name, entry];
+      const server = entry as Record<string, unknown>;
+      if (typeof server['url'] !== 'string') return [name, entry];
+      const before = prev[name];
+      const beforeUrl = typeof before === 'object' && before !== null && !Array.isArray(before)
+        && typeof (before as Record<string, unknown>)['url'] === 'string'
+        ? [(before as Record<string, unknown>)['url'] as string]
+        : [];
+      const url = restoreMaskedUrl(server['url'], storedCandidatesOf(beforeUrl), `mcpServers.${name}.url`);
+      return [name, { ...server, url }];
+    }),
+  );
+};
+
 /**
  * What one served daemon key answers, shared by WebSocket `values()` and HTTP
  * `GET /config`.
  *
- * An env entry or a header on an MCP server and every value in `shellEnv` are
- * treated as credentials, so they answer as `<set>` while preserving names.
+ * An env entry or a header on an MCP server, every value in `shellEnv`, and
+ * URL userinfo in `mcpServers.<name>.url`, `pluginMarketplaces`, and `issuer`
+ * answer as `<set>`. Query strings and `mcpServers.<name>.args` stay visible.
  * `httpApi` and `modelApi` are normalized to the object form (`true` -> `{}`).
  */
 export const servedKeyValue = (key: string, value: unknown): unknown => {
-  if (key === 'mcpServers') return maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (key === 'mcpServers') return maskMcpServers(value);
   if (key === 'shellEnv') return maskShellEnv(value);
+  if (key === 'issuer') return typeof value === 'string' ? withoutUserinfoIn(value) : value;
+  if (key === 'pluginMarketplaces') {
+    return Array.isArray(value)
+      ? value.map((one) => (typeof one === 'string' ? withoutUserinfoIn(one) : one))
+      : value;
+  }
   if (LISTENERS.has(key)) return value === true ? {} : value;
   return value;
 };
@@ -558,9 +707,30 @@ export function writeDaemonConfig(
          * key's value whole.
          */
         if (key === 'mcpServers') {
-          const merged = rootConfigWrite === 'replaced' ? askedOf(value) : mergedServers(held[key], askedOf(value));
+          const restored = restoreMcpServerUrls(held[key], askedOf(value));
+          const merged = rootConfigWrite === 'replaced' ? restored : mergedServers(held[key], restored);
           if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete held[key];
           else held[key] = merged;
+          continue;
+        }
+        if (key === 'issuer' && typeof value === 'string') {
+          const prev = typeof held[key] === 'string' ? [held[key] as string] : [];
+          held[key] = restoreMaskedUrl(value, storedCandidatesOf(prev), 'issuer');
+          const was = oldNameOf(key);
+          if (was !== undefined) delete held[was];
+          continue;
+        }
+        if (key === 'pluginMarketplaces' && Array.isArray(value)) {
+          const prev = Array.isArray(held[key])
+            ? (held[key] as unknown[]).filter((one): one is string => typeof one === 'string')
+            : [];
+          const candidates = storedCandidatesOf(prev);
+          const used = new Set<number>();
+          held[key] = value.map((one, idx) => (typeof one === 'string'
+            ? restoreMaskedUrl(one, candidates, `pluginMarketplaces[${String(idx)}]`, idx, used)
+            : one));
+          const was = oldNameOf(key);
+          if (was !== undefined) delete held[was];
           continue;
         }
         if (key === 'shellEnv') {

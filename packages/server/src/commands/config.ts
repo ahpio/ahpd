@@ -26,10 +26,10 @@ import type { ServedFacts } from './served.js';
  *
  * `git+https://user:pat@host/repo` is a spec npm installs from, and the part
  * before the `@` is the private repository's credential. The scheme is matched
- * loosely because npm takes several, and the path must hold no `/` or `@` so
- * that only the authority's userinfo matches.
+ * loosely because npm takes several, and the authority stops at `/`, `?`, `#`,
+ * `@` or whitespace so `@` in a path, query string or fragment never matches.
  */
-const USERINFO = /([a-zA-Z][\w+.-]*:\/\/)[^/@\s]+@/gu;
+const USERINFO = /([a-zA-Z][\w+.-]*:\/\/)[^/?#@\s]+@/gu;
 
 /** What an answer says in place of a value it will not carry. */
 export const SET = '<set>';

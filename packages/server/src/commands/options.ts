@@ -670,7 +670,7 @@ const mcpServersField: MapSchema = {
   type: 'object',
   title: 'MCP servers',
   additionalProperties: mcpServerSchema as JsonSchema,
-  description: 'The MCP servers every session is offered, by the name a person gave them: a stdio server is a command an agent starts, and an http one is an endpoint it calls. An env or a header is a credential wherever it is, so each answers <set>; an env or a header may be {"$secret": "<name>"} instead, read from the vault when a session opens. An agent record that lists mcpServers is offered only the ones it names. A session adds the servers of its own client plugins over these. Set in the configuration file only.',
+  description: 'The MCP servers every session is offered, by the name a person gave them: a stdio server is a command an agent starts, and an http one is an endpoint it calls. An env or a header is a credential wherever it is, so each answers <set>; an env or a header may be {"$secret": "<name>"} instead, read from the vault when a session opens. Never put a secret in args; use env or {"$secret": "<name>"}. An agent record that lists mcpServers is offered only the ones it names. A session adds the servers of its own client plugins over these. Set in the configuration file only.',
 };
 
 /** Every flag a run takes, as the fields help and the parser read. */
