@@ -17,7 +17,7 @@ import {
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  apply, buildMessageBody, canonicalMid, configOf, decodeMetaBase64, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  apply, buildMessageBody, canonicalMid, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -768,40 +768,41 @@ describe('a check of the wrong setup', () => {
 });
 
 /*
- * One outbound message in its two id forms, from a live Unified Login test on 2026-12-26:
- * the webhook echo's `mid` as Meta sent it, and the send answer rebuilt from it.
- * The send answer Meta returned that day starts with `SEND_SEEN`; the display cut the rest.
+ * One outbound message in its two id forms, from a live Unified Login test on 2026-12-26,
+ * both whole as Meta sent them: the webhook echo's `mid` and the send answer's `message_id`,
+ * which is also the id the conversations API lists. A reaction naming the `new_` form was
+ * taken that day; the webhook form was refused as "invalid or deleted".
  */
 const IG_ACCOUNT = '17841414788325388';
-const ECHO_MID = 'aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOjE3ODQxNDE0Nzg4MzI1Mzg4OjM0MDI4MjM2Njg0MTcxMDMwMTI0NDI1OTkzMjc0OTI1MjYwNTI5ODozMzE3MjcxNjY5MzUxODcyNDA2ODAyNzA1';
-const SEND_SEEN = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQxNDc4ODMyNTM4ODozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk5MzI3NDkyNTI2MDUyOTg6MzMxNzI3MTY2OTM1MTg3MjQwNjgw';
-const SEND_MID = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQxNDc4ODMyNTM4ODozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk5MzI3NDkyNTI2MDUyOTg6MzMxNzI3MTY2OTM1MTg3MjQwNjgwMjcwNQ';
-const ITEM = `ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:3317271669351872406802705`;
+const ECHO_MID = 'aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOjE3ODQxNDE0Nzg4MzI1Mzg4OjM0MDI4MjM2Njg0MTcxMDMwMTI0NDI1OTkzMjc0OTI1MjYwNTI5ODozMzE3MzI1NzEzOTIyNzYyNDIwNzc0Mzc5Mjg1NDMzNTQ4OAZDZD';
+const SEND_MID = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQxNDc4ODMyNTM4ODozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk5MzI3NDkyNTI2MDUyOTg6MzMxNzMyNTcxMzkyMjc2MjQyMDc3NDM3OTI4NTQzMzU0ODgZD';
+const ITEM = `ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:33173257139227624207743792854335488`;
 
 describe('the two forms of a message id', () => {
-  it('decodes Meta\'s base64, where ZA stands for Z, and finds one key for both forms', () => {
+  it('decodes Meta\'s base64, where ZA stands for Z and ZD for =, and finds one key for both forms', () => {
     expect(decodeMetaBase64(ECHO_MID)).toBe(ITEM);
     expect(decodeMetaBase64(SEND_MID)).toBe(`new_${ITEM}`);
-    expect(SEND_MID.startsWith(SEND_SEEN)).toBe(true);
-    expect(decodeMetaBase64(SEND_SEEN)?.startsWith('new_ig_dm_item:1:IGMessageID:')).toBe(true);
     expect(canonicalMid(ECHO_MID)).toBe(ITEM);
     expect(canonicalMid(SEND_MID)).toBe(ITEM);
     expect(webhookMid(SEND_MID)).toBe(ECHO_MID);
     expect(webhookMid(ECHO_MID)).toBe(ECHO_MID);
+    expect(targetMid(ECHO_MID)).toBe(SEND_MID);
+    expect(targetMid(SEND_MID)).toBe(SEND_MID);
   });
 
   it('keeps an id that is not that form as it came', () => {
     for (const raw of ['mid.own', 'm_abc123', 'aGVsbG8gd29ybGQ', 'aWdfZG1faXRlbTox', '', 'ZZ']) {
       expect(canonicalMid(raw)).toBe(raw);
       expect(webhookMid(raw)).toBe(raw);
+      expect(targetMid(raw)).toBe(raw);
     }
     // Standard base64 of the item, with a bare Z, is not Meta's form.
     const standard = Buffer.from(ITEM).toString('base64');
     expect(decodeMetaBase64(standard)).toBeUndefined();
   });
 
-  it('answers a reply with the webhook form of the message it answers', () => {
-    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: SEND_MID })).toMatchObject({ reply_to: { mid: ECHO_MID } });
+  it('answers a reply with the new_ form of the message it answers', () => {
+    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: ECHO_MID })).toMatchObject({ reply_to: { mid: SEND_MID } });
     expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: 'm_x' })).toMatchObject({ reply_to: { mid: 'm_x' } });
   });
 });
@@ -882,7 +883,7 @@ describe('the echo of a message ahpd sent', () => {
     await made.adapter.check!(made.connector('ig-u'));
     const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'from ahpw' });
     for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
-    const appMid = webhookMid(Buffer.from(`new_ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:999`).toString('base64').replace(/=+$/, '').replace(/Z/g, 'ZA'));
+    const appMid = webhookMid(Buffer.from(`new_ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:999`).toString('base64').replace(/Z/g, 'ZA').replace(/=/g, 'ZD'));
     const body = echoOf(appMid, 'from the phone');
     await made.post(body, sign(body, 's-u'));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -911,20 +912,20 @@ describe('the echo of a message ahpd sent', () => {
     await made.host.close();
   });
 
-  it('reacts with the webhook id and the picked emoji, and names its own message in a reaction back', async () => {
+  it('reacts with the new_ id Meta takes and the picked emoji, and names its own message in a reaction back', async () => {
     const graph = heldGraph();
     const made = await daemon(unified, { fetch: graph.fetch });
     await made.adapter.check!(made.connector('ig-u'));
     const driver = made.driver as unknown as { react(connectorId: string, to: { chatId: string }, target: string, emoji: string): Promise<void> };
-    // A message kept before this fix holds the send form; the reaction still names the webhook form.
-    await driver.react('ig-u', { chatId: 'igsid-1' }, SEND_MID, '😂');
-    await driver.react('ig-u', { chatId: 'igsid-1' }, ECHO_MID, '');
-    await made.adapter.run!(made.connector('ig-u'), 'react_to_message', { to: 'igsid-1', messageId: SEND_MID });
+    // Messaging keeps the webhook form; the reaction names the new_ form either way.
+    await driver.react('ig-u', { chatId: 'igsid-1' }, ECHO_MID, '😂');
+    await driver.react('ig-u', { chatId: 'igsid-1' }, SEND_MID, '');
+    await made.adapter.run!(made.connector('ig-u'), 'react_to_message', { to: 'igsid-1', messageId: ECHO_MID });
     const reactions = graph.calls.filter((one) => one.body?.includes('react') === true).map((one) => JSON.parse(one.body!) as Record<string, unknown>);
     expect(reactions).toEqual([
-      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: ECHO_MID, reaction: '😂' } },
-      { recipient: { id: 'igsid-1' }, sender_action: 'unreact', payload: { message_id: ECHO_MID } },
-      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: ECHO_MID, reaction: 'love' } },
+      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: SEND_MID, reaction: '😂' } },
+      { recipient: { id: 'igsid-1' }, sender_action: 'unreact', payload: { message_id: SEND_MID } },
+      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: SEND_MID, reaction: 'love' } },
     ]);
 
     const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'hi' });

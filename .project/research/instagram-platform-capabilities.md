@@ -141,13 +141,15 @@ A live Unified Login test on Graph v27.0, on 2026-12-26, gave one outbound messa
 | The Send API's `message_id` | base64 of `new_ig_dm_item:1:IGMessageID:<ig-id>:<thread>:<message>` |
 | The webhook echo's `mid` | base64 of `ig_dm_item:1:IGMessageID:<ig-id>:<thread>:<message>`, with the same thread and message |
 
-- Meta writes `ZA` where standard base64 has `Z`, and drops the `=` padding.
-  The echo `aWdfZAG1faXRlbTox...` decodes to `ig_dm_item:1:...` once each `ZA` is `Z`.
-  Encoding the decoded text again, with each `Z` written `ZA`, gives Meta's string back exactly.
-- A reaction whose `payload.message_id` was the send form failed with `meta_error` "message id invalid or deleted".
-  The plugin now names a message by its webhook form, so this is **unverified** with the webhook form yet.
+- Meta escapes standard base64: `ZA` stands for `Z`, and `ZD` stands for each `=` of the padding.
+  The echo `aWdf...AZDZD` decodes to `ig_dm_item:1:...` once each `ZA` is `Z` and each `ZD` is `=`.
+  Encoding the decoded text again, with the same two escapes, gives Meta's string back exactly.
+- The conversations API lists every message, the contact's too, in the `new_ig_dm_item` form.
+- A reaction is taken only with the `new_` form: `{"recipient_id": ...}` came back for an inbound message.
+  The webhook form of the same message was refused with code 100, subcode 2534002, "message id invalid or deleted".
+  Checked by hand on 2026-12-26 with `sender_action: react` and `reaction: love`.
 - The echo of a send came about 0.5 s **before** the Send API answered.
-- No Meta page describes either form or the `ZA` quirk.
+- No Meta page describes either form or the escapes.
   [`code://packages/instagram/src/ids.ts`](../../packages/instagram/src/ids.ts) decodes both forms, and keeps any other id as it came.
 
 ## Webhooks
