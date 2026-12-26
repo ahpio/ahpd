@@ -4,9 +4,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { CONNECTORS_CALLBACK_PATH, connectorsChannel } from '../src/connectors/channel.js';
+import { CONNECTORS_CALLBACK_PATH, connectorsChannel, refreshPoint, retryAt } from '../src/connectors/channel.js';
 import { adaptersChannel } from '../src/connectors/adapters.js';
-import { authorizeUrl, refreshSignIn } from '../src/connectors/oauth.js';
+import { authorizeUrl, exchangeToken, refreshSignIn } from '../src/connectors/oauth.js';
 import { createHost } from '../src/host.js';
 import { fileUsers } from '../src/access/users.js';
 import { fileResources } from '../src/resources/resources.js';
@@ -534,6 +534,117 @@ it('refreshes at the token endpoint with the refresh token, and answers the valu
   await expect(refreshSignIn(DECLARED, { clientId: CLIENT_ID }, fetching)).rejects.toThrow('holds no refresh token');
   const refused = (async () => new Response('{"error":"invalid_grant"}', { status: 401 })) as typeof fetch;
   await expect(refreshSignIn(DECLARED, { clientId: CLIENT_ID, refresh: REFRESH }, refused)).rejects.toThrow(/^HTTP 401$/);
+});
+
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
+
+it('refreshes a token at the later of 80% of its lifetime and a day before it expires', () => {
+  const at = '2026-12-26T00:00:00.000Z';
+  const after = (ms: number) => new Date(Date.parse(at) + ms).toISOString();
+  expect(refreshPoint({ at, expires: after(60 * MINUTE) }) - Date.parse(at)).toBe(48 * MINUTE);
+  expect(refreshPoint({ at, expires: after(60 * DAY) }) - Date.parse(at)).toBe(59 * DAY);
+  expect(refreshPoint({ at, expires: after(2 * DAY) }) - Date.parse(at)).toBe(1.6 * DAY);
+});
+
+it('tries a failed refresh again sooner than the expiry, then hourly for a day past it', () => {
+  const expires = 100 * DAY;
+  expect(retryAt(expires - 60 * MINUTE, expires)).toBe(expires - 45 * MINUTE);
+  expect(retryAt(expires - 10 * MINUTE, expires)).toBe(expires - 5 * MINUTE);
+  expect(retryAt(expires - 30 * 1000, expires)).toBe(expires + 30 * 1000);
+  expect(retryAt(expires + MINUTE, expires)).toBe(expires + 61 * MINUTE);
+  expect(retryAt(expires + DAY, expires)).toBeUndefined();
+});
+
+it('reads the token\'s lifetime off expires_in, and out of an adapter\'s own values', async () => {
+  const fetching = (async () => new Response(JSON.stringify({ access_token: 'a', expires_in: '3600' }), { status: 200 })) as typeof fetch;
+  expect(await exchangeToken(DECLARED, { code: 'c', redirectUri: CALLBACK, config: {} }, fetching)).toEqual({ values: { token: 'a' }, expiresIn: 3600 });
+  const own: RedirectSignIn = { flow: 'redirect', title: 'Own', field: 'token', url: () => 'https://own.test/', exchange: async () => ({ token: 'a', expires_in: '60' }) };
+  expect(await exchangeToken(own, { code: 'c', redirectUri: CALLBACK, config: {} })).toEqual({ values: { token: 'a' }, expiresIn: 60 });
+});
+
+/** Sign `cy` in to `pv` with a token that lasts an hour, the clock faked from the start. */
+const signedInForAnHour = async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const one = await served();
+  one.provider.body = { access_token: ACCESS, refresh_token: REFRESH, token_type: 'bearer', expires_in: 3600 };
+  const cy = await as(one.host, one.users, 'cy');
+  const { state } = await started(cy);
+  const finished = cy.call(FINISH, { state });
+  expect((await one.arrive({ state, code: CODE })).status).toBe(200);
+  await finished;
+  return { ...one, cy };
+};
+
+it('refreshes a redirect sign-in\'s token itself before it expires, and opens the connector with the new one', async () => {
+  const { collection, provider, vault, opened, problems, cy, close } = await signedInForAnHour();
+  const kept = await collection.get('pv');
+  const signedIn = kept?.['signedIn'] as { at: string; expires: string };
+  expect(Date.parse(signedIn.expires) - Date.parse(signedIn.at)).toBe(3600 * 1000);
+
+  provider.body = { access_token: 'at-refreshed-2', refresh_token: 'rt-refreshed-2', expires_in: 3600 };
+  await vi.advanceTimersByTimeAsync(47 * MINUTE);
+  expect(provider.forms).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(2 * MINUTE);
+  expect(provider.forms).toHaveLength(2);
+  expect(provider.forms[1]).toEqual({ grant_type: 'refresh_token', refresh_token: REFRESH, client_id: CLIENT_ID, client_secret: CLIENT_SECRET });
+
+  // Written through the same vault names as the secret command, and the adapter holds the new token.
+  expect(await vault.get('user:cy/connector/pv/token')).toBe('at-refreshed-2');
+  expect(await vault.get('user:cy/connector/pv/refresh')).toBe('rt-refreshed-2');
+  expect(opened.at(-1)?.config).toMatchObject({ token: 'at-refreshed-2', refresh: 'rt-refreshed-2' });
+  const after = await collection.get('pv');
+  expect((after?.['signedIn'] as { at: string }).at).not.toBe(signedIn.at);
+  expect(after?.['config']).toMatchObject({ token: { $secret: 'user:cy/connector/pv/token' } });
+
+  // The next refresh is timed off the new token, with the rotated refresh token.
+  await vi.advanceTimersByTimeAsync(49 * MINUTE);
+  expect(provider.forms).toHaveLength(3);
+  expect(provider.forms[2]?.['refresh_token']).toBe('rt-refreshed-2');
+
+  const rows = JSON.stringify(await cy.rows());
+  for (const secret of [ACCESS, REFRESH, 'at-refreshed-2', 'rt-refreshed-2']) {
+    expect(rows).not.toContain(secret);
+    expect(problems.join('\n')).not.toContain(secret);
+  }
+  await close();
+});
+
+it('raises the refresh alert when a refresh fails, says nothing secret, and tries again', async () => {
+  const { provider, vault, problems, cy, close } = await signedInForAnHour();
+  provider.status = 400;
+  provider.body = { error: 'invalid_grant', error_description: `bad ${REFRESH}` };
+  await vi.advanceTimersByTimeAsync(49 * MINUTE);
+  expect(provider.forms).toHaveLength(2);
+  const row = (await cy.rows())['pv'];
+  expect(row?.['alerts']).toEqual([expect.objectContaining({ ref: 'refresh', level: 'warning' })]);
+  expect(JSON.stringify(row)).not.toContain(REFRESH);
+  expect(problems.some((line) => line.includes('pv\'s token could not be refreshed') && line.includes('400'))).toBe(true);
+  expect(problems.join('\n')).not.toContain(REFRESH);
+  expect(await vault.get('user:cy/connector/pv/token')).toBe(ACCESS);
+
+  // Halfway to the expiry, the provider answers again and the alert goes.
+  provider.status = 200;
+  provider.body = { access_token: 'at-late-2', expires_in: 3600 };
+  await vi.advanceTimersByTimeAsync(6 * MINUTE);
+  expect(provider.forms).toHaveLength(3);
+  expect(await vault.get('user:cy/connector/pv/token')).toBe('at-late-2');
+  // A provider that rotates no refresh token leaves the one held.
+  expect(await vault.get('user:cy/connector/pv/refresh')).toBe(REFRESH);
+  expect((await cy.rows())['pv']?.['alerts']).toBeUndefined();
+  await close();
+});
+
+it('does not refresh a token whose sign-in said no lifetime', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const { host, users, collection, provider, arrive, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const { state } = await started(cy);
+  expect((await arrive({ state, code: CODE })).status).toBe(200);
+  expect((await collection.get('pv'))?.['signedIn']).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(30 * DAY);
+  expect(provider.forms).toHaveLength(1);
+  await close();
 });
 
 it('leaves the PKCE challenge out when the adapter turns it off', () => {

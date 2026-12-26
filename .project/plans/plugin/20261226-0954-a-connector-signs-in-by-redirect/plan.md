@@ -95,10 +95,10 @@ plugin -> refreshSignIn(signIn, config) -> token endpoint -> x-ahpd/connectors/s
 - **Done so far:** task 01, 2026-12-26.
 - **Next action:** none; the open points wait for Softov.
 - **Open questions:**
-  1. Should the callback also require the starter's own browser session with the host? - proposed: no, as built. The state is used once, lives ten minutes and carries its starter's grants.
-  2. With `routes.allow`, should the host's callback always be served on the routes port? - proposed: no, the operator lists `connectors`, as built.
+  1. Answered by Softov on 2026-12-26: the callback checks the browser's host session, in [its own plan](../20261226-1117-the-redirect-callback-checks-the-browser/plan.md).
+  2. Answered by Softov on 2026-12-26: the callback is always served, in the same plan.
   3. Should the redirect URI have its own option, apart from `--resource`? - proposed: not until a deployment needs it.
-  4. Should the host refresh a token by itself before it expires? - proposed: no, the plugin calls `refreshSignIn`, as built.
+  4. Answered by Softov on 2026-12-26: the host refreshes the token, in [its own plan](../20261226-1140-the-host-refreshes-a-redirect-token/plan.md).
 - **Watch out for:** ahpw draws the Connect button for `flow: 'redirect'`, and opens the URL rather than showing a code.
 
 ## Final verification checklist

@@ -10,8 +10,12 @@
  * `exchange` instead, and the host calls them with the same values.
  *
  * `refreshSignIn` is the same token endpoint asked with a refresh token
- * (RFC 6749 section 6). A plugin calls it with the connector it holds, and
- * writes the values back with `x-ahpd/connectors/secret`.
+ * (RFC 6749 section 6). The host calls it itself before a token it signed in
+ * expires, when the answer said `expires_in`; a plugin may still call it with
+ * the connector it holds, and write the values back with
+ * `x-ahpd/connectors/secret`. An adapter's own `exchange` or `refresh` may
+ * answer `expires_in` beside the fields, which is read as the lifetime and
+ * never written.
  *
  * No function here logs, and no error it throws carries a code, a verifier, a
  * token or a secret: a refusal from the provider is `HTTP <status>` alone.
@@ -60,13 +64,36 @@ export const tokenValues = (signIn: Pick<RedirectSignIn, 'title' | 'field' | 're
   };
 };
 
+/**
+ * What a token endpoint answered: the values by field, and how many seconds
+ * the access token lasts when the answer said (`expires_in`, RFC 6749 5.1).
+ */
+export interface TokenAnswer {
+  values: Record<string, string>;
+  expiresIn?: number;
+}
+
+/** A lifetime in seconds, read off `expires_in` as a number or a numeric string. */
+const lifetimeOf = (value: unknown): number | undefined => {
+  const seconds = typeof value === 'string' && /^\d+(\.\d+)?$/u.test(value.trim()) ? Number(value) : value;
+  return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+};
+
+/** An adapter's own exchange or refresh, its `expires_in` taken out of the values. */
+const ownAnswer = (answered: Record<string, string>): TokenAnswer => {
+  if (typeof answered !== 'object' || answered === null) return { values: answered };
+  const { expires_in: lasts, ...values } = answered as Record<string, string> & { expires_in?: unknown };
+  const expiresIn = lifetimeOf(lasts);
+  return expiresIn === undefined ? { values } : { values, expiresIn };
+};
+
 /** One POST of a form to the token endpoint, answered as JSON, refused as `HTTP <status>`. */
 const tokenCall = async (
   signIn: RedirectSignIn,
   form: Record<string, string>,
   config: Record<string, unknown>,
   fetching: typeof fetch,
-): Promise<Record<string, string>> => {
+): Promise<TokenAnswer> => {
   if (signIn.token === undefined) throw new Error(`${signIn.title} declares no token URL`);
   const clientId = fieldOf(config, signIn.clientId);
   const clientSecret = fieldOf(config, signIn.clientSecret);
@@ -89,7 +116,9 @@ const tokenCall = async (
   catch {
     throw new Error(`${signIn.title} answered a token that is not JSON`);
   }
-  return tokenValues(signIn, parsed);
+  const values = tokenValues(signIn, parsed);
+  const expiresIn = lifetimeOf((parsed as Record<string, unknown> | null)?.['expires_in']);
+  return expiresIn === undefined ? { values } : { values, expiresIn };
 };
 
 /** Exchange the code the provider sent back for the values of the sign-in's fields. */
@@ -97,8 +126,15 @@ export const exchangeCode = async (
   signIn: RedirectSignIn,
   asked: RedirectExchangeAsked,
   fetching: typeof fetch = fetch,
-): Promise<Record<string, string>> => {
-  if (signIn.exchange !== undefined) return await signIn.exchange(asked);
+): Promise<Record<string, string>> => (await exchangeToken(signIn, asked, fetching)).values;
+
+/** Exchange the code, and answer the token's lifetime beside the values. */
+export const exchangeToken = async (
+  signIn: RedirectSignIn,
+  asked: RedirectExchangeAsked,
+  fetching: typeof fetch = fetch,
+): Promise<TokenAnswer> => {
+  if (signIn.exchange !== undefined) return ownAnswer(await signIn.exchange(asked));
   return await tokenCall(signIn, {
     grant_type: 'authorization_code',
     code: asked.code,
@@ -118,8 +154,15 @@ export const refreshSignIn = async (
   signIn: RedirectSignIn,
   config: Record<string, unknown>,
   fetching: typeof fetch = fetch,
-): Promise<Record<string, string>> => {
-  if (signIn.refresh !== undefined) return await signIn.refresh(config);
+): Promise<Record<string, string>> => (await refreshToken(signIn, config, fetching)).values;
+
+/** Refresh, and answer the new token's lifetime beside the values. */
+export const refreshToken = async (
+  signIn: RedirectSignIn,
+  config: Record<string, unknown>,
+  fetching: typeof fetch = fetch,
+): Promise<TokenAnswer> => {
+  if (signIn.refresh !== undefined) return ownAnswer(await signIn.refresh(config));
   const refresh = fieldOf(config, signIn.refreshField);
   if (refresh === undefined) throw new Error(`${signIn.title} holds no refresh token`);
   return await tokenCall(signIn, { grant_type: 'refresh_token', refresh_token: refresh }, config, fetching);

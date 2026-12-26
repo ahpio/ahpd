@@ -2120,6 +2120,7 @@ A row also carries `alerts` when the connector has a problem: a list of `Alert`,
 | `open` | `error` | The adapter failed to open the record for another reason |
 | `check` | `error` for `denied`, `warning` for `unreachable` or `failed` | The last check did not pass |
 | `call` | `warning` | The last call failed |
+| `refresh` | `warning` | The host could not refresh the token a redirect sign-in made. It names the provider's `HTTP <status>` alone |
 
 An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `check` alert, a call that works clears the `call` alert, and an open that works clears `open` and every `env:` and `secret:` alert. An open that fails again puts its alerts in place of the last open's, so a gap that was fixed leaves the row. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key. A call's error is kept as the thrower gave it, at most 500 characters.
 
@@ -2211,6 +2212,25 @@ most ten started sign-ins for one caller, and drops the oldest first. A failed
 exchange or poll is answered with the adapter's title and the vendor's
 `HTTP <status>` alone. No row, error, problem line or log carries the code, the
 verifier, the state, the handle or the key.
+
+The host refreshes a token a redirect sign-in made by itself, for an adapter
+whose `signIn` has `flow: 'redirect'` and a `refreshField`. The sign-in keeps
+the `expires_in` the token endpoint answered as `signedIn: { at, expires }` on
+the connector's record, as ISO times, so a restart refreshes on time. An
+adapter's own `exchange` or `refresh` may answer `expires_in` beside the fields,
+in seconds, and the host reads it and never writes it to a field. The refresh
+runs at the later of two points: 80% of the lifetime gone, or a day before the
+expiry. So a token of an hour is refreshed at 48 minutes, and one of sixty days
+on its fifty-ninth. The host asks the token endpoint with the refresh token,
+writes the values to the vault under the names `x-ahpd/connectors/secret`
+uses, keeps the new expiry, and opens the connector again so the adapter holds
+the new token. A provider that rotates no refresh token leaves the one held,
+and an answer with no `expires_in` ends the host's refreshes. A refresh that
+fails raises the connector's `refresh` alert and a problem line with the
+provider's status alone. It tries again in fifteen minutes, or halfway to the
+expiry when that is sooner, then hourly until a day past the expiry, and then
+stops until the person signs in again. A `put` that is not a redirect sign-in
+writes no `signedIn`, so the host does not refresh a token a person pasted.
 
 A plugin that refreshes a secret without a new sign-in, as a rotating vendor
 token does, sends `x-ahpd/connectors/secret { id, values }` for an open

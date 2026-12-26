@@ -252,5 +252,11 @@ THEN the routes port still serves the callback, because it takes only a state th
 WHEN the callback has an unknown, used or expired state, or the provider's `error`
 THEN the host answers a page that carries no code, token or provider text, and makes no connector.
 
+WHEN a redirect sign-in's token endpoint answers `expires_in`, and the adapter declares a `refreshField`
+THEN the host keeps `signedIn: { at, expires }` on the connector's record
+AND it refreshes the token at the later of 80% of its lifetime and a day before its expiry
+AND it writes the values to the vault under the names `x-ahpd/connectors/secret` uses, and opens the connector again
+AND a refresh that fails raises the `refresh` alert, logs no value, and tries again until a day past the expiry.
+
 WHEN a plugin calls `refreshSignIn` with a connector's config
 THEN it gets the values from the token endpoint for the refresh token, and writes them back with `x-ahpd/connectors/secret`.
