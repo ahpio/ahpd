@@ -748,6 +748,7 @@ it('sends nothing the protocol does not declare, and nothing short of what it re
     'vscode/devContainers/output': 'CONTAINERS.md',
     'vscode/devContainers/relayClose': 'CONTAINERS.md',
     'vscode/devContainers/closeConnection': 'CONTAINERS.md',
+    'x-ahpd/approvals/changed': 'PLUGINS.md',
   };
 
   /*
