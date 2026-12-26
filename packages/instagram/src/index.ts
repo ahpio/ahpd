@@ -8,7 +8,7 @@ export type { AccountRecord, PluginPart, PluginState, Through } from './plugin.j
 export { ACTION_SPECS, configOf, targetsOf, createInstagramAdapter, INSTAGRAM_CAPABILITIES, INSTAGRAM_SCHEMA } from './adapter.js';
 export type { ActionSpec, AdapterDeps } from './adapter.js';
 export { buildMessageBody, createDriver, reactionBody, sendPathOf } from './driver.js';
-export { canonicalMid, decodeMetaBase64, encodeMetaBase64, webhookMid } from './ids.js';
+export { canonicalMid, decodeMetaBase64, encodeMetaBase64, targetMid, webhookMid } from './ids.js';
 export { createGraphClient, InstagramError, LIMITS, mapGraphError } from './graph.js';
 export type { GraphClient, GraphRequest, Page } from './graph.js';
 export { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
