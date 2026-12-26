@@ -44,7 +44,8 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
 
 ## Unified Login
 
-1. Make a connector with `login: unified`, the Meta app id and secret, a verify token, and the token from API setup with unified login. Leave `accountId` empty.
+1. Done 2026-12-26: the connector opened on the token from API setup with unified login.
+   Make a connector with `login: unified`, the Meta app id and secret, a verify token, and the token from API setup with unified login. Leave `accountId` empty.
    Pass: the check is `ok`, and names the account `me/assigned_instagram_accounts` lists.
 2. Restart the daemon, and read the account's `subscribed_apps`.
    Pass: the plugin's `POST` was taken, and the app lists the fields the plugin asked for.
@@ -56,10 +57,12 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
 7. Publish a reel from a local `.mp4` session attachment. Pass: Meta fetches it from the served URL.
 8. Answer that person from the Instagram app on the phone. Pass: the echo arrives, and the conversation is taken over.
    Fail: no echo arrives, since the plugin does not ask for `message_echoes` on Unified Login; add it if `subscribed_apps` takes it.
-9. On 2026-12-26, answer a person from ahpw, once with text and once with an image.
+9. Done 2026-12-26 for text: one message, sent from ahpw, after the id-escape fix. Image still to try.
+   Answer a person from ahpw, once with text and once with an image.
    Pass: the inbox shows each message once, as the sender in ahpw, and the conversation stays with its responder.
    Fail: a second copy shows as "Instagram app", or the bot pauses.
-10. React in ahpw to a message the person sent, then to one the account sent, with an emoji other than a heart.
+10. Done 2026-12-26 for a message the person sent, and a reply from ahpw works. The account's own message and other emojis are still to try.
+    React in ahpw to a message the person sent, then to one the account sent, with an emoji other than a heart.
     Pass: the phone shows the picked emoji on both. Fail: Meta answers "message id invalid or deleted", or the phone shows a heart.
     Write in the research note whether Meta takes a reaction on the account's own message, and any emoji.
 11. Remove a duplicate that an older build kept, by hand: the plugin does not merge messages kept before 2026-12-26.
