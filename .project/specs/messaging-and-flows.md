@@ -57,6 +57,10 @@ It drops an event seen in the last 48 hours, and forwards messages and echoes to
 Comments, mentions, story mentions and replies, and live comments fire the `instagram` trigger.
 WHEN a reply sent from the Instagram app comes back as an echo, and the connector's `echoTakeover` is on
 THEN `@ahpd/messaging` keeps it and gives the conversation to `app:instagram`, which pauses the flow or the bot.
+WHEN the echo is of a message the plugin sent, in either id form, also when it comes before the send answers
+THEN the plugin drops it, so messaging keeps one message and no takeover happens.
+The plugin waits at most 10 seconds for a send in flight to the same chat.
+Messaging keeps the webhook form of a sent message's id, which reactions, read receipts and replies name.
 WHEN a person last wrote more than 24 hours ago
 THEN a send fails with `window_closed`, since Instagram has no templates.
 WHEN an agent calls `instagram_publish_media`

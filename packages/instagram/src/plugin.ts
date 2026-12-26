@@ -16,6 +16,7 @@ import type { CheckResult, PluginHost, PluginPeer, StoredRecord, TriggerTypeDefi
 import { accountPathOf, configOf, createInstagramAdapter } from './adapter.js';
 import type { AdapterDeps } from './adapter.js';
 import { buildMessageBody, createDriver, sendPathOf } from './driver.js';
+import { canonicalMid, webhookMid } from './ids.js';
 import { createGraphClient, InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
 import { DEFAULT_GRAPH_VERSION, INSTAGRAM, LOGIN_TITLES, MESSAGING_PLATFORM_SLOT } from './types.js';
@@ -34,6 +35,8 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** A delivery is retried by Meta for 36 hours; an id is kept longer. */
 const SEEN_FOR = 48 * HOUR;
+/** How long an echo waits for a send to the same chat to answer, before it is taken as the app's. */
+const ECHO_WAIT = 10_000;
 /** An Instagram Login token is refreshed once it is this old. */
 const REFRESH_AFTER = DAY;
 /** A token lives about this long after a refresh. */
@@ -114,6 +117,8 @@ interface Seams {
   now?: () => number;
   /** How often open tokens are looked at for a refresh. */
   refreshEveryMs?: number;
+  /** How long an echo waits for a send in flight to the same chat. */
+  echoWaitMs?: number;
   /** The host calls the plugin makes, for a test with no daemon. */
   through?: Through;
 }
@@ -209,8 +214,11 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   /** Connectors whose account another open connector serves, by id, with that one's id. */
   const duplicates = new Map<string, string>();
   const accounts = new Map<string, AccountRecord>();
-  /** Messages the plugin sent in the last hour, so their echoes are not taken for a person on the app. */
+  /** Messages the plugin sent in the last hour, by `canonicalMid`, so their echoes are not taken for a person on the app. */
   const sentRecently = new Map<string, number>();
+  /** The sends that have not answered yet, by connector and chat. */
+  const inFlight = new Map<string, Set<Promise<void>>>();
+  const echoWait = seams.echoWaitMs ?? ECHO_WAIT;
   /** Chats Meta's inbox holds, after a `standby` or a handover away from this app. */
   const held = new Set<string>();
   /** People whose profile was read once. */
@@ -238,8 +246,49 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     host.fireTrigger(INSTAGRAM, event, { connector: cfg.id, accountId: cfg.accountId, ...data }, cfg.owner);
   };
 
+  /** A message's record id: one for both forms of its id. */
+  const messageSlug = (connectorId: string, externalId: string): string => slugOf('m', connectorId, canonicalMid(externalId));
+
   const storeMessage = async (msg: StoredInstagramMessage): Promise<void> => {
-    await messages.put({ id: slugOf('m', msg.connectorId, msg.externalId), data: msg });
+    const id = messageSlug(msg.connectorId, msg.externalId);
+    await messages.put({ id, data: { ...msg, id } });
+  };
+
+  /** The id messaging keeps for a message the webhook names, which is the one the plugin handed it. */
+  const keptIdOf = async (connectorId: string, mid: string): Promise<string> => {
+    const row = await messages.get(messageSlug(connectorId, mid));
+    const kept = (row?.['data'] as StoredInstagramMessage | undefined)?.externalId;
+    return kept ?? mid;
+  };
+
+  /** Run one send to a chat, kept in flight until it answers, so an echo waits for it. */
+  const sending = async <T>(connectorId: string, chatId: string, work: () => Promise<T>): Promise<T> => {
+    const key = `${connectorId}\u0000${chatId}`;
+    const running = work();
+    const settled = running.then(() => undefined, () => undefined);
+    const set = inFlight.get(key) ?? new Set<Promise<void>>();
+    inFlight.set(key, set);
+    set.add(settled);
+    try {
+      return await running;
+    }
+    finally {
+      set.delete(settled);
+      if (set.size === 0 && inFlight.get(key) === set) inFlight.delete(key);
+    }
+  };
+
+  /** Wait, at most `echoWait`, for the sends in flight to a chat. */
+  const sendsSettled = async (connectorId: string, chatId: string): Promise<void> => {
+    const pending = inFlight.get(`${connectorId}\u0000${chatId}`);
+    if (pending === undefined || pending.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, echoWait);
+      timer.unref?.();
+    });
+    await Promise.race([Promise.all([...pending]), late]);
+    clearTimeout(timer);
   };
 
   const readMessages = async (connectorId: string, chatId?: string, limit = 50): Promise<StoredInstagramMessage[]> => {
@@ -286,16 +335,22 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
 
   const rememberSent = (connectorId: string, externalId: string): void => {
     const at = now();
-    sentRecently.set(`${connectorId}\u0000${externalId}`, at + HOUR);
+    sentRecently.set(`${connectorId}\u0000${canonicalMid(externalId)}`, at + HOUR);
     for (const [key, until] of sentRecently) if (until < at) sentRecently.delete(key);
   };
 
-  const recordSent = async (cfg: InstagramConnectorConfig, chatId: string, externalId: string, text: string, kind: string, payload: Record<string, unknown>): Promise<void> => {
-    rememberSent(cfg.id, externalId);
+  /**
+   * Keep a message the plugin sent, and answer the id messaging keeps for it:
+   * the webhook form, which reactions, read receipts and replies name.
+   */
+  const recordSent = async (cfg: InstagramConnectorConfig, chatId: string, answered: string, text: string, kind: string, payload: Record<string, unknown>): Promise<string> => {
+    rememberSent(cfg.id, answered);
+    const externalId = webhookMid(answered);
     await storeMessage({
-      id: slugOf('m', cfg.id, externalId),
+      id: messageSlug(cfg.id, externalId),
       connectorId: cfg.id,
       externalId,
+      ...(externalId === answered ? {} : { sentAs: answered }),
       chatId,
       senderId: cfg.accountId,
       direction: 'outbound',
@@ -304,6 +359,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       timestamp: new Date(now()).toISOString(),
       ...(cfg.simulate ? { payload } : {}),
     });
+    return externalId;
   };
 
   const textOf = (message: OutboundMessage): string =>
@@ -315,10 +371,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       throw new InstagramError('unsupported', "Meta's inbox holds this conversation; ahpd answers again once the inbox passes it back");
     }
     const body = message.kind === 'raw' ? message.body : buildMessageBody({ chatId: to }, message);
-    const answer = await graph.request(cfg, sendPathOf(cfg), { method: 'POST', json: body, limit: limit ?? 'send' });
-    const externalId = typeof answer['message_id'] === 'string' ? answer['message_id'] : '';
-    if (externalId !== '') await recordSent(cfg, to, externalId, message.kind === 'raw' ? message.text : textOf(message), message.kind, body);
-    return { externalId };
+    return await sending(cfg.id, to, async () => {
+      const answer = await graph.request(cfg, sendPathOf(cfg), { method: 'POST', json: body, limit: limit ?? 'send' });
+      const answered = typeof answer['message_id'] === 'string' ? answer['message_id'] : '';
+      if (answered === '') return { externalId: '' };
+      return { externalId: await recordSent(cfg, to, answered, message.kind === 'raw' ? message.text : textOf(message), message.kind, body) };
+    });
   };
 
   // ---- tokens -------------------------------------------------------------
@@ -631,7 +689,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       ...(profile.username === undefined ? {} : { senderUsername: profile.username }),
     };
     await storeMessage({
-      id: slugOf('m', cfg.id, event.externalId),
+      id: messageSlug(cfg.id, event.externalId),
       connectorId: cfg.id,
       externalId: event.externalId,
       chatId: event.chatId,
@@ -663,9 +721,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         await ingestMessage(cfg, item.event, item.story);
         return;
       case 'echo': {
-        if (sentRecently.has(`${cfg.id}\u0000${item.mid}`)) return;
+        // Meta can deliver the echo of a send before the send answers; it waits for the send.
+        await sendsSettled(cfg.id, item.chatId);
+        // The echo of the plugin's own send: messaging holds the message already, and nobody took the chat over.
+        if (sentRecently.has(`${cfg.id}\u0000${canonicalMid(item.mid)}`)) return;
         await storeMessage({
-          id: slugOf('m', cfg.id, item.mid),
+          id: messageSlug(cfg.id, item.mid),
           connectorId: cfg.id,
           externalId: item.mid,
           chatId: item.chatId,
@@ -691,10 +752,10 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         return;
       }
       case 'reaction':
-        await ingest({ kind: 'reaction', platform: INSTAGRAM, connectorId: cfg.id, chatId: item.chatId, senderId: item.senderId, targetExternalId: item.mid, emoji: item.emoji, timestamp: item.at });
+        await ingest({ kind: 'reaction', platform: INSTAGRAM, connectorId: cfg.id, chatId: item.chatId, senderId: item.senderId, targetExternalId: await keptIdOf(cfg.id, item.mid), emoji: item.emoji, timestamp: item.at });
         return;
       case 'read':
-        await ingest({ kind: 'status', platform: INSTAGRAM, connectorId: cfg.id, externalId: item.mid, status: 'read', timestamp: item.at });
+        await ingest({ kind: 'status', platform: INSTAGRAM, connectorId: cfg.id, externalId: await keptIdOf(cfg.id, item.mid), status: 'read', timestamp: item.at });
         return;
       case 'standby':
         held.add(`${cfg.id}\u0000${item.chatId}`);
@@ -833,13 +894,13 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     graph,
     config: openConfig,
     chatOf: async (connectorId, externalId) => {
-      const row = await messages.get(slugOf('m', connectorId, externalId));
+      const row = await messages.get(messageSlug(connectorId, externalId));
       return (row?.['data'] as StoredInstagramMessage | undefined)?.chatId;
     },
     heldByInbox: (connectorId, chatId) => held.has(`${connectorId}\u0000${chatId}`),
-    sent: async (connectorId, chatId, externalId, message, payload) => {
-      await recordSent(openConfig(connectorId), chatId, externalId, textOf(message), message.kind, payload);
-    },
+    sending,
+    sent: async (connectorId, chatId, externalId, message, payload) =>
+      await recordSent(openConfig(connectorId), chatId, externalId, textOf(message), message.kind, payload),
     ...(serveMedia === undefined ? {} : { serveMedia }),
     started: (next) => { runtime = next; },
   }));

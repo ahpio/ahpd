@@ -17,7 +17,7 @@ import {
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  apply, buildMessageBody, configOf, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  apply, buildMessageBody, canonicalMid, configOf, decodeMetaBase64, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -764,5 +764,186 @@ describe('a check of the wrong setup', () => {
     const some = await daemon({ 'ig-f': { login: 'facebook', token: 'EAAx', appSecret: 's', verifyToken: 'vt' } }, { fetch: fakeGraph((call) => (call.url.includes('/me/accounts') ? { data: [{ id: 'p1', name: 'Shop Page' }] } : undefined)).fetch });
     expect(await some.adapter.check!(some.connector('ig-f'))).toMatchObject({ result: 'failed', message: 'A Facebook Login connector needs pageId; the token reaches the Pages p1 (Shop Page)' });
     await some.host.close();
+  });
+});
+
+/*
+ * One outbound message in its two id forms, from a live Unified Login test on 2026-12-26:
+ * the webhook echo's `mid` as Meta sent it, and the send answer rebuilt from it.
+ * The send answer Meta returned that day starts with `SEND_SEEN`; the display cut the rest.
+ */
+const IG_ACCOUNT = '17841414788325388';
+const ECHO_MID = 'aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOjE3ODQxNDE0Nzg4MzI1Mzg4OjM0MDI4MjM2Njg0MTcxMDMwMTI0NDI1OTkzMjc0OTI1MjYwNTI5ODozMzE3MjcxNjY5MzUxODcyNDA2ODAyNzA1';
+const SEND_SEEN = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQxNDc4ODMyNTM4ODozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk5MzI3NDkyNTI2MDUyOTg6MzMxNzI3MTY2OTM1MTg3MjQwNjgw';
+const SEND_MID = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQxNDc4ODMyNTM4ODozNDAyODIzNjY4NDE3MTAzMDEyNDQyNTk5MzI3NDkyNTI2MDUyOTg6MzMxNzI3MTY2OTM1MTg3MjQwNjgwMjcwNQ';
+const ITEM = `ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:3317271669351872406802705`;
+
+describe('the two forms of a message id', () => {
+  it('decodes Meta\'s base64, where ZA stands for Z, and finds one key for both forms', () => {
+    expect(decodeMetaBase64(ECHO_MID)).toBe(ITEM);
+    expect(decodeMetaBase64(SEND_MID)).toBe(`new_${ITEM}`);
+    expect(SEND_MID.startsWith(SEND_SEEN)).toBe(true);
+    expect(decodeMetaBase64(SEND_SEEN)?.startsWith('new_ig_dm_item:1:IGMessageID:')).toBe(true);
+    expect(canonicalMid(ECHO_MID)).toBe(ITEM);
+    expect(canonicalMid(SEND_MID)).toBe(ITEM);
+    expect(webhookMid(SEND_MID)).toBe(ECHO_MID);
+    expect(webhookMid(ECHO_MID)).toBe(ECHO_MID);
+  });
+
+  it('keeps an id that is not that form as it came', () => {
+    for (const raw of ['mid.own', 'm_abc123', 'aGVsbG8gd29ybGQ', 'aWdfZG1faXRlbTox', '', 'ZZ']) {
+      expect(canonicalMid(raw)).toBe(raw);
+      expect(webhookMid(raw)).toBe(raw);
+    }
+    // Standard base64 of the item, with a bare Z, is not Meta's form.
+    const standard = Buffer.from(ITEM).toString('base64');
+    expect(decodeMetaBase64(standard)).toBeUndefined();
+  });
+
+  it('answers a reply with the webhook form of the message it answers', () => {
+    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: SEND_MID })).toMatchObject({ reply_to: { mid: ECHO_MID } });
+    expect(buildMessageBody({ chatId: 'u1' }, { kind: 'text', text: 'ok', replyTo: 'm_x' })).toMatchObject({ reply_to: { mid: 'm_x' } });
+  });
+});
+
+describe('the echo of a message ahpd sent', () => {
+  const unified = { 'ig-u': { login: 'unified', accountId: IG_ACCOUNT, token: 'EAAtok', appSecret: 's-u', verifyToken: 'vt', echoTakeover: true } };
+
+  /** A fake Graph whose message sends answer only when the test lets them. */
+  const heldGraph = () => {
+    const calls: Call[] = [];
+    const waiting: (() => void)[] = [];
+    let answers = [SEND_MID];
+    const fetch: FetchLike = async (input, init) => {
+      const call: Call = { url: String(input), method: init?.method ?? 'GET', auth: null, ...(typeof init?.body === 'string' ? { body: init.body } : {}) };
+      calls.push(call);
+      if (call.method === 'POST' && new URL(call.url).pathname.endsWith(`/${IG_ACCOUNT}/messages`) && call.body?.includes('"message"') === true) {
+        await new Promise<void>((resolve) => { waiting.push(resolve); });
+        const id = answers.shift() ?? 'm_next';
+        return new Response(JSON.stringify({ recipient_id: 'igsid-1', message_id: id }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    };
+    return {
+      fetch, calls,
+      answerWith: (ids: string[]) => { answers = ids; },
+      release: () => { for (const one of waiting.splice(0)) one(); },
+      pending: () => waiting.length,
+    };
+  };
+
+  const echoOf = (mid: string, text: string) => JSON.stringify({
+    object: 'instagram',
+    entry: [{ id: IG_ACCOUNT, time: 1_766_000_000_000, messaging: [{ sender: { id: IG_ACCOUNT }, recipient: { id: 'igsid-1' }, timestamp: 1_766_000_000_000, message: { mid, text, is_echo: true } }] }],
+  });
+
+  it('waits for a send the echo came before, keeps one message with the webhook id, and takes nothing over', async () => {
+    const graph = heldGraph();
+    const made = await daemon(unified, { fetch: graph.fetch });
+    expect(await made.adapter.check!(made.connector('ig-u'))).toMatchObject({ result: 'ok' });
+    const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'from ahpw' });
+    for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
+    expect(graph.pending()).toBe(1);
+
+    const body = echoOf(ECHO_MID, 'from ahpw');
+    expect((await made.post(body, sign(body, 's-u'))).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(made.ingested).toHaveLength(0);
+
+    graph.release();
+    const sent = await sending;
+    expect(sent.externalId).toBe(ECHO_MID);
+    await made.settle();
+    expect(made.ingested.filter((one) => one.kind === 'echo')).toHaveLength(0);
+    const kept = (await (await made.records.collection('instagram-messages')).list()).map((row) => row['data'] as Record<string, unknown>);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ externalId: ECHO_MID, sentAs: SEND_MID, direction: 'outbound', text: 'from ahpw' });
+    await made.host.close();
+  });
+
+  it('drops the echo of a send that answered first, though the ids differ in form', async () => {
+    const graph = heldGraph();
+    const made = await daemon(unified, { fetch: graph.fetch });
+    await made.adapter.check!(made.connector('ig-u'));
+    const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'first' });
+    for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
+    graph.release();
+    expect((await sending).externalId).toBe(ECHO_MID);
+    const body = echoOf(ECHO_MID, 'first');
+    await made.post(body, sign(body, 's-u'));
+    await made.settle();
+    expect(made.ingested).toHaveLength(0);
+    await made.host.close();
+  });
+
+  it('still takes an echo from the Instagram app over, also while a send is in flight', async () => {
+    const graph = heldGraph();
+    const made = await daemon(unified, { fetch: graph.fetch });
+    await made.adapter.check!(made.connector('ig-u'));
+    const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'from ahpw' });
+    for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
+    const appMid = webhookMid(Buffer.from(`new_ig_dm_item:1:IGMessageID:${IG_ACCOUNT}:340282366841710301244259932749252605298:999`).toString('base64').replace(/=+$/, '').replace(/Z/g, 'ZA'));
+    const body = echoOf(appMid, 'from the phone');
+    await made.post(body, sign(body, 's-u'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(made.ingested).toHaveLength(0);
+    graph.release();
+    await sending;
+    await made.settle();
+    const echoes = made.ingested.filter((one) => one.kind === 'echo');
+    expect(echoes).toHaveLength(1);
+    expect(echoes[0]).toMatchObject({ externalId: appMid, takeover: true, senderName: 'Instagram app', text: 'from the phone' });
+    await made.host.close();
+  });
+
+  it('takes the echo as the app\'s when the send does not answer in time', async () => {
+    const graph = heldGraph();
+    const made = await daemon(unified, { fetch: graph.fetch, echoWaitMs: 5 });
+    await made.adapter.check!(made.connector('ig-u'));
+    const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'slow' });
+    for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
+    const body = echoOf(ECHO_MID, 'slow');
+    await made.post(body, sign(body, 's-u'));
+    for (let i = 0; i < 100 && made.ingested.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+    expect(made.ingested[0]).toMatchObject({ kind: 'echo', externalId: ECHO_MID, takeover: true });
+    graph.release();
+    await sending;
+    await made.host.close();
+  });
+
+  it('reacts with the webhook id and the picked emoji, and names its own message in a reaction back', async () => {
+    const graph = heldGraph();
+    const made = await daemon(unified, { fetch: graph.fetch });
+    await made.adapter.check!(made.connector('ig-u'));
+    const driver = made.driver as unknown as { react(connectorId: string, to: { chatId: string }, target: string, emoji: string): Promise<void> };
+    // A message kept before this fix holds the send form; the reaction still names the webhook form.
+    await driver.react('ig-u', { chatId: 'igsid-1' }, SEND_MID, '😂');
+    await driver.react('ig-u', { chatId: 'igsid-1' }, ECHO_MID, '');
+    await made.adapter.run!(made.connector('ig-u'), 'react_to_message', { to: 'igsid-1', messageId: SEND_MID });
+    const reactions = graph.calls.filter((one) => one.body?.includes('react') === true).map((one) => JSON.parse(one.body!) as Record<string, unknown>);
+    expect(reactions).toEqual([
+      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: ECHO_MID, reaction: '😂' } },
+      { recipient: { id: 'igsid-1' }, sender_action: 'unreact', payload: { message_id: ECHO_MID } },
+      { recipient: { id: 'igsid-1' }, sender_action: 'react', payload: { message_id: ECHO_MID, reaction: 'love' } },
+    ]);
+
+    const sending = made.driver.send('ig-u', { chatId: 'igsid-1' }, { kind: 'text', text: 'hi' });
+    for (let i = 0; i < 50 && graph.pending() === 0; i += 1) await made.settle();
+    graph.release();
+    await sending;
+    const back = JSON.stringify({
+      object: 'instagram',
+      entry: [{ id: IG_ACCOUNT, time: 2, messaging: [
+        { sender: { id: 'igsid-1' }, recipient: { id: IG_ACCOUNT }, timestamp: 2, reaction: { mid: ECHO_MID, action: 'react', emoji: '❤' } },
+        { sender: { id: 'igsid-1' }, recipient: { id: IG_ACCOUNT }, timestamp: 3, read: { mid: ECHO_MID } },
+      ] }],
+    });
+    await made.post(back, sign(back, 's-u'));
+    await made.settle();
+    expect(made.ingested).toMatchObject([
+      { kind: 'reaction', targetExternalId: ECHO_MID, emoji: '❤' },
+      { kind: 'status', externalId: ECHO_MID, status: 'read' },
+    ]);
+    await made.host.close();
   });
 });

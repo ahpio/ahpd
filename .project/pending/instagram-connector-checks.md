@@ -56,7 +56,14 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
 7. Publish a reel from a local `.mp4` session attachment. Pass: Meta fetches it from the served URL.
 8. Answer that person from the Instagram app on the phone. Pass: the echo arrives, and the conversation is taken over.
    Fail: no echo arrives, since the plugin does not ask for `message_echoes` on Unified Login; add it if `subscribed_apps` takes it.
-9. Call each Facebook Login extra with the Unified Login token: delete a media, like a comment, search a hashtag, discover a business, list live media.
+9. On 2026-12-26, answer a person from ahpw, once with text and once with an image.
+   Pass: the inbox shows each message once, as the sender in ahpw, and the conversation stays with its responder.
+   Fail: a second copy shows as "Instagram app", or the bot pauses.
+10. React in ahpw to a message the person sent, then to one the account sent, with an emoji other than a heart.
+    Pass: the phone shows the picked emoji on both. Fail: Meta answers "message id invalid or deleted", or the phone shows a heart.
+    Write in the research note whether Meta takes a reaction on the account's own message, and any emoji.
+11. Remove a duplicate that an older build kept, by hand: the plugin does not merge messages kept before 2026-12-26.
+12. Call each Facebook Login extra with the Unified Login token: delete a media, like a comment, search a hashtag, discover a business, list live media.
    Try a resumable video upload too.
    Write which ones Meta serves in the plan's *Answers*, so the plugin can offer them on Unified Login.
 

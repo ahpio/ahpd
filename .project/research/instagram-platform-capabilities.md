@@ -114,7 +114,7 @@ Sources: [messaging API](https://developers.facebook.com/docs/instagram-platform
 | Audio, video | 25 MB |
 | File | PDF only, 25 MB (since 2025-12-19) |
 | Sticker | `like_heart` |
-| Reaction | `sender_action` `react` and `unreact` |
+| Reaction | `sender_action` `react` and `unreact`, with `payload.message_id`; `reaction` is any emoji or `love`. The page names no limit on which messages take one |
 | Reply to a message | `reply_to.mid` |
 | Quick replies | At most 13, title cut at 20 characters, text only, not on desktop ([quick replies](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/messaging-api/quick-replies.md)) |
 | Generic template | At most 10 cards, 3 buttons each, `web_url` or `postback`, not on desktop |
@@ -131,6 +131,24 @@ Sources: [messaging API](https://developers.facebook.com/docs/instagram-platform
 - **Disclosure of automation** is required where the law requires it, and Meta recommends it everywhere.
   It comes at the start, after a gap, and when a bot takes over from a person.
 - WhatsApp banned general-purpose AI assistants on 2026-01-15. No such rule was found for Instagram (**unverified** either way).
+
+### Message ids
+
+A live Unified Login test on Graph v27.0, on 2026-12-26, gave one outbound message two ids.
+
+| Where | Id |
+| --- | --- |
+| The Send API's `message_id` | base64 of `new_ig_dm_item:1:IGMessageID:<ig-id>:<thread>:<message>` |
+| The webhook echo's `mid` | base64 of `ig_dm_item:1:IGMessageID:<ig-id>:<thread>:<message>`, with the same thread and message |
+
+- Meta writes `ZA` where standard base64 has `Z`, and drops the `=` padding.
+  The echo `aWdfZAG1faXRlbTox...` decodes to `ig_dm_item:1:...` once each `ZA` is `Z`.
+  Encoding the decoded text again, with each `Z` written `ZA`, gives Meta's string back exactly.
+- A reaction whose `payload.message_id` was the send form failed with `meta_error` "message id invalid or deleted".
+  The plugin now names a message by its webhook form, so this is **unverified** with the webhook form yet.
+- The echo of a send came about 0.5 s **before** the Send API answered.
+- No Meta page describes either form or the `ZA` quirk.
+  [`code://packages/instagram/src/ids.ts`](../../packages/instagram/src/ids.ts) decodes both forms, and keeps any other id as it came.
 
 ## Webhooks
 

@@ -74,6 +74,8 @@ export interface StoredInstagramMessage {
   messageType: string;
   text: string;
   timestamp: string;
+  /** The send answer's id, when it differs from `externalId`, the webhook form messaging keeps. */
+  sentAs?: string;
   /** What would have been sent, in simulate mode. */
   payload?: Record<string, unknown>;
 }
