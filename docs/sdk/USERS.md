@@ -120,6 +120,7 @@ The subjects the host decides are these twenty:
 | `mcp` | - | `call` | Running the host's tools from a person's MCP client at `/mcp` ([MCP.md](../server/MCP.md)). `mcp:call` is what the door asks; each tool checks its own grants again |
 | `trust` | - | `push` | Pushing the host's answer about the folders sessions load their projects from, which a window sends. A push answers for every folder at once ([Trusted folders](AUTHENTICATION.md#trusted-folders)) |
 | `account` | `status` | - | The account each agent's harness is signed in as, published on the root config under `vscode.codexAccount` for Codex and `ahpd.<provider>Account` for the rest. The email is the operator's own, so under a people directory a connection that does not hold `account:read` is shown no account value at all ([Agent accounts](AUTHENTICATION.md#agent-accounts)) |
+| `audit` | - | - | The record of each act done through this host, read with `x-ahpd/audit/list` ([Audit records](../plugins/PLUGINS.md#audit-records)). `audit:all` reads every record and is in neither group, so `audit:read` and `*:read` do not hold it: only a role that names `audit:all`, `audit:*` or `*:*` reads them |
 
 `gateway`, `mcp` and `trust` have no scheme of their own: a client never reads a
 `gateway://`, an `mcp://` or a `trust://` URI, so nothing asks for a resource

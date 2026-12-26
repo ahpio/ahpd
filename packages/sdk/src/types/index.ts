@@ -58,6 +58,7 @@ export type {
   Automation, AutomationDeletion, AutomationDeletionReceipt, AutomationEntry, AutomationRun, AutomationStore, RunEnding, StartSession,
 } from './automations.js';
 export type { Delegation, Grant, IssuerVerify, Me, MintedToken, Named, Principal, Role, TokenRecord, UserFile, UserRecord, Users, Verb } from './users.js';
+export type { Audit, AuditActor, AuditFilter, AuditPage, AuditRecord, AuditVia } from './audit.js';
 export type { ComputerTime, Cost, ModelCall, ModelUse, Owner, Usage, UsageBase, UsageEntry, UsageGroup, UsageKey, UsageTotal } from './usage.js';
 export type {
   LimitPool, Measure, Period, Policies, Policy, PolicyEffect, PolicyKind, PolicyLimit, PolicyMatch, PolicyScope,
@@ -67,7 +68,7 @@ export type { SecretRef, SecretWork, Vault } from './vault.js';
 export type { CollectionOptions, RecordChange, RecordCollection, RecordStore, StoredRecord } from './records.js';
 export type { Engine, AgentOwner, AgentRecord, AgentState, AgentTemplate, AgentView, ServedEngine } from './agents.js';
 export type {
-  ActionCall, Adapter, CallOutcome, Capability, CapabilityType, CheckResult, Connector, ConnectorOwner, ModelDialect,
+  ActionCall, ActionCaller, ActionEffect, Adapter, CallOutcome, Capability, CapabilityType, CheckResult, Connector, ConnectorOwner, ModelDialect,
   ModelPricing, ModelProvider, ProviderConnector, ProviderModel, ServedAdapter,
 } from './connectors.js';
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';

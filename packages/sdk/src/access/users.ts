@@ -77,6 +77,9 @@ export const SUBJECTS = [
   // What a pool has been charged and the records charged to it, which is a
   // question about cost and is nobody else's by default.
   'usage',
+  // The record of what was done through the host, who did it and on which
+  // connector, which says who acted and is nobody's by default.
+  'audit',
   // Who may use which agent, model and computer, which is a question about what
   // a host allows rather than what it may be told.
   'policy',
@@ -277,6 +280,17 @@ export const OPERATIONS: Record<string, SubjectOperations> = {
     description: 'The account each agent\'s harness is signed in as, which this host publishes on the root config.',
     operations: ['status'],
     groups: { read: ['status'], write: [] },
+  },
+  /*
+   * `all` is in neither group, so `audit:read` and `*:read` do not hold it: the
+   * records say who acted, on what and when, and only a grant that names
+   * `audit:all`, `audit:*` or admin's `*:*` reads them.
+   */
+  audit: {
+    title: 'Audit records',
+    description: 'The record of each act done through this host: who acted, through which path, on which connector, and how it ended.',
+    operations: ['all'],
+    groups: { read: [], write: [] },
   },
 };
 

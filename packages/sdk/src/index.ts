@@ -115,7 +115,7 @@ export { COMPLETIONS_COMMAND, COMPLETIONS_MARK, CONNECTOR_MARK, completionsComma
 export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.js';
 export type { AutomationsOptions } from './automations/automations.js';
 export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, SignIn } from './types/connectors.js';
-export { MODEL_DIALECTS } from './types/connectors.js';
+export { ACTION_EFFECTS, MODEL_DIALECTS } from './types/connectors.js';
 export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';
 export { disableConditionsOf } from './automations/automations.js';
 export { oneTimeProblem, oneTimeRunAt, oneTimeRunOf, oneTimeTriggerOf } from './automations/onetime.js';
@@ -138,6 +138,8 @@ export type {
 } from './types/conversations.js';
 export type { FileSessionOptions } from './sessions/sessions.js';
 export { fileUsage, meteredUsage, usageMethods, usageProvider } from './usage/usage.js';
+export { AUDIT_GRANT, AUDIT_KEEP_MONTHS, auditError, auditMethods, fileAudit } from './audit/audit.js';
+export type { FileAuditOptions } from './audit/audit.js';
 export type { FileUsageOptions, UsageAnswers, UsageNamedGroup, UsagePeriods, UsagePool, UsageProvider, UsageProviderOptions } from './usage/usage.js';
 export { absent, accessLine, actorFields, actorOf, actorOfConnection, formatAccessLine, formatTurnLine, parseAccessLine, proofText, spellValue } from './host/accesslines.js';
 export type { AccessDecision, AccessLineRead, AccessRecord, ActorKind, ActorRecord, Provenance } from './host/accesslines.js';

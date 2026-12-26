@@ -705,6 +705,7 @@ export type PortKey =
   | 'computers'
   | 'containers'
   | 'usage'
+  | 'audit'
   | 'policies'
   | 'vault'
   | 'records'
@@ -1789,6 +1790,14 @@ export interface PluginHost extends PluginContext {
    * daemons share - so the port, and not the folder, is what a plugin takes.
    */
   registerUsage(usage: PortOf<'usage'>, when?: 'replace'): void;
+  /**
+   * Set `HostOptions.audit`, or take the daemon's over with `'replace'`.
+   *
+   * The store each connector action call is recorded in, and what
+   * `x-ahpd/audit/list` reads. A database several daemons share is the
+   * expected replacement for the daemon's monthly files.
+   */
+  registerAudit(audit: PortOf<'audit'>, when?: 'replace'): void;
   /**
    * Set `HostOptions.policies`, or take the daemon's over with `'replace'`.
    *
