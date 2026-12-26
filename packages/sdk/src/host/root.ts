@@ -1119,13 +1119,16 @@ export function createRoot(ctx: HostContext): Root {
       'ahpd.tags': {},
       ...(methods === undefined ? {} : { 'ahpd.methods': methods }),
       'ahpd.grants': advertisedGrants(),
-      'ahpd.people': {
-        enabled: options.users !== undefined,
-        ...(options.users !== undefined && options.users.empty !== undefined
-          && (connection === undefined || connection.root === true || connection.principal?.can('user:read') === true)
-          ? { empty: options.users.empty() }
-          : {}),
-      },
+      'ahpd.people': (() => {
+        const directory = options.users;
+        return {
+          enabled: directory !== undefined,
+          ...(directory !== undefined && directory.empty !== undefined
+            && (connection === undefined || connection.root === true || connection.principal?.can('user:read') === true)
+            ? { empty: directory.empty() }
+            : {}),
+        };
+      })(),
       /*
        * Who this connection is, in the block the handshake already uses.
        *

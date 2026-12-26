@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { clearFolder } from '../../../tools/holders.ts';
 import { filePersonRules } from '../src/access/personrules.js';
 import { fileUsers } from '../src/access/users.js';
 import { createHost, ROOT } from '../src/host.js';
@@ -1320,6 +1321,6 @@ it('publishes _meta["ahpd.people"] with empty gated on root or user:read', async
     await onHost.close();
   }
   finally {
-    rmSync(dir, { recursive: true, force: true });
+    clearFolder(dir);
   }
 });
