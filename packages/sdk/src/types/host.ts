@@ -1276,18 +1276,20 @@ export interface HostOptions {
    */
   managedRules?: 'checked' | 'handed';
   /**
-   * What a connector action called with no session does when a session's
-   * call of it would ask a person every time: `/mcp`, and a plugin's
-   * `toolsFor`, as a flow runs one.
+   * What a plugin's call with no session does, through `toolsFor` as a flow
+   * runs one, when a session's call of it would ask a person every time.
    *
    * A call asks every time where `eligibleForAutoApproval` sets the tool
    * `false`, or where the action is `destructive` and the rule does not set it
-   * `true`. `run`, the default, runs it as it always has: no session means
-   * nobody to ask. `refuse` refuses it, with an error that names the rule, as
-   * `/mcp` refuses any other host tool the rule names. Under
-   * `managedRules: 'handed'` the host checks no managed rule, and the call runs.
+   * `true`. `ask`, the default, puts the call on the host's list of approvals
+   * and waits for its owner's answer, as long as the call's `wait` says. `run`
+   * runs it as it did before the list. `refuse` refuses it, with an error that
+   * names the rule. A call at `/mcp` is a signed-in person's own, whose client
+   * asks them, so it runs whatever this says, as a connector action always
+   * did there. Under `managedRules: 'handed'` the host checks no managed rule,
+   * and the call runs.
    */
-  sessionlessActionAsks?: 'run' | 'refuse';
+  sessionlessActionAsks?: 'ask' | 'run' | 'refuse';
   /**
    * How a session's shell commands are read before their rules are matched.
    *

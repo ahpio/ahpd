@@ -216,6 +216,7 @@ export const nodeSchema: Schema = {
       params: anyJson('Params', 'The tool\'s input. Values are templates such as {{contact.phone}}.'),
       as: varName('Keep the answer in', 'The tool\'s JSON answer, such as run.lookup.'),
       timeout: text('Timeout', 'Such as 10s. Default 30s.'),
+      wait: text('Approval wait', 'How long the call waits for its owner where a rule asks, such as 30m. Default 30m, at most 24h; 0s fails at once. The timeout does not count it.'),
       on_error: nextNode('On error', 'Where a failed or missing tool goes; {{run.lastError}} says why.'),
       next: nextNode(),
     }, ['tool']),

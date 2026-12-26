@@ -181,8 +181,8 @@ export interface Options {
   eligibleForAutoApproval?: Record<string, boolean>;
   /** Who checks the managed rules on a tool question: the host, or the backends it hands them to. */
   managedRules: 'checked' | 'handed';
-  /** What a connector action with no session does where a session's call would ask every time. */
-  sessionlessActionAsks: 'run' | 'refuse';
+  /** What a plugin's call with no session does where a session's call would ask every time. */
+  sessionlessActionAsks: 'ask' | 'run' | 'refuse';
   /** Whether a turn nobody at a keyboard sent gets the session owner's approvals, on a host with users. */
   unattendedAutoApprove: boolean;
   /**
@@ -1041,8 +1041,8 @@ export const serverFields = {
   },
   sessionlessActionAsks: {
     type: 'string',
-    enum: ['run', 'refuse'],
-    description: 'What a connector action called with no session, at /mcp or through a plugin such as a flow, does where a session\'s call of it would ask every time: eligibleForAutoApproval sets it false, or it is destructive and not set true. run, the default, runs it as before; refuse refuses it with an error naming the rule. Under managedRules handed the call runs. Set in the configuration file only.',
+    enum: ['ask', 'run', 'refuse'],
+    description: 'What a call with no session through a plugin, such as a flow\'s, does where a session\'s call of it would ask every time: eligibleForAutoApproval sets it false, or it is destructive and not set true. ask, the default, puts it on the host\'s list of approvals and waits for its owner, 30 minutes unless the call says; run runs it; refuse refuses it with an error naming the rule. A call at /mcp runs whatever this says, and is audited. Under managedRules handed the call runs. Set in the configuration file only.',
   },
   unattendedAutoApprove: {
     type: 'boolean',
@@ -1790,7 +1790,7 @@ const noCwd = input['noCwd'] === true;
     ...(managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox }),
     ...(eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval }),
     managedRules: given('managedRules') ?? 'checked',
-    sessionlessActionAsks: given('sessionlessActionAsks') ?? 'run',
+    sessionlessActionAsks: given('sessionlessActionAsks') ?? 'ask',
     unattendedAutoApprove: given('unattendedAutoApprove') ?? true,
     ...(commandParser === undefined ? {} : { commandParser }),
     ...(deltaWindowMs === undefined ? {} : { deltaWindowMs }),

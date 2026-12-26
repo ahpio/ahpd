@@ -649,11 +649,12 @@ export interface Config {
    */
   managedRules?: 'checked' | 'handed';
   /**
-   * What a connector action called with no session does where a session's
-   * call would ask every time: `run`, the default, runs it as before; `refuse`
-   * refuses it.
+   * What a plugin's call with no session, as a flow makes one, does where a
+   * session's call would ask every time: `ask`, the default, waits for its
+   * owner on the host's list of approvals; `run` runs it; `refuse` refuses it.
+   * A call at `/mcp` runs whatever this says.
    */
-  sessionlessActionAsks?: 'run' | 'refuse';
+  sessionlessActionAsks?: 'ask' | 'run' | 'refuse';
   /**
    * On a host with users, whether a turn nobody at a keyboard sent - an
    * automation's run, a resumed turn, one an agent or a tool started - gets

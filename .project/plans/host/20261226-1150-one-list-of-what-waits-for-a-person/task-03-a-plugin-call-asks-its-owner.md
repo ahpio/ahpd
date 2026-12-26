@@ -1,6 +1,6 @@
 ---
 title: A plugin call asks its owner
-status: todo
+status: done
 depends: [task-01-the-list-its-grant-and-its-commands.md]
 layer: "sdk, flow, server"
 refs:
@@ -21,6 +21,7 @@ A flow or plugin call that a rule asks about waits for its owner on the list, an
 - `UPDATE: packages/server/src/config.ts` - the key's type.
 - `UPDATE: packages/flow/src/engine.ts` - a tool node's `wait`, and a timeout that pauses while the call waits.
 - `UPDATE: packages/flow/src/types.ts` - `wait` on a tool node.
+- `UPDATE: packages/flow/src/schema.ts` - the node's `wait` field in the form.
 - `UPDATE: packages/sdk/test/action-effects.test.ts` - `ask`, `run`, `refuse` and `/mcp`.
 
 ## Steps
@@ -39,3 +40,6 @@ A flow or plugin call that a rule asks about waits for its owner on the list, an
 
 ## Resume
 
+Done 2026-12-26.
+Under `ask`, a plugin's call of a host tool that the operator's rule names asks too, where it was refused before.
+The flow engine aborts the call's signal at its timeout, so a call that times out outside a wait leaves no item behind.
