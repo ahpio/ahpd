@@ -7,7 +7,7 @@ import { echo } from '../../../examples/echo/agent.js';
 import { clearFolder } from '../../../tools/holders.ts';
 import { createRegistry } from '@cofold/commands';
 import { apiHandler } from '../src/http.js';
-import { declareConfig, declareConfigWrite } from '../src/commands/config.js';
+import { declareConfig, declareConfigWrite, withoutUserinfoIn } from '../src/commands/config.js';
 import { configSchema, optionsFrom, type ConfigKey } from '../src/commands/options.js';
 import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { checkScopes } from '../src/commands/scopes.js';
@@ -75,7 +75,7 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   resource: 'http://127.0.0.1:9188',
   origins: ['http://127.0.0.1:9188'],
   tunnelHosts: true,
-  issuer: 'github',
+  issuer: 'https://oidc-user:oidc-secret@idp.example.com/oauth?scope=openid',
   issuerVerify: 'userinfo',
   requireIssuer: false,
   tokensPerPerson: 5,
@@ -146,13 +146,18 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
     demo: {
       type: 'stdio',
       command: 'node',
-      args: ['-v'],
+      args: ['-v', '--mode=dev'],
       env: { API_KEY: 'super-secret-env' },
+    },
+    remote: {
+      type: 'http',
+      url: 'https://mcp-user:mcp-secret@mcp.example.com:8443/sse?v=1',
+      headers: { Authorization: 'Bearer mcp-hdr-secret' },
     },
   },
   plugins: ['@ahpd/agent-claude'],
   updateCheck: false,
-  pluginMarketplaces: [],
+  pluginMarketplaces: ['https://mp-user:mp-secret@market.example.com/v1/plugins.json?channel=stable'],
   pluginCheckHours: 12,
 });
 
@@ -401,10 +406,11 @@ describe('single key classification table', () => {
     expect(configKeyClass('unclassifiedFutureSetting')).toBe('file-only');
   });
 
-  it('includes the plain-language lockout note on the users schema description', () => {
+  it('includes the plain-language lockout note on the users schema description and args secret note on mcpServers', () => {
     const port = daemonRootConfig(optionsFrom({ configFile: config }));
     const props = (port.schema() as { properties: Record<string, { description?: string }> }).properties;
     expect(props['users']?.description).toContain(PEOPLE_OFF_NOTE);
+    expect(props['mcpServers']?.description).toContain('Never put a secret in args; use env or {"$secret": "<name>"}.');
   });
 });
 
@@ -539,16 +545,35 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
         }
       }
 
-      // mcpServers env secrets and shellEnv values are masked on both routes.
-      const maskedServers = httpRootConfig['mcpServers'] as Record<string, { env: Record<string, string> }>;
-      expect(maskedServers['demo']?.env['API_KEY']).toBe('<set>');
+      // mcpServers env/headers/url userinfo, shellEnv, pluginMarketplaces, and issuer userinfo are masked on both routes.
+      const maskedServers = httpRootConfig['mcpServers'] as Record<string, {
+        env?: Record<string, string>;
+        args?: string[];
+        url?: string;
+        headers?: Record<string, string>;
+      }>;
+      expect(maskedServers['demo']?.env?.['API_KEY']).toBe('<set>');
+      expect(maskedServers['demo']?.args).toEqual(['-v', '--mode=dev']);
+      expect(maskedServers['remote']?.url).toBe('https://<set>@mcp.example.com:8443/sse?v=1');
+      expect(maskedServers['remote']?.headers?.['Authorization']).toBe('<set>');
+      expect(httpRootConfig['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(wsRoot.values['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(httpReaderConfig['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(wsReader.values['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(httpRootConfig['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(wsRoot.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(httpReaderConfig['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(wsReader.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
       expect(httpRootConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(wsRoot.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(httpReaderConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(wsReader.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
-      expect(JSON.stringify(httpRoot.body)).not.toContain('super-secret-env');
-      expect(JSON.stringify(httpRoot.body)).not.toContain('secret-shell-env-val');
-      expect(JSON.stringify(httpRoot.body)).not.toContain('top-secret-token');
+      const rawHttp = JSON.stringify(httpRoot.body);
+      const rawWs = JSON.stringify(wsRoot.values);
+      for (const secret of ['super-secret-env', 'secret-shell-env-val', 'top-secret-token', 'oidc-secret', 'mp-secret', 'mcp-secret', 'mcp-hdr-secret']) {
+        expect(rawHttp).not.toContain(secret);
+        expect(rawWs).not.toContain(secret);
+      }
 
       // Caller without config:settings (including config:change-only) is refused on HTTP and sees no daemon keys on WS.
       for (const tok of [h.tokens.writeOnly, h.tokens.plain]) {
@@ -581,8 +606,12 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
     expect(data.config['connectionToken']).toBe('top-secret-token');
     expect(data.config['connectionTokenFile']).toBe(join(home, 'conn-token'));
     expect(data.config['withoutConnectionToken']).toBe(true);
-    const servers = data.config['mcpServers'] as Record<string, { env: Record<string, string> }>;
-    expect(servers['demo']?.env['API_KEY']).toBe('super-secret-env');
+    const servers = data.config['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string; headers?: Record<string, string> }>;
+    expect(servers['demo']?.env?.['API_KEY']).toBe('super-secret-env');
+    expect(servers['remote']?.url).toBe('https://mcp-user:mcp-secret@mcp.example.com:8443/sse?v=1');
+    expect(servers['remote']?.headers?.['Authorization']).toBe('Bearer mcp-hdr-secret');
+    expect(data.config['issuer']).toBe('https://oidc-user:oidc-secret@idp.example.com/oauth?scope=openid');
+    expect(data.config['pluginMarketplaces']).toEqual(['https://mp-user:mp-secret@market.example.com/v1/plugins.json?channel=stable']);
     expect(data.config['shellEnv']).toEqual({ MY_VAR: 'secret-shell-env-val' });
   });
 });
@@ -644,21 +673,28 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
     }
   });
 
-  it('treats echoed masked mcpServers and shellEnv (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
+  it('treats echoed masked mcpServers, shellEnv, issuer, and pluginMarketplaces (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
     const h = await buildHarness({
       port: 9187,
       logLevel: 'info',
+      issuer: 'https://oidc-u:oidc-p@idp.example.com/oauth?a=1',
+      pluginMarketplaces: ['https://mp-u:mp-p@market.example.com/plugins.json?v=1'],
       shellEnv: { API_TOKEN: 'real-shell-secret' },
       mcpServers: {
         demo: { type: 'stdio', command: 'node', args: ['-v'], env: { API_KEY: 'real-secret-value' } },
+        remote: { type: 'http', url: 'https://mcp-u:mcp-p@mcp.example.com/sse?v=1', headers: { Authorization: 'Bearer tok' } },
       },
     });
     try {
       const shown = await h.wsSubscribeRoot(h.tokens.changer);
-      expect((shown.values['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('<set>');
+      const shownServers = shown.values['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string }>;
+      expect(shownServers['demo']?.env?.['API_KEY']).toBe('<set>');
+      expect(shownServers['remote']?.url).toBe('https://<set>@mcp.example.com/sse?v=1');
+      expect(shown.values['issuer']).toBe('https://<set>@idp.example.com/oauth?a=1');
+      expect(shown.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/plugins.json?v=1']);
       expect(shown.values['shellEnv']).toEqual({ API_TOKEN: '<set>' });
 
-      // Non-root replace: true echoing back the exact shown values (masked mcpServers, shellEnv, port) while editing logLevel succeeds.
+      // Non-root replace: true echoing back all masked values while editing logLevel succeeds.
       const okRes = await h.wsPush(h.tokens.changer, {
         ...shown.values,
         logLevel: 'debug',
@@ -666,8 +702,27 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
       expect(okRes.ok, okRes.rejectionReason).toBe(true);
       expect(readConfigFile()['logLevel']).toBe('debug');
       // Underlying secrets on disk are untouched.
-      expect((readConfigFile()['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('real-secret-value');
+      const onDiskServers = readConfigFile()['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string }>;
+      expect(onDiskServers['demo']?.env?.['API_KEY']).toBe('real-secret-value');
+      expect(onDiskServers['remote']?.url).toBe('https://mcp-u:mcp-p@mcp.example.com/sse?v=1');
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/oauth?a=1');
+      expect(readConfigFile()['pluginMarketplaces']).toEqual(['https://mp-u:mp-p@market.example.com/plugins.json?v=1']);
       expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'real-shell-secret' });
+
+      // Modifying issuer or pluginMarketplaces on replace: true is still refused for non-root.
+      const deniedIssuer = await h.wsPush(h.tokens.changer, {
+        ...shown.values,
+        issuer: 'https://other.example.com/oauth',
+      }, true);
+      expect(deniedIssuer.ok).toBe(false);
+      expect(deniedIssuer.rejectionReason).toContain('carol may not change issuer here');
+
+      const deniedMarket = await h.wsPush(h.tokens.changer, {
+        ...shown.values,
+        pluginMarketplaces: ['https://other.example.com/plugins.json'],
+      }, true);
+      expect(deniedMarket.ok).toBe(false);
+      expect(deniedMarket.rejectionReason).toContain('carol may not change pluginMarketplaces here');
 
       // Modifying shellEnv on replace: true is still refused for non-root.
       const deniedShellEnv = await h.wsPush(h.tokens.changer, {
@@ -840,5 +895,105 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await expect(sharedPort.write({ port: 9999 }, undefined)).rejects.toThrow('Sign in to use this host');
     await expect(sharedPort.write({ logLevel: 'debug' }, {})).rejects.toThrow('Sign in to use this host');
     expect(readConfigFile()).toEqual({ port: 9187 });
+  });
+
+  it('restores <set>@ URL userinfo on exact or unique same-origin match, refuses cross-origin/ambiguous, and keeps query @ intact', async () => {
+    // Authority ends at ?, #, /, whitespace so query/fragment @ is never misread as userinfo.
+    expect(withoutUserinfoIn('https://host?email=a@b.com')).toBe('https://host?email=a@b.com');
+    expect(withoutUserinfoIn('https://host#user@frag')).toBe('https://host#user@frag');
+    expect(withoutUserinfoIn('https://u:p@host/path?email=a@b.com#frag')).toBe('https://<set>@host/path?email=a@b.com#frag');
+
+    const h = await buildHarness({
+      issuer: 'https://oidc-u:oidc-p@idp.example.com/v1?scope=openid',
+      pluginMarketplaces: [
+        'https://a-u:a-p@m1.example.com/a.json?k=1',
+        'https://b-u:b-p@m2.example.com/b.json?k=2',
+      ],
+      mcpServers: {
+        remote: {
+          type: 'http',
+          url: 'https://mcp-u:mcp-p@mcp.example.com:8443/sse?v=1',
+          headers: { Authorization: 'Bearer real-tok' },
+        },
+      },
+    });
+    try {
+      // 1. Exact masked match preserves credentials on issuer, pluginMarketplaces (even reordered/pruned), and mcpServers.url.
+      const keepIssuer = await h.httpSet(h.tokens.root, 'issuer', 'https://<set>@idp.example.com/v1?scope=openid');
+      expect(keepIssuer.status).toBe(200);
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/v1?scope=openid');
+
+      const reorderMarkets = await h.wsPush('root', {
+        pluginMarketplaces: [
+          'https://<set>@m2.example.com/b.json?k=2',
+          'https://public.example.com/open.json',
+        ],
+      });
+      expect(reorderMarkets.ok, reorderMarkets.rejectionReason).toBe(true);
+      expect(readConfigFile()['pluginMarketplaces']).toEqual([
+        'https://b-u:b-p@m2.example.com/b.json?k=2',
+        'https://public.example.com/open.json',
+      ]);
+
+      // 2. Unique same-origin path/query edit keeps stored username and password.
+      const editIssuerPath = await h.wsPush('root', { issuer: 'https://<set>@idp.example.com/v2?scope=email' });
+      expect(editIssuerPath.ok, editIssuerPath.rejectionReason).toBe(true);
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/v2?scope=email');
+
+      const editMcpQuery = await h.httpSet(h.tokens.root, 'mcpServers', {
+        remote: {
+          type: 'http',
+          url: 'https://<set>@mcp.example.com:8443/sse?v=2',
+          headers: { Authorization: '<set>' },
+          timeoutMs: 5000,
+        },
+      });
+      expect(editMcpQuery.status).toBe(200);
+      expect((readConfigFile()['mcpServers'] as Record<string, unknown>)['remote']).toEqual({
+        type: 'http',
+        url: 'https://mcp-u:mcp-p@mcp.example.com:8443/sse?v=2',
+        headers: { Authorization: 'Bearer real-tok' },
+        timeoutMs: 5000,
+      });
+
+      // 3. Different host, port, or scheme with <set>@ is refused on both HTTP and WS (never writes literal <set>@).
+      for (const badUrl of [
+        'https://<set>@evil.example.com:8443/sse?v=2',
+        'https://<set>@mcp.example.com:9443/sse?v=2',
+        'http://<set>@mcp.example.com:8443/sse?v=2',
+      ]) {
+        const httpBad = await h.httpSet(h.tokens.root, 'mcpServers', {
+          remote: { type: 'http', url: badUrl },
+        });
+        expect(httpBad.status).toBe(400);
+        const wsBad = await h.wsPush('root', {
+          mcpServers: { remote: { type: 'http', url: badUrl } },
+        });
+        expect(wsBad.ok).toBe(false);
+        expect(wsBad.rejectionReason).toBe(httpBad.body['message']);
+      }
+
+      // 4. Ambiguous same-origin match in pluginMarketplaces is refused on both HTTP and WS.
+      writeConfigFile({
+        pluginMarketplaces: [
+          'https://u1:p1@shared.example.com/a.json',
+          'https://u2:p2@shared.example.com/b.json',
+        ],
+      });
+      const httpAmb = await h.httpSet(h.tokens.root, 'pluginMarketplaces', ['https://<set>@shared.example.com/c.json']);
+      expect(httpAmb.status).toBe(400);
+      const wsAmb = await h.wsPush('root', { pluginMarketplaces: ['https://<set>@shared.example.com/c.json'] });
+      expect(wsAmb.ok).toBe(false);
+      expect(wsAmb.rejectionReason).toBe(httpAmb.body['message']);
+      expect(JSON.stringify(readConfigFile())).not.toContain('<set>');
+
+      // 5. Any URL without <set>@ replaces the stored URL cleanly.
+      const replaced = await h.httpSet(h.tokens.root, 'issuer', 'https://new-u:new-p@other.example.com/oauth');
+      expect(replaced.status).toBe(200);
+      expect(readConfigFile()['issuer']).toBe('https://new-u:new-p@other.example.com/oauth');
+    }
+    finally {
+      await h.close();
+    }
   });
 });
