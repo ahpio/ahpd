@@ -194,6 +194,7 @@ it('writes the defaults on Enter at every question, and installs Claude and the 
     port: 9187,
     connectionTokenFile: tokenFile(),
     paths: [process.cwd()],
+    people: { enabled: true },
     plugins: ['@ahpd/agent-acp', '@ahpd/agent-claude', ...MAIN],
   });
   // A secret, so Enter wrote one into the file beside the configuration and it
@@ -335,10 +336,11 @@ it('leaves a folder answered No out of paths', async () => {
   expect(read().paths).toEqual(['/tmp/two']);
 });
 
-it('keeps a key it was not asked about', async () => {
+it('keeps a key it was not asked about, and rewrites legacy users into people on Enter', async () => {
   put({ users: '/tmp/people.json', advancedTools: true });
   await asked('', '', '', '', '', '');
-  expect(read().users).toBe('/tmp/people.json');
+  expect(read().users).toBeUndefined();
+  expect(read().people).toEqual({ enabled: true, file: '/tmp/people.json' });
   expect(read().advancedTools).toBe(true);
 });
 
@@ -684,20 +686,44 @@ describe('people and policies', () => {
   const rowsOf = (): { id: string; kind: string; match: Record<string, string[]> }[] =>
     (JSON.parse(readFileSync(join(configDir, 'policies.json'), 'utf8')) as { policies: { id: string; kind: string; match: Record<string, string[]> }[] }).policies;
 
-  it('adds nobody and writes no users file on Enter', async () => {
+  it('asks whether to manage people on first run (default yes), separately from adding a person, and writes no users file on Enter', async () => {
     const { answered, said } = await asked();
+    expect(said).toContain('Manage people on this host?');
     expect(said).toContain('Add a person now?');
     expect(answered.added).toEqual([]);
+    expect(read().people).toEqual({ enabled: true });
     expect(read().users).toBeUndefined();
+    expect(existsSync(join(configDir, 'users.json'))).toBe(false);
     expect(said).not.toContain('ahpd user token');
-    // A host with no people is never checked, so it is not asked.
+  });
+
+  it('defaults Manage people to No on an existing config.json that sets neither users nor people', async () => {
+    put({ host: '127.0.0.1', port: 9187 });
+    const { answered, said } = await asked();
+    expect(said).toContain('Manage people on this host?');
+    expect(said).not.toContain('Add a person now?');
+    expect(said).not.toContain('Full file access');
     expect(said).not.toContain('Turn the policy checks on?');
+    expect(answered.added).toEqual([]);
+    expect(read().people).toBeUndefined();
+    expect(read().users).toBeUndefined();
+  });
+
+  it('skips people and policy questions when Manage people is answered No on first run', async () => {
+    const { answered, said } = await asked({ 'Manage people on this host?': 'n' });
+    expect(said).not.toContain('Add a person now?');
+    expect(said).not.toContain('Full file access');
+    expect(said).not.toContain('Turn the policy checks on?');
+    expect(answered.added).toEqual([]);
+    expect(read().people).toBeUndefined();
+    expect(read().users).toBeUndefined();
   });
 
   it('adds a person as member on Enter, in a users file beside the configuration, and says how they connect', async () => {
     const { answered, said } = await asked({ 'Add a person now?': 'y', 'Their id': 'alice' });
     const file = join(configDir, 'users.json');
-    expect(read().users).toBe(file);
+    expect(read().people).toEqual({ enabled: true });
+    expect(read().users).toBeUndefined();
     expect(usersOf(file)).toEqual([expect.objectContaining({ id: 'alice', roles: ['member'] })]);
     expect(answered.added).toEqual(['alice']);
     // The roles offered are the ones the host defines.
@@ -719,8 +745,8 @@ describe('people and policies', () => {
     expect(read().fileAccess).toBeUndefined();
   });
 
-  it('does not ask about file access on a host with no users file', async () => {
-    const { said } = await asked();
+  it('does not ask about file access when Manage people is No', async () => {
+    const { said } = await asked({ 'Manage people on this host?': 'n' });
     expect(said).not.toContain('Full file access');
   });
 
@@ -768,7 +794,7 @@ describe('people and policies', () => {
     expect(rowsOf().find((row) => row.id === 'everyone-agent')?.match).toEqual({ agent: ['claude'] });
   });
 
-  it('reads a relative users path against the configuration folder, and keeps it as written', async () => {
+  it('reads a relative users path against the configuration folder, rewrites it to people, and keeps the relative path as written', async () => {
     put({ users: 'people.json' });
     writeFileSync(join(configDir, 'people.json'), JSON.stringify({ roles: { senders: ['session:read'] }, users: [] }));
     const { said } = await asked({ 'Add a person now?': 'y', 'Their id': 'erin' });
@@ -776,7 +802,8 @@ describe('people and policies', () => {
     // configuration holds.
     expect(said).toContain('Roles (admin, guest, member, senders; comma-separated) [member]');
     expect(usersOf(join(configDir, 'people.json')).map((one) => one.id)).toEqual(['erin']);
-    expect(read().users).toBe('people.json');
+    expect(read().users).toBeUndefined();
+    expect(read().people).toEqual({ enabled: true, file: 'people.json' });
     expect(existsSync(join(process.cwd(), 'people.json'))).toBe(false);
   });
 

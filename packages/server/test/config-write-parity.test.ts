@@ -13,6 +13,7 @@ import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { checkScopes } from '../src/commands/scopes.js';
 import {
   CONFIG_KEY_CLASS,
+  DEPRECATED_USERS_REFUSAL,
   EXPOSED_KEYS,
   PEOPLE_OFF_NOTE,
   PLUGINS_REFUSAL,
@@ -71,7 +72,7 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   connectionToken: 'top-secret-token',
   connectionTokenFile: join(home, 'conn-token'),
   withoutConnectionToken: true,
-  users: usersFile,
+  people: { enabled: true, file: usersFile },
   resource: 'http://127.0.0.1:9188',
   origins: ['http://127.0.0.1:9188'],
   tunnelHosts: true,
@@ -406,10 +407,14 @@ describe('single key classification table', () => {
     expect(configKeyClass('unclassifiedFutureSetting')).toBe('file-only');
   });
 
-  it('includes the plain-language lockout note on the users schema description and args secret note on mcpServers', () => {
+  it('includes the plain-language lockout note on the people schema description and args secret note on mcpServers', () => {
     const port = daemonRootConfig(optionsFrom({ configFile: config }));
-    const props = (port.schema() as { properties: Record<string, { description?: string }> }).properties;
-    expect(props['users']?.description).toContain(PEOPLE_OFF_NOTE);
+    const props = (port.schema() as {
+      properties: Record<string, { description?: string; properties?: Record<string, { description?: string }> }>;
+    }).properties;
+    expect(props['people']?.description).toContain(PEOPLE_OFF_NOTE);
+    expect(props['people']?.properties?.['enabled']?.description).toContain(PEOPLE_OFF_NOTE);
+    expect(props['users']).toBeUndefined();
     expect(props['mcpServers']?.description).toContain('Never put a secret in args; use env or {"$secret": "<name>"}.');
   });
 });
@@ -515,7 +520,8 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
   it('returns the identical masked, file-only-hidden view on HTTP GET /config and WS rootFor for root and non-root', async () => {
     const all = sampleValues();
     // Omit plugins here so we compare all 83 non-plugins keys directly (plugins array vs plugins.<id> is tested separately).
-    const { plugins: _plugins, ...withoutPlugins } = all;
+    // withoutConnectionToken: false because combining withoutConnectionToken: true with people.enabled: true is refused.
+    const { plugins: _plugins, ...withoutPlugins } = { ...all, withoutConnectionToken: false };
     const h = await buildHarness(withoutPlugins);
     try {
       // Root read parity
@@ -803,20 +809,30 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     }
   });
 
-  it('warns when turning users off remotely on both HTTP and WS, and keeps local CLI able to write file-only keys', async () => {
-    const h = await buildHarness({ users: usersFile });
+  it('warns when turning people off remotely on both HTTP and WS, and keeps local CLI able to write file-only keys', async () => {
+    const h = await buildHarness({ people: { enabled: true, file: usersFile } });
     try {
-      // HTTP root unset users -> returns warnings[] and logs via served.warn
-      const httpOff = await h.httpUnset(h.tokens.root, 'users');
+      // HTTP root set people: { enabled: false } -> returns warnings[] and logs via served.warn
+      const httpOff = await h.httpSet(h.tokens.root, 'people', { enabled: false });
       expect(httpOff.status).toBe(200);
       expect(httpOff.body['warnings']).toEqual([PEOPLE_OFF_NOTE]);
       expect(h.warnings).toContain(PEOPLE_OFF_NOTE);
 
-      // WS root unset users -> logs PEOPLE_OFF_NOTE via host log.warn
-      writeConfigFile({ users: usersFile });
-      const wsOff = await h.wsPush('root', { users: null });
+      // HTTP root unset people -> also returns warnings[]
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const httpUnset = await h.httpUnset(h.tokens.root, 'people');
+      expect(httpUnset.status).toBe(200);
+      expect(httpUnset.body['warnings']).toEqual([PEOPLE_OFF_NOTE]);
+
+      // WS root set people: { enabled: false } and people: null -> logs PEOPLE_OFF_NOTE via host log.warn
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const wsOff = await h.wsPush('root', { people: { enabled: false } });
       expect(wsOff.ok).toBe(true);
       expect(h.wsLogWarnings).toContain(PEOPLE_OFF_NOTE);
+
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const wsNull = await h.wsPush('root', { people: null });
+      expect(wsNull.ok).toBe(true);
     }
     finally {
       await h.close();
@@ -832,6 +848,94 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await cli.execute(setCmd, { surface: 'cli', input: { key: 'port', value: '9200', configFile: config } });
     expect(readConfigFile()['port']).toBe(9200);
     await expect(cli.execute(setCmd, { surface: 'cli', input: { key: 'plugins', value: '[]', configFile: config } })).rejects.toThrow(PLUGINS_REFUSAL);
+  });
+
+  it('normalizes legacy users as people on served reads, deletes users when writing people, and refuses direct writes to users across CLI, HTTP and WS', async () => {
+    const h = await buildHarness({ users: usersFile });
+    try {
+      const httpRoot = await h.httpGetConfig(h.tokens.root);
+      const wsRoot = await h.wsSubscribeRoot('root');
+      expect(httpRoot.status).toBe(200);
+      expect((httpRoot.body['config'] as Record<string, unknown>)['people']).toEqual({ enabled: true, file: usersFile });
+      expect((httpRoot.body['config'] as Record<string, unknown>)['users']).toBeUndefined();
+      expect(wsRoot.values['people']).toEqual({ enabled: true, file: usersFile });
+      expect(wsRoot.values['users']).toBeUndefined();
+
+      // Direct writes to `users` are refused identically on HTTP and WS.
+      const httpSetUsers = await h.httpSet(h.tokens.root, 'users', usersFile);
+      expect(httpSetUsers.status).toBe(400);
+      expect(httpSetUsers.body['message']).toBe(DEPRECATED_USERS_REFUSAL);
+      const httpUnsetUsers = await h.httpUnset(h.tokens.root, 'users');
+      expect(httpUnsetUsers.status).toBe(400);
+      expect(httpUnsetUsers.body['message']).toBe(DEPRECATED_USERS_REFUSAL);
+      const wsSetUsers = await h.wsPush('root', { users: usersFile });
+      expect(wsSetUsers.ok).toBe(false);
+      expect(wsSetUsers.rejectionReason).toBe(DEPRECATED_USERS_REFUSAL);
+      const wsUnsetUsers = await h.wsPush('root', { users: null });
+      expect(wsUnsetUsers.ok).toBe(false);
+      expect(wsUnsetUsers.rejectionReason).toBe(DEPRECATED_USERS_REFUSAL);
+
+      // Local CLI also refuses `config set users` and `config unset users`.
+      const cli = createRegistry({ authorize: checkScopes });
+      declareConfigWrite(cli);
+      await expect(cli.execute(cli.find('daemon.config.set')!, {
+        surface: 'cli', input: { key: 'users', value: usersFile, configFile: config },
+      })).rejects.toThrow(DEPRECATED_USERS_REFUSAL);
+      await expect(cli.execute(cli.find('daemon.config.unset')!, {
+        surface: 'cli', input: { key: 'users', configFile: config },
+      })).rejects.toThrow(DEPRECATED_USERS_REFUSAL);
+
+      // Writing `people` deletes legacy `users` from disk.
+      const writePeople = await h.httpSet(h.tokens.root, 'people', { enabled: true, file: usersFile });
+      expect(writePeople.status).toBe(200);
+      expect(readConfigFile()['people']).toEqual({ enabled: true, file: usersFile });
+      expect(readConfigFile()['users']).toBeUndefined();
+
+      // Turning off via `people: { enabled: false }` from a legacy `users` file warns and deletes `users`.
+      writeConfigFile({ users: usersFile });
+      const offFromLegacy = await h.wsPush('root', { people: { enabled: false } });
+      expect(offFromLegacy.ok, offFromLegacy.rejectionReason).toBe(true);
+      expect(readConfigFile()['people']).toEqual({ enabled: false });
+      expect(readConfigFile()['users']).toBeUndefined();
+      expect(h.wsLogWarnings).toContain(PEOPLE_OFF_NOTE);
+    }
+    finally {
+      await h.close();
+    }
+  });
+
+  it('refuses withoutConnectionToken combined with people.enabled: true across CLI, HTTP and WS', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    // Start a harness on a valid config, then put withoutConnectionToken: true on disk to test HTTP & WS writes of people.enabled: true.
+    const h = await buildHarness({});
+    try {
+      writeConfigFile({ withoutConnectionToken: true });
+      const httpRes = await h.httpSet(h.tokens.root, 'people', { enabled: true });
+      expect(httpRes.status).toBe(400);
+      expect(httpRes.body['message']).toMatch(msg);
+
+      const wsRes = await h.wsPush('root', { people: { enabled: true } });
+      expect(wsRes.ok).toBe(false);
+      expect(wsRes.rejectionReason).toMatch(msg);
+      expect(readConfigFile()).toEqual({ withoutConnectionToken: true });
+    }
+    finally {
+      await h.close();
+    }
+
+    // Local CLI refuses both directions: enabling people when withoutConnectionToken is true, and vice versa.
+    const cli = createRegistry({ authorize: checkScopes });
+    declareConfigWrite(cli);
+    const setCmd = cli.find('daemon.config.set')!;
+    writeConfigFile({ withoutConnectionToken: true });
+    await expect(cli.execute(setCmd, {
+      surface: 'cli', input: { key: 'people', value: '{"enabled":true}', configFile: config },
+    })).rejects.toThrow(msg);
+
+    writeConfigFile({ people: { enabled: true } });
+    await expect(cli.execute(setCmd, {
+      surface: 'cli', input: { key: 'withoutConnectionToken', value: 'true', configFile: config },
+    })).rejects.toThrow(msg);
   });
 
   it('merges shellEnv on write: <set> preserves stored value, null removes it, new value replaces it', async () => {

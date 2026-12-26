@@ -1,8 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { clearFolder } from '../../../tools/holders.ts';
 import { filePersonRules } from '../src/access/personrules.js';
+import { fileUsers } from '../src/access/users.js';
 import { createHost, ROOT } from '../src/host.js';
 import { uriOf } from '../src/resources/fileuri.js';
 import { trusted } from '../src/host/trust.js';
@@ -1264,4 +1266,61 @@ it('declares a provider\'s settings at the top of the root config, its default h
   expect(after.config.values['sandbox.enabled']).toBe(true);
   expect(after.config.values['sandbox.allowedDomains']).toBe('example.test');
   await host.close();
+});
+
+it('publishes _meta["ahpd.people"] with empty gated on root or user:read', async () => {
+  // 1. Host with people off reports { enabled: false }.
+  const offHost = createHost({ path: DIR, agents: [echo({ path: DIR, pace: 0 })] });
+  const offClient = offHost.accept(peer());
+  await offClient.handle({ method: 'initialize', params: { clientId: 'off', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  const offState = ((await offClient.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+  expect(offState._meta?.['ahpd.people']).toEqual({ enabled: false });
+  await offHost.close();
+
+  // 2. Host with people on and empty directory: root sees { enabled: true, empty: true }.
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-root-people-'));
+  try {
+    const usersPath = join(dir, 'users.json');
+    const users = fileUsers({ path: usersPath });
+    const onHost = createHost({ path: DIR, agents: [echo({ path: DIR, pace: 0 })], users });
+    const rootConn = onHost.accept(peer(), undefined, true);
+    await rootConn.handle({ method: 'initialize', params: { clientId: 'root', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+    const rootEmpty = ((await rootConn.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+    expect(rootEmpty._meta?.['ahpd.people']).toEqual({ enabled: true, empty: true });
+
+    // Add a user and verify live flip to empty: false, plus scoping of `empty` by user:read.
+    writeFileSync(usersPath, JSON.stringify({
+      roles: {
+        reader: ['user:read'],
+        plain: ['session:list'],
+      },
+      users: [
+        { id: 'rita', roles: ['reader'] },
+        { id: 'pat', roles: ['plain'] },
+      ],
+    }));
+
+    const rootPopulated = ((await rootConn.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+    expect(rootPopulated._meta?.['ahpd.people']).toEqual({ enabled: true, empty: false });
+
+    const readerConn = onHost.accept(peer(), { id: 'rita', roles: ['reader'], can: (g) => g === 'user:read' });
+    await readerConn.handle({ method: 'initialize', params: { clientId: 'rita', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+    const readerState = ((await readerConn.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+    expect(readerState._meta?.['ahpd.people']).toEqual({ enabled: true, empty: false });
+
+    const plainConn = onHost.accept(peer(), { id: 'pat', roles: ['plain'], can: (g) => g === 'session:list' });
+    await plainConn.handle({ method: 'initialize', params: { clientId: 'pat', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+    const plainState = ((await plainConn.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+    expect(plainState._meta?.['ahpd.people']).toEqual({ enabled: true });
+
+    const anonConn = onHost.accept(peer());
+    await anonConn.handle({ method: 'initialize', params: { clientId: 'anon', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+    const anonState = ((await anonConn.handle({ method: 'subscribe', params: { channel: ROOT } })) as { snapshot: { state: { _meta?: Record<string, unknown> } } }).snapshot.state;
+    expect(anonState._meta?.['ahpd.people']).toEqual({ enabled: true });
+
+    await onHost.close();
+  }
+  finally {
+    clearFolder(dir);
+  }
 });

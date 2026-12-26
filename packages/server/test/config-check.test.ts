@@ -226,7 +226,7 @@ describe('a valid file', () => {
       connectionToken: 'secret',
       connectionTokenFile: join(home, 'token'),
       withoutConnectionToken: false,
-      users: join(home, 'users.json'),
+      people: { enabled: true, file: join(home, 'users.json') },
       resource: 'https://ahpd.test/',
       issuer: 'github',
       issuerVerify: 'jwt',
@@ -332,7 +332,7 @@ describe('the schema', () => {
   it('is built from the flags, so a new one is checked in the file too', () => {
     const keys = Object.keys(configSchema.properties);
     for (const key of Object.keys(serverFields)) {
-      if (['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'].includes(key)) continue;
+      if (['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions', 'users'].includes(key)) continue;
       expect(keys).toContain(key);
     }
   });
@@ -351,6 +351,66 @@ describe('the schema', () => {
 
   it('names the keys Config does', () => {
     expectTypeOf<keyof Config>().toEqualTypeOf<keyof typeof configSchema.properties>();
+  });
+});
+
+describe('the people switch', () => {
+  it('enables people with default users.json beside config.json when file is omitted', () => {
+    const options = folded({ people: { enabled: true } });
+    expect(options.warnings).toEqual([]);
+    expect(options.users).toBe(join(home, 'users.json'));
+  });
+
+  it('anchors a relative people.file against config.json', () => {
+    const options = folded({ people: { enabled: true, file: './team-users.json' } });
+    expect(options.warnings).toEqual([]);
+    expect(options.users).toBe(join(home, 'team-users.json'));
+  });
+
+  it('keeps people off when absent or enabled: false', () => {
+    expect(folded({}).users).toBeUndefined();
+    expect(folded({ people: { enabled: false } }).users).toBeUndefined();
+    expect(folded({ people: { enabled: false, file: './team-users.json' } }).users).toBeUndefined();
+  });
+
+  it('still accepts legacy users as a deprecated alias with a rewrite warning', () => {
+    const options = folded({ users: './legacy.json' });
+    expect(options.users).toBe(join(home, 'legacy.json'));
+    expect(options.warnings).toHaveLength(1);
+    expect(options.warnings[0]).toContain('users is deprecated');
+    expect(options.warnings[0]).toContain('"people": { "enabled": true');
+  });
+
+  it('refuses when both users and people are set in the same file', () => {
+    expect(refusal({ users: './a.json', people: { enabled: true } })).toContain('both users and people');
+  });
+
+  it('lets --users override people.enabled: false and people.file for that run', () => {
+    put({ people: { enabled: false, file: './ignored.json' } });
+    const override = join(home, 'override.json');
+    const options = optionsFrom({ configFile: config, users: override });
+    expect(options.users).toBe(override);
+  });
+
+  it('refuses invalid people shapes', () => {
+    expect(refusal({ people: true })).toContain('people must be an object');
+    expect(refusal({ people: {} })).toContain('people.enabled is required');
+    expect(refusal({ people: { enabled: 'yes' } })).toContain('people.enabled must be true or false');
+    expect(refusal({ people: { enabled: true, file: '' } })).toContain('people.file must be at least 1 character');
+    expect(refusal({ people: { enabled: true, file: '   ' } })).toContain('people.file must be a non-empty file path');
+    expect(refusal({ people: { enabled: true, extra: 1 } })).toContain('people.extra');
+  });
+
+  it('refuses withoutConnectionToken combined with people enabled, legacy users, or --users', () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    expect(refusal({ withoutConnectionToken: true, people: { enabled: true } })).toMatch(msg);
+    expect(refusal({ withoutConnectionToken: true, users: './u.json' })).toMatch(msg);
+    put({ withoutConnectionToken: true });
+    expect(() => optionsFrom({ configFile: config, users: join(home, 'u.json') })).toThrow(msg);
+    put({ people: { enabled: true } });
+    expect(() => optionsFrom({ configFile: config, withoutConnectionToken: true })).toThrow(msg);
+    // Turning people off allows withoutConnectionToken.
+    expect(folded({ withoutConnectionToken: true, people: { enabled: false } }).open).toBe(true);
   });
 });
 

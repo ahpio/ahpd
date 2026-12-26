@@ -26,13 +26,14 @@ Then it asks for the host, port, token and folders. Each question shows the curr
 | Enter at the token | A new token in `connection-token`, mode 0600 |
 | No to a folder | Leaves it out of `paths` |
 | No to every folder | `"paths": []`, which serves no folder: `ahpd start` refuses until one is named |
-| Yes to "Add a person now?" | The person in the users file, with the roles typed, `member` on Enter; `users` set to `users.json` beside `config.json` when it names no file |
+| Yes to "Manage people on this host?" | `"people": { "enabled": true }` (rewriting legacy `"users"` if present); default yes on a first run |
+| Yes to "Add a person now?" | The person in the users file, with the roles typed, `member` on Enter |
 | Yes to "Turn the policy checks on?" | `policies.check: true`, the other `policies` keys kept |
 | Yes to "Allow every person every ...?" | One row per kind in `policies.json`: `everyone-agent`, `everyone-computer` and `everyone-model`, scope `all`, `*` for the kind |
 
-After the marketplaces it asks whether to add a person. Enter is No. A yes asks for the id, then the roles as a comma-separated list. The question lists the roles the host defines, and a role it does not define is asked again. One run can add more than one person.
+After the marketplaces it asks "Manage people on this host?". On a first run (no `config.json` yet), Enter is Yes; on an existing file with neither `users` nor `people`, Enter is No; on a file with legacy `users`, it rewrites `users` into `people` even on Enter. When people are on, it then asks whether to add a person (Enter is No). A yes asks for the id, then the roles as a comma-separated list. The question lists the roles the host defines, and a role it does not define is asked again. One run can add more than one person.
 
-On a host with a users file it then asks whether to turn the [policy checks](../sdk/POLICY.md#the-switch) on. With the checks on, a kind that no `all` row allows refuses every person. So it offers one row for each such kind, and Enter writes them. A row with an id the store already holds is not written, and the run says so. A running daemon reads the rows when it starts again.
+On a host with people enabled it then asks whether to turn the [policy checks](../sdk/POLICY.md#the-switch) on. With the checks on, a kind that no `all` row allows refuses every person. So it offers one row for each such kind, and Enter writes them. A row with an id the store already holds is not written, and the run says so. A running daemon reads the rows when it starts again.
 
 It ends with what to run next: `ahpd user token <id> --url` for each person it added, which prints how they connect, and `ahpd start`.
 
@@ -54,7 +55,7 @@ It ends with what to run next: `ahpd user token <id> --url` for each person it a
 
 Every flag is a key, written in camelCase without the dashes: `--worktrees-root` is `worktreesRoot`. [Reference](REFERENCE.md) lists every key.
 
-A relative path in `paths`, `worktreesRoot`, `users` or `connectionTokenFile` is relative to the file's folder.
+A relative path in `paths`, `worktreesRoot`, `people.file` (or legacy `users`) or `connectionTokenFile` is relative to the file's folder.
 
 ## Which file wins
 
@@ -94,7 +95,7 @@ The value is read as JSON when it parses, and as text otherwise. A value the sta
 Over HTTP (`POST /config/set`, `POST /config/unset`) and WebSocket (`root/configChanged`), every key belongs to one of three remote classes:
 
 - **`config:change`** — tuning and runtime settings (`logLevel`, `closedChats`, `sessionTools`, `usage`, etc.), editable by holders of `config:change`.
-- **`root-only`** — security boundaries (`users`, listeners, code and guardrail keys, `mcpServers`, `paths`, `wire`), editable remotely only with the deployment token (shown read-only to non-root clients). Turning `users` off remotely warns that every person loses access at the next restart.
+- **`root-only`** — security boundaries (`people`, listeners, code and guardrail keys, `mcpServers`, `paths`, `wire`), editable remotely only with the deployment token (shown read-only to non-root clients). Turning `people` off remotely warns that every person loses access at the next restart. `people.enabled: true` cannot be combined with `withoutConnectionToken: true`.
 - **`file-only`** — connection token keys (`connectionToken`, `connectionTokenFile`, `withoutConnectionToken`), refused remotely for every caller including root and omitted from served reads (`GET /config` and WebSocket root state). Edit them in `config.json` or with the local CLI.
 
 A wrong value stops the start with exit code 2 and names the file and key:

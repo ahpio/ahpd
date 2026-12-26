@@ -153,6 +153,23 @@ describe('the Config check', () => {
     fixed(one);
   });
 
+  it('says warn for legacy users and suggests the people rewrite', () => {
+    put({ users: './users.json' });
+    const one = configCheck(facts());
+    expect(one.result).toBe('warn');
+    expect(one.line).toContain('users is deprecated');
+    expect(one.line).toContain('"people": { "enabled": true');
+    fixed(one);
+  });
+
+  it('says fail when both users and people are set', () => {
+    put({ users: './users.json', people: { enabled: true } });
+    const one = configCheck(facts());
+    expect(one.result).toBe('fail');
+    expect(one.line).toContain('both users and people');
+    fixed(one);
+  });
+
   it('says fail for a file that does not parse', () => {
     writeFileSync(configFile, '{\n');
     const one = configCheck(facts());
