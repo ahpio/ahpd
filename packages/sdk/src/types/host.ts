@@ -32,6 +32,7 @@ import type { ComputerPort, HandedAgent, NestedStart, NestedStarted } from './co
 import type { ContainerPort } from './containers.js';
 import type { ClientPlugins } from './clientplugins.js';
 import type { Owner, Usage } from './usage.js';
+import type { Audit } from './audit.js';
 import type { MinuteMeter } from '../usage/minute.js';
 import type { Policies } from './policies.js';
 import type { PayOrder } from '../usage/charge.js';
@@ -498,6 +499,11 @@ export interface HostOptions {
     refs: () => readonly ConnectorRef[];
     /** Run one action on one open connector for one reader. */
     run: ConnectorsChannel['run'];
+    /**
+     * Whether one connector runs one action, as its adapter's `actions` says.
+     * Absent, every connector runs every action of its adapter.
+     */
+    supports?: ConnectorsChannel['supports'];
   };
   /**
    * The plugin that draws a session's Plan call, if one does.
@@ -730,6 +736,14 @@ export interface HostOptions {
    * with this package and the daemon uses it.
    */
   usage?: Usage;
+  /**
+   * Where this host keeps the record of each act done through it.
+   *
+   * The connectors channel appends one record for each action call, and
+   * `x-ahpd/audit/list` reads them. `fileAudit()` ships with this package and
+   * the daemon uses it; a plugin takes it over with `registerAudit`.
+   */
+  audit?: Audit;
   /**
    * Where the host's conversations are kept: each conversation's head, its
    * participants and its messages.
@@ -1261,6 +1275,19 @@ export interface HostOptions {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostManagedSettings.ts#L43-L47
    */
   managedRules?: 'checked' | 'handed';
+  /**
+   * What a connector action called with no session does when a session's
+   * call of it would ask a person every time: `/mcp`, and a plugin's
+   * `toolsFor`, as a flow runs one.
+   *
+   * A call asks every time where `eligibleForAutoApproval` sets the tool
+   * `false`, or where the action is `destructive` and the rule does not set it
+   * `true`. `run`, the default, runs it as it always has: no session means
+   * nobody to ask. `refuse` refuses it, with an error that names the rule, as
+   * `/mcp` refuses any other host tool the rule names. Under
+   * `managedRules: 'handed'` the host checks no managed rule, and the call runs.
+   */
+  sessionlessActionAsks?: 'run' | 'refuse';
   /**
    * How a session's shell commands are read before their rules are matched.
    *
@@ -2424,6 +2451,13 @@ export interface ToolCaller {
   principal?: Principal;
   /** True for this host's own root connection. */
   root?: boolean;
+  /**
+   * The path the call comes in through, as an audit record names it: `mcp`
+   * for `/mcp`, `plugin` for a plugin's `toolsFor`. Absent is `mcp`.
+   */
+  via?: 'mcp' | 'plugin';
+  /** The plugin that asked, on `via: 'plugin'`. */
+  plugin?: string;
 }
 
 /**

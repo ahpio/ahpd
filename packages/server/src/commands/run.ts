@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalFromCli, check, createRegistry, optionTable, optionsOf, tokenize } from '@cofold/commands';
 import type { Command, JsonSchema, Registry } from '@cofold/commands';
 import { childEnvironment } from '@ahpd/sdk';
-import type { Agent, Alert, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
+import type { Agent, Alert, Audit, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import {
   adaptersChannel,
@@ -38,6 +38,8 @@ import {
   ripgrepFiles,
   fileSessions,
   fileUsage,
+  fileAudit,
+  auditMethods,
   meteredUsage,
   filePolicies,
   policyChannels,
@@ -603,6 +605,18 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // the host is built, a request finds the daemon's.
   let metered: Usage = store;
   /*
+   * The record of each act done through this host: a folder of monthly JSONL
+   * files beside the usage. The connectors channel appends to it, and
+   * `x-ahpd/audit/list` reads it. A plugin's store, once folded in, takes
+   * its place for both.
+   */
+  const auditStore = fileAudit({
+    folder: join(configDir(), 'audit'),
+    keepMonths: options.auditKeepMonths,
+    onProblem: (message) => { stamp(message, 'warn'); },
+  });
+  let audited: Audit = auditStore;
+  /*
    * The secrets this host's work needs, one plain file beside the
    * configuration.
    *
@@ -1111,6 +1125,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const connectorLists = connectorsChannel({
     collection: connectorRecords,
     adapters: () => adapters,
+    // Where each action call is recorded: the daemon's files, or the store a
+    // plugin brought once the fold has run.
+    audit: () => audited,
     // The vault a plugin may have replaced, so a secret is written where
     // `ahpd vault` reads it once the host exists.
     vault: () => held,
@@ -1695,6 +1712,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     ...(options.managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox: options.managedSettingsSandbox }),
     ...(options.eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval: options.eligibleForAutoApproval }),
     managedRules: options.managedRules,
+    // What a connector action with no session does where a session's call would ask.
+    sessionlessActionAsks: options.sessionlessActionAsks,
     unattendedAutoApprove: options.unattendedAutoApprove,
     // Each person's own permission rules, a file per person.
     personPermissionsDir: join(configDir(), 'permissions'),
@@ -1801,6 +1820,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // What this host's work cost, built above so the scheme and the command
     // read the same records this host charges to.
     usage: store,
+    // Where each act is recorded, which a plugin may take over.
+    audit: auditStore,
     // The minute totals a `minute` limit reads, which the store above fills and
     // a turn counts itself in as it is allowed.
     meter,
@@ -1903,6 +1924,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   base.methods = {
     ...base.methods,
     ...Object.fromEntries(Object.entries(usageMethods(usageScheme)).map(([name, method]) => [name, { by: 'ahpd', name, method }])),
+    // The audit read, over the store this daemon writes to now.
+    ...Object.fromEntries(Object.entries(auditMethods(() => audited)).map(([name, method]) => [name, { by: 'ahpd', name, method }])),
     /*
      * The token commands over AHP, when there is a directory that keeps tokens.
      * A host with no users file has nobody to mint one for, so it serves none.
@@ -2154,6 +2177,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * record's agent is folded in before the host is built.
    */
   if (folded.usage !== undefined) metered = meteredUsage(folded.usage, meter);
+  if (folded.audit !== undefined) audited = folded.audit;
   if (folded.vault !== undefined) held = folded.vault;
   // The daemon's own store that could not read its state file, when no plugin
   // brought one: the host has none, and `ahpd automation` says why.
@@ -2340,7 +2364,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     const reached = at === '' || at === '0.0.0.0' ? '127.0.0.1' : at === '::' ? '::1' : at;
     return `http://${urlHost(reached)}:${port}`;
   };
-  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
   /*
    * The client list's source, now that the host holding the connections exists,
    * and a refresh on each arrival and the departure that follows it. A socket's
@@ -2396,7 +2420,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     tunnelKinds = now.tunnelKinds ?? {};
     pluginTypes = pluginTriggerTypes(now.pluginTriggers);
     engines = now.engines ?? {};
-    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
     if (refused !== undefined) throw new Error(refused);
     // After the host took the fold, so a refused one offers nothing it does not serve.
     pluginOperations.serve(now.channels);

@@ -69,6 +69,23 @@ export const asksForTool = (rules: Readonly<Record<string, boolean>> | undefined
 };
 
 /**
+ * Whether a destructive tool asks every time, which it does unless the
+ * operator's rule says otherwise.
+ *
+ * A connector action whose capability says `destructive` asks as a tool the
+ * rule sets `false` does. The rule lets it run as any other tool only with a
+ * `true` for its name, or for `<server>/*` where its name is not there. Any
+ * tool that is not destructive is left to `asksForTool`.
+ */
+export const asksByEffect = (rules: Readonly<Record<string, boolean>> | undefined, tool: string, destructive: boolean): boolean => {
+  if (!destructive) return false;
+  if (rules === undefined) return true;
+  if (Object.hasOwn(rules, tool)) return rules[tool] !== true;
+  const slash = tool.indexOf('/');
+  return slash <= 0 || rules[`${tool.slice(0, slash)}/*`] !== true;
+};
+
+/**
  * The MCP server a call's tool belongs to, by its name: the customization the
  * call's `contributor` names among the session's, a plugin's children
  * included, as AHP names an MCP tool's server on the call itself. Nothing for

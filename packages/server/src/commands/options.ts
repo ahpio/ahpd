@@ -181,6 +181,8 @@ export interface Options {
   eligibleForAutoApproval?: Record<string, boolean>;
   /** Who checks the managed rules on a tool question: the host, or the backends it hands them to. */
   managedRules: 'checked' | 'handed';
+  /** What a connector action with no session does where a session's call would ask every time. */
+  sessionlessActionAsks: 'run' | 'refuse';
   /** Whether a turn nobody at a keyboard sent gets the session owner's approvals, on a host with users. */
   unattendedAutoApprove: boolean;
   /**
@@ -225,6 +227,13 @@ export interface Options {
    * a deployment is rather than about one run.
    */
   usageTimezone?: string;
+  /**
+   * How many months of audit files are kept: the current month and the ones
+   * before it. `auditKeepMonths` in the file, 6 when it says nothing, and 0
+   * keeps every file. It has no flag, as how long a record is kept is the
+   * deployment's rather than one run's.
+   */
+  auditKeepMonths: number;
   /**
    * Whether the policies saying who may use which agent, model and computer are
    * enforced.
@@ -927,6 +936,11 @@ export const serverFields = {
     description: 'How long ahpd start, and a restart starting the next daemon, waits for it to say where it is listening before stopping it. Default 60000; 0 waits for ever.',
     cli: { value: 'MS' },
   },
+  auditKeepMonths: {
+    type: 'integer',
+    minimum: 0,
+    description: 'How many months of audit records the daemon keeps in <configDir>/audit: the current month and the ones before it. A month file older than that is removed at start and when a month turns. Default 6; 0 keeps every file. Set in the configuration file only.',
+  },
   stopWaitMs: {
     type: 'integer',
     minimum: 0,
@@ -1024,6 +1038,11 @@ export const serverFields = {
     type: 'string',
     enum: ['checked', 'handed'],
     description: 'Who checks managedSettingsPermissions and eligibleForAutoApproval on a tool question: checked has the host check each on every question of its kind; handed hands them to the backends and checks none, putting a question a backend marked managed with Allow Once and Skip, as VS Code does.',
+  },
+  sessionlessActionAsks: {
+    type: 'string',
+    enum: ['run', 'refuse'],
+    description: 'What a connector action called with no session, at /mcp or through a plugin such as a flow, does where a session\'s call of it would ask every time: eligibleForAutoApproval sets it false, or it is destructive and not set true. run, the default, runs it as before; refuse refuses it with an error naming the rule. Under managedRules handed the call runs. Set in the configuration file only.',
   },
   unattendedAutoApprove: {
     type: 'boolean',
@@ -1202,7 +1221,7 @@ export const serverFields = {
 } satisfies Record<string, Field>;
 
 /** The fields only the configuration file sets, which have no flag. */
-const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'ripgrepPath'] as const;
+const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'sessionlessActionAsks', 'ripgrepPath'] as const;
 
 /** The flags that mean something only when typed, which the file does not set. */
 const TYPED_ONLY = ['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
@@ -1771,6 +1790,7 @@ const noCwd = input['noCwd'] === true;
     ...(managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox }),
     ...(eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval }),
     managedRules: given('managedRules') ?? 'checked',
+    sessionlessActionAsks: given('sessionlessActionAsks') ?? 'run',
     unattendedAutoApprove: given('unattendedAutoApprove') ?? true,
     ...(commandParser === undefined ? {} : { commandParser }),
     ...(deltaWindowMs === undefined ? {} : { deltaWindowMs }),
@@ -1783,6 +1803,7 @@ const noCwd = input['noCwd'] === true;
     sessions: given('sessions') ?? 'file',
     usagePer: given('usage')?.per ?? 'turn',
     ...(usageZone === undefined ? {} : { usageTimezone: usageZone }),
+    auditKeepMonths: given('auditKeepMonths') ?? 6,
     policiesCheck: given('policies')?.check ?? false,
     policiesPayOrder: given('policies')?.payOrder ?? 'ending',
     policiesOwnLimits: given('policies')?.ownLimits ?? true,

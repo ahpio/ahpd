@@ -28,7 +28,7 @@ import { findMcpChildId, getMcpServerCustomizations } from '../vscode/mcpcustomi
 import { CLOSING, withSenderOn } from './common.js';
 import { commandTurnKey, sessionFlag, startsRead } from './chatactions.js';
 import {
-  alwaysAsks, asksFor, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
+  alwaysAsks, asksByEffect, asksFor, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
   permissionRulesOf,
 } from './permissions.js';
 import { permissionRuleProblem } from '../access/permissionrules.js';
@@ -793,9 +793,18 @@ export function createSpawn(ctx: HostContext): Spawn {
     // the rule names `host/<name>`, and an MCP server's tool against the server its contributor names among the
     // session's customizations.
     const eligibleName = boundHostTool?.definition.name ?? toolName;
-    const eligible = !checked || eligibleName === undefined || !alwaysAsks(options.eligibleForAutoApproval, eligibleName,
+    /*
+     * A connector action whose capability says `destructive` asks every time,
+     * as a tool the rule sets `false` does, unless the rule names it `true`.
+     * Only the action tools: a host tool of another kind keeps what its own
+     * `effects` mean to the backend.
+     */
+    const destructiveAction = boundHostTool !== undefined
+      && ctx.actionTools.some((one) => one.definition.name === boundHostTool.definition.name && one.effects?.destructive === true);
+    const eligible = !checked || eligibleName === undefined || (!alwaysAsks(options.eligibleForAutoApproval, eligibleName,
       boundHostTools.map((one) => one.definition.name),
-      contributor, ctx.stateOf(session)?.customizations);
+      contributor, ctx.stateOf(session)?.customizations)
+      && !asksByEffect(options.eligibleForAutoApproval, `host/${eligibleName}`, destructiveAction));
     const managedSays = checked ? managedDecision(managedSettings, approval, subCommands) : undefined;
     /*
      * An ask rule of the session owner's outranks every Allow All: a path one

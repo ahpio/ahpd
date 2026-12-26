@@ -283,6 +283,7 @@ against its contract before it is recorded.
 | `registerComputers(computers)` | set | how a backend runs its process in a named machine |
 | `registerContainers(containers)` | set | whether a dev container can be made, made, written to, stopped and removed; present, the host serves `vscode/devContainers/*` and advertises the capability |
 | `registerUsage(usage, when?)` | set | where records are kept and what a pool has been charged: `record`, `total`, `pools`, `records` and `groups`, all five |
+| `registerAudit(audit, when?)` | set | where the record of each act is kept: `append` and `list`, both - [Audit records](#audit-records) |
 | `registerPolicies(policies, when?)` | set | where policies are kept: `list`, `get`, `put` and `remove`, all four |
 | `registerVault(vault, when?)` | set | where this host's secrets are kept: `get`, `set`, `delete` and `list`, all four |
 | `registerCommandParser(split, when?)` | set | reads a shell command before the terminal rules match it: `(line, shell)` in, `{ subCommands, writeDests, unanalyzable }` or `undefined` out |
@@ -758,7 +759,7 @@ host.registerAdapter({
 - `schema` is checked as a whole, so a `oneOf` with an alternative for each kind
   of connector refuses a field that belongs to another kind, rather than letting
   `open` discover it.
-- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
+- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls, and it may say `effect`: `read`, `write` or `destructive` - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 - A `view` capability's `name` is its surface, and it is one the host knows: `main` now. Another name is refused when the adapter registers.
 - A `receive` capability may carry `path`: where its connectors receive, relative to the daemon's HTTP root, with `{id}` standing for the connector id, such as `/plugins/webhook/{id}`. A client puts the root before it to build a connector's URL. A `path` on any other type, or one that does not start with `/`, is refused when the adapter registers, and `x-ahpd-adapters` sends it with the capability.
 - `open(connector, view)` starts answering for one connector, which carries `id`,
@@ -771,14 +772,21 @@ host.registerAdapter({
 - `run(connector, action, input, call?)` is optional, and runs one `action`
   capability of an open connector. `connector` is the row `open` got, secrets
   read back; `input` is what the model passed, without the `connector` argument
-  when it named one. `call.files` is the folder where the calling session's
+  when it named one. `call.caller` says who made the call: `via` is the path
+  it came in through (`session`, `mcp` or `plugin`), `owner` whose work it is,
+  `person` who acted, `plugin` the plugin on `via: 'plugin'`, and `session`,
+  `chat` and `toolCall` where a session made it. An adapter that acts later,
+  as a publish job does, keeps it to know whom it acts for.
+  `call.target(...ids)` names the ids the call touched, such as a comment id,
+  for the call's [audit record](#audit-records); name ids only, never text or
+  a token. `call.files` is the folder where the calling session's
   attachments are kept, when its store keeps one; it is absent on a session
   with no folder. `call.setContent(content)` replaces what the running call
   has produced so far, which a client is shown as the call's partial content,
-  `chat/toolCallContentChanged`; it is there where the host can say it. A call
-  with neither is handed no `call`. It answers a promise of the result, which the host hands the
+  `chat/toolCallContentChanged`; it is there where the host can say it. It answers a promise of the result, which the host hands the
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
+- `actions(connector)` is optional, and answers the names of the `action` capabilities one connector runs, at once, from what the connector holds. It is for an adapter whose connectors differ, such as one whose sign-in grants some calls and not others. `connector` is the row `open` got. The host offers an action's tool only where a bound connector runs it, narrows the `connector` choices to those, and refuses a call of any other. An adapter with no `actions`, or one that answers nothing or throws, runs every action on every connector.
 - `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
 
 - `provider(connector)` is optional, and is how the model gateway calls a
@@ -1132,7 +1140,8 @@ each session the bot started, through `registerBindings` - read live, so an
 edit to a bot reaches a session that is already running. [BOTS.md](BOTS.md)
 says what the field is.
 
-A session sees the tool only when it binds a connector of the tool's adapter,
+A session sees the tool only when it binds a connector of the tool's adapter
+that runs the action, as the adapter's `actions` says,
 and the schema is that session's: with one binding there is no `connector`
 argument at all, because the session has already said whose account this is,
 and the host fills it in; with two or more, `connector` is required, with an
@@ -1143,14 +1152,74 @@ while the session runs:
 
 - the connector the alias names is one this host has, and it is ready;
 - it is a connector of the tool's adapter;
-- the adapter has the action, and a `run` to run it;
+- the adapter has the action, and a `run` to run it, and its `actions`, when
+  it has them, name the action for this connector;
 - the session's owner may read the connector, by the rule the connectors
   channel applies to every call.
+
+An `action` capability may say what it does with `effect`:
+
+| `effect` | The tool's hints | `effects` | Asking |
+| --- | --- | --- | --- |
+| `read` | `readOnlyHint: true` | `reads`, `network` | as any tool |
+| `write` | `readOnlyHint: false`, `destructiveHint: false` | `writes`, `network` | as any tool |
+| `destructive` | `readOnlyHint: false`, `destructiveHint: true` | `writes`, `network`, `destructive` | every time, with Allow Once and Skip alone |
+| absent | `readOnlyHint: false` | none | as any tool, as before effects |
+
+A destructive action asks as a tool the operator's `eligibleForAutoApproval`
+sets `false` does, so a session's Allow All does not answer it. The operator
+names its tool `true`, as `{ "host/<adapter>_<action>": true }`, or `host/*`
+`true`, to let it run as any other tool. The question is put where the
+backend asks about the call, under `managedRules: 'checked'`. An `effect` on a
+capability that is not an `action`, or a word other than the three, is
+refused when the adapter registers.
+
+A call with no session, at `/mcp` or through a plugin's `toolsFor`, has nobody
+to ask. By default it runs a destructive action, and a tool
+`eligibleForAutoApproval` sets `false`, as it always has. The daemon's
+`sessionlessActionAsks: "refuse"` refuses such a call instead, with an error
+that names the rule. Under `managedRules: 'handed'` it runs either way.
 
 An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
+
+### Audit records
+
+The host keeps one record of each connector action call, on every path: a
+session's tool, `/mcp`, and a plugin's `toolsFor`, as a flow runs one. A call
+the channel refuses before it runs is kept too. A record holds:
+
+| Field | What it is |
+| --- | --- |
+| `at` | When the call ended, as an ISO time |
+| `kind` | `action` |
+| `actor` | `{ owner?, person? }`: whose work it was, and the person who acted |
+| `via` | `session`, `mcp` or `plugin`; `host` for a call with no caller |
+| `plugin` | The plugin that made the call, on `via: 'plugin'` |
+| `session`, `chat`, `toolCall` | Where a session made the call |
+| `connector`, `adapter`, `action` | What ran |
+| `effect` | `read`, `write` or `destructive`, when the action declares it |
+| `targets` | The ids the adapter named with `call.target` |
+| `ok`, `error` | The outcome, with an error cut to 500 characters |
+| `ms` | How long the call took |
+
+A record never holds the call's input, a secret or a token.
+
+The daemon's store appends one JSON line per record to
+`<configDir>/audit/<YYYY-MM>.jsonl`, at mode `0600`. It keeps the current month
+and the five before it, and removes an older month file at start and when a
+month turns. `auditKeepMonths` in the configuration changes the count, and `0`
+keeps every file. A plugin replaces the store with
+`registerAudit(store, 'replace')`: `append(record)` keeps one record, and
+`list(filter)` answers `{ records, next? }`, newest first.
+
+`x-ahpd/audit/list` reads the records. Its params are `from`, `until`, `kind`,
+`connector`, `adapter`, `action`, `actor` (an owner or a person), `limit` (100
+by default, 500 at most) and `cursor`, the `next` of the page before. It needs
+`audit:all`, which no built-in role holds but `admin`: a role names it, or
+`audit:*`, to read the records. `*:read` does not hold it.
 
 ### A command of your own
 

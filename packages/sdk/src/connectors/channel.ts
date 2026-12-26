@@ -115,7 +115,7 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -124,6 +124,8 @@ import type { Grant, Principal } from '../types/users.js';
 import type { Operation } from '../types/kinds.js';
 import type { Owner } from '../types/usage.js';
 import type { Vault } from '../types/vault.js';
+import type { Audit } from '../types/audit.js';
+import { actionAuditRecord as auditRecord, TARGET_LENGTH, TARGETS_KEPT } from '../audit/audit.js';
 
 /** The channel's scheme, and the domain its commands are named under. */
 const SCHEME = 'x-ahpd-connectors';
@@ -203,6 +205,13 @@ export interface ConnectorsChannelOptions {
   models?(connector: ProviderConnector, reader: Principal | undefined): Promise<ConnectorModels>;
   /** Where a connector that could not be opened is said. */
   onProblem?(message: string): void;
+  /**
+   * The store each action call is recorded in, read at each call.
+   *
+   * A function because a plugin may replace the store after the channel is
+   * built. Absent, or answering nothing, no call is recorded.
+   */
+  audit?(): Audit | undefined;
   /**
    * Called when the id, adapter, owner or title of a stored connector changes.
    *
@@ -312,8 +321,21 @@ export interface ConnectorsChannel {
    * adapter's `run` beside the input: its attachments folder, and where the
    * call's partial content is said. The answer is the adapter's own, passed
    * on unchanged.
+   *
+   * Every call, a refused one included, is kept as one record in the
+   * `audit` store: who made it from `call.caller`, the connector, the action,
+   * the ids the adapter named through `call.target`, the outcome and how long
+   * it took. No input is kept.
    */
   run(id: string, reader: Principal | undefined, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
+  /**
+   * Whether one connector runs one action, by its adapter's `actions`.
+   *
+   * True for a connector that is not open, whose adapter has no `actions`, or
+   * whose `actions` answers nothing or throws: those are offered as before,
+   * and `run` gives the reason a call cannot run.
+   */
+  supports(id: string, action: string): boolean;
   /**
    * Record the outcome of one call for one connector, as `run` and a host part
    * do.
@@ -771,25 +793,72 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     input: Record<string, unknown>,
     call?: ActionCall,
   ): Promise<unknown> => {
-    const entry = open.get(id);
-    if (entry === undefined) throw new Error(`${id} is not an open connector`);
-    const adapter = options.adapters()[entry.connector.adapter];
-    if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
-    if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
-    if (!adapter.capabilities.some((one) => one.type === 'action' && one.name === action)) {
-      throw new Error(`${adapter.name} has no action named ${action}`);
-    }
-    if (reader !== undefined && !mayRead(id, reader)) {
-      throw new Error(`${id} is not ${reader.id}'s to use`);
-    }
+    const started = Date.now();
+    const targets: string[] = [];
+    const adapterName = open.get(id)?.connector.adapter ?? '';
+    // What the action does, once its capability is found.
+    let effect: ActionEffect | undefined;
+    const keep = (ok: boolean, error?: unknown): void => {
+      const audit = options.audit?.();
+      if (audit === undefined) return;
+      void audit.append(auditRecord({
+        id, action, ok, ms: Date.now() - started, targets, adapter: adapterName, reader,
+        ...(effect === undefined ? {} : { effect }),
+        ...(call?.caller === undefined ? {} : { caller: call.caller }),
+        ...(error === undefined ? {} : { error: reason(error) }),
+      })).catch((failed: unknown) => { options.onProblem?.(`Could not keep the audit record of ${id}'s ${action}: ${reason(failed)}`); });
+    };
     try {
-      const answer = await adapter.run(entry.connector, action, input, call);
-      note(id, { ok: true });
-      return answer;
+      const entry = open.get(id);
+      if (entry === undefined) throw new Error(`${id} is not an open connector`);
+      const adapter = options.adapters()[entry.connector.adapter];
+      if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
+      if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
+      const capability = adapter.capabilities.find((one) => one.type === 'action' && one.name === action);
+      if (capability === undefined) throw new Error(`${adapter.name} has no action named ${action}`);
+      effect = capability.effect;
+      if (reader !== undefined && !mayRead(id, reader)) {
+        throw new Error(`${id} is not ${reader.id}'s to use`);
+      }
+      if (!supports(id, action)) throw new Error(`${id} does not offer ${action}`);
+      // The adapter is handed the caller and a place to name the ids it
+      // touched, which only the record reads.
+      const handed: ActionCall = {
+        ...call,
+        target: (...ids: string[]) => {
+          for (const one of ids) {
+            if (typeof one === 'string' && one !== '' && targets.length < TARGETS_KEPT) targets.push(one.slice(0, TARGET_LENGTH));
+          }
+        },
+      };
+      try {
+        const answer = await adapter.run(entry.connector, action, input, handed);
+        note(id, { ok: true });
+        keep(true);
+        return answer;
+      } catch (error) {
+        note(id, { ok: false, error: reason(error) });
+        throw error;
+      }
     } catch (error) {
-      note(id, { ok: false, error: reason(error) });
+      keep(false, error);
       throw error;
     }
+  };
+
+  /** Whether one connector runs one action, read from its adapter's `actions`. */
+  const supports = (id: string, action: string): boolean => {
+    const entry = open.get(id);
+    if (entry === undefined) return true;
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (typeof adapter?.actions !== 'function') return true;
+    let names: readonly string[] | undefined;
+    try { names = adapter.actions(entry.connector); }
+    catch (error) {
+      options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
+      return true;
+    }
+    return !Array.isArray(names) || names.includes(action);
   };
 
   /** A string param that names one connector, or a refusal saying what the command needs. */
@@ -1811,6 +1880,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     methods,
     operations,
     run,
+    supports,
     note,
     providers,
     refresh: () => {

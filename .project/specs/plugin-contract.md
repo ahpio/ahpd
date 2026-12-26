@@ -54,7 +54,7 @@ This is so that a plugin with its own copy of the sdk throws errors the daemon u
 WHEN a plugin calls `registerAgent`, `registerTool`, `registerSessionConfig` or `registerChatPreamble`
 THEN the host appends the item to the matching list.
 
-WHEN a plugin calls `register<Port>` for one of the 15 ports, such as `registerResources` or `registerVault`
+WHEN a plugin calls `register<Port>` for one of the 18 ports, such as `registerResources`, `registerVault` or `registerAudit`
 THEN the plugin sets that port
 AND a second plugin that sets the same port is a problem line, unless it passes `'replace'`.
 

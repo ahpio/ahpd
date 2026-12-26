@@ -33,7 +33,7 @@ import type { ConfigSchema } from './chatconfig.js';
 import { AGENT_CLIENT_SCHEME } from './clienturi.js';
 import { agentRefusal, mapAtMost, need, noProvider, pathKey, served as servedResource } from './common.js';
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
-import { asksForTool } from './permissions.js';
+import { asksByEffect, asksForTool } from './permissions.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
 import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { bounded } from './reach.js';
@@ -693,6 +693,10 @@ export function createTooling(ctx: HostContext): Tooling {
       // The store owns a session's folder, and the folder is what an action
       // reads a file from and writes one to.
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
+      // Whose work a call is, as its audit record names it.
+      ownerOf: (uri) => ctx.actingOwner(uri),
+      // Which connectors run which action, as each adapter's `actions` says.
+      ...(options.connectors.supports === undefined ? {} : { supports: options.connectors.supports }),
       principalOf: (uri) => {
         const owner = ctx.actingOwner(uri);
         const person = principalFor(owner);
@@ -3532,8 +3536,39 @@ export function createTooling(ctx: HostContext): Tooling {
     if (options.connectors === undefined || options.adapters === undefined) return base;
     const seen = new Set(base.map((one) => one.definition.name));
     const extras = sessionlessActionTools(options.adapters, options.connectors, caller, (message) => { ctx.log.warn(message); })
-      .filter((one) => !seen.has(one.definition.name));
+      .filter((one) => !seen.has(one.definition.name))
+      .map((one) => refusingWhereItAsks(one, caller));
     return [...base, ...extras];
+  };
+
+  /**
+   * One connector action with no session, refused where a session's call of
+   * it would ask every time, when `sessionlessActionAsks` is `refuse`.
+   *
+   * Under `run`, the default, and under `managedRules: 'handed'`, the tool is
+   * handed back as it is, which is how a call with no session ran before the
+   * setting. The rule is read at each call, as a session's question reads it.
+   */
+  const refusingWhereItAsks = (tool: BoundTool, caller: ToolCaller): BoundTool => {
+    if (options.sessionlessActionAsks !== 'refuse' || options.managedRules === 'handed' || tool.run === undefined) return tool;
+    const name = tool.definition.name;
+    const run = tool.run;
+    return {
+      ...tool,
+      run: async (input: Record<string, unknown>): Promise<string> => {
+        const rule = options.eligibleForAutoApproval;
+        const named = asksForTool(rule, `host/${name}`);
+        if (named || asksByEffect(rule, `host/${name}`, tool.effects?.destructive === true)) {
+          accessLine(ctx.log, 'deny', actorOfConnection(caller), {
+            action: 'tool', tool: name, rule: named ? 'eligibleForAutoApproval' : 'destructive', reason: 'asks-every-time',
+          });
+          throw new Error(named
+            ? `${name} asks every time: eligibleForAutoApproval names host/${name}, and a call with no session has nobody to ask, so sessionlessActionAsks refuses it`
+            : `${name} is destructive and asks every time, and a call with no session has nobody to ask, so sessionlessActionAsks refuses it. eligibleForAutoApproval naming host/${name} true lets it run`);
+        }
+        return await run(input);
+      },
+    };
   };
 
   /**

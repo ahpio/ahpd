@@ -14,7 +14,7 @@ It is the first replacement the [vault](../plans/vault/01-secrets-live-in-a-vaul
 | `sessions` | `fileSessions`, one JSON file rewritten per change | `registerSessions(store, 'replace')` |
 | `automations` | `scheduledAutomations`, a JSON file | `registerAutomations(store, 'replace')` |
 | `usage` | `fileUsage`, monthly JSONL files, per-day totals rebuilt at start | `registerUsage(store, 'replace')`; totals become a query instead of a rebuild |
-| `audit` | not built; [planned](../briefs/the-host-keeps-an-audit-of-what-was-done.md) as monthly JSONL files, as usage is | `registerAudit(store, 'replace')`, once the port exists |
+| `audit` | monthly JSONL files, as usage is - [Audit records](../specs/audit.md) | `registerAudit(store, 'replace')` |
 | `vault` | not built; a local file vault is the planned fallback | `registerVault(vault, 'replace')`, once the port exists |
 | `users` | `fileUsers`, the users file | no `registerUsers` exists; the port is set only by the daemon, so this needs one first |
 | machine owners | `computers.json`, private to the computer plugin | not a port; it moves only if the computer plugin is given a store to write to |

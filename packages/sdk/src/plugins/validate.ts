@@ -26,6 +26,7 @@ import { isSecret, secretFields } from '../channels/owners.js';
 import { RECORD_SLUG, isRecordSlug } from '../resources/records.js';
 import { schemaGaps, type SchemaGap } from './schemagaps.js';
 import { VIEW_SURFACES } from './view.js';
+import { ACTION_EFFECTS } from '../types/connectors.js';
 
 /**
  * The one message shape every check reports through.
@@ -249,6 +250,7 @@ const PORT_MEMBERS: Record<PortKey, Record<string, Kind>> = {
   computers: { how: 'function' },
   containers: { docker: 'function', available: 'function', connect: 'function', send: 'function', disconnect: 'function' },
   usage: { record: 'function', total: 'function', pools: 'function', records: 'function', groups: 'function' },
+  audit: { append: 'function', list: 'function' },
   policies: { list: 'function', get: 'function', put: 'function', remove: 'function' },
   vault: { get: 'function', set: 'function', delete: 'function', list: 'function' },
   records: { collection: 'function' },
@@ -282,6 +284,7 @@ export const PORT_METHOD: Record<PortKey, string> = {
   computers: 'registerComputers',
   containers: 'registerContainers',
   usage: 'registerUsage',
+  audit: 'registerAudit',
   policies: 'registerPolicies',
   vault: 'registerVault',
   records: 'registerRecords',
@@ -971,6 +974,15 @@ const checkCapabilities = (
         throw new Error(miss(by, method, 'path', 'a path that starts with /, such as /plugins/webhook/{id}'));
       }
     }
+    // An effect says what an action does, so only an action carries one.
+    if (capability.effect !== undefined) {
+      if (capability.type !== 'action') {
+        throw new Error(miss(by, method, 'effect', `an effect only on an action capability, and ${String(capability.name)} is a ${String(capability.type)}`));
+      }
+      if (!(ACTION_EFFECTS as readonly unknown[]).includes(capability.effect)) {
+        throw new Error(miss(by, method, 'effect', `one of ${ACTION_EFFECTS.join(', ')}`));
+      }
+    }
     if (capability.type === 'view' && !(VIEW_SURFACES as readonly string[]).includes(capability.name as string)) {
       throw new Error(miss(by, method, 'name', `a view capability named for a surface, one of ${VIEW_SURFACES.join(', ')}, and ${String(capability.name)} is not one`));
     }
@@ -1010,6 +1022,9 @@ export const checkAdapter = (value: unknown, by: string): { name: string; checke
   // then no action of it is ever offered as a tool.
   if (object.run !== undefined && typeof object.run !== 'function') {
     throw new Error(miss(by, 'registerAdapter', 'run', 'a function running one action of a connector, or nothing'));
+  }
+  if (object.actions !== undefined && typeof object.actions !== 'function') {
+    throw new Error(miss(by, 'registerAdapter', 'actions', 'a function answering the actions one connector runs, or nothing'));
   }
   return { name, checked };
 };

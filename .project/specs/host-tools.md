@@ -85,6 +85,32 @@ An error names the alias the model used and the reason, and never the connector'
 A key the session was started with wins a shared alias over a reader's map.
 An action tool is not opt-in: a binding is what offers it.
 
+### An action says its effect
+
+WHEN an `action` capability says `effect: 'read'`, `'write'` or `'destructive'`
+THEN its tool says `readOnlyHint`, `destructiveHint` and `effects` to match, on a session and on `/mcp`
+AND `toolReady` asks about a `destructive` action every time with Allow Once and Skip, as for `eligibleForAutoApproval: false`
+AND the operator's `eligibleForAutoApproval` naming the tool `true`, or `host/*` `true`, lets it run as any tool.
+WHEN a capability says no effect
+THEN its tool is as it was: `readOnlyHint: false` and no `effects`.
+
+### A connector runs only some actions
+
+WHEN an adapter has `actions(connector)`
+THEN a session sees an action's tool only when a bound connector's answer names the action
+AND the `connector` choices hold only those aliases, on a session and on `/mcp`
+AND the channel's `run` refuses a call of an action the connector's answer does not name.
+WHEN an adapter has no `actions`, or it answers nothing or throws
+THEN every connector of the adapter runs every action, as before.
+
+### An action with no session where a session would ask
+
+WHEN `/mcp` or a plugin's `toolsFor` runs a connector action
+AND a session's call of it would ask every time, because `eligibleForAutoApproval` sets it `false` or it is `destructive` and not set `true`
+THEN with `sessionlessActionAsks: 'run'`, the default, the call runs as it did before the setting
+AND with `sessionlessActionAsks: 'refuse'` the call is refused with an error that names the rule, and an access line says `asks-every-time`
+AND under `managedRules: 'handed'` the call runs.
+
 ### An artifact is added
 
 WHEN an agent calls `add_artifact_or_reference` with a value that the session does not hold
