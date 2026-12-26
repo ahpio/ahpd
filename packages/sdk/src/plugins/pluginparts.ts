@@ -28,7 +28,8 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, extname, join, relative, sep } from 'node:path';
+import { isInside } from '../utils/inside.js';
 import { readJsonObject } from '../utils/jsonfile.js';
 import { isRecord, strings } from '../utils/values.js';
 import { agentMetaOf } from '../vscode/agentcustomizationmeta.js';
@@ -108,10 +109,7 @@ const filesIn = (dir: string): string[] => children(dir, isFile);
 const dirsIn = (dir: string): string[] => children(dir, isDir);
 
 /** A path inside another, which is where every path a manifest names has to land. */
-const within = (root: string, path: string): boolean => {
-  const rest = relative(root, path);
-  return !rest.startsWith('..') && !isAbsolute(rest);
-};
+const within = (root: string, path: string): boolean => isInside(root, path);
 
 /** One part before another, by the name a person reads. */
 const byName = (one: Found, other: Found): number => one.name.localeCompare(other.name);

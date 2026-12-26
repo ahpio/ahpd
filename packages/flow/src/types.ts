@@ -41,7 +41,7 @@ export interface AskOption {
 }
 
 /** How an `ask` draws its labelled options. */
-export type AskMenu = 'none' | 'auto' | 'buttons' | 'list';
+export type AskMenu = 'none' | 'auto' | 'buttons' | 'list' | 'quickReplies';
 
 /** Earlier free-text capture, read as one silent option. */
 export interface AskCapture {

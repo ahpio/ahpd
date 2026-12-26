@@ -11,7 +11,7 @@ changes:
   - specs/host-tools.md
   - specs/audit.md
 refs:
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *Changes to ahpd*, the row for action effects"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *Changes to ahpd*, the row for action effects
   - "[code://packages/sdk/src/types/connectors.ts#L70](../../../../packages/sdk/src/types/connectors.ts#L70) - `Capability.effect`"
   - "[code://packages/sdk/src/connectors/actions.ts#L131](../../../../packages/sdk/src/connectors/actions.ts#L131) - `hintsOf`, the hints and `effects` of each effect"
   - "[code://packages/sdk/src/host/permissions.ts#L80](../../../../packages/sdk/src/host/permissions.ts#L80) - `asksByEffect`, the default ask of a destructive tool"

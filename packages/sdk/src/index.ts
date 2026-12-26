@@ -145,6 +145,13 @@ export { absent, accessLine, actorFields, actorOf, actorOfConnection, formatAcce
 export type { AccessDecision, AccessLineRead, AccessRecord, ActorKind, ActorRecord, Provenance } from './host/accesslines.js';
 export { createMinuteMeter } from './usage/minute.js';
 export type { MinuteMeter } from './usage/minute.js';
+export { createLimiter } from './usage/limiter.js';
+export type { LimitAnswer, Limiter, LimitRule } from './usage/limiter.js';
+export { isInside, resolveInside, resolveInsideAny } from './utils/inside.js';
+export { hmacOf, safeEqual, verifyHmac } from './utils/hmac.js';
+export type { HmacCheck, HmacEncoding } from './utils/hmac.js';
+export { seenIds } from './utils/seen.js';
+export type { SeenIds, SeenIdsOptions } from './utils/seen.js';
 export { checkKeyLimits, checkPolicy, filePolicies, memoryPolicies } from './access/policies.js';
 export type { FilePoliciesOptions } from './access/policies.js';
 export { checkMeta, META_LIMIT, parseMeta } from './access/meta.js';

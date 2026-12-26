@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import type { Adapter, Capability, Connector, ConnectorOwner } from '@ahpd/sdk';
+import { resolveInside, resolveInsideAny } from '@ahpd/sdk';
+import type { ActionCall, Adapter, Capability, Connector, ConnectorOwner } from '@ahpd/sdk';
 import type { GraphClient, TemplateListFilter } from './graph.js';
-import type { ChoiceOption, InboundEvent, OutboundMessage, StoredWhatsAppMessage, WhatsAppConnectorConfig } from './types.js';
+import type { ChoiceOption, InboundEvent, OutboundMessage, StoredWhatsAppMessage, WhatsAppConnectorConfig, WhatsAppFileAccess } from './types.js';
 import type { WebhookMonitor } from './views.js';
 
 export const WHATSAPP_ADAPTER = 'whatsapp';
@@ -696,6 +697,10 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
   const token = typeof cfg['token'] === 'string' ? cfg['token'].trim() : '';
   const appSecret = typeof cfg['appSecret'] === 'string' ? cfg['appSecret'].trim() : '';
   const verifyToken = typeof cfg['verifyToken'] === 'string' ? cfg['verifyToken'].trim() : '';
+  const files: WhatsAppFileAccess = cfg['files'] === 'session' || cfg['files'] === 'folders' ? cfg['files'] : 'any';
+  const folders = Array.isArray(cfg['folders'])
+    ? cfg['folders'].filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim())
+    : [];
   return {
     id: connector.id,
     owner: connector.owner as ConnectorOwner,
@@ -707,8 +712,34 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
     verifyToken,
     ...(responder === undefined ? {} : { responder }),
     allowPersons: cfg['allowPersons'] !== false,
+    files,
+    folders,
     simulate: cfg['simulate'] === true,
   };
+};
+
+/**
+ * The local path an action may read or write, as the connector's `files` allows.
+ *
+ * `any` keeps the path as the model named it. `session` takes a path only inside the calling
+ * session's attachments folder, and `folders` inside that folder or one the connector lists. A
+ * relative path is read from the attachments folder, or from the first listed folder.
+ */
+export const localPathFor = async (cfg: WhatsAppConnectorConfig, call: ActionCall | undefined, path: string): Promise<string> => {
+  if (cfg.files === 'any') return path;
+  const roots = cfg.files === 'session'
+    ? (call?.files === undefined ? [] : [call.files])
+    : [...(call?.files === undefined ? [] : [call.files]), ...cfg.folders];
+  if (roots.length === 0) {
+    throw new Error(`files_refused: ${path} cannot be used: this connector reads and writes files only inside the session's attachments, and this call has none`);
+  }
+  try {
+    return roots.length === 1 ? await resolveInside(roots[0]!, path) : await resolveInsideAny(roots, path);
+  }
+  catch {
+    const where = cfg.files === 'session' ? "the session's attachments" : "the session's attachments or the connector's folders";
+    throw new Error(`files_refused: ${path} is outside ${where}`);
+  }
 };
 
 export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
@@ -751,6 +782,19 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         verifyToken: { type: 'string', title: 'Webhook Verify Token', format: 'password', description: 'Shared token for Meta GET webhook challenge.' },
         responder: { type: 'string', title: 'Default Responder', description: 'Optional default responder URI, such as flow://support-welcome or bot://support.' },
         allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host users link their WhatsApp account on this number (default true).' },
+        files: {
+          type: 'string',
+          title: 'Local Files',
+          enum: ['any', 'session', 'folders'],
+          default: 'any',
+          description: 'Which local files send_file, upload_media and download_media may read or write: any path the daemon may reach (any, the default), only the calling session\'s attachments (session), or those and the folders below (folders).',
+        },
+        folders: {
+          type: 'array',
+          title: 'Allowed Folders',
+          items: { type: 'string' },
+          description: 'With Local Files set to folders, the folders an action may read and write besides the session\'s attachments, such as a bot\'s workspace.',
+        },
         simulate: { type: 'boolean', title: 'Simulate Mode', description: 'Run locally without hitting graph.facebook.com (for local testing and validation).' },
       },
       required: ['phoneNumberId'],
@@ -781,7 +825,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       }
     },
 
-    run: async (connector, action, input) => {
+    run: async (connector, action, input, call) => {
       const cfg = deps.connectors.get(connector.id) ?? configFromConnector(connector, deps.defaultGraphVersion);
 
       if (action === 'send_message') {
@@ -815,7 +859,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         if (uri === '') throw new Error('uri is required');
         // If uri looks like a local filesystem path, upload it to Meta Media API first.
         if (!/^https?:\/\//i.test(uri) && (uri.startsWith('/') || uri.startsWith('./') || uri.includes('/'))) {
-          const bytes = await readFile(uri);
+          const bytes = await readFile(await localPathFor(cfg, call, uri));
           const mime = cleanStr(input['mime']) ?? 'application/octet-stream';
           const uploaded = await deps.graph.uploadMedia(cfg, new Uint8Array(bytes), mime, cleanStr(input['filename']) ?? basename(uri));
           uri = uploaded.id;
@@ -1054,7 +1098,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         const dataArg = cleanStr(input['data']);
         if (pathArg === undefined && dataArg === undefined) throw new Error('Either path or base64 data is required');
         const bytes = pathArg !== undefined
-          ? new Uint8Array(await readFile(pathArg))
+          ? new Uint8Array(await readFile(await localPathFor(cfg, call, pathArg)))
           : new Uint8Array(Buffer.from(dataArg!, 'base64'));
         const filename = cleanStr(input['filename']) ?? (pathArg !== undefined ? basename(pathArg) : undefined);
         const uploaded = await deps.graph.uploadMedia(cfg, bytes, mime, filename);
@@ -1076,17 +1120,18 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       if (action === 'download_media') {
         const mediaId = cleanStr(input['mediaId']);
         if (mediaId === undefined) throw new Error('mediaId is required');
-        const downloaded = await deps.graph.downloadMedia(cfg, mediaId);
         const saveTo = cleanStr(input['saveTo']);
-        if (saveTo !== undefined) {
-          await writeFile(saveTo, downloaded.bytes);
+        const target = saveTo === undefined ? undefined : await localPathFor(cfg, call, saveTo);
+        const downloaded = await deps.graph.downloadMedia(cfg, mediaId);
+        if (target !== undefined) {
+          await writeFile(target, downloaded.bytes);
         }
         return {
           mediaId,
           mime: downloaded.mime,
           size: downloaded.bytes.byteLength,
           base64: Buffer.from(downloaded.bytes).toString('base64'),
-          ...(saveTo === undefined ? {} : { savedTo: saveTo }),
+          ...(target === undefined ? {} : { savedTo: target }),
           simulated: cfg.simulate,
         };
       }

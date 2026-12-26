@@ -10,7 +10,7 @@ requires:
 changes:
   - specs/host-tools.md
 refs:
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *Changes to ahpd*, the row for asking on every path"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *Changes to ahpd*, the row for asking on every path
   - "[code://packages/sdk/src/host/tooling.ts#L3550](../../../../packages/sdk/src/host/tooling.ts#L3550) - `refusingWhereItAsks`, the check on a sessionless action tool"
   - "[code://packages/sdk/src/host/tooling.ts#L3501](../../../../packages/sdk/src/host/tooling.ts#L3501) - how `/mcp` already refuses another host tool the rule names"
   - "[code://packages/sdk/src/types/host.ts#L1285](../../../../packages/sdk/src/types/host.ts#L1285) - `sessionlessActionAsks`"

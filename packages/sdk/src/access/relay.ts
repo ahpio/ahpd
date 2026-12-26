@@ -14,7 +14,8 @@
  *    `owner`'s current grants and `delegation.grants`.
  */
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
+import { safeEqual } from '../utils/hmac.js';
 import { holds, holdsAny } from './users.js';
 import type { Owner } from '../types/usage.js';
 import type { Delegation, Grant, Principal, Users } from '../types/users.js';
@@ -150,7 +151,7 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
       return false;
     }
     const expectedMac = sign(encodedPayload);
-    if (givenMac.length !== expectedMac.length || !timingSafeEqual(givenMac, expectedMac)) return false;
+    if (!safeEqual(givenMac, expectedMac)) return false;
     try {
       const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as { p?: unknown; o?: unknown; exp?: unknown };
       if (parsed.p !== plugin || parsed.o !== owner) return false;

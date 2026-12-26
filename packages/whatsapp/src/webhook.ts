@@ -1,25 +1,16 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { safeEqual as sdkSafeEqual, verifyHmac } from '@ahpd/sdk';
 import type { DeliveryStatus, InboundEvent, WhatsAppConnectorConfig } from './types.js';
 
 /** Timing-safe UTF-8 string comparison. */
-export const safeEqual = (a: string, b: string): boolean => {
-  const ab = Buffer.from(a, 'utf8');
-  const bb = Buffer.from(b, 'utf8');
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-};
+export const safeEqual = (a: string, b: string): boolean => sdkSafeEqual(a, b);
 
 /**
  * Verify Meta's `X-Hub-Signature-256` HMAC-SHA256 header over the raw request body.
  * Fails closed whenever `appSecret` is empty or the header is missing/malformed.
  */
 export const verifyMetaSignature = (rawBody: Buffer, signatureHeader: string | null, appSecret: string): boolean => {
-  if (appSecret.trim() === '' || signatureHeader === null) return false;
-  if (!signatureHeader.startsWith('sha256=')) return false;
-  const givenHex = signatureHeader.slice('sha256='.length).trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(givenHex)) return false;
-  const expectedHex = createHmac('sha256', appSecret).update(rawBody).digest('hex');
-  return safeEqual(givenHex, expectedHex);
+  if (signatureHeader === null || !/^sha256=[0-9a-fA-F]{64}$/.test(signatureHeader.trim())) return false;
+  return verifyHmac({ secret: appSecret, data: rawBody, signature: signatureHeader, prefix: 'sha256=' });
 };
 
 /** Handle Meta's webhook verification `GET` challenge. */

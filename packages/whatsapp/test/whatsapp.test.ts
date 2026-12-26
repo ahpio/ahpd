@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -29,6 +29,8 @@ const sampleConfig = (over: Partial<WhatsAppConnectorConfig> = {}): WhatsAppConn
   verifyToken: 'verify-me',
   responder: 'flow://support-welcome',
   allowPersons: true,
+  files: 'any',
+  folders: [],
   simulate: true,
   ...over,
 });
@@ -462,4 +464,109 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
   conn.close();
 
   await host.close();
+});
+
+/** A daemon with the WhatsApp plugin and one connector per entry, and its webhook route. */
+const routeWith = async (configs: Record<string, Record<string, unknown>>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-two-'));
+  const records = memoryRecords();
+  const ctx: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
+  const waPlugin = pluginHost('whatsapp', ctx, { records: async () => records });
+  applyWhatsApp(waPlugin.host, {});
+  const { options, routes } = foldHostOptions({
+    path: dir, agents: [], sessions: memorySessions(), conversations: memoryConversations(), records,
+  }, [waPlugin.contribution]);
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => undefined,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...options, connectors, channels: { ...options.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } } });
+  for (const [id, config] of Object.entries(configs)) {
+    await connectors.methods['x-ahpd/connectors/put']!.handle({ id, adapter: 'whatsapp', owner: 'host', config }, undefined, 'test');
+  }
+  return { host, route: routes['whatsapp']! };
+};
+
+const deliveryFor = (...phoneIds: string[]): string => JSON.stringify({
+  entry: phoneIds.map((phone, i) => ({
+    changes: [{
+      field: 'messages',
+      value: {
+        metadata: { phone_number_id: phone },
+        messages: [{ id: `wamid.${phone}.${i}`, from: '5511999990000', timestamp: '1700000000', type: 'text', text: { body: 'hi' } }],
+      },
+    }],
+  })),
+});
+
+it('checks a webhook body with the secret of each connector it names, not any connector', async () => {
+  const { host, route } = await routeWith({
+    'team-a': { phoneNumberId: '111', appSecret: 'secret-a', verifyToken: 'vt', simulate: true },
+    'team-b': { phoneNumberId: '222', appSecret: 'secret-b', verifyToken: 'vt', simulate: true },
+  });
+  const post = async (body: string, secret: string) => await route(new Request('https://host/plugins/whatsapp', {
+    method: 'POST', headers: { 'x-hub-signature-256': sign(body, secret) }, body,
+  }));
+
+  const forB = deliveryFor('222');
+  const signedByA = await post(forB, 'secret-a');
+  expect(signedByA.status).toBe(401);
+
+  const both = deliveryFor('111', '222');
+  const mixed = await post(both, 'secret-a');
+  expect(mixed.status).toBe(200);
+  expect(await mixed.json()).toMatchObject({ received: 1 });
+
+  const own = await post(forB, 'secret-b');
+  expect(own.status).toBe(200);
+  expect(await own.json()).toMatchObject({ received: 1 });
+  await host.close();
+});
+
+it('keeps local files to the session attachments or listed folders when the connector says so', async () => {
+  const files = mkdtempSync(join(tmpdir(), 'ahpd-wa-files-'));
+  const workspace = mkdtempSync(join(tmpdir(), 'ahpd-wa-ws-'));
+  const outside = mkdtempSync(join(tmpdir(), 'ahpd-wa-out-'));
+  writeFileSync(join(files, 'photo.jpg'), 'jpg');
+  writeFileSync(join(workspace, 'report.pdf'), 'pdf');
+  writeFileSync(join(outside, 'vault.json'), '{}');
+  const fakeFetch: typeof fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/media')) return new Response(JSON.stringify({ id: 'media-up-1' }), { status: 200 });
+    if (u.endsWith('/media-9')) return new Response(JSON.stringify({ url: 'https://cdn.example/m9', mime_type: 'image/png' }), { status: 200 });
+    if (u === 'https://cdn.example/m9') return new Response(new Uint8Array([1, 2]), { status: 200 });
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.live.1' }] }), { status: 200 });
+  };
+  const adapter = createWhatsAppAdapter({
+    defaultGraphVersion: 'v25.0',
+    graph: createGraphClient(fakeFetch),
+    connectors: new Map(),
+    storeMessage: async () => {},
+    readMessages: async () => [],
+    emitInbound: async () => {},
+  });
+  const connectorWith = (config: Record<string, unknown>): Connector => ({
+    id: 'wa-files', adapter: 'whatsapp', owner: 'host', config: { phoneNumberId: '777', token: 'tok', ...config },
+  });
+  const call = { files };
+
+  const session = connectorWith({ files: 'session' });
+  await expect(adapter.run!(session, 'send_file', { to: 'BR.1', media: 'image', uri: join(files, 'photo.jpg') }, call)).resolves.toMatchObject({ ok: true });
+  await expect(adapter.run!(session, 'send_file', { to: 'BR.1', media: 'document', uri: join(outside, 'vault.json') }, call)).rejects.toThrow(/^files_refused: .* is outside the session's attachments/);
+  await expect(adapter.run!(session, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).rejects.toThrow('files_refused');
+  await expect(adapter.run!(session, 'upload_media', { path: './photo.jpg', mime: 'image/jpeg' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
+  await expect(adapter.run!(session, 'download_media', { mediaId: 'media-9', saveTo: join(outside, 'x.png') }, call)).rejects.toThrow('files_refused');
+  await expect(adapter.run!(session, 'download_media', { mediaId: 'media-9', saveTo: 'saved.png' }, call)).resolves.toMatchObject({ savedTo: join(files, 'saved.png') });
+  await expect(adapter.run!(session, 'upload_media', { path: join(files, 'photo.jpg'), mime: 'image/jpeg' })).rejects.toThrow(/has none/);
+
+  const listed = connectorWith({ files: 'folders', folders: [workspace] });
+  await expect(adapter.run!(listed, 'upload_media', { path: join(workspace, 'report.pdf'), mime: 'application/pdf' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
+  await expect(adapter.run!(listed, 'upload_media', { path: join(files, 'photo.jpg'), mime: 'image/jpeg' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
+  await expect(adapter.run!(listed, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).rejects.toThrow("outside the session's attachments or the connector's folders");
+
+  const any = connectorWith({});
+  await expect(adapter.run!(any, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
 });

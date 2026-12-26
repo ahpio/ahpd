@@ -1,0 +1,614 @@
+/*
+ * The Instagram plugin against a fake Graph API: the handshake, each entry's own
+ * signature, the dedupe, the parser, the errors, the retries, the usage header,
+ * the token refresh, a duplicate account, the driver and the echoes.
+ *
+ * Nothing reaches Meta: each test hands the plugin a fetch that answers here.
+ */
+
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  connectorsChannel, createHost, foldHostOptions, loggerOf, memoryConversations,
+  memoryRecords, memorySessions, pluginHost, sdkVersion,
+} from '@ahpd/sdk';
+import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
+import {
+  apply, buildMessageBody, createGraphClient, InstagramError, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+} from '../src/index.js';
+import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
+
+const sign = (body: string, secret: string): string =>
+  `sha256=${createHmac('sha256', secret).update(Buffer.from(body, 'utf8')).digest('hex')}`;
+
+const cfgOf = (over: Partial<InstagramConnectorConfig> = {}): InstagramConnectorConfig => ({
+  id: 'ig-main',
+  login: 'instagram',
+  accountId: '1784',
+  token: 'tok-live',
+  appSecret: 'sec',
+  verifyToken: 'vt',
+  allowPersons: true,
+  echoTakeover: true,
+  graphVersion: 'v27.0',
+  simulate: false,
+  ...over,
+});
+
+interface Call { url: string; method: string; auth: string | null; body?: string }
+
+/** A fake Graph API: each route answers JSON, and each call is kept. */
+const fakeGraph = (answer: (call: Call) => Response | Record<string, unknown> | undefined) => {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    const call: Call = { url: String(input), method: init?.method ?? 'GET', auth: headers.get('authorization'), ...(typeof init?.body === 'string' ? { body: init.body } : {}) };
+    calls.push(call);
+    const out = answer(call) ?? { success: true };
+    return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200 });
+  };
+  return { fetch, calls };
+};
+
+/** A daemon with the plugin, its connectors, and what the plugin fired and wrote back. */
+const daemon = async (configs: Record<string, Record<string, unknown>>, seams: Record<string, unknown> = {}, records = memoryRecords()) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-ig-'));
+  const lines: string[] = [];
+  const ctx: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf((line: string) => { lines.push(line); }), say: () => {} };
+  const plugin = pluginHost('instagram', ctx, { records: async () => records });
+  const fired: { event: string; data: Record<string, unknown> }[] = [];
+  // The plugin host is frozen, so the plugin gets a copy whose triggers are kept here.
+  const watched: PluginHost = {
+    ...plugin.host,
+    fireTrigger: (_type, event, data) => { fired.push({ event, data }); },
+  };
+  const written: { id: string; values: Record<string, string> }[] = [];
+  const noted: { id: string; ok: boolean; error?: string }[] = [];
+  const through: Through = {
+    secret: async (id, values) => { written.push({ id, values }); },
+    note: (id, outcome) => { noted.push({ id, ...outcome }); },
+  };
+  apply(watched, { through, sleep: async () => {}, ...seams });
+  const { options, routes } = foldHostOptions({
+    path: dir, agents: [], sessions: memorySessions(), conversations: memoryConversations(), records,
+  }, [plugin.contribution]);
+  const held = new Map<string, string>();
+  const vault: Vault = {
+    get: async (name) => held.get(name),
+    set: async (name, value) => { held.set(name, value); },
+    delete: async (name) => held.delete(name),
+    list: async () => [...held.keys()].sort(),
+  };
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => options.adapters ?? {},
+    vault: () => vault,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...options, connectors, channels: { ...options.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } } });
+  for (const [id, config] of Object.entries(configs)) {
+    await connectors.methods['x-ahpd/connectors/put']!.handle({ id, adapter: 'instagram', owner: 'host', config }, undefined, 'test');
+  }
+  const adapter = options.adapters!['instagram'] as Adapter;
+  const connector = (id: string): Connector => ({ id, adapter: 'instagram', owner: 'host', config: configs[id]! });
+  const drivers = plugin.host.contributions(MESSAGING_PLATFORM_SLOT) as {
+    start(runtime: { ingest(event: InboundEvent): Promise<void> }): void;
+    send(connectorId: string, to: { chatId: string }, message: Record<string, unknown>): Promise<{ externalId: string }>;
+  }[];
+  const ingested: InboundEvent[] = [];
+  drivers[0]!.start({ ingest: async (event) => { ingested.push(event); } });
+  const post = async (body: string, signature: string | null, headers: Record<string, string> = {}) =>
+    await routes['instagram']!(new Request('https://host/plugins/instagram', {
+      method: 'POST',
+      headers: { ...(signature === null ? {} : { 'x-hub-signature-256': signature }), ...headers },
+      body,
+    }));
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  return { host, adapter, connector, route: routes['instagram']!, post, settle, fired, written, noted, lines, ingested, driver: drivers[0]!, records };
+};
+
+const messageEntry = (account: string, mid: string, text = 'hi', sender = 'igsid-1') => ({
+  id: account,
+  time: 1_766_000_000_000,
+  messaging: [{ sender: { id: sender }, recipient: { id: account }, timestamp: 1_766_000_000_000, message: { mid, text } }],
+});
+
+describe('the webhook route', () => {
+  it('answers the handshake with the verify token of an open connector', async () => {
+    const { host, route } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt-a', token: 't', simulate: true } });
+    const ok = await route(new Request('https://host/plugins/instagram?hub.mode=subscribe&hub.verify_token=vt-a&hub.challenge=42'));
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe('42');
+    const bad = await route(new Request('https://host/plugins/instagram?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=42'));
+    expect(bad.status).toBe(403);
+    await host.close();
+  });
+
+  it('checks each entry with the secret of its own account, and drops a repeated event', async () => {
+    const { host, post, settle, ingested } = await daemon({
+      'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-b': { accountId: '222', appSecret: 's-b', verifyToken: 'vt', token: 't', simulate: true },
+    });
+    const forB = JSON.stringify({ object: 'instagram', entry: [messageEntry('222', 'mid.b1')] });
+    expect((await post(forB, sign(forB, 's-a'))).status).toBe(401);
+
+    const both = JSON.stringify({ object: 'instagram', entry: [messageEntry('111', 'mid.a1'), messageEntry('222', 'mid.b2')] });
+    const mixed = await post(both, sign(both, 's-a'));
+    expect(mixed.status).toBe(200);
+    expect(await mixed.json()).toMatchObject({ received: 1 });
+
+    const own = await post(forB, sign(forB, 's-b'));
+    expect(await own.json()).toMatchObject({ received: 1 });
+    const again = await post(forB, sign(forB, 's-b'));
+    expect(await again.json()).toMatchObject({ received: 0 });
+
+    await settle();
+    expect(ingested.map((one) => (one.kind === 'message' ? `${one.connectorId}:${one.externalId}` : one.kind))).toEqual(['ig-a:mid.a1', 'ig-b:mid.b1']);
+    await host.close();
+  });
+
+  it('takes an unsigned delivery only for a connector in simulate mode', async () => {
+    const { host, post } = await daemon({
+      'ig-sim': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-live': { accountId: '222', appSecret: 's-b', verifyToken: 'vt', token: 't', simulate: false },
+    }, { fetch: fakeGraph(() => undefined).fetch });
+    const forSim = JSON.stringify({ entry: [messageEntry('111', 'mid.s1')] });
+    expect((await post(forSim, null)).status).toBe(200);
+    const forLive = JSON.stringify({ entry: [messageEntry('222', 'mid.l1')] });
+    expect((await post(forLive, null)).status).toBe(401);
+    await host.close();
+  });
+
+  it('fires comment and mention events, and sends an echo of an app reply with takeover', async () => {
+    const graph = fakeGraph((call) => {
+      if (call.url.includes('/me?')) return { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' };
+      if (call.url.endsWith('/111/messages')) return { recipient_id: 'igsid-1', message_id: 'mid.own' };
+      return undefined;
+    });
+    const { host, adapter, connector, post, settle, fired, ingested, driver } = await daemon({
+      'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 'tok-a' },
+    }, { fetch: graph.fetch });
+    expect(await adapter.check!(connector('ig-a'))).toMatchObject({ result: 'ok' });
+
+    const sent = await driver.send('ig-a', { chatId: 'igsid-1' }, { kind: 'text', text: 'from ahpd' });
+    expect(sent.externalId).toBe('mid.own');
+    const ownMid = sent.externalId;
+    const body = JSON.stringify({
+      entry: [{
+        id: '111',
+        time: 1_766_000_000_000,
+        messaging: [
+          { sender: { id: '111' }, recipient: { id: 'igsid-1' }, timestamp: 1, message: { mid: 'mid.app', text: 'from the app', is_echo: true } },
+          { sender: { id: '111' }, recipient: { id: 'igsid-1' }, timestamp: 1, message: { mid: ownMid, text: 'from ahpd', is_echo: true } },
+        ],
+        changes: [
+          { field: 'comments', value: { id: 'c1', text: 'nice', from: { id: 'u1', username: 'ana' }, media: { id: 'm1' } } },
+          { field: 'comments', value: { id: 'c2', text: 'hey @shop look', from: { id: 'u2', username: 'bia' }, media: { id: 'm1' } } },
+        ],
+      }],
+    });
+    expect((await post(body, sign(body, 's-a'))).status).toBe(200);
+    await settle();
+    expect(fired.map((one) => one.event)).toEqual(['comment', 'mention']);
+    expect(fired[0]!.data).toMatchObject({ connector: 'ig-a', commentId: 'c1', mediaId: 'm1', username: 'ana', text: 'nice' });
+    const echoes = ingested.filter((one) => one.kind === 'echo');
+    expect(echoes).toHaveLength(1);
+    expect(echoes[0]).toMatchObject({ externalId: 'mid.app', takeover: true, chatId: 'igsid-1' });
+    await host.close();
+  });
+
+  it('holds a chat the inbox took, and refuses to send in it until it is passed back', async () => {
+    const { host, post, settle, driver } = await daemon({ 'ig-a': { accountId: '111', appId: 'app-9', appSecret: 's-a', verifyToken: 'vt', token: 't', simulate: true } });
+    const standby = JSON.stringify({ entry: [{ id: '111', time: 1, standby: [{ sender: { id: 'igsid-7' }, recipient: { id: '111' }, timestamp: 1, message: { mid: 'mid.sb', text: 'hello' } }] }] });
+    await post(standby, null);
+    await settle();
+    await expect(driver.send('ig-a', { chatId: 'igsid-7' }, { kind: 'text', text: 'hi' })).rejects.toThrow(/inbox holds/);
+    const back = JSON.stringify({ entry: [{ id: '111', time: 2, messaging: [{ sender: { id: 'igsid-7' }, recipient: { id: '111' }, timestamp: 2, pass_thread_control: { new_owner_app_id: 'app-9' } }] }] });
+    await post(back, null);
+    await settle();
+    await expect(driver.send('ig-a', { chatId: 'igsid-7' }, { kind: 'text', text: 'hi' })).resolves.toMatchObject({ externalId: expect.stringMatching(/^mid\.sim\./) });
+    await host.close();
+  });
+});
+
+describe('the parser', () => {
+  it('reads messages, story mentions, reactions, reads and live comments', () => {
+    const cfg = cfgOf({ accountId: '111' });
+    const items = parseEntry(cfg, {
+      id: '111',
+      time: 1_766_000_000_000,
+      messaging: [
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 1, message: { mid: 'mid.1', attachments: [{ type: 'story_mention', payload: { url: 'https://cdn/s' } }] } },
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 1, message: { mid: 'mid.2', text: 'ok', quick_reply: { payload: 'yes' } } },
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 1, reaction: { mid: 'mid.0', action: 'react', emoji: '❤' } },
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 1, read: { mid: 'mid.0' } },
+      ],
+      changes: [{ field: 'live_comments', value: { id: 'lc1', text: 'wow', from: { id: 'u3' }, media: { id: 'live1' } } }],
+    });
+    expect(items.map((one) => one.type)).toEqual(['message', 'message', 'reaction', 'read', 'comment']);
+    const first = items[0]!;
+    expect(first.type === 'message' && first.story).toBe('mention');
+    const second = items[1]!;
+    expect(second.type === 'message' && second.event.choiceKey).toBe('yes');
+    const last = items[4]!;
+    expect(last.type === 'comment' && last.live).toBe(true);
+  });
+});
+
+describe('the Graph client', () => {
+  it('maps Meta errors to the brief codes', () => {
+    expect(mapGraphError(400, { message: 'x', code: 10, subcode: 2534022 }).code).toBe('window_closed');
+    expect(mapGraphError(400, { message: 'x', code: 9, subcode: 2207042 }).code).toBe('quota_exhausted');
+    expect(mapGraphError(400, { message: 'x', code: 4 }).code).toBe('rate_limited');
+    expect(mapGraphError(400, { message: 'x', code: 80002 }).code).toBe('rate_limited');
+    expect(mapGraphError(401, { message: 'x', code: 190 }).code).toBe('token_invalid');
+    expect(mapGraphError(403, { message: 'x', code: 200 }).code).toBe('permission_missing');
+    expect(mapGraphError(400, { message: 'x', code: 36003, subcode: 2207026 }).code).toBe('media_rejected');
+    expect(mapGraphError(404, { message: 'x' }).code).toBe('not_found');
+    expect(mapGraphError(400, { message: 'x', code: 1 }).code).toBe('meta_error');
+  });
+
+  it('retries a failed GET twice and never a POST', async () => {
+    const graph = fakeGraph(() => new Response(JSON.stringify({ error: { message: 'down', code: 2 } }), { status: 500 }));
+    const slept: number[] = [];
+    const client = createGraphClient({ fetch: graph.fetch, sleep: async (ms) => { slept.push(ms); } });
+    await expect(client.request(cfgOf(), '1784')).rejects.toBeInstanceOf(InstagramError);
+    expect(graph.calls).toHaveLength(3);
+    expect(slept).toEqual([500, 1000]);
+    await expect(client.request(cfgOf(), '1784/messages', { method: 'POST', json: {} })).rejects.toThrow('meta_error');
+    expect(graph.calls).toHaveLength(4);
+    expect(graph.calls[0]!.auth).toBe('Bearer tok-live');
+    expect(graph.calls[0]!.url).not.toContain('tok-live');
+  });
+
+  it('slows down above 80 percent of the usage header, and refuses while access is cut', async () => {
+    let usage = { call_count: 95, total_cputime: 10, total_time: 10, estimated_time_to_regain_access: 0 };
+    const graph = fakeGraph(() => new Response(JSON.stringify({ id: '1' }), { status: 200, headers: { 'x-business-use-case-usage': JSON.stringify({ '1784': [usage] }) } }));
+    const slept: number[] = [];
+    const client = createGraphClient({ fetch: graph.fetch, sleep: async (ms) => { slept.push(ms); } });
+    await client.request(cfgOf(), '1784');
+    await client.request(cfgOf(), '1784');
+    expect(slept).toEqual([1500]);
+    usage = { ...usage, estimated_time_to_regain_access: 5 };
+    await client.request(cfgOf(), '1784');
+    await expect(client.request(cfgOf(), '1784')).rejects.toThrow(/rate_limited: .*5 minutes/);
+  });
+
+  it('answers a list as items and the next cursor', async () => {
+    const graph = fakeGraph(() => ({ data: [{ id: 'a' }], paging: { cursors: { after: 'CUR' }, next: 'https://graph/next' } }));
+    const client = createGraphClient({ fetch: graph.fetch });
+    expect(await client.list(cfgOf(), '1784/media', {}, 'PREV')).toEqual({ items: [{ id: 'a' }], next: 'CUR' });
+    expect(graph.calls[0]!.url).toContain('after=PREV');
+  });
+});
+
+describe('the token', () => {
+  it('refreshes an Instagram Login token a day old, writes it back first, and uses it', async () => {
+    let clock = 1_000_000_000_000;
+    const graph = fakeGraph((call) => {
+      if (call.url.includes('refresh_access_token')) return { access_token: 'tok-new', token_type: 'bearer', expires_in: 5_184_000 };
+      if (call.url.includes('/me?')) return { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' };
+      return undefined;
+    });
+    const { host, adapter, connector, settle, written, lines } = await daemon({
+      'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 'tok-old' },
+    }, { fetch: graph.fetch, now: () => clock, refreshEveryMs: 5 });
+    await settle();
+    expect(written).toEqual([]);
+    clock += 25 * 3_600_000;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
+    expect(written).toEqual([{ id: 'ig-a', values: { token: 'tok-new' } }]);
+    await adapter.run!(connector('ig-a'), 'get_account', {});
+    expect(graph.calls.at(-1)!.auth).toBe('Bearer tok-new');
+    expect(lines.join('\n')).not.toContain('tok-new');
+    await host.close();
+  });
+
+  it('raises an alert when a refresh fails, and fires token_expiring in the last week', async () => {
+    let clock = 1_000_000_000_000;
+    const graph = fakeGraph((call) => (call.url.includes('refresh_access_token')
+      ? new Response(JSON.stringify({ error: { message: 'expired', code: 190 } }), { status: 400 })
+      : undefined));
+    const { host, settle, noted, fired, written, lines } = await daemon({
+      'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 'tok-old' },
+    }, { fetch: graph.fetch, now: () => clock, refreshEveryMs: 5 });
+    await settle();
+    clock += 55 * 86_400_000;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
+    expect(written).toEqual([]);
+    expect(noted[0]).toMatchObject({ id: 'ig-a', ok: false, error: expect.stringContaining('token_invalid') });
+    expect(fired.filter((one) => one.event === 'token_expiring')).toHaveLength(1);
+    expect(lines.join('\n')).not.toContain('tok-old');
+    await host.close();
+  });
+});
+
+describe('the account', () => {
+  it('refuses a second connector for an account another one serves', async () => {
+    const graph = fakeGraph((call) => (call.url.includes('/me?') ? { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' } : undefined));
+    const { host, adapter, connector } = await daemon({
+      'ig-a': { appSecret: 's', verifyToken: 'vt', token: 'tok-a' },
+      'ig-b': { appSecret: 's', verifyToken: 'vt', token: 'tok-b' },
+    }, { fetch: graph.fetch });
+    expect(await adapter.check!(connector('ig-a'))).toMatchObject({ result: 'ok', message: expect.stringContaining('@shop') });
+    expect(await adapter.check!(connector('ig-b'))).toMatchObject({ result: 'failed', message: expect.stringContaining('served by connector ig-a') });
+    await host.close();
+  });
+
+  it('says a bad token is denied, without the token', async () => {
+    const graph = fakeGraph(() => new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token', code: 190 } }), { status: 400 }));
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-secret' } }, { fetch: graph.fetch });
+    const result = await adapter.check!(connector('ig-a'));
+    expect(result.result).toBe('denied');
+    expect(result.message).not.toContain('tok-secret');
+    await host.close();
+  });
+
+  it('refuses a Facebook Login connector with no Page', async () => {
+    const { host, adapter, connector } = await daemon({ 'ig-f': { login: 'facebook', appSecret: 's', verifyToken: 'vt', token: 't' } }, { fetch: fakeGraph(() => undefined).fetch });
+    expect(await adapter.check!(connector('ig-f'))).toMatchObject({ result: 'failed', message: expect.stringContaining('pageId') });
+    await host.close();
+  });
+});
+
+describe('sending', () => {
+  it('draws choices as buttons, quick replies or numbered text', () => {
+    const options = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, label: `Option number ${i} with a long label` }));
+    const three = buildMessageBody({ chatId: 'u' }, { kind: 'choices', text: 'Pick', options: options(3), menu: 'buttons' });
+    expect(JSON.stringify(three)).toContain('"template_type":"button"');
+    const ten = buildMessageBody({ chatId: 'u' }, { kind: 'choices', text: 'Pick', options: options(10) }) as { message: { quick_replies: { title: string }[] } };
+    expect(ten.message.quick_replies).toHaveLength(10);
+    expect(ten.message.quick_replies[0]!.title.length).toBeLessThanOrEqual(20);
+    const many = buildMessageBody({ chatId: 'u' }, { kind: 'choices', text: 'Pick', options: options(14) }) as { message: { text: string } };
+    expect(many.message.text).toContain('14. ');
+    expect(() => buildMessageBody({ chatId: 'u' }, { kind: 'template', name: 'x', language: 'en' })).toThrow('unsupported');
+  });
+
+  it('sends through the account in simulate mode, and lists answer items', async () => {
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true } });
+    const sent = await adapter.run!(connector('ig-a'), 'send_message', { to: 'u1', text: 'hi', quickReplies: [{ key: 'y', label: 'Yes' }] }) as { messageId: string; simulated: boolean };
+    expect(sent).toMatchObject({ simulated: true, messageId: expect.stringMatching(/^mid\.sim\./) });
+    expect(await adapter.run!(connector('ig-a'), 'list_media', {})).toEqual({ items: [] });
+    const read = await adapter.run!(connector('ig-a'), 'read_conversation', { to: 'u1' }) as { stored?: unknown[] } & Record<string, unknown>;
+    expect(JSON.stringify(read)).toContain('hi');
+    await host.close();
+  });
+});
+
+describe('publishing', () => {
+  /** A fake Graph API for a publish: the limit, the container, its status and the post. */
+  const publishGraph = (over: { used?: number; statuses?: string[]; latest?: Record<string, unknown>[] } = {}) => {
+    const statuses = [...(over.statuses ?? ['IN_PROGRESS', 'FINISHED'])];
+    let containers = 0;
+    return fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/content_publishing_limit')) return { data: [{ quota_usage: over.used ?? 1, config: { quota_total: 100, quota_duration: 86400 } }] };
+      if (url.pathname.endsWith('/111/media') && call.method === 'POST') {
+        containers += 1;
+        return { id: `c${String(containers)}` };
+      }
+      if (url.pathname.endsWith('/111/media') || url.pathname.endsWith('/111/stories')) return { data: over.latest ?? [] };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'm1' };
+      if (/\/c\d+$/.test(url.pathname)) return { status_code: statuses.length > 1 ? statuses.shift()! : statuses[0]! };
+      if (url.pathname.endsWith('/m1')) return { id: 'm1', permalink: 'https://www.instagram.com/p/abc/' };
+      return undefined;
+    });
+  };
+  const live = { 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-a', publicUrl: 'https://ahpd.example' } };
+
+  it('publishes an image: the container, its status, media_publish and the event', async () => {
+    const graph = publishGraph();
+    const { host, adapter, connector, fired } = await daemon(live, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/photo.jpg', caption: 'Hello' }) as Record<string, unknown>;
+    expect(out).toMatchObject({ state: 'published', mediaId: 'm1', permalink: 'https://www.instagram.com/p/abc/', caption: 'Hello' });
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    expect(new URL(container.url).searchParams.get('image_url')).toBe('https://cdn.example/photo.jpg');
+    expect(graph.calls.filter((one) => one.url.includes('media_publish'))).toHaveLength(1);
+    expect(fired.find((one) => one.event === 'publication_published')?.data).toMatchObject({ connector: 'ig-a', mediaId: 'm1', permalink: 'https://www.instagram.com/p/abc/' });
+    expect(await adapter.run!(connector('ig-a'), 'list_publications', { state: 'published' })).toMatchObject({ items: [{ id: out['id'], state: 'published' }] });
+    await host.close();
+  });
+
+  it('answers quota_exhausted when no post is left, and reads the limit', async () => {
+    const graph = publishGraph({ used: 100 });
+    const { host, adapter, connector } = await daemon(live, { fetch: graph.fetch });
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/photo.jpg' })).rejects.toThrow(/^quota_exhausted: /);
+    expect(await adapter.run!(connector('ig-a'), 'get_publishing_limit', {})).toEqual({ used: 100, total: 100, left: 0, window: '24 hours' });
+    await host.close();
+  });
+
+  it('refuses an image that is not JPEG, and a file outside the session attachments', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    const outside = mkdtempSync(join(tmpdir(), 'ahpd-ig-out-'));
+    writeFileSync(join(files, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    writeFileSync(join(outside, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+    const { host, adapter, connector } = await daemon(live, { fetch: publishGraph().fetch });
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', url: 'https://cdn.example/shot.png' })).rejects.toThrow(/^media_rejected: .*JPEG/);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: 'shot.png' }, { files })).rejects.toThrow(/^media_rejected: /);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: join(outside, 'photo.jpg') }, { files })).rejects.toThrow(/^files_refused: /);
+    await expect(adapter.run!(connector('ig-a'), 'publish_media', { kind: 'image', path: 'photo.jpg' }, {})).rejects.toThrow(/^files_refused: /);
+    await host.close();
+  });
+
+  it('serves a session file to Meta under a token, and ends it once the post is published', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    let served: Response | undefined;
+    let route: ((request: Request) => Promise<Response>) | undefined;
+    const graph = publishGraph();
+    const fetch: FetchLike = async (input, init) => {
+      const url = new URL(String(input));
+      // Meta fetches the image when the container is made.
+      if (url.pathname.endsWith('/111/media') && init?.method === 'POST') served = await route!(new Request(url.searchParams.get('image_url')!));
+      return await graph.fetch(input, init);
+    };
+    const made = await daemon(live, { fetch });
+    route = made.route;
+    await made.adapter.run!(made.connector('ig-a'), 'publish_media', { kind: 'image', path: 'photo.jpg' }, { files });
+    expect(served?.status).toBe(200);
+    expect(served?.headers.get('content-type')).toBe('image/jpeg');
+    expect(new Uint8Array(await served!.arrayBuffer())).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    const imageUrl = new URL(container.url).searchParams.get('image_url')!;
+    expect(imageUrl).toMatch(/^https:\/\/ahpd\.example\/plugins\/instagram\/media\/[\w-]{32}$/);
+    expect((await made.route(new Request(imageUrl))).status).toBe(404);
+    expect(JSON.stringify(await made.adapter.run!(made.connector('ig-a'), 'list_publications', {}))).not.toContain(imageUrl.split('/').at(-1)!);
+    await made.host.close();
+  });
+
+  it('serves a message file for an hour, then forgets it', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'menu.pdf'), '%PDF-1.4');
+    let clock = 1_000_000_000_000;
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.f1' } : undefined));
+    const { host, adapter, connector, route } = await daemon(live, { fetch: graph.fetch, now: () => clock });
+    await adapter.run!(connector('ig-a'), 'send_media', { to: 'u1', media: 'document', paths: ['menu.pdf'] }, { files });
+    const sent = JSON.parse(graph.calls.find((one) => one.url.includes('/messages'))!.body!) as { message: { attachment: { type: string; payload: { url: string } } } };
+    expect(sent.message.attachment.type).toBe('file');
+    const url = sent.message.attachment.payload.url;
+    expect((await route(new Request(url))).status).toBe(200);
+    clock += 2 * 3_600_000;
+    expect((await route(new Request(url))).status).toBe(404);
+    await host.close();
+  });
+
+  it('goes on with a video Meta is still processing, and fails it after 24 hours', async () => {
+    const graph = publishGraph({ statuses: ['IN_PROGRESS'] });
+    const { host, adapter, connector, fired, settle } = await daemon(live, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-a'), 'publish_media', { kind: 'reel', url: 'https://cdn.example/clip.mp4', caption: 'Clip' }) as Record<string, unknown>;
+    expect(out).toMatchObject({ state: 'publishing', note: expect.stringContaining('still processing') });
+    const container = graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!;
+    expect(new URL(container.url).searchParams.get('media_type')).toBe('REELS');
+    for (let i = 0; i < 400 && !fired.some((one) => one.event === 'publication_failed'); i += 1) await settle();
+    expect(fired.find((one) => one.event === 'publication_failed')?.data).toMatchObject({ jobId: out['id'], error: expect.stringContaining('24 hours') });
+    expect(graph.calls.filter((one) => one.url.includes('media_publish'))).toHaveLength(0);
+    await host.close();
+  });
+
+  it('after a restart, finds a container Meta published already, and publishes a finished one once', async () => {
+    const records = memoryRecords();
+    const collection = await records.collection('instagram-publications');
+    const at = new Date(1_766_000_000_000).toISOString();
+    const job = (id: string, containerId: string) => ({
+      id, connectorId: 'ig-a', kind: 'image', caption: id, media: [{ media: 'image', url: 'https://cdn.example/a.jpg' }], options: {},
+      state: 'publishing', containerId, createdAt: at, updatedAt: at, mediaExpiresAt: 1_766_000_000_000 + 86_400_000,
+    });
+    await collection.put(job('pdone', 'c7'));
+    await collection.put(job('pready', 'c8'));
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/c7')) return { status_code: 'PUBLISHED' };
+      if (url.pathname.endsWith('/c8')) return { status_code: 'FINISHED' };
+      if (url.pathname.endsWith('/111/media')) return { data: [{ id: 'm7', caption: 'pdone', permalink: 'https://www.instagram.com/p/m7/', timestamp: at }] };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'm8' };
+      return undefined;
+    });
+    const { host, fired, settle } = await daemon(live, { fetch: graph.fetch, now: () => 1_766_000_100_000 }, records);
+    for (let i = 0; i < 50 && fired.filter((one) => one.event === 'publication_published').length < 2; i += 1) await settle();
+    const published = fired.filter((one) => one.event === 'publication_published').map((one) => one.data);
+    expect(published).toEqual(expect.arrayContaining([
+      expect.objectContaining({ jobId: 'pdone', mediaId: 'm7', permalink: 'https://www.instagram.com/p/m7/' }),
+      expect.objectContaining({ jobId: 'pready', mediaId: 'm8' }),
+    ]));
+    const publishes = graph.calls.filter((one) => one.url.includes('media_publish'));
+    expect(publishes).toHaveLength(1);
+    expect(new URL(publishes[0]!.url).searchParams.get('creation_id')).toBe('c8');
+    expect(await collection.get('pdone')).toMatchObject({ state: 'published', mediaId: 'm7' });
+    await host.close();
+  });
+});
+
+describe('effects, setups and Facebook Login extras', () => {
+  const fb = { 'ig-f': { login: 'facebook', pageId: 'page-1', accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-f' } };
+
+  it('says each action effect, and which actions each setup runs', async () => {
+    const { host, adapter, connector } = await daemon({ ...fb, 'ig-a': { accountId: '222', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true } }, { fetch: fakeGraph(() => undefined).fetch });
+    const effect = (name: string) => adapter.capabilities.find((one) => one.name === name)?.effect;
+    expect([effect('list_comments'), effect('send_message'), effect('delete_comment'), effect('delete_media'), effect('publish_media')]).toEqual(['read', 'write', 'destructive', 'destructive', 'write']);
+    expect(adapter.capabilities.filter((one) => one.type === 'action').every((one) => one.effect !== undefined)).toBe(true);
+    const onIg = adapter.actions!(connector('ig-a'))!;
+    const onFb = adapter.actions!(connector('ig-f'))!;
+    expect(onIg).toContain('set_ice_breakers');
+    expect(onIg).not.toContain('delete_media');
+    expect(onFb).toEqual(expect.arrayContaining(['delete_media', 'like', 'search_hashtag', 'discover_business', 'list_live_media', 'publish_media']));
+    await expect(adapter.run!(connector('ig-a'), 'delete_media', { mediaId: 'm1' })).rejects.toThrow(/^unsupported: delete_media needs Facebook Login/);
+    await host.close();
+  });
+
+  it('names the ids a call touched for the audit, and never the text', async () => {
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true } });
+    const touched: string[] = [];
+    await adapter.run!(connector('ig-a'), 'reply_to_comment', { commentId: 'c42', text: 'secret words' }, { target: (...ids) => { touched.push(...ids); } });
+    expect(touched).toContain('c42');
+    expect(touched.join(' ')).not.toContain('secret words');
+    await host.close();
+  });
+
+  it('deletes media, likes, searches a hashtag once and discovers a business on Facebook Login', async () => {
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/ig_hashtag_search')) return { data: [{ id: 'h1' }] };
+      if (url.pathname.endsWith('/h1/top_media')) return { data: [{ id: 'x1' }] };
+      if (url.searchParams.get('fields')?.startsWith('business_discovery')) return { business_discovery: { id: '9', username: 'other', media: { data: [{ id: 'y1' }] } }, id: '111' };
+      return undefined;
+    });
+    const { host, adapter, connector } = await daemon(fb, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-f'), 'delete_media', { mediaId: 'm1' });
+    expect(graph.calls.at(-1)).toMatchObject({ method: 'DELETE' });
+    expect(graph.calls.at(-1)!.url).toMatch(/^https:\/\/graph\.facebook\.com\/v27\.0\/m1/);
+    await adapter.run!(connector('ig-f'), 'like', { commentId: 'c1' });
+    expect(graph.calls.at(-1)!.url).toContain('/111/likes?comment_id=c1');
+    await adapter.run!(connector('ig-f'), 'like', { mediaId: 'm2', unlike: true });
+    expect(graph.calls.at(-1)).toMatchObject({ method: 'DELETE' });
+    expect(await adapter.run!(connector('ig-f'), 'search_hashtag', { hashtag: '#Coffee' })).toMatchObject({ hashtagId: 'h1', items: [{ id: 'x1' }] });
+    await adapter.run!(connector('ig-f'), 'search_hashtag', { hashtag: 'coffee', order: 'top' });
+    expect(graph.calls.filter((one) => one.url.includes('ig_hashtag_search'))).toHaveLength(1);
+    expect(await adapter.run!(connector('ig-f'), 'discover_business', { username: '@other' })).toMatchObject({ username: 'other', media: { items: [{ id: 'y1' }] } });
+    await expect(adapter.run!(connector('ig-f'), 'discover_business', { username: 'a}b' })).rejects.toThrow('username');
+    await host.close();
+  });
+
+  it('sets ice breakers, and sends with the HUMAN_AGENT tag only for a person', async () => {
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.h1' } : undefined));
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't' } }, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-a'), 'set_ice_breakers', { questions: [{ question: 'Opening hours?', key: 'hours' }] });
+    const set = graph.calls.at(-1)!;
+    expect(set.url).toContain('/me/messenger_profile');
+    expect(JSON.parse(set.body!)).toMatchObject({ platform: 'instagram', ice_breakers: [{ locale: 'default', call_to_actions: [{ question: 'Opening hours?', payload: 'hours' }] }] });
+    await expect(adapter.run!(connector('ig-a'), 'set_ice_breakers', { questions: Array.from({ length: 5 }, (_, i) => ({ question: `q${i}`, key: `k${i}` })) })).rejects.toThrow('unsupported');
+
+    await adapter.run!(connector('ig-a'), 'send_message', { to: 'u1', text: 'Sorry for the wait', humanAgent: true }, { caller: { via: 'session', person: 'ana' } });
+    expect(JSON.parse(graph.calls.at(-1)!.body!)).toMatchObject({ messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT', message: { text: 'Sorry for the wait' } });
+    await expect(adapter.run!(connector('ig-a'), 'send_message', { to: 'u1', text: 'x', humanAgent: true }, { caller: { via: 'automation' } })).rejects.toThrow(/^unsupported: the HUMAN_AGENT tag/);
+    await host.close();
+  });
+
+  it('uploads a local video to a resumable container on Facebook Login', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'clip.mp4'), Buffer.from('video-bytes'));
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.hostname === 'rupload.facebook.com') return { success: true, message: 'Upload successful.' };
+      if (url.pathname.endsWith('/content_publishing_limit')) return { data: [{ quota_usage: 0, config: { quota_total: 100 } }] };
+      if (url.pathname.endsWith('/111/media') && call.method === 'POST') return { id: 'cv1' };
+      if (url.pathname.endsWith('/cv1')) return { status_code: 'FINISHED' };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'mv1' };
+      return undefined;
+    });
+    const { host, adapter, connector } = await daemon(fb, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-f'), 'publish_media', { kind: 'reel', path: 'clip.mp4', caption: 'Reel' }, { files, caller: { via: 'session', person: 'ana' } });
+    expect(out).toMatchObject({ state: 'published', mediaId: 'mv1' });
+    const container = new URL(graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!.url);
+    expect(container.searchParams.get('upload_type')).toBe('resumable');
+    expect(container.searchParams.get('video_url')).toBeNull();
+    const upload = graph.calls.find((one) => one.url.startsWith('https://rupload.facebook.com/ig-api-upload/v27.0/cv1'))!;
+    expect(upload.auth).toBe('OAuth tok-f');
+    await host.close();
+  });
+});
