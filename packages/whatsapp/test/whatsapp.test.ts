@@ -15,6 +15,21 @@ import {
 } from '../src/index.js';
 import type { InboundEvent, WhatsAppConnectorConfig } from '../src/index.js';
 
+/** The vault a connectors channel writes a secret to. */
+type Vault = NonNullable<ReturnType<Parameters<typeof connectorsChannel>[0]['vault']>>;
+
+/** A vault that is a map, as the daemon's own file vault answers. */
+const mapVault = (): Vault & { held: Map<string, string> } => {
+  const held = new Map<string, string>();
+  return {
+    held,
+    get: async (name) => held.get(name),
+    set: async (name, value) => { held.set(name, value); },
+    delete: async (name) => held.delete(name),
+    list: async () => [...held.keys()].sort(),
+  };
+};
+
 const sign = (body: string, secret: string): string =>
   `sha256=${createHmac('sha256', secret).update(Buffer.from(body, 'utf8')).digest('hex')}`;
 
@@ -190,10 +205,11 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
   }, [waPlugin.contribution]);
   expect(problems).toEqual([]);
 
+  const vault = mapVault();
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -411,10 +427,11 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
   expect(problems).toEqual([]);
 
   const viewProblems: string[] = [];
+  const vault = mapVault();
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: (msg) => { viewProblems.push(msg); },
   });
@@ -476,10 +493,11 @@ const routeWith = async (configs: Record<string, Record<string, unknown>>) => {
   const { options, routes } = foldHostOptions({
     path: dir, agents: [], sessions: memorySessions(), conversations: memoryConversations(), records,
   }, [waPlugin.contribution]);
+  const vault = mapVault();
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -574,4 +592,141 @@ it('keeps local files to the session attachments or listed folders when the conn
 
   const any = connectorWith({ files: 'any' });
   await expect(adapter.run!(any, 'upload_media', { path: join(outside, 'vault.json'), mime: 'application/json' }, call)).resolves.toMatchObject({ id: 'media-up-1' });
+});
+
+/*
+ * The connector's secrets: the token, the app secret and the verify token are
+ * kept in the vault, a put moves them there, and a record written before they
+ * were marked moves them when the daemon opens it.
+ */
+
+/** A daemon with the WhatsApp plugin over a fake Graph API and the vault given, and nothing opened yet. */
+const secretHost = async (vault: Vault) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-vault-'));
+  const records = memoryRecords();
+  const graph: { url: string; authorization: string | null }[] = [];
+  const fakeFetch: typeof fetch = async (url, init) => {
+    graph.push({ url: String(url), authorization: new Headers(init?.headers).get('authorization') });
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.live.9' }], data: [] }), { status: 200 });
+  };
+  const ctx: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
+  const waPlugin = pluginHost('whatsapp', ctx, { records: async () => records });
+  applyWhatsApp(waPlugin.host, { fetch: fakeFetch });
+  const { options, routes } = foldHostOptions({
+    path: dir, agents: [], sessions: memorySessions(), conversations: memoryConversations(), records,
+  }, [waPlugin.contribution]);
+  const collection = await records.collection('connectors');
+  const problems: string[] = [];
+  const connectors = connectorsChannel({
+    collection,
+    adapters: () => options.adapters ?? {},
+    vault: () => vault,
+    check: () => {},
+    onProblem: (line) => { problems.push(line); },
+  });
+  const host = createHost({ ...options, connectors, channels: { ...options.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } } });
+  /** The rows a client reads. */
+  const rows = async (): Promise<Record<string, Record<string, unknown>>> => {
+    const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+    await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+    const sub = await conn.handle({ method: 'subscribe', params: { channel: 'x-ahpd-connectors://' } }) as {
+      snapshot: { state: { records: { id: string; record: Record<string, unknown> }[] } };
+    };
+    conn.close();
+    return Object.fromEntries(sub.snapshot.state.records.map((one) => [one.id, one.record]));
+  };
+  return { host, collection, connectors, route: routes['whatsapp']!, graph, problems, rows };
+};
+
+const PLAIN = { phoneNumberId: '555', token: 'tok-plain-1', appSecret: 'sec-plain-1', verifyToken: 'vt-plain-1', simulate: false };
+
+it('marks the token, the app secret and the verify token secret, so the host keeps them in the vault', () => {
+  const adapter = createWhatsAppAdapter({
+    defaultGraphVersion: 'v25.0', graph: createGraphClient(fetch), connectors: new Map(),
+    storeMessage: async () => {}, readMessages: async () => [], emitInbound: async () => {},
+  });
+  const properties = adapter.schema['properties'] as Record<string, Record<string, unknown>>;
+  for (const field of ['token', 'appSecret', 'verifyToken']) {
+    expect(properties[field]).toMatchObject({ type: 'string', secret: true });
+  }
+  expect(properties['phoneNumberId']?.['secret']).toBeUndefined();
+});
+
+it('keeps the secrets a put sends in the vault, and only references in the record', async () => {
+  const vault = mapVault();
+  const { host, collection, connectors, rows } = await secretHost(vault);
+  await connectors.methods['x-ahpd/connectors/put']!.handle({ id: 'wa-new', adapter: 'whatsapp', owner: 'host', config: PLAIN }, undefined, 'test');
+
+  expect((await collection.get('wa-new'))?.['config']).toEqual({
+    phoneNumberId: '555',
+    simulate: false,
+    token: { $secret: 'host:connector/wa-new/token' },
+    appSecret: { $secret: 'host:connector/wa-new/appSecret' },
+    verifyToken: { $secret: 'host:connector/wa-new/verifyToken' },
+  });
+  expect(vault.held.get('host:connector/wa-new/token')).toBe('tok-plain-1');
+  const shown = JSON.stringify(await rows());
+  for (const value of ['tok-plain-1', 'sec-plain-1', 'vt-plain-1']) expect(shown).not.toContain(value);
+  await host.close();
+});
+
+it('moves the plain secrets of a stored record to the vault when it opens, and the webhook and a send still work', async () => {
+  const vault = mapVault();
+  const { host, collection, connectors, route, graph, problems, rows } = await secretHost(vault);
+  await collection.put({ id: 'wa-old', adapter: 'whatsapp', owner: 'team:support', config: PLAIN });
+
+  // A read before the open never answers a plain value.
+  const before = (await rows())['wa-old'];
+  expect(before?.['config']).toMatchObject({ phoneNumberId: '555', token: '<set>', appSecret: '<set>', verifyToken: '<set>' });
+
+  await connectors.openAll();
+
+  expect((await collection.get('wa-old'))?.['config']).toEqual({
+    phoneNumberId: '555',
+    simulate: false,
+    token: { $secret: 'team:support/connector/wa-old/token' },
+    appSecret: { $secret: 'team:support/connector/wa-old/appSecret' },
+    verifyToken: { $secret: 'team:support/connector/wa-old/verifyToken' },
+  });
+  expect(vault.held.get('team:support/connector/wa-old/appSecret')).toBe('sec-plain-1');
+  expect(problems).toContain("x-ahpd-connectors: wa-old's token, appSecret, verifyToken moved from the record to the vault");
+  for (const value of ['tok-plain-1', 'sec-plain-1', 'vt-plain-1']) {
+    expect(problems.join('\n')).not.toContain(value);
+    expect(JSON.stringify(await rows())).not.toContain(value);
+  }
+
+  // The plugin was handed the values: the challenge, the signature and a send each use theirs.
+  const challenge = await route(new Request('https://host/plugins/whatsapp?hub.mode=subscribe&hub.verify_token=vt-plain-1&hub.challenge=77'));
+  expect(await challenge.text()).toBe('77');
+  const body = deliveryFor('555');
+  const signed = await route(new Request('https://host/plugins/whatsapp', { method: 'POST', headers: { 'x-hub-signature-256': sign(body, 'sec-plain-1') }, body }));
+  expect(signed.status).toBe(200);
+  const sent = await connectors.run('wa-old', undefined, 'send_message', { to: 'BR.1', text: 'hi' });
+  expect(sent).toMatchObject({ ok: true, externalId: 'wamid.live.9' });
+  expect(graph.at(-1)?.authorization).toBe('Bearer tok-plain-1');
+
+  // A second open finds nothing to move.
+  problems.length = 0;
+  await connectors.openAll();
+  expect(problems.filter((line) => line.includes('vault'))).toEqual([]);
+  await host.close();
+});
+
+it('keeps a plain secret working and asks for a save when the vault refuses it', async () => {
+  const vault: Vault = { ...mapVault(), set: async () => { throw new Error('the store is read-only'); } };
+  const { host, collection, connectors, route, problems, rows } = await secretHost(vault);
+  await collection.put({ id: 'wa-old', adapter: 'whatsapp', owner: 'host', config: PLAIN });
+
+  await connectors.openAll();
+
+  expect((await collection.get('wa-old'))?.['config']).toEqual(PLAIN);
+  expect(problems).toContain("x-ahpd-connectors: wa-old's token, appSecret, verifyToken could not be moved to the vault, so the record still holds them");
+  const row = (await rows())['wa-old'];
+  expect(row?.['alerts']).toEqual([expect.objectContaining({ level: 'warning', ref: 'plain-secret' })]);
+  for (const value of ['tok-plain-1', 'sec-plain-1', 'vt-plain-1']) expect(JSON.stringify(row)).not.toContain(value);
+
+  const body = deliveryFor('555');
+  const signed = await route(new Request('https://host/plugins/whatsapp', { method: 'POST', headers: { 'x-hub-signature-256': sign(body, 'sec-plain-1') }, body }));
+  expect(signed.status).toBe(200);
+  await host.close();
 });

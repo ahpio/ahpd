@@ -777,9 +777,9 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         phoneNumberId: { type: 'string', title: 'Phone Number ID', description: 'Meta WhatsApp Business Phone Number ID.' },
         wabaId: { type: 'string', title: 'WABA ID', description: 'WhatsApp Business Account ID (needed for template & phone number management).' },
         graphVersion: { type: 'string', title: 'Graph API Version', description: 'Meta Graph API version (default v25.0).' },
-        token: { type: 'string', title: 'Access Token', format: 'password', description: 'Permanent system-user access token (stored in vault).' },
-        appSecret: { type: 'string', title: 'App Secret', format: 'password', description: 'Meta App Secret for HMAC-SHA256 webhook verification.' },
-        verifyToken: { type: 'string', title: 'Webhook Verify Token', format: 'password', description: 'Shared token for Meta GET webhook challenge.' },
+        token: { type: 'string', title: 'Access Token', secret: true, description: 'A permanent system-user access token. Kept in the vault.' },
+        appSecret: { type: 'string', title: 'App Secret', secret: true, description: 'The Meta app secret, which signs each webhook (HMAC-SHA256). Kept in the vault.' },
+        verifyToken: { type: 'string', title: 'Webhook Verify Token', secret: true, description: 'A word you choose, which Meta sends to verify the webhook URL. Kept in the vault.' },
         responder: { type: 'string', title: 'Default Responder', description: 'Optional default responder URI, such as flow://support-welcome or bot://support.' },
         allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host users link their WhatsApp account on this number (default true).' },
         files: {
