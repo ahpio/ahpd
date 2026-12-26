@@ -643,12 +643,13 @@ it('degrades to unreachable and refuses writes when launchctl gui domain is unav
 it('refuses unsafe launchd.labelPrefix values at plugin load and kind creation', () => {
   const badPrefixes = ['', '../x', 'dev/ahpd.', 'dev\\ahpd.', 'dev..svc.', '.', 'dev ahpd.', 'dev\tahpd.', 'dev\nahpd.', 'dev\x00.'];
   const ctx: LoaderContext = {
-    configDir: dir,
-    cwd: dir,
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
     hostName: 'test-host',
-    sdkVersion,
-    base: { path: dir, agents: [] },
+    configDir: dir,
     log: loggerOf(() => {}),
+    say: () => {},
   };
   for (const bad of badPrefixes) {
     const { host } = pluginHost('services', ctx);

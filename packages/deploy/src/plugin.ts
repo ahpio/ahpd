@@ -65,8 +65,8 @@ export interface DeployRuntimeOverrides {
   currentOsUser?: string;
   /** Override `git` executable path (defaults to `'git'`). */
   gitBin?: string;
-  /** Override `ahpd` executable path for `vault exec` wrappers (defaults to `'ahpd'`). */
-  vaultExecBin?: string;
+  /** Override `ahpd` executable path or argv prefix for `vault exec` wrappers (defaults to `'ahpd'`). */
+  vaultExecBin?: string | readonly string[];
   /** Extra env passed only when running `vault exec` (for tests pointing at temp configDir). */
   vaultExecEnv?: Record<string, string>;
   /** Override base host environment used to project `passEnv` (for deterministic tests). */

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
@@ -471,7 +471,10 @@ it('uses <service>/<release> instance keys so service:rollback:web/* allows web 
     expect(webDepsAfter[0]?.rollbackOf).toBeDefined();
     expect(webDepsAfter[0]?.to).toBe(webV1.id);
     expect(webDepsAfter[0]?.whoAsked).toBe('user:web-rb');
-    expect(readlinkSync(join(dir, 'deploy', 'web', 'current'))).toBe(`releases/${webV1.id}`);
+    const webCurrentLink = join(dir, 'deploy', 'web', 'current');
+    expect(resolve(join(dir, 'deploy', 'web'), readlinkSync(webCurrentLink))).toBe(
+      resolve(join(dir, 'deploy', 'web', 'releases', webV1.id)),
+    );
     expect(fx.triggers.some((t) => t.event === 'rolled_back')).toBe(true);
   } finally {
     await fx.close();
@@ -566,7 +569,10 @@ it('handles switch-back only on expand-only migrations, pruning with pin/unpin, 
     expect(apiDeps[0]?.outcome).toBe('switched back');
     const v4After = createDeployStore(dir).listReleases('api').find((r) => r.version === '4')!;
     expect(v4After.current).toBe(true);
-    expect(readlinkSync(join(dir, 'deploy', 'api', 'current'))).toBe(`releases/${v4After.folder}`);
+    const apiCurrentLink = join(dir, 'deploy', 'api', 'current');
+    expect(resolve(join(dir, 'deploy', 'api'), readlinkSync(apiCurrentLink))).toBe(
+      resolve(join(dir, 'deploy', 'api', 'releases', v4After.folder)),
+    );
 
     // Health check failure on `worker` (no `migrations: expand-only`) does NOT switch back -> `failed at check`.
     healthOk = true;
@@ -668,7 +674,7 @@ it('dynamically adds and removes host-owned instances as services appear and go 
   expect(folded.problems).toEqual([]);
   const host = createHost(folded.options);
   for (const one of folded.options.pluginConnects ?? []) one.host = host;
-  for (const entry of folded.options.events?.listening ?? []) entry.handle({} as never);
+  for (const entry of folded.options.events?.listening ?? []) entry.handle({} as never, {} as never);
 
   try {
     // Allow watcher to subscribe to x-ahpd-services:// and process initial snapshot.

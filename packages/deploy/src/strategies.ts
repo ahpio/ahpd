@@ -36,7 +36,7 @@ export interface FetchContext {
   releaseDir: string;
   logFile: string;
   gitBin: string;
-  vaultExecBin: string;
+  vaultExecBin: string | readonly string[];
   vaultExecEnv?: Record<string, string>;
   baseEnv?: NodeJS.ProcessEnv;
   fetchImpl: typeof fetch;

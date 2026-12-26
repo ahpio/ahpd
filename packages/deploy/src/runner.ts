@@ -32,8 +32,8 @@ export interface StepProcessOptions {
   extraEnv?: Record<string, string>;
   /** Secret references (`{ "$secret": "<ref>" }`) delivered through `ahpd vault exec`. */
   secretEnv?: Record<string, unknown>;
-  /** Path or binary name for `ahpd` when running `vault exec` (defaults to `'ahpd'`). */
-  vaultExecBin?: string;
+  /** Path, binary name, or argv prefix for `ahpd` when running `vault exec` (defaults to `'ahpd'`). */
+  vaultExecBin?: string | readonly string[];
   /** Extra env vars needed only by the `vault exec` wrapper in tests (e.g. configDir). */
   vaultExecEnv?: Record<string, string>;
   timeoutMs: number;
@@ -71,7 +71,7 @@ export const buildStepEnv = (
 
 /** Build argv wrapped through `ahpd vault exec service:<name>` when `secretEnv` is non-empty. */
 export const wrapArgvWithVaultExec = (
-  vaultExecBin: string,
+  vaultExecBin: string | readonly string[],
   service: string,
   argv: readonly string[],
   secretEnv: Record<string, unknown> | undefined,
@@ -86,7 +86,11 @@ export const wrapArgvWithVaultExec = (
   if (entries.length === 0) {
     return { program: argv[0]!, args: argv.slice(1), wrapped: false };
   }
-  const args: string[] = ['vault', 'exec', `service:${service}`];
+  const binArgv = Array.isArray(vaultExecBin) ? vaultExecBin : [vaultExecBin];
+  if (binArgv.length === 0 || binArgv[0] === '') {
+    throw new RpcError(INVALID_PARAMS, 'vaultExecBin must not be empty');
+  }
+  const args: string[] = [...binArgv.slice(1), 'vault', 'exec', `service:${service}`];
   for (const [k, v] of entries) {
     const ref = secretRef(v);
     if (ref === undefined) {
@@ -97,7 +101,7 @@ export const wrapArgvWithVaultExec = (
     args.push('--env', `${k}=${ref}`);
   }
   args.push('--', ...argv);
-  return { program: vaultExecBin, args, wrapped: true };
+  return { program: binArgv[0]!, args, wrapped: true };
 };
 
 /** Scrub secret/env values from a log chunk before writing to `deploy.log`. */

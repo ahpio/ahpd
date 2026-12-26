@@ -8,8 +8,8 @@
  *   resolve (verify release folder) -> switch -> restart -> check
  */
 
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { RpcError } from '@ahpd/sdk';
 import type { OperationCaller, ProcessWork } from '@ahpd/sdk';
 import { acquireDeployLock } from './lock.js';
@@ -50,7 +50,7 @@ export interface PipelineDeps {
   store: DeployStore;
   currentOsUser: string;
   gitBin: string;
-  vaultExecBin: string;
+  vaultExecBin: string | readonly string[];
   vaultExecEnv?: Record<string, string>;
   baseEnv?: NodeJS.ProcessEnv;
   fetchImpl: typeof fetch;
@@ -72,6 +72,17 @@ export interface PipelineDeps {
 export const switchCurrentSymlink = (currentLink: string, targetFolderPath: string): void => {
   const linkDir = join(currentLink, '..');
   mkdirSync(linkDir, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') {
+    const absTarget = resolve(targetFolderPath);
+    try {
+      lstatSync(currentLink);
+      unlinkSync(currentLink);
+    } catch {
+      // No existing link.
+    }
+    symlinkSync(absTarget, currentLink, 'junction');
+    return;
+  }
   const relTarget = relative(linkDir, targetFolderPath);
   const tmpLink = `${currentLink}.tmp.${String(process.pid)}.${String(Date.now())}`;
   symlinkSync(relTarget, tmpLink);

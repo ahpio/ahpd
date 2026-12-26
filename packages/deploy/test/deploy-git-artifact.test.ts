@@ -1,8 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { loggerOf, pluginHost, sdkVersion } from '@ahpd/sdk';
@@ -15,6 +14,7 @@ import {
   safeUntar,
 } from '../src/index.js';
 import type { PipelineDeps, TargetServiceInfo } from '../src/index.js';
+import { gitSync } from '../../../tools/git.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
 let dir: string;
@@ -102,12 +102,12 @@ it('runs full git strategy (bare object store + worktree + build + beforeSwitch 
     GIT_COMMITTER_NAME: 'Softov',
     GIT_COMMITTER_EMAIL: 'lfs@softov.dev',
   };
-  execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir, env: gitEnv });
+  gitSync(['init', '-b', 'main'], { cwd: repoDir, env: gitEnv });
   writeFileSync(join(repoDir, 'app.txt'), 'release-one\n');
-  execFileSync('git', ['add', 'app.txt'], { cwd: repoDir, env: gitEnv });
-  execFileSync('git', ['commit', '-m', 'v1'], { cwd: repoDir, env: gitEnv });
-  execFileSync('git', ['tag', 'v1.0.0'], { cwd: repoDir, env: gitEnv });
-  const sha1 = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+  gitSync(['add', 'app.txt'], { cwd: repoDir, env: gitEnv });
+  gitSync(['commit', '-m', 'v1'], { cwd: repoDir, env: gitEnv });
+  gitSync(['tag', 'v1.0.0'], { cwd: repoDir, env: gitEnv });
+  const sha1 = gitSync(['rev-parse', 'HEAD'], { cwd: repoDir }).trim();
 
   // Create a mock `vaultExecBin` script that verifies argv format and injects a test secret into child env.
   const vaultSpyLog = join(dir, 'vault-spy.json');
@@ -178,7 +178,7 @@ process.exit(res.status ?? 1);
     store,
     currentOsUser: 'ahpduser',
     gitBin: 'git',
-    vaultExecBin: mockVaultBin,
+    vaultExecBin: [process.execPath, mockVaultBin],
     baseEnv: { ...process.env, ALLOWED_VAR: 'secret-pass-value-99', HOST_SECRET_LEAK: 'must-not-reach-step' },
     fetchImpl: fetch,
     readService: async () => serviceInfo,
@@ -199,7 +199,7 @@ process.exit(res.status ?? 1);
   expect(restarts).toEqual(['restart:webapp']);
 
   const currentTarget = readlinkSync(join(dir, 'deploy', 'webapp', 'current'));
-  const releaseDir = join(dir, 'deploy', 'webapp', currentTarget);
+  const releaseDir = resolve(join(dir, 'deploy', 'webapp'), currentTarget);
   expect(readFileSync(join(releaseDir, 'app.txt'), 'utf8')).toBe('release-one\n');
 
   // Verify env isolation: ALLOWED_VAR passed, HOST_SECRET_LEAK stripped!
