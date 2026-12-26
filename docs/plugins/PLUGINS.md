@@ -807,6 +807,7 @@ host.registerAdapter({
   a person writes in the file.
 - `signIn` is optional, and says how a person signs in to the provider in place of typing its key. `title` is the label a client prints. `field` is the `secret` field the sign-in fills; a field the schema does not keep is refused at registration. With no `flow`, or `flow: 'code'`, it is the pasted code: `url(challenge, state)` is where a person signs in, and `exchange(code, verifier)` answers the value for `field`. The host makes the PKCE verifier and the S256 challenge, so a plugin never sees a verifier. An exchange that refuses with `HTTP <status>` alone is shown to the caller with that status, and any other message is hidden.
 - With `flow: 'device'`, the host shows a code and waits for the approval on another device. `start()` answers `{ code, url, expires, interval, handle }`, with `expires` and `interval` in seconds, and `poll(handle)` answers `{ values }` with every field the approval fills, or `{ wait }` with the next interval in seconds. A refusal throws. The handle is a credential of the pending sign-in: the host keeps it and sends it to nothing else, so no answer, row, error or log line carries it. `account` names a plain field of the schema the account is written to, and a second sign-in that answers a different account is refused with `signed in as <new>, this connector is <old>` unless the adapter sets `switchAccount: true`. A `field` or an `account` the schema does not keep is refused at registration, and so is an `account` the schema marks secret. A device flow fills several fields: the secret ones go to the vault as a pasted code's does, and the rest stay in the record.
+- With `flow: 'redirect'`, the host runs the OAuth 2.0 authorization code flow and the provider sends the person back to the host. The adapter declares `authorize` and `token`, the provider's endpoints, each an `https` URL or `http` on loopback. It also declares `scopes`, joined with `scopeSeparator` or a space, `clientId`, a plain field of the schema, and `clientSecret`, a `secret` field. `params` adds query parameters to the authorization URL, and `pkce: false` leaves out the PKCE challenge, which is on by default. `field` takes the access token and `refreshField`, a `secret` field, the refresh token. A provider that does not follow the RFC gives `url(asked)` and `exchange(asked)` instead. `asked` holds the `state` and the `challenge`, or the `code` and the `verifier`. It also holds the `redirectUri`, and the `config` with each secret read back. `exchange` answers the values by field, and `account` and `switchAccount` work as they do for a device sign-in. `refreshSignIn(signIn, config)` from `@ahpd/sdk` asks the token endpoint again with the refresh token, or calls the adapter's `refresh(config)`. A plugin writes the values it answers back with `x-ahpd/connectors/secret`.
 - An adapter whose connectors serve models declares a `models` capability. The
   capability tells a client that the model gateway may call a connector of it;
   the `provider` member says where. The host lists the open connectors whose
@@ -1971,7 +1972,7 @@ A read-only channel. One row for each adapter the loaded plugins register, keyed
 by the adapter's name, holding `name`, `title`, `description`, `schema`,
 `capabilities` and the `plugin` that registered it, and a `signIn` holding its
 `title`, its `field` and its `flow` when the adapter declares one, and the
-`account` field of a device sign-in that names one. Nothing on it
+`account` field of a device or redirect sign-in that names one. Nothing on it
 is an instance of anything: the connectors made from an adapter are on
 `x-ahpd-connectors`.
 A row shows as soon as the plugin registers the adapter, before any connector of
@@ -2025,8 +2026,8 @@ Eight commands serve a connector:
 | `x-ahpd/connectors/enable` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Writes `enabled: true` on `{ id }`, opens and checks it again, and answers the row |
 | `x-ahpd/connectors/note` | None: only the plugin of the connector's adapter may send it | Raises or clears the `call` alert for one call `{ id, ok, status?, error? }` the open connector made, and answers the row. Only the plugin that registered the connector's adapter may note, since it makes the connector's calls outside `run` |
 | `x-ahpd/connectors/secret` | None: only the plugin of the connector's adapter may send it | Writes a refreshed secret `{ id, values }` to the vault of an open connector, under `connector/<id>/<field>` in its owner's scope, and answers the row. Only the plugin that registered the connector's adapter may send it, and each field is one the schema marks secret. The connector is not reopened. No answer, error or log carries a value |
-| `x-ahpd/connectors/signin` | `connector:put`, and the owner's | Starts a sign-in for `{ id, adapter, owner, title?, config }`, checks what a put checks except the fields the adapter's `signIn` fills, and answers `{ url, state }` for a pasted code or `{ state, code, url, expires }` for a device code. It refuses an adapter with no `signIn` |
-| `x-ahpd/connectors/signin-finish` | `connector:put`, and the owner's | Takes `{ state, code }` for a pasted code and `{ state }` alone for a device code, asks the put's owner checks again, and answers the row. A pasted code is exchanged through the adapter and runs the put with the key; a device code waits for the approval the host has been polling, then answers the row or the error |
+| `x-ahpd/connectors/signin` | `connector:put`, and the owner's | Starts a sign-in for `{ id, adapter, owner, title?, config }`, checks what a put checks except the fields the adapter's `signIn` fills, and answers `{ url, state }` for a pasted code, `{ state, code, url, expires }` for a device code, or `{ url, state, expires }` for a redirect. It refuses an adapter with no `signIn` |
+| `x-ahpd/connectors/signin-finish` | `connector:put`, and the owner's | Takes `{ state, code }` for a pasted code and `{ state }` alone for a device code or a redirect, asks the put's owner checks again, and answers the row. A pasted code is exchanged through the adapter and runs the put with the key; a device code waits for the approval the host has been polling, then answers the row or the error. A redirect waits for the provider to send the person back to the callback |
 | `x-ahpd/connectors/models` | `connector:list` for a connector the caller reads, or `connector:all` | Answers `{ models, at }` for the open provider connector `{ id }`: each model as the provider lists it, with `model`, the name a caller sends to the proxy, and `callable`, whether this caller may call it now. `at` is when the list was last read. It refuses a connector whose adapter serves no models |
 
 The channel lists three operations for `x-ahpd/invokeOperation`, and each row carries `operations`, the ids it offers now: `enable` on a record that is off, `disable` on one that is on, and `remove` on every one. Enable and Disable run the same code as their commands and ask for `connector:put` and the owner's rule; Remove asks for `connector:remove` and carries a confirmation. Sign in is not an operation: it stays `x-ahpd/connectors/signin`, with the form its adapter fills.
@@ -2058,6 +2059,25 @@ the adapter sets `switchAccount`, and a sign-in for the same account keeps the
 connector's id. A finish takes `{ state }` alone, and a code sent to a device
 sign-in is refused. The wait is bounded by the code's expiry, so a vendor poll
 that never returns still leaves the caller an answer.
+
+A redirect sign-in is served for an adapter with `flow: 'redirect'`. The start
+runs `prepare` as a put does and makes a state and a PKCE verifier. It answers
+the provider's URL, whose `redirect_uri` is the host's callback,
+`/plugins/connectors/callback` after the daemon's `--resource` when one is
+named, or after the listener the plugin routes are served on. A host with no
+such address, as over stdio, refuses the start. The provider sends the browser
+to the callback with `state` and `code`. The callback is a `GET` and takes only
+a state this host issued for a redirect, once, within its ten minutes, so a
+state it never issued, one already used and one expired are each answered with
+a page and nothing else. It exchanges the code with the verifier and the
+redirect URI the start kept, then runs the put as the person who started the
+sign-in, and a finish that waits answers the row. An `error` from the provider
+ends the sign-in, and its words are not shown. The callback's page is
+`no-store` and `no-referrer`, and carries no code or token. Only the fields the
+sign-in fills are taken from an exchange, so an adapter cannot write another
+field through one. A plugin that registered a route under the name `connectors`
+does not reach it: the host's callback answers there. With `routes.allow`, the
+callback is served on the routes port only when `connectors` is allowed.
 
 The put's grant and the owner's rule are asked again before the exchange or the
 approval, because a sign-in outlasts the call that started it. The host keeps at

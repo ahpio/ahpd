@@ -68,7 +68,7 @@ export type { CollectionOptions, RecordChange, RecordCollection, RecordStore, St
 export type { Engine, AgentOwner, AgentRecord, AgentState, AgentTemplate, AgentView, ServedEngine } from './agents.js';
 export type {
   ActionCall, Adapter, CallOutcome, Capability, CapabilityType, CheckResult, Connector, ConnectorOwner, ModelDialect,
-  ModelPricing, ModelProvider, ProviderConnector, ProviderModel, ServedAdapter,
+  ModelPricing, ModelProvider, ProviderConnector, ProviderModel, RedirectExchangeAsked, RedirectSignIn, RedirectUrlAsked, ServedAdapter,
 } from './connectors.js';
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {
