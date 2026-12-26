@@ -18,7 +18,7 @@ Non-root clients see `root-only` keys and `rootOnly` plugin options as `readOnly
 
 ## What was built
 
-- [`code://packages/server/src/rootconfig.ts`](../../../../packages/server/src/rootconfig.ts) - `CONFIG_KEY_CLASS` (all 84 keys), fail-closed `configKeyClass`, `servedDaemonValues`, `ConfigWriteError`, `writeDaemonConfig`, `owns`, `steerReadBack` in `LIVE_DAEMON_KEYS`, and `PEOPLE_OFF_NOTE`.
+- [`code://packages/server/src/rootconfig.ts`](../../../../packages/server/src/rootconfig.ts) - `CONFIG_KEY_CLASS` (84 keys), fail-closed `configKeyClass`, `servedDaemonValues` (masking `mcpServers` and `shellEnv`), `ConfigWriteError`, `writeDaemonConfig`, `owns`, `LIVE_DAEMON_KEYS`, and `PEOPLE_OFF_NOTE`.
 - [`code://packages/sdk/src/types/host.ts`](../../../../packages/sdk/src/types/host.ts) - optional `owns?(key)` on `RootConfigPort` and `warnings?: string[]` on `RootConfigAnswer`.
 - [`code://packages/sdk/src/host/root.ts`](../../../../packages/sdk/src/host/root.ts) - `daemonKey` checks `owns`, `applyLiveDaemonValues` runs on WS and HTTP, and `rootFor` projects `rootOnly` to `readOnly` for non-root.
 - [`code://packages/sdk/src/host/actions.ts`](../../../../packages/sdk/src/host/actions.ts) - routes owned keys to `port.write`, logs `warnings`, compares `replace: true` against shown values, and calls `applyLiveDaemonValues`.
@@ -29,7 +29,7 @@ Non-root clients see `root-only` keys and `rootOnly` plugin options as `readOnly
 ## Verified
 
 - Empirical probe on unmodified `main` confirmed Difference 1: pushing `connectionTokenFile` over WS left `config.json` untouched and echoed an accepted `root/configChanged` action back to the client.
-- `packages/server/test/config-write-parity.test.ts` (10 tests), `packages/server/test/server-root-config.test.ts` (61 tests), `packages/server/test/server-commands.test.ts` (50 tests), `packages/server/test/plugin-config.test.ts` (40 tests), `packages/sdk/test/root-config.test.ts` (40 tests), and `packages/server/test/server-http.test.ts` all passed.
+- `packages/server/test/config-write-parity.test.ts` (12 tests), `packages/server/test/server-root-config.test.ts` (61 tests), `packages/server/test/server-commands.test.ts` (50 tests), `packages/server/test/plugin-config.test.ts` (40 tests), `packages/sdk/test/root-config.test.ts` (40 tests), and `packages/server/test/server-http.test.ts` all passed.
 - `node scripts/boundary.mjs`, `node scripts/sdk-range.mjs`, `node tools/i18n-check.mjs`, and `pnpm build` passed.
 
 ## Departures from the plan

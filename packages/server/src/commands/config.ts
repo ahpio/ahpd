@@ -9,13 +9,14 @@
 import { existsSync } from 'node:fs';
 import { output } from '@cofold/commands';
 import type { Command, CommandContext, Output, Registry } from '@cofold/commands';
+import { HttpError } from '@cofold/remote';
 import type { PluginSpec, Principal, ToolCaller } from '@ahpd/sdk';
 import { secretRef } from '@ahpd/sdk';
 import { configDir, configPath, loadConfig, type Config } from '../config.js';
 import { running } from '../daemon.js';
 import { optionsSchemaOf, pluginIdOf, schemaOf } from '../plugins.js';
 import { ConfigWriteError, servedDaemonValues, writeDaemonConfig } from '../rootconfig.js';
-import { isRoot } from './authorize.js';
+import { isRoot, SIGN_IN } from './authorize.js';
 import { flagFields, serverFields, stop, typedValue } from './options.js';
 import { refusedCommand } from './scopes.js';
 import type { ServedFacts } from './served.js';
@@ -253,9 +254,8 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
     }
 
     const actor = context.request?.actor as Principal | undefined;
-    const caller: ToolCaller | undefined = actor === undefined
-      ? undefined
-      : isRoot(actor) ? { root: true } : { principal: actor };
+    if (actor === undefined) throw new HttpError(401, SIGN_IN);
+    const caller: ToolCaller = isRoot(actor) ? { root: true } : { principal: actor };
     const sharedPort = served.rootConfig?.();
     let result;
     try {
@@ -265,12 +265,13 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
           file: served.configFile,
           rootConfigWrite: served.options.rootConfigWrite,
           remote: true,
+          hasUsers: served.users !== undefined,
           caller,
         });
     }
     catch (error) {
       if (error instanceof ConfigWriteError) {
-        if (error.kind === 'forbidden' && actor !== undefined) {
+        if (error.kind === 'forbidden') {
           throw refusedCommand(actor, `daemon.config.${doing}`, undefined, error.message);
         }
         stop(error.message);

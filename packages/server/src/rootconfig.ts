@@ -214,16 +214,51 @@ const heldName = (held: Record<string, unknown>, key: string): string | undefine
   return was !== undefined && Object.hasOwn(held, was) ? was : undefined;
 };
 
+/** Mask `shellEnv` values as `<set>` while preserving variable names and explicit `null` removals. */
+const maskShellEnv = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([name, one]) => [name, one === null ? null : SET]),
+  );
+};
+
+/**
+ * Merge a client-submitted `shellEnv` map over what `config.json` currently holds.
+ *
+ * A `<set>` entry leaves the stored variable untouched (never writing the literal
+ * word `<set>`), `null` removes the variable, and any other value replaces it.
+ */
+const mergeShellEnv = (held: unknown, asked: unknown, replaceMode: boolean): unknown => {
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) return asked;
+  const stored = typeof held === 'object' && held !== null && !Array.isArray(held)
+    ? held as Record<string, unknown>
+    : {};
+  const out: Record<string, unknown> = replaceMode ? {} : { ...stored };
+  for (const [name, one] of Object.entries(asked as Record<string, unknown>)) {
+    if (one === SET) {
+      if (replaceMode && Object.hasOwn(stored, name)) out[name] = stored[name];
+      continue;
+    }
+    if (one === null) {
+      delete out[name];
+      continue;
+    }
+    out[name] = one;
+  }
+  return out;
+};
+
 /**
  * What one served daemon key answers, shared by WebSocket `values()` and HTTP
  * `GET /config`.
  *
- * An env entry or a header on an MCP server is a credential wherever it is, so
- * those answer as `<set>` and the rest of the server is answered as written.
+ * An env entry or a header on an MCP server and every value in `shellEnv` are
+ * treated as credentials, so they answer as `<set>` while preserving names.
  * `httpApi` and `modelApi` are normalized to the object form (`true` -> `{}`).
  */
 export const servedKeyValue = (key: string, value: unknown): unknown => {
   if (key === 'mcpServers') return maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (key === 'shellEnv') return maskShellEnv(value);
   if (LISTENERS.has(key)) return value === true ? {} : value;
   return value;
 };
@@ -423,6 +458,8 @@ export interface WriteDaemonConfigOptions {
   rootConfigWrite?: Options['rootConfigWrite'];
   /** True for remote HTTP/WS callers; false for the local CLI editing the file directly. */
   remote: boolean;
+  /** True when the daemon runs with a people directory, so missing remote callers fail closed. */
+  hasUsers?: boolean;
   /** Caller identity for remote writes (`root: true` for deployment token, `principal` for non-root). */
   caller?: ToolCaller | undefined;
   /** Live wire-capture handler when running inside a daemon. */
@@ -460,6 +497,7 @@ export function writeDaemonConfig(
     file,
     rootConfigWrite,
     remote,
+    hasUsers = false,
     caller,
     openWire = () => {},
     holdMcpServers = () => {},
@@ -467,6 +505,9 @@ export function writeDaemonConfig(
   } = writeOptions;
 
   return oneAtATime(async () => {
+    if (remote && hasUsers && caller?.root !== true && caller?.principal === undefined) {
+      throw new ConfigWriteError('forbidden', 'Sign in to use this host');
+    }
     const nonRoot = caller?.principal !== undefined && caller.root !== true;
     const held = readEntry(file);
     let restartNeeded = false;
@@ -520,6 +561,16 @@ export function writeDaemonConfig(
           const merged = rootConfigWrite === 'replaced' ? askedOf(value) : mergedServers(held[key], askedOf(value));
           if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete held[key];
           else held[key] = merged;
+          continue;
+        }
+        if (key === 'shellEnv') {
+          const merged = mergeShellEnv(held[key], value, rootConfigWrite === 'replaced');
+          if (merged === undefined || (typeof merged === 'object' && merged !== null && !Array.isArray(merged) && Object.keys(merged as Record<string, unknown>).length === 0)) {
+            delete held[key];
+          }
+          else {
+            held[key] = merged;
+          }
           continue;
         }
         held[key] = value;
@@ -771,6 +822,7 @@ export function daemonRootConfig(
       file,
       rootConfigWrite: options.rootConfigWrite,
       remote: true,
+      hasUsers: options.users !== undefined,
       caller,
       openWire,
       holdMcpServers,
@@ -781,6 +833,7 @@ export function daemonRootConfig(
         file,
         rootConfigWrite: options.rootConfigWrite,
         remote: true,
+        hasUsers: options.users !== undefined,
         caller,
         openWire,
         holdMcpServers,

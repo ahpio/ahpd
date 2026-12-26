@@ -114,7 +114,7 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   clientToolTimeoutMs: 15000,
   mcpStreamMaxMs: 30000,
   clientToolCallDisconnectTimeoutMs: 5000,
-  shellEnv: { MY_VAR: 'ok' },
+  shellEnv: { MY_VAR: 'secret-shell-env-val' },
   childEnvPass: ['LANG'],
   terminalAutoApproveDefaults: 'none',
   managedSettingsPermissions: { disableBypassPermissionsMode: 'disable' },
@@ -539,10 +539,15 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
         }
       }
 
-      // mcpServers env secrets are masked on both routes.
+      // mcpServers env secrets and shellEnv values are masked on both routes.
       const maskedServers = httpRootConfig['mcpServers'] as Record<string, { env: Record<string, string> }>;
       expect(maskedServers['demo']?.env['API_KEY']).toBe('<set>');
+      expect(httpRootConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
+      expect(wsRoot.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
+      expect(httpReaderConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
+      expect(wsReader.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(JSON.stringify(httpRoot.body)).not.toContain('super-secret-env');
+      expect(JSON.stringify(httpRoot.body)).not.toContain('secret-shell-env-val');
       expect(JSON.stringify(httpRoot.body)).not.toContain('top-secret-token');
 
       // Caller without config:settings (including config:change-only) is refused on HTTP and sees no daemon keys on WS.
@@ -578,6 +583,7 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
     expect(data.config['withoutConnectionToken']).toBe(true);
     const servers = data.config['mcpServers'] as Record<string, { env: Record<string, string> }>;
     expect(servers['demo']?.env['API_KEY']).toBe('super-secret-env');
+    expect(data.config['shellEnv']).toEqual({ MY_VAR: 'secret-shell-env-val' });
   });
 });
 
@@ -638,10 +644,11 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
     }
   });
 
-  it('treats echoed masked mcpServers (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
+  it('treats echoed masked mcpServers and shellEnv (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
     const h = await buildHarness({
       port: 9187,
       logLevel: 'info',
+      shellEnv: { API_TOKEN: 'real-shell-secret' },
       mcpServers: {
         demo: { type: 'stdio', command: 'node', args: ['-v'], env: { API_KEY: 'real-secret-value' } },
       },
@@ -649,16 +656,26 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
     try {
       const shown = await h.wsSubscribeRoot(h.tokens.changer);
       expect((shown.values['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('<set>');
+      expect(shown.values['shellEnv']).toEqual({ API_TOKEN: '<set>' });
 
-      // Non-root replace: true echoing back the exact shown values (masked mcpServers + port) while editing logLevel succeeds.
+      // Non-root replace: true echoing back the exact shown values (masked mcpServers, shellEnv, port) while editing logLevel succeeds.
       const okRes = await h.wsPush(h.tokens.changer, {
         ...shown.values,
         logLevel: 'debug',
       }, true);
       expect(okRes.ok, okRes.rejectionReason).toBe(true);
       expect(readConfigFile()['logLevel']).toBe('debug');
-      // Underlying secret on disk is untouched.
+      // Underlying secrets on disk are untouched.
       expect((readConfigFile()['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('real-secret-value');
+      expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'real-shell-secret' });
+
+      // Modifying shellEnv on replace: true is still refused for non-root.
+      const deniedShellEnv = await h.wsPush(h.tokens.changer, {
+        ...shown.values,
+        shellEnv: { API_TOKEN: 'tampered' },
+      }, true);
+      expect(deniedShellEnv.ok).toBe(false);
+      expect(deniedShellEnv.rejectionReason).toContain('carol may not change shellEnv here');
 
       // Modifying mcpServers on replace: true is still refused for non-root.
       const deniedMcp = await h.wsPush(h.tokens.changer, {
@@ -760,5 +777,68 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await cli.execute(setCmd, { surface: 'cli', input: { key: 'port', value: '9200', configFile: config } });
     expect(readConfigFile()['port']).toBe(9200);
     await expect(cli.execute(setCmd, { surface: 'cli', input: { key: 'plugins', value: '[]', configFile: config } })).rejects.toThrow(PLUGINS_REFUSAL);
+  });
+
+  it('merges shellEnv on write: <set> preserves stored value, null removes it, new value replaces it', async () => {
+    const h = await buildHarness({
+      shellEnv: { API_TOKEN: 'keep-secret', OTHER: 'v1' },
+    });
+    try {
+      // Sending <set> alone keeps the stored values intact (never deletes or writes literal '<set>').
+      const keepOnly = await h.httpSet(h.tokens.root, 'shellEnv', { API_TOKEN: '<set>' });
+      expect(keepOnly.status).toBe(200);
+      expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'keep-secret', OTHER: 'v1' });
+
+      // Sending <set> with a new key and a replacement updates only what changed.
+      const addAndReplace = await h.wsPush('root', { shellEnv: { API_TOKEN: '<set>', OTHER: 'v2', EXTRA: 'v3' } });
+      expect(addAndReplace.ok, addAndReplace.rejectionReason).toBe(true);
+      expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'keep-secret', OTHER: 'v2', EXTRA: 'v3' });
+
+      // Sending null removes that variable while keeping others.
+      const removeOne = await h.httpSet(h.tokens.root, 'shellEnv', { API_TOKEN: '<set>', OTHER: null });
+      expect(removeOne.status).toBe(200);
+      expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'keep-secret', EXTRA: 'v3' });
+    }
+    finally {
+      await h.close();
+    }
+  });
+
+  it('fails closed when a served HTTP config write or users-enabled remote write has no caller', async () => {
+    writeConfigFile({ port: 9187 });
+    const users = fileUsers({ path: usersFile });
+    const options = optionsFrom({ configFile: config, users: usersFile });
+    const sharedPort = daemonRootConfig(options);
+    const facts: ServedFacts = {
+      options,
+      configFile: config,
+      users,
+      running: () => ({
+        pid: process.pid,
+        url: 'ws://127.0.0.1:9187',
+        host: '127.0.0.1',
+        port: 9187,
+        paths: [home],
+        startedAt: new Date().toISOString(),
+      }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+      rootConfig: () => sharedPort,
+    };
+
+    // Even with a permissive authorize hook, served HTTP config set/unset refuses missing actor with 401.
+    const bare = createRegistry({ authorize: () => undefined });
+    declareConfigWrite(bare, facts);
+    const setCmd = bare.find('daemon.config.set')!;
+    const unsetCmd = bare.find('daemon.config.unset')!;
+    await expect(bare.execute(setCmd, { surface: 'remote', input: { key: 'port', value: '9999' } }))
+      .rejects.toMatchObject({ status: 401, message: 'Sign in to use this host' });
+    await expect(bare.execute(unsetCmd, { surface: 'remote', input: { key: 'port' } }))
+      .rejects.toMatchObject({ status: 401, message: 'Sign in to use this host' });
+
+    // Direct remote port.write with no caller on a users-enabled host also fails closed.
+    await expect(sharedPort.write({ port: 9999 }, undefined)).rejects.toThrow('Sign in to use this host');
+    await expect(sharedPort.write({ logLevel: 'debug' }, {})).rejects.toThrow('Sign in to use this host');
+    expect(readConfigFile()).toEqual({ port: 9187 });
   });
 });
