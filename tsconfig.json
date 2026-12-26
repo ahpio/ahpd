@@ -17,7 +17,8 @@
       "@ahpd/messaging": ["packages/messaging/src/index.ts"],
       "@ahpd/whatsapp": ["packages/whatsapp/src/index.ts"],
       "@ahpd/flow": ["packages/flow/src/index.ts"],
-      "@ahpd/services": ["packages/services/src/index.ts"]
+      "@ahpd/services": ["packages/services/src/index.ts"],
+      "@ahpd/deploy": ["packages/deploy/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "examples/**/*.ts"]

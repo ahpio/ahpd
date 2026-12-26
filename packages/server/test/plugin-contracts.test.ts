@@ -34,6 +34,7 @@ const SHIPPED = [
   'agent-pi',
   'bot',
   'computer',
+  'deploy',
   'push',
   'services',
   'tasks',

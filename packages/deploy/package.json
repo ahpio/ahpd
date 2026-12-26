@@ -1,0 +1,197 @@
+{
+  "name": "@ahpd/deploy",
+  "version": "0.18.0",
+  "type": "module",
+  "description": "Versioned service deployments, release history, and rollback for an ahpd host over git and HTTPS artifact strategies.",
+  "keywords": [
+    "ahp",
+    "ahpd",
+    "agent-host-protocol",
+    "ahpio",
+    "plugin",
+    "deploy",
+    "releases",
+    "rollback"
+  ],
+  "author": "Luiz Fernando Softov <lfs@softov.dev>",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/ahpio/ahpd/tree/main/packages/deploy#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ahpio/ahpd.git",
+    "directory": "packages/deploy"
+  },
+  "bugs": {
+    "url": "https://github.com/ahpio/ahpd/issues"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typings": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "icon.svg",
+    "icon-dark.svg",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepack": "tsc -p .",
+    "test": "cd ../.. && node tools/test-run.mjs packages/deploy/test"
+  },
+  "peerDependencies": {
+    "@ahpd/sdk": ">=0.18.0 <0.19.0-0"
+  },
+  "devDependencies": {
+    "@ahpd/sdk": "workspace:*"
+  },
+  "ahpd": {
+    "entry": "./dist/index.js",
+    "title": "Deploy",
+    "description": "Run versioned deploys and rollbacks on supervised services with persistent deployment and release history.",
+    "categories": ["channel", "tool"],
+    "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
+    "icons": [
+      { "src": "./icon.svg", "theme": "light" },
+      { "src": "./icon-dark.svg", "theme": "dark" }
+    ],
+    "grants": ["operation:invoke", "service:get", "service:control"],
+    "callerGrants": [
+      "deployment:get",
+      "release:get",
+      "release:put",
+      "service:deploy",
+      "service:rollback"
+    ],
+    "contracts": {
+      "grants": ["service", "deployment", "release"],
+      "lists": ["deployment", "release"],
+      "kinds": ["deployment", "release"],
+      "operations": ["deploy"],
+      "triggerTypes": ["deploy"],
+      "tools": [
+        "deploy_list",
+        "deploy_releases",
+        "deploy_run",
+        "deploy_rollback",
+        "deploy_pin"
+      ],
+      "closers": ["deploy service watcher and active runs"]
+    },
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "Display name for this machine in deployment history rows. Defaults to the host name."
+        },
+        "allowedUsers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "readOnly": true,
+          "description": "OS users allowed to execute deploy and rollback steps. File-only; must name ahpd's own OS user before running deploy or rollback."
+        },
+        "stateDir": {
+          "type": "string",
+          "rootOnly": true,
+          "description": "Base state directory for deploy/<service>/ folders and persistent deployments/releases history. Defaults to <configDir>. Root-only."
+        },
+        "strategies": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["git", "artifact"] },
+          "default": ["git", "artifact"],
+          "rootOnly": true,
+          "description": "Enabled deploy fetch strategies. Root-only."
+        },
+        "kinds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["systemd", "launchd", "process-compose"],
+          "rootOnly": true,
+          "description": "Service kinds on x-ahpd-services:// to attach the deploy operation onto. Root-only."
+        },
+        "passEnv": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["PATH", "HOME", "LANG", "LC_ALL", "TZ"],
+          "rootOnly": true,
+          "description": "Host environment variable names passed through to deploy steps. Every other host variable is stripped. Root-only."
+        },
+        "git": {
+          "type": "object",
+          "rootOnly": true,
+          "description": "Git strategy allowlist settings. Root-only.",
+          "properties": {
+            "allowedRepos": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Allowed git repository URLs or prefixes. Empty refuses all repositories."
+            }
+          }
+        },
+        "artifact": {
+          "type": "object",
+          "rootOnly": true,
+          "description": "Artifact strategy allowlist settings. Root-only.",
+          "properties": {
+            "allowedSources": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Allowed HTTPS URL prefixes for artifact downloads. Never allows http: or file:. Empty refuses all sources."
+            }
+          }
+        },
+        "tools": {
+          "type": "object",
+          "rootOnly": true,
+          "description": "Control which agent tools this plugin registers. Root-only.",
+          "properties": {
+            "read": {
+              "type": "string",
+              "enum": ["on", "optIn", "off"],
+              "default": "on",
+              "description": "Mode for read tools (deploy_list, deploy_releases)."
+            },
+            "write": {
+              "type": "string",
+              "enum": ["optIn", "off"],
+              "default": "optIn",
+              "description": "Mode for mutating tools (deploy_run, deploy_rollback, deploy_pin). Write tools can never be always on."
+            }
+          }
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Number of latest releases to keep on disk per service (in addition to current, previous, and pinned)."
+        },
+        "timeouts": {
+          "type": "object",
+          "description": "Per-step timeouts (duration string such as 5m or milliseconds).",
+          "properties": {
+            "fetch": { "type": ["string", "number"], "default": "5m" },
+            "build": { "type": ["string", "number"], "default": "10m" },
+            "beforeSwitch": { "type": ["string", "number"], "default": "5m" },
+            "check": { "type": ["string", "number"], "default": "1m" }
+          }
+        }
+      }
+    }
+  }
+}
