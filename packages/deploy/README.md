@@ -1,0 +1,46 @@
+# `@ahpd/deploy`
+
+Versioned service deployments, persistent release history, and rollback for an `ahpd` host.
+
+`@ahpd/deploy` is completely independent of `@ahpd/services` (`@ahpd/services` never imports `@ahpd/deploy`). It attaches `<kind>/deploy` onto loaded service kinds via `registerOperation`, keeps persistent `deployments` (`x-ahpd-deployments://`) and `releases` (`x-ahpd-releases://`) instance lists keyed `<service>/<id>`, and triggers service restarts after switching the `current` symlink.
+
+## Security Model & Authority
+
+- **Plugin connection grants:** `@ahpd/deploy`'s own plugin connection holds `operation:invoke`, `service:get`, and `service:control`. After the host authorizes the caller's `service:deploy` or `service:rollback` grant, `@ahpd/deploy` restarts **only the target service row** as `plugin:deploy`. The `deployments` list records the human or bot caller (`whoAsked`), while the service change log records `plugin:deploy` as the restart actor.
+- **File-only `allowedUsers` opt-in:** Deploy and rollback steps run as `ahpd`'s own OS user (which can read `vault.json`, user token files, and the connection token). Both `deploy` and `rollback` are refused until `allowedUsers` (`readOnly: true`, file-only in `config.json`) explicitly names `ahpd`'s own OS user.
+- **No command overrides at deploy time:** `<kind>/deploy` accepts only `{ "version": "<ref-or-version>" }`. What code runs (`repo`, `source`, `build`, `beforeSwitch`, `check`) comes strictly from the service row's `deploy` declaration (which `@ahpd/services` gates behind `service:command` and file-only `remoteCommands: true`).
+- **Row-narrowed rollback:** Both `deployments` and `releases` are instance lists with one host-owned instance per service (`<service>/<id>`). `service:rollback:web/*` authorizes rollback only for `web`'s releases and refuses `webadmin/*`.
+- **Cross-subject visibility:** Reading rows in `deployments` or `releases` requires both the list grant (`deployment:get` / `release:get`) and `service:get` on that row's service.
+- **Isolated steps & secrets:** Every step runs with `shell: false` in its own detached process group, with an empty environment containing only `passEnv` entries plus non-secret deploy metadata. Step `{ "$secret": "<ref>" }` entries run through `ahpd vault exec service:<name>`, which enforces `vault.bindings.json` and that service's own secrets. Step output is scrubbed and written only to mode-`0600` `deploy.log` (never returned in RPC responses).
+- **HTTPS-only artifacts & safe `untar`:** `artifact.allowedSources` and `deploy.source` never allow `http:` or `file:`. SHA-256 verification is mandatory, and archive extraction refuses absolute paths, `..` traversal, symlinks, hardlinks, and special files.
+
+## Folder Layout
+
+```text
+<stateDir>/deploy/
+  deployments.json        # mode 0600, outlives release folders
+  releases.json           # mode 0600, pruned rows stay with pruned: true
+  <service>/
+    objects/              # bare git object stores (one per repo)
+    releases/<id>/        # unpacked release directories / git worktrees
+    current -> releases/<id>
+    deploy.log            # mode 0600, scrubbed step logs
+    deploy.lock           # exclusive lock refusing concurrent runs
+```
+
+## Options
+
+| Option | Marker | Default | Description |
+| --- | --- | --- | --- |
+| `allowedUsers` | `readOnly` (file-only) | `[]` | OS users allowed to run deploy and rollback steps. Must name `ahpd`'s OS user. |
+| `stateDir` | `rootOnly` | `<configDir>` | Base directory for `deploy/` stores and per-service folders. |
+| `strategies` | `rootOnly` | `["git", "artifact"]` | Enabled fetch strategies (`image` is planned for later). |
+| `kinds` | `rootOnly` | `["systemd", "launchd", "process-compose"]` | Service kinds to attach `<kind>/deploy` onto. |
+| `passEnv` | `rootOnly` | `["PATH", "HOME", "LANG", "LC_ALL", "TZ"]` | Host environment variables passed to deploy steps. |
+| `git.allowedRepos` | `rootOnly` | `[]` | Allowed git repository URLs or prefixes (empty refuses all). |
+| `artifact.allowedSources` | `rootOnly` | `[]` | Allowed HTTPS URL prefixes for artifacts (empty refuses all; never `http:` or `file:`). |
+| `tools.read` | `rootOnly` | `"on"` | Mode for `deploy_list` and `deploy_releases` (`"on"`, `"optIn"`, `"off"`). |
+| `tools.write` | `rootOnly` | `"optIn"` | Mode for `deploy_run`, `deploy_rollback`, and `deploy_pin` (`"optIn"`, `"off"`; never `"on"`). |
+| `keep` | `plugin:options` | `3` | Latest releases kept on disk per service (besides `current`, `previous`, and `pinned`). |
+| `timeouts` | `plugin:options` | `5m`/`10m`/`5m`/`1m` | Timeouts for `fetch`, `build`, `beforeSwitch`, and `check`. |
+| `machine` | `plugin:options` | Host name | Machine label recorded on deployment rows. |

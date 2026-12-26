@@ -15,6 +15,7 @@ import {
 import type { Grant, LoaderContext, Principal, ServedChannel, ServedRow, Vault } from '@ahpd/sdk';
 import {
   apply,
+  createLaunchdKind,
   parseLaunchdPlist,
   plistSha256,
   renderLaunchdPlist,
@@ -636,5 +637,30 @@ it('degrades to unreachable and refuses writes when launchctl gui domain is unav
     }, admin)).rejects.toThrow(/Could not find domain|unreachable/);
   } finally {
     await fx.close();
+  }
+});
+
+it('refuses unsafe launchd.labelPrefix values at plugin load and kind creation', () => {
+  const badPrefixes = ['', '../x', 'dev/ahpd.', 'dev\\ahpd.', 'dev..svc.', '.', 'dev ahpd.', 'dev\tahpd.', 'dev\nahpd.', 'dev\x00.'];
+  const ctx: LoaderContext = {
+    path: dir,
+    paths: [dir],
+    version: sdkVersion(),
+    hostName: 'test-host',
+    configDir: dir,
+    log: loggerOf(() => {}),
+    say: () => {},
+  };
+  for (const bad of badPrefixes) {
+    const { host } = pluginHost('services', ctx);
+    expect(() => apply(host, { kinds: ['launchd'], launchd: { agentDir, logDir, labelPrefix: bad } }, { platform: 'darwin' })).toThrow(/launchd\.labelPrefix/);
+    expect(() => createLaunchdKind({
+      configDir: dir,
+      options: { machine: 'm', plainEnv: [], remoteCommands: false, allowedUsers: [], changeLog: join(dir, 'c.jsonl'), checkEveryMs: 60_000 },
+      currentOsUser: 'softov',
+      agentDir,
+      logDir,
+      labelPrefix: bad,
+    })).toThrow(/launchd\.labelPrefix/);
   }
 });

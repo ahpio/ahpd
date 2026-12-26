@@ -223,6 +223,12 @@ importers:
         specifier: workspace:*
         version: link:../sdk
 
+  packages/deploy:
+    devDependencies:
+      '@ahpd/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+
   packages/flow:
     devDependencies:
       '@ahpd/sdk':

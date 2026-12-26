@@ -476,6 +476,7 @@ describe('the packages in this repository', () => {
     'agent-cofold',
     'bot',
     'computer',
+    'deploy',
     'push',
     'services',
     'tasks',

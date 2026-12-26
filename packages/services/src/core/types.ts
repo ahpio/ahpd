@@ -319,6 +319,18 @@ export interface ServiceKindAdapter {
   close?(): Promise<void> | void;
 }
 
+/** Registration mode for read/default-on agent tools (`on`, `optIn`, or `off`). */
+export type ToolsReadMode = 'on' | 'optIn' | 'off';
+
+/** Registration mode for mutating agent tools (`optIn` or `off`; never always `on`). */
+export type ToolsWriteMode = 'optIn' | 'off';
+
+/** Normalized `tools` plugin option for `@ahpd/services`. */
+export interface ServicesToolsOptions {
+  read: ToolsReadMode;
+  write: ToolsWriteMode;
+}
+
 /** Normalized kind-agnostic plugin options for `@ahpd/services`. */
 export interface ServicesOptions {
   machine: string;
@@ -328,6 +340,7 @@ export interface ServicesOptions {
   allowedUsers: string[];
   changeLog: string;
   checkEveryMs: number;
+  tools?: ServicesToolsOptions;
 }
 
 /** Action runtime context passed from core to action execution. */

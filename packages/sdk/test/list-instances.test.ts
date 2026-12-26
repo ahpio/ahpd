@@ -122,3 +122,63 @@ it('refuses an instance id with a slash, and an instance on a list without insta
   foldHostOptions({ path: root, agents: [] }, [contribution]);
   expect(() => todo.addInstance({ id: 'x', title: 'x' })).toThrow(/addInstance.*x-ahpd-todos has none/);
 });
+
+it('withholds live changed and instanceMoved pushes when rows.read/list filters out a reader', async () => {
+  const rowsByInst: Record<string, ListRow[]> = {
+    web: [{ id: 'r1', record: { service: 'web' } }],
+    secret: [{ id: 'r2', record: { service: 'secret' } }],
+  };
+  const { host, contribution } = pluginHost('cross', context());
+  host.registerList({ name: 'release', channel: 'x-ahpd-releases', title: 'Releases', instances: true });
+  const handle = host.registerKind({
+    channel: 'x-ahpd-releases',
+    name: 'release',
+    title: 'Release',
+    schema: { type: 'object', properties: { service: { type: 'string' } } },
+    rows: {
+      list: (_q, instance, who) => {
+        if (who !== undefined && instance !== undefined && !who.can(`service:get:${instance}` as any)) return [];
+        return rowsByInst[instance ?? ''] ?? [];
+      },
+      read: (id, instance, who) => {
+        if (who !== undefined && instance !== undefined && !who.can(`service:get:${instance}` as any)) return undefined;
+        return (rowsByInst[instance ?? ''] ?? []).find((r) => r.id === id);
+      },
+    },
+    invoke: () => undefined,
+  });
+  handle.addInstance({ id: 'web', title: 'web', owner: 'host' });
+  handle.addInstance({ id: 'secret', title: 'secret', owner: 'host' });
+
+  const folded = foldHostOptions({ path: root, agents: [] }, [contribution]);
+  const ch = folded.options.channels!['x-ahpd-releases'] as ServedChannel;
+  const webOnly: Principal = {
+    id: 'web-user',
+    roles: [],
+    can: (g: string) => g === 'release:get' || g === 'service:get:web',
+  };
+  const sent: Record<string, unknown>[] = [];
+  ch.publish = (_uri, action, opts) => {
+    if (opts.visible === undefined || opts.visible(webOnly, 'c1')) sent.push(action);
+  };
+  ch.subscribers = () => [{ client: 'c1', reader: webOnly }];
+
+  const snap = await ch.channel.snapshot('x-ahpd-releases://', webOnly, 'c1') as { records: { id: string; instance?: string }[] };
+  expect(snap.records.map((r) => `${r.instance}/${r.id}`)).toEqual(['web/r1']);
+
+  // Live change on `secret/r2` must NOT leak to `web-user`.
+  handle.changed('secret', 'r2');
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(sent.filter((a) => a['type'] === 'x-ahpd-releases/added' || a['type'] === 'x-ahpd-releases/changed')).toEqual([]);
+
+  // New instance `hidden` must NOT leak its rows to `web-user`.
+  rowsByInst['hidden'] = [{ id: 'r3', record: { service: 'hidden' } }];
+  handle.addInstance({ id: 'hidden', title: 'hidden', owner: 'host' });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(sent.filter((a) => a['type'] === 'x-ahpd-releases/added' && a['instance'] === 'hidden')).toEqual([]);
+
+  // Live change on `web/r1` IS delivered.
+  handle.changed('web', 'r1');
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  expect(sent.some((a) => a['type'] === 'x-ahpd-releases/changed' && a['id'] === 'r1' && a['instance'] === 'web')).toBe(true);
+});

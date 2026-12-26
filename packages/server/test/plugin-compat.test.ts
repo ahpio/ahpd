@@ -168,7 +168,7 @@ describe('a plugin that names the oldest sdk it needs', () => {
    * CI checks. A daemon of an older minor refuses it, and so does the next.
    */
   const PLUGINS = [
-    'activepieces', 'agent-acp', 'agent-claude', 'agent-cofold', 'agent-pi', 'bot', 'computer', 'push', 'services', 'tasks',
+    'activepieces', 'agent-acp', 'agent-claude', 'agent-cofold', 'agent-pi', 'bot', 'computer', 'deploy', 'push', 'services', 'tasks',
     'tunnel-devtunnel', 'webhook',
   ];
 

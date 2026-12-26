@@ -29,6 +29,25 @@ export const INVALID_PARAMS = -32602;
 export const DENIED = -32009;
 export const CONFLICT = -32010;
 
+const UNSAFE_PREFIX_RE = /[/\\\s\u0000-\u001f\u007f]/u;
+
+/**
+ * Validate a managed filename prefix.
+ * Refuses non-strings, empty strings, `/`, `\`, `..`, `.`, whitespace, and
+ * ASCII control characters so a bad prefix can never escape its managed directory.
+ */
+export const validateSafePrefix = (value: unknown, optionName: string): string => {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`${optionName} must be a non-empty string`);
+  }
+  if (value === '.' || value.includes('..') || UNSAFE_PREFIX_RE.test(value)) {
+    throw new Error(
+      `${optionName} (${JSON.stringify(value)}) must not contain '/', '\\', '..', whitespace, or control characters`,
+    );
+  }
+  return value;
+};
+
 const deepEqual = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Row-aware grant check: accepts either unscoped `<grant>` or row-narrowed `<grant>:<rowKey>`. */

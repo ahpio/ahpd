@@ -11,9 +11,16 @@ import { isRecord, reason } from '@ahpd/sdk';
 import type { PluginHost } from '@ahpd/sdk';
 import { createChangeLog } from './core/changelog.js';
 import { createServiceMonitor } from './core/monitor.js';
+import { validateSafePrefix } from './core/policy.js';
 import { registerServiceKind, type RegisteredServiceKind } from './core/register.js';
 import { createServicesTools } from './core/tools.js';
-import type { ServiceKindAdapter, ServicesOptions } from './core/types.js';
+import type {
+  ServiceKindAdapter,
+  ServicesOptions,
+  ServicesToolsOptions,
+  ToolsReadMode,
+  ToolsWriteMode,
+} from './core/types.js';
 import { createLaunchdKind } from './launchd/index.js';
 import { DEFAULT_LAUNCHD_LABEL_PREFIX } from './launchd/plist.js';
 import { createSystemdKind } from './systemd/index.js';
@@ -27,6 +34,7 @@ export const defaults: Record<string, unknown> = {
   remoteCommands: false,
   allowedUsers: [],
   checkEvery: '5m',
+  tools: { read: 'on', write: 'optIn' },
   systemd: { prefix: DEFAULT_SYSTEMD_PREFIX },
   launchd: { labelPrefix: DEFAULT_LAUNCHD_LABEL_PREFIX },
 };
@@ -73,6 +81,20 @@ export interface ServicesRuntimeOverrides {
   extraAdapters?: ServiceKindAdapter[];
 }
 
+const normalizeToolsOptions = (raw: unknown): ServicesToolsOptions => {
+  if (raw === undefined) return { read: 'on', write: 'optIn' };
+  if (!isRecord(raw)) throw new Error('tools option must be an object with read and write modes');
+  const readRaw = raw['read'] ?? 'on';
+  const writeRaw = raw['write'] ?? 'optIn';
+  if (readRaw !== 'on' && readRaw !== 'optIn' && readRaw !== 'off') {
+    throw new Error(`tools.read (${JSON.stringify(readRaw)}) must be "on", "optIn", or "off"`);
+  }
+  if (writeRaw !== 'optIn' && writeRaw !== 'off') {
+    throw new Error(`tools.write (${JSON.stringify(writeRaw)}) must be "optIn" or "off" (write tools can never be "on")`);
+  }
+  return { read: readRaw as ToolsReadMode, write: writeRaw as ToolsWriteMode };
+};
+
 export const normalizeOptions = (
   host: PluginHost,
   rawOptions: Record<string, unknown>,
@@ -88,6 +110,7 @@ export const normalizeOptions = (
     ? rawOptions['changeLog']
     : join(host.configDir, 'services', 'changes.jsonl'),
   checkEveryMs: parseDurationMs(rawOptions['checkEvery'], 5 * 60_000),
+  tools: normalizeToolsOptions(rawOptions['tools']),
 });
 
 export function apply(
@@ -95,6 +118,15 @@ export function apply(
   rawOptions: Record<string, unknown> = {},
   overrides: ServicesRuntimeOverrides = {},
 ): void {
+  const systemdRaw = isRecord(rawOptions['systemd']) ? rawOptions['systemd'] : {};
+  const launchdRaw = isRecord(rawOptions['launchd']) ? rawOptions['launchd'] : {};
+  const systemdPrefix = systemdRaw['prefix'] !== undefined
+    ? validateSafePrefix(systemdRaw['prefix'], 'systemd.prefix')
+    : DEFAULT_SYSTEMD_PREFIX;
+  const launchdLabelPrefix = launchdRaw['labelPrefix'] !== undefined
+    ? validateSafePrefix(launchdRaw['labelPrefix'], 'launchd.labelPrefix')
+    : DEFAULT_LAUNCHD_LABEL_PREFIX;
+
   const options = normalizeOptions(host, rawOptions);
   const currentOsUser = overrides.currentOsUser ?? resolveCurrentUser();
   const platform = overrides.platform ?? process.platform;
@@ -163,32 +195,24 @@ export function apply(
   const adaptersToRegister: ServiceKindAdapter[] = [...(overrides.extraAdapters ?? [])];
 
   if (enabledKinds.includes('systemd')) {
-    const systemdRaw = isRecord(rawOptions['systemd']) ? rawOptions['systemd'] : {};
     const unitDir = typeof systemdRaw['unitDir'] === 'string' && systemdRaw['unitDir'] !== ''
       ? systemdRaw['unitDir']
       : undefined;
-    const prefix = typeof systemdRaw['prefix'] === 'string' && systemdRaw['prefix'] !== ''
-      ? systemdRaw['prefix']
-      : DEFAULT_SYSTEMD_PREFIX;
     adaptersToRegister.push(createSystemdKind({
       configDir: host.configDir,
       options,
       currentOsUser,
       ...(unitDir === undefined ? {} : { unitDir }),
-      prefix,
+      prefix: systemdPrefix,
       ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
       ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
     }));
   }
 
   if (enabledKinds.includes('launchd')) {
-    const launchdRaw = isRecord(rawOptions['launchd']) ? rawOptions['launchd'] : {};
     const agentDir = typeof launchdRaw['agentDir'] === 'string' && launchdRaw['agentDir'] !== ''
       ? launchdRaw['agentDir']
       : undefined;
-    const labelPrefix = typeof launchdRaw['labelPrefix'] === 'string' && launchdRaw['labelPrefix'] !== ''
-      ? launchdRaw['labelPrefix']
-      : DEFAULT_LAUNCHD_LABEL_PREFIX;
     const logDir = typeof launchdRaw['logDir'] === 'string' && launchdRaw['logDir'] !== ''
       ? launchdRaw['logDir']
       : undefined;
@@ -198,7 +222,7 @@ export function apply(
       currentOsUser,
       ...(overrides.uid === undefined ? {} : { uid: overrides.uid }),
       ...(agentDir === undefined ? {} : { agentDir }),
-      labelPrefix,
+      labelPrefix: launchdLabelPrefix,
       ...(logDir === undefined ? {} : { logDir }),
       ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
       ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
@@ -218,10 +242,11 @@ export function apply(
     }));
   }
 
-  // Register grouped agent tools (6 always-on, 4 opt-in).
+  // Register grouped agent tools according to `tools.read` and `tools.write`.
   const toolsHandle = createServicesTools({
     host,
     kinds: () => registeredKinds,
+    ...(options.tools === undefined ? {} : { modes: options.tools }),
   });
   for (const tool of toolsHandle.tools) {
     host.registerTool(tool);
