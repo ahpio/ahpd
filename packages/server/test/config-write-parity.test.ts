@@ -168,7 +168,7 @@ interface Harness {
   httpSet(token: string, key: string, value: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
   httpUnset(token: string, key: string): Promise<{ status: number; body: Record<string, unknown> }>;
   wsSubscribeRoot(token: string | 'root'): Promise<{ schema: Record<string, unknown>; values: Record<string, unknown> }>;
-  wsPush(token: string | 'root', configPatch: Record<string, unknown>, replace?: boolean): Promise<{ ok: boolean; rejectionReason?: string; notifications: { method: string; params: Record<string, unknown> }[] }>;
+  wsPush(token: string | 'root', configPatch: Record<string, unknown>, replace?: boolean): Promise<{ ok: boolean; rejectionReason?: string | undefined; notifications: { method: string; params: Record<string, unknown> }[] }>;
   close(): Promise<void>;
 }
 
@@ -211,7 +211,7 @@ async function buildHarness(initialConfig: Record<string, unknown> = {}): Promis
       startedAt: new Date().toISOString(),
     }),
     turning: () => [],
-    restart: () => ({ state: 'restarting' }),
+    restart: () => ({ restartDelayMs: 0 }),
     valuesMoved: () => host.daemonValuesChanged(),
     rootConfig: () => sharedRootConfig,
     markRestart: () => { host.markRestartNeeded(); },
@@ -571,7 +571,8 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
     const cmd = registry.find('daemon.config');
     expect(cmd).toBeDefined();
     const res = await registry.execute(cmd!, { surface: 'cli', input: { configFile: config } });
-    const data = res.data as { config: Record<string, unknown> };
+    expect(res).not.toBeNull();
+    const data = res!.data as { config: Record<string, unknown> };
     expect(data.config['connectionToken']).toBe('top-secret-token');
     expect(data.config['connectionTokenFile']).toBe(join(home, 'conn-token'));
     expect(data.config['withoutConnectionToken']).toBe(true);
