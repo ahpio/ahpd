@@ -24,7 +24,7 @@ refs:
 
 ## Goal
 
-`@ahpd/instagram` connects one professional Instagram account per connector, on Instagram Login or Facebook Login.
+`@ahpd/instagram` connects one professional Instagram account per connector, on Unified Login, Instagram Login or Facebook Login.
 An agent, a bot, a flow or a person talks to customers, moderates comments, reads insights and publishes posts.
 No agent ever holds a token.
 The plan also fixes the two WhatsApp problems the brief names, with the SDK helpers.
@@ -46,7 +46,7 @@ The files read and the patterns to reuse are the `refs` in the frontmatter, each
 Meta -> POST /plugins/instagram -> signature of each named account's connectors -> seenIds (48h) -> 200
      -> messages, echoes -> @ahpd/messaging (driver) -> flow or bot
      -> comments, mentions, live comments -> instagram trigger
-agent -> instagram_<action> -> adapter.run -> limiter -> Graph client (graph.instagram.com or graph.facebook.com)
+agent -> instagram_<action> -> adapter.run -> limiter -> Graph client (graph.instagram.com on Instagram Login, graph.facebook.com on the others)
 agent -> instagram_publish_media -> publish job record -> container -> poll every 5 s -> media_publish -> publication_* event
 ```
 
@@ -73,6 +73,9 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | The default of WhatsApp's `files` is `session`; a connector that needs other paths sets `folders` or `any` | Softov, 2026-12-26: "ok" to the proposed `session` | 01 |
 | The default of WhatsApp's `files` is `any`, today's behaviour, until Softov picks one | Softov, 2026-12-26: "has not decided the default: keep the DEFAULT = today's behaviour" | 01 |
 | The Instagram plugin reads and writes local files only inside `call.files` | the Instagram connector brief at `git://64aee3813`, *Media* | 02, 03 |
+| Unified Login now: `login: unified` on `graph.facebook.com` with a system user token and no Page, moved from the brief's *Later* phase by the coordinator | Softov, 2026-12-26: could not make the current setups work; Meta recommends unified login | 05 |
+| A new connector's form starts on `unified`; a saved connector with no `login` stays `instagram` | (defaulted: Meta recommends Unified Login, and a saved connector never changes setup on its own) | 05 |
+| The Facebook Login extras are not offered on Unified Login until a live check shows Meta serves them there | (defaulted: Meta documents none of them for Unified Login) | 05 |
 | `delete_media` and `delete_comment` are `destructive`, on the host's action effects merged from `feat/instagram-host` | (defaulted: lane A built action effects first) | 04 |
 | The `HUMAN_AGENT` tag is refused for a call from an automation, a bot or a plugin | (defaulted: Meta allows it only for a person's reply) | 04 |
 
@@ -95,6 +98,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | [02 - The Instagram plugin connects an account](task-02-the-instagram-plugin.md) | done | 01 |
 | [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | done | 02 |
 | [04 - Facebook Login extras](task-04-facebook-login-extras.md) | done | 03 |
+| [05 - Unified Login](task-05-unified-login.md) | done | 04 |
 
 ## Risks and tradeoffs
 
@@ -104,7 +108,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
+- **Done so far:** tasks 01 to 05, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
 - **Next action:** the live checks in [the pending checks](../../../pending/instagram-connector-checks.md).
 - **Open questions:**
   1. The default of WhatsApp's `files` - proposed: `session`, which the Instagram plugin uses; kept `any` until Softov answers.

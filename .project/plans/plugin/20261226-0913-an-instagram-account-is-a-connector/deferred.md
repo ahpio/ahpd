@@ -15,4 +15,5 @@ These parts of the brief need a host feature, a live Meta app, a review, or Soft
 | Starting a live broadcast over RTMPS | Out of the brief's tools; only live comments were asked | unplanned |
 | The connector's view of its last 50 audit records | The audit store has no per-connector reader a plugin view can use | unplanned |
 | A recorded fixture set from Meta's real deliveries | It comes from the live checks | [the pending checks](../../../pending/instagram-connector-checks.md) |
-| Unified Login, product tags, partnership posts, Threads | The brief's *Later* phase | unplanned |
+| Product tags, partnership posts, Threads | The brief's *Later* phase | unplanned |
+| `delete_media`, `like`, `search_hashtag`, `discover_business`, `list_live_media` and the resumable video upload on Unified Login | Meta documents them for Facebook Login only, and the verified system user token holds none of their permissions | [the pending checks](../../../pending/instagram-connector-checks.md) |

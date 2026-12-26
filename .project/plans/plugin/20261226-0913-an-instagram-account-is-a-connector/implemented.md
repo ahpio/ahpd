@@ -8,7 +8,7 @@ refs:
   - "[code://packages/instagram/src/extras.ts](../../../../packages/instagram/src/extras.ts)"
 ---
 
-`@ahpd/instagram` connects one professional Instagram account per connector, on Instagram Login or Facebook Login, with a pasted token the plugin refreshes. Its direct messages reach the messaging inbox, and comments, mentions, story replies and live comments fire the `instagram` trigger. An agent moderates comments, reads media and insights, and publishes images, reels, stories and carousels through a publish job that survives a restart. A WhatsApp connector now checks each change with its own secret, and its file access is a setting.
+`@ahpd/instagram` connects one professional Instagram account per connector, on Unified Login, Instagram Login or Facebook Login, with a pasted token. The plugin refreshes an Instagram Login token. Its direct messages reach the messaging inbox, and comments, mentions, story replies and live comments fire the `instagram` trigger. An agent moderates comments, reads media and insights, and publishes images, reels, stories and carousels through a publish job that survives a restart. A WhatsApp connector now checks each change with its own secret, and its file access is a setting.
 
 ## What was built
 
@@ -20,11 +20,12 @@ refs:
 - [`code://packages/instagram/src/media.ts`](../../../../packages/instagram/src/media.ts) - the files served at `/plugins/instagram/media/<token>`, taken only inside `call.files`.
 - [`code://packages/instagram/src/publisher.ts`](../../../../packages/instagram/src/publisher.ts) - `publish_media`, `list_publications` and `get_publishing_limit`, and the recovery of a publish job.
 - [`code://packages/instagram/src/extras.ts`](../../../../packages/instagram/src/extras.ts) - `delete_media`, `like`, `search_hashtag`, `discover_business`, `list_live_media` and `set_ice_breakers`.
+- Task 05 added Unified Login. The check finds the account the system user reaches, and names a token, an app or a Page that does not fit.
 - [`code://packages/whatsapp/src/plugin.ts`](../../../../packages/whatsapp/src/plugin.ts) and [`code://packages/whatsapp/src/adapter.ts`](../../../../packages/whatsapp/src/adapter.ts) - the per-connector secret and the `files` setting.
 
 ## Verified
 
-- `packages/instagram/test/instagram.test.ts`: 29 tests against a fake Graph API.
+- `packages/instagram/test/instagram.test.ts`: 39 tests against a fake Graph API, 10 of them for task 05.
 - `packages/whatsapp/test/whatsapp.test.ts`: 9 tests.
 - `pnpm typecheck`, `pnpm build` and `pnpm test` pass: 816 test files, 12721 tests, 71 skipped.
 - No live check against Meta ran. They wait in [the pending checks](../../../pending/instagram-connector-checks.md).

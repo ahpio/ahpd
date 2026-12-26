@@ -33,7 +33,7 @@ refs:
 External messaging channels connect to `ahpd` through decoupled plugins wired by SDK extension slots (`messaging.platform`, `messaging.responder`, and `bot.postTarget`).
 `@ahpd/messaging` owns contacts (`contact:<id>`), bridged conversations (`conversation://<id>`), takeover, queues, flat inbox and thread channels, and host tools without creating a duplicate AHP `conversation` session.
 `@ahpd/whatsapp` contributes the WhatsApp Business Cloud API connector, signed webhook route, Graph API actions, and messaging platform driver.
-`@ahpd/instagram` contributes one connector per professional Instagram account, on Instagram Login or Facebook Login. It adds a signed webhook route, actions, the `instagram` trigger and a messaging platform driver. Its driver has a 24-hour window and no templates.
+`@ahpd/instagram` contributes one connector per professional Instagram account, on Unified Login, Instagram Login or Facebook Login. It adds a signed webhook route, actions, the `instagram` trigger and a messaging platform driver. Its driver has a 24-hour window and no templates.
 `@ahpd/flow` runs deterministic YAML or JSON node graphs as a model-less agent provider and as a `messaging.responder` contributor.
 It also handles `flow:<id>` participants in native host conversations.
 `@ahpd/bot` contributes a `messaging.responder` handler that debounces inbound messages and wakes the bot's private session so `post_message({ chat: 'conversation://<id>' })` replies directly through `bot.postTarget`.
