@@ -143,14 +143,141 @@ export const artifactSourceAllowed = (url: URL, allowedSources: readonly string[
   return false;
 };
 
+const ENCODED_SLASH_OR_BACKSLASH_RE = /%(?:2f|5c|00)/iu;
+const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:[/\\]/u;
+const URL_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//u;
+const SCP_REPO_RE = /^[^/\\]+:/u;
+
+/**
+ * Extract the raw path portion of a git repository URL or filesystem path and
+ * refuse empty, `.`, or `..` segments (including percent-encoded forms such as
+ * `%2e`, `%2E`, `%2f`, `%2F`).
+ *
+ * When `allowTrailingWildcard` is true (for `git.allowedRepos` entries), a
+ * single trailing `*` suffix is stripped before validating segments.
+ */
+export const validateGitRepoSpec = (
+  raw: string,
+  label: string,
+  allowTrailingWildcard = false,
+): string => {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new RpcError(INVALID_PARAMS, `${label} must be a non-empty repository URL or path`);
+  }
+  assertNoControlChars(raw, label);
+  if (raw.startsWith('-')) {
+    throw new RpcError(INVALID_PARAMS, `${label} must not start with "-"`);
+  }
+
+  let candidate = raw;
+  if (allowTrailingWildcard && candidate.endsWith('*')) {
+    candidate = candidate.slice(0, -1);
+    if (candidate.length === 0) {
+      throw new RpcError(INVALID_PARAMS, `${label} must not be a bare "*" wildcard`);
+    }
+  }
+
+  // Strip query/fragment before checking path segments on URL forms.
+  let isWindowsLocal = false;
+  let pathPart: string;
+  if (URL_SCHEME_RE.test(candidate)) {
+    const schemeEnd = candidate.indexOf('://') + 3;
+    const withoutQuery = candidate.split(/[?#]/u, 1)[0]!;
+    if (withoutQuery.includes('\\')) {
+      throw new RpcError(INVALID_PARAMS, `${label} must not contain backslashes`);
+    }
+    if (withoutQuery.toLowerCase().startsWith('file://')) {
+      pathPart = withoutQuery.slice('file://'.length);
+      if (pathPart.startsWith('/')) pathPart = pathPart.slice(1);
+    } else {
+      const slashAt = withoutQuery.indexOf('/', schemeEnd);
+      if (slashAt === -1) return raw; // origin-only prefix (e.g. https://github.com)
+      pathPart = withoutQuery.slice(slashAt + 1);
+      if (pathPart === '') return raw; // origin with single trailing slash (e.g. https://github.com/)
+    }
+  } else if (WINDOWS_DRIVE_PATH_RE.test(candidate)) {
+    isWindowsLocal = true;
+    pathPart = candidate.slice(3);
+  } else if (candidate.startsWith('/')) {
+    if (candidate.includes('\\')) {
+      throw new RpcError(INVALID_PARAMS, `${label} must not contain backslashes`);
+    }
+    pathPart = candidate.slice(1);
+  } else if (SCP_REPO_RE.test(candidate)) {
+    if (candidate.includes('\\')) {
+      throw new RpcError(INVALID_PARAMS, `${label} must not contain backslashes`);
+    }
+    const colonAt = candidate.indexOf(':');
+    pathPart = candidate.slice(colonAt + 1);
+    if (pathPart.startsWith('/')) pathPart = pathPart.slice(1);
+  } else {
+    if (candidate.includes('\\')) {
+      throw new RpcError(INVALID_PARAMS, `${label} must not contain backslashes`);
+    }
+    pathPart = candidate;
+  }
+
+  // Allow at most one trailing separator on prefix entries (e.g. https://github.com/acme/).
+  // A double trailing slash (https://github.com/acme//) still leaves an empty segment and is refused.
+  if (isWindowsLocal) {
+    if (pathPart.endsWith('\\') || pathPart.endsWith('/')) pathPart = pathPart.slice(0, -1);
+  } else if (pathPart.endsWith('/')) {
+    pathPart = pathPart.slice(0, -1);
+  }
+
+  if (pathPart === '') return raw;
+
+  const segments = isWindowsLocal ? pathPart.split(/[/\\]/u) : pathPart.split('/');
+  for (const seg of segments) {
+    if (seg === '') {
+      throw new RpcError(INVALID_PARAMS, `${label} contains an empty path segment: ${JSON.stringify(raw)}`);
+    }
+    if (ENCODED_SLASH_OR_BACKSLASH_RE.test(seg)) {
+      throw new RpcError(INVALID_PARAMS, `${label} contains an encoded path separator or NUL: ${JSON.stringify(raw)}`);
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(seg);
+    } catch {
+      throw new RpcError(INVALID_PARAMS, `${label} contains malformed percent-encoding: ${JSON.stringify(raw)}`);
+    }
+    if (
+      decoded === ''
+      || decoded === '.'
+      || decoded === '..'
+      || decoded.includes('/')
+      || decoded.includes('\\')
+      || CONTROL_CHAR_RE.test(decoded)
+    ) {
+      throw new RpcError(
+        INVALID_PARAMS,
+        `${label} contains an unsafe path segment (${JSON.stringify(seg)}): ${JSON.stringify(raw)}`,
+      );
+    }
+  }
+  return raw;
+};
+
 /** Check whether a git repository matches at least one entry in `git.allowedRepos`. */
 export const gitRepoAllowed = (repo: string, allowedRepos: readonly string[]): boolean => {
   if (allowedRepos.length === 0) return false;
-  assertNoControlChars(repo, 'deploy.repo');
-  if (repo.startsWith('-')) return false;
-  const normalized = repo.replace(/\/+$/u, '');
+  try {
+    validateGitRepoSpec(repo, 'deploy.repo', false);
+  } catch {
+    return false;
+  }
+  const normalized = repo.endsWith('/') || (WINDOWS_DRIVE_PATH_RE.test(repo) && repo.endsWith('\\'))
+    ? repo.slice(0, -1)
+    : repo;
   for (const raw of allowedRepos) {
-    const allowed = raw.replace(/\/+$/u, '');
+    try {
+      validateGitRepoSpec(raw, 'git.allowedRepos', true);
+    } catch {
+      continue;
+    }
+    const allowed = raw.endsWith('/') || (WINDOWS_DRIVE_PATH_RE.test(raw) && raw.endsWith('\\'))
+      ? raw.slice(0, -1)
+      : raw;
     if (allowed === '') continue;
     if (normalized === allowed) return true;
     if (allowed.endsWith('*')) {
@@ -246,11 +373,7 @@ export const normalizeDeployOptions = (
   };
 
   const gitRaw = isRecord(rawOptions['git']) ? rawOptions['git'] : {};
-  const allowedRepos = stringList(gitRaw['allowedRepos']).map((r) => {
-    assertNoControlChars(r, 'git.allowedRepos');
-    if (r.startsWith('-')) throw new Error(`git.allowedRepos entry ${JSON.stringify(r)} must not start with "-"`);
-    return r;
-  });
+  const allowedRepos = stringList(gitRaw['allowedRepos']).map((r) => validateGitRepoSpec(r, 'git.allowedRepos', true));
 
   const artifactRaw = isRecord(rawOptions['artifact']) ? rawOptions['artifact'] : {};
   const allowedSources = stringList(artifactRaw['allowedSources']).map((s) => {
@@ -430,10 +553,7 @@ export const parseDeployDeclaration = (
     if (typeof raw['repo'] !== 'string' || raw['repo'].length === 0) {
       throw new RpcError(INVALID_PARAMS, 'git deploy requires deploy.repo');
     }
-    assertNoControlChars(raw['repo'], 'deploy.repo');
-    if (raw['repo'].startsWith('-')) {
-      throw new RpcError(INVALID_PARAMS, 'deploy.repo must not start with "-"');
-    }
+    validateGitRepoSpec(raw['repo'], 'deploy.repo', false);
     if (!gitRepoAllowed(raw['repo'], options.git.allowedRepos)) {
       throw new RpcError(
         DENIED,
