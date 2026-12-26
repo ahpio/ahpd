@@ -9,13 +9,15 @@
 import { existsSync } from 'node:fs';
 import { output } from '@cofold/commands';
 import type { Command, CommandContext, Output, Registry } from '@cofold/commands';
-import type { PluginSpec } from '@ahpd/sdk';
+import type { PluginSpec, Principal, ToolCaller } from '@ahpd/sdk';
 import { secretRef } from '@ahpd/sdk';
-import { configDir, configPath, loadConfig, oldNameOf, type Config } from '../config.js';
+import { configDir, configPath, loadConfig, type Config } from '../config.js';
 import { running } from '../daemon.js';
-import { oneAtATime, readEntry, writeEntry } from '../install.js';
 import { optionsSchemaOf, pluginIdOf, schemaOf } from '../plugins.js';
-import { checkConfig, configSchema, flagFields, serverFields, stop, typedValue } from './options.js';
+import { ConfigWriteError, servedDaemonValues, writeDaemonConfig } from '../rootconfig.js';
+import { isRoot } from './authorize.js';
+import { flagFields, serverFields, stop, typedValue } from './options.js';
+import { refusedCommand } from './scopes.js';
 import type { ServedFacts } from './served.js';
 
 /**
@@ -154,20 +156,23 @@ export const withoutSpecSecrets = (spec: PluginSpec, schema: Record<string, unkn
   withoutOptionValues(withoutUserinfo(spec), schema);
 
 /**
- * What a served answer says about the file.
+ * What a served answer says about the file, sharing the same projection as
+ * WebSocket `rootConfig.values()`.
  *
- * The connection token is the deployment's own root credential, and a plugin
- * entry holds one more place a secret is written: the userinfo of a URL it
- * installs from. An option the plugin's own schema marks `writeOnly` or
- * `secret` is answered as `<set>` and any other as the file holds it.
- * The terminal's own `config` is the process owner reading their own file and
- * keeps printing it.
+ * All `file-only` keys (`connectionToken`, `connectionTokenFile`,
+ * `withoutConnectionToken`) are omitted. `mcpServers` env and headers are
+ * masked as `<set>`, and plugin entries mask both URL userinfo and option
+ * values marked `writeOnly` or `secret`. The terminal's own unserved `config`
+ * is the process owner reading their own file and keeps printing everything.
  */
 const withoutSecrets = async (found: Config): Promise<Config> => {
-  const at = 'connectionToken' in found ? { ...found, connectionToken: SET } : found;
-  if (!Array.isArray(at.plugins)) return at;
-  const schemas = await schemasFor(at.plugins);
-  return { ...at, plugins: keyed(at.plugins).map(({ key, spec }) => withoutSpecSecrets(spec, schemas.get(key))) };
+  const projected = servedDaemonValues(found as Record<string, unknown>) as Config;
+  if (!Array.isArray(found.plugins)) return projected;
+  const schemas = await schemasFor(found.plugins);
+  return {
+    ...projected,
+    plugins: keyed(found.plugins).map(({ key, spec }) => withoutSpecSecrets(spec, schemas.get(key))),
+  };
 };
 
 export const declareConfig = (registry: Registry<object>, served?: ServedFacts): Command => registry.action({
@@ -179,7 +184,7 @@ export const declareConfig = (registry: Registry<object>, served?: ServedFacts):
   effect: 'read',
   // Served, the file is the daemon's own, so no field could name another.
   ...(served === undefined ? { input: flagFields } : {}),
-  scopes: ['config:write'],
+  scopes: ['config:settings'],
   run: async (context) => {
     /*
      * Served, the files are the daemon's own: a named one that is gone is a
@@ -209,38 +214,90 @@ const RESTART = 'Restart the daemon to load the change: ahpd restart';
 
 /**
  * `ahpd config set <key> <value>` and `ahpd config unset <key>`: one setting of
- * the daemon's configuration file, written or removed.
+ * the daemon's configuration file, written or removed through the same shared
+ * writer as WebSocket `root/configChanged`.
  *
- * A key is written under its current name, and its old name goes, because a
- * file that holds both is refused at the next start. The whole file is checked
- * before it is written, so a value the start would refuse writes nothing.
- * `plugins` is a list the `plugin` commands keep, so it is refused here.
+ * Served over HTTP, key classification, caller checks (`file-only`, `root-only`,
+ * `config:change`), `mcpServers` merge, `oldNameOf` cleanup, validation, live
+ * application, and warnings all come from the shared writer. At the local CLI,
+ * the same writer runs with `remote: false` so the file owner can still edit
+ * `file-only` and `root-only` keys while `plugins` remains refused.
  */
 export const declareConfigWrite = (registry: Registry<object>, served?: ServedFacts): Command[] => {
   const fileFields = served === undefined ? { configFile: serverFields.configFile } : {};
   const keyField = { type: 'string', description: 'One setting, as config.json names it.' } as const;
-  const write = (doing: 'set' | 'unset') => (context: CommandContext): Promise<Output> => oneAtATime(async () => {
+  const write = (doing: 'set' | 'unset') => async (context: CommandContext): Promise<Output> => {
     const key = context.value<string>('key');
-    if (key === 'plugins') stop('plugins is kept by the plugin commands: ahpd plugin install, remove, enable and disable.');
-    if (!Object.hasOwn(configSchema.properties, key)) stop(`${key} is not a setting ahpd knows.`);
     const named = served === undefined ? context.optional<string>('configFile') : served.options.configFile;
     const file = named ?? configPath();
-    const held = readEntry(file);
-    const was = oldNameOf(key);
-    if (doing === 'unset' && !Object.hasOwn(held, key) && (was === undefined || !Object.hasOwn(held, was))) {
+    const values: Record<string, unknown> = {
+      [key]: doing === 'set' ? typedValue(context.value<string>('value')) : null,
+    };
+
+    if (served === undefined) {
+      let result;
+      try {
+        result = await writeDaemonConfig(values, { file, remote: false });
+      }
+      catch (error) {
+        if (error instanceof ConfigWriteError) stop(error.message);
+        throw error;
+      }
+      if (!result.changed) {
+        context.write(`${file} sets no ${key}.\n`);
+        return output({ key }, '');
+      }
+      const restart = named === undefined && running() !== undefined;
+      const said = `${doing === 'set' ? 'Set' : 'Unset'} ${key}.\n${restart ? `${RESTART}\n` : ''}`;
+      return output({ key, ...(restart ? { restart: true } : {}) }, said);
+    }
+
+    const actor = context.request?.actor as Principal | undefined;
+    const caller: ToolCaller | undefined = actor === undefined
+      ? undefined
+      : isRoot(actor) ? { root: true } : { principal: actor };
+    const sharedPort = served.rootConfig?.();
+    let result;
+    try {
+      result = sharedPort !== undefined
+        ? await sharedPort.writeDetailed(values, caller)
+        : await writeDaemonConfig(values, {
+          file: served.configFile,
+          rootConfigWrite: served.options.rootConfigWrite,
+          remote: true,
+          caller,
+        });
+    }
+    catch (error) {
+      if (error instanceof ConfigWriteError) {
+        if (error.kind === 'forbidden' && actor !== undefined) {
+          throw refusedCommand(actor, `daemon.config.${doing}`, undefined, error.message);
+        }
+        stop(error.message);
+      }
+      throw error;
+    }
+
+    if (!result.changed) {
       context.write(`${file} sets no ${key}.\n`);
       return output({ key }, '');
     }
-    if (was !== undefined) delete held[was];
-    if (doing === 'set') held[key] = typedValue(context.value<string>('value'));
-    else delete held[key];
-    checkConfig(held, () => file);
-    writeEntry(file, held);
-    // A daemon reads its file when it starts, so one that runs now holds the old value.
-    const restart = served !== undefined || (named === undefined && running() !== undefined);
-    const said = `${doing === 'set' ? 'Set' : 'Unset'} ${key}.\n${restart ? `${RESTART}\n` : ''}`;
-    return output({ key, ...(restart ? { restart: true } : {}) }, said);
-  });
+
+    for (const warning of result.warnings ?? []) served.warn?.(warning);
+    await served.valuesMoved?.();
+    const restart = result.restartNeeded === true;
+    if (restart) served.markRestart?.();
+    const lines = [
+      `${doing === 'set' ? 'Set' : 'Unset'} ${key}.`,
+      ...(result.warnings ?? []),
+      ...(restart ? [RESTART] : []),
+    ];
+    return output({
+      key,
+      ...(restart ? { restart: true } : {}),
+      ...(result.warnings === undefined ? {} : { warnings: result.warnings }),
+    }, `${lines.join('\n')}\n`);
+  };
   return [
     registry.action({
       id: 'daemon.config.set',
@@ -251,7 +308,7 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
       effect: 'change',
       input: { ...fileFields, key: keyField, value: { type: 'string', description: 'The value: JSON when it parses, otherwise text.' } },
       required: ['key', 'value'],
-      scopes: ['config:write'],
+      scopes: ['config:change'],
       run: write('set'),
     }),
     registry.action({
@@ -261,7 +318,7 @@ export const declareConfigWrite = (registry: Registry<object>, served?: ServedFa
       effect: 'change',
       input: { ...fileFields, key: keyField },
       required: ['key'],
-      scopes: ['config:write'],
+      scopes: ['config:change'],
       run: write('unset'),
     }),
   ];

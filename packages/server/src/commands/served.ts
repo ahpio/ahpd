@@ -12,6 +12,7 @@
 import { createRegistry } from '@cofold/commands';
 import type { Registry } from '@cofold/commands';
 import type { AutomationStore, LiveNodes, Usage, Users, Vault } from '@ahpd/sdk';
+import type { DaemonRootConfigPort } from '../rootconfig.js';
 import type { VaultBindings } from '../vault.js';
 import type { Options } from './options.js';
 import type { Held } from '../service.js';
@@ -114,6 +115,12 @@ export interface ServedFacts {
    * host is built, when there is no root to tell.
    */
   valuesMoved?(): Promise<void>;
+  /** Shared daemon root config port used by both WS and HTTP config writes. */
+  rootConfig?(): DaemonRootConfigPort | undefined;
+  /** Mark the running host as needing a restart after a non-live HTTP config write. */
+  markRestart?(): void;
+  /** Emit a daemon warning line (e.g. when turning people off remotely). */
+  warn?(message: string): void;
   /**
    * Read that line over the configuration as it is now, then stop this daemon
    * once the answer has gone and start it again with it, or, unless forced,

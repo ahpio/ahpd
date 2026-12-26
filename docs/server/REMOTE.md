@@ -86,7 +86,8 @@ The deployment's connection token may run everything. A person's token needs the
 | --- | --- |
 | `status` | `config:read` |
 | `plugin list` | `plugin:list` |
-| `config` | `config:write` |
+| `config` | `config:read` (`config:settings`); omits `file-only` keys and masks secrets |
+| `config set`, `config unset` | `config:change` for tuning keys; deployment token only for `root-only` keys (`users`, listeners, code and guardrail keys); `file-only` keys (`connectionToken`, `connectionTokenFile`, `withoutConnectionToken`) are refused remotely |
 | `user list` | `user:read`, `role:read` |
 | `user add`, `user rm`, `user token`, `user member` | `user:write` |
 | `token mint`, `token list`, `token rm` | their own; `user:write` and that person's grants for another's |

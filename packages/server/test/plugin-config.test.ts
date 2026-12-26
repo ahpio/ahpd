@@ -460,7 +460,6 @@ describe('the same mask in the other served answers', () => {
     expect(body).not.toContain('k-1');
     expect(body).not.toContain('the-secret');
     expect((JSON.parse(body) as { config: unknown }).config).toEqual({
-      connectionToken: '<set>',
       plugins: [{ name: SECRET, options: { apiKey: '<set>', region: 'eu' } }],
     });
   });

@@ -89,7 +89,13 @@ ahpd config set httpApi '{"port":9300}'
 ahpd config unset modelApi
 ```
 
-The value is read as JSON when it parses, and as text otherwise. A value the start would refuse writes nothing. `plugins` is kept by the [plugin commands](PLUGINS.md). Restart the daemon after a change.
+The value is read as JSON when it parses, and as text otherwise. A value the start would refuse writes nothing. `plugins` is kept by the [plugin commands](PLUGINS.md). Live settings apply immediately when changed remotely; all other settings require a restart.
+
+Over HTTP (`POST /config/set`, `POST /config/unset`) and WebSocket (`root/configChanged`), every key belongs to one of three remote classes:
+
+- **`config:change`** — tuning and runtime settings (`logLevel`, `closedChats`, `sessionTools`, `usage`, etc.), editable by holders of `config:change`.
+- **`root-only`** — security boundaries (`users`, listeners, code and guardrail keys, `mcpServers`, `paths`, `wire`), editable remotely only with the deployment token (shown read-only to non-root clients). Turning `users` off remotely warns that every person loses access at the next restart.
+- **`file-only`** — connection token keys (`connectionToken`, `connectionTokenFile`, `withoutConnectionToken`), refused remotely for every caller including root and omitted from served reads (`GET /config` and WebSocket root state). Edit them in `config.json` or with the local CLI.
 
 A wrong value stops the start with exit code 2 and names the file and key:
 

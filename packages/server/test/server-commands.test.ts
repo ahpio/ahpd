@@ -72,7 +72,9 @@ describe('the command registry', () => {
     const scopes = (id: string): readonly string[] => registry.find(id)?.scopes ?? [];
     expect(scopes('daemon.status')).toEqual(['config:read']);
     expect(scopes('plugin.list')).toEqual(['plugin:list']);
-    expect(scopes('daemon.config')).toEqual(['config:write']);
+    expect(scopes('daemon.config')).toEqual(['config:settings']);
+    expect(scopes('daemon.config.set')).toEqual(['config:change']);
+    expect(scopes('daemon.config.unset')).toEqual(['config:change']);
     expect(scopes('plugin.install')).toEqual(['plugin:install']);
     expect(scopes('plugin.remove')).toEqual(['plugin:install']);
     expect(scopes('plugin.update')).toEqual(['config:write']);
@@ -187,7 +189,7 @@ describe('the command registry', () => {
       surface: 'remote',
       input: { configFile: config },
       request: { actor: caller },
-    })).rejects.toThrow('ada may not config:write here');
+    })).rejects.toThrow('ada may not config:settings here');
   });
 
   it('refuses a remote request that carries no actor', () => {

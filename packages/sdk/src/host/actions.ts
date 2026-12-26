@@ -628,7 +628,23 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
        * host applies a client's action to its state and then emits it.
        * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentHostStateManager.ts#L2745-L2752
        */
-      const theirs = Object.fromEntries(Object.entries(config).filter(([key]) => daemonKey(key)));
+      /*
+       * On `replace: true`, clients such as VS Code echo back the whole root
+       * config snapshot they were shown, including unchanged `readOnly`
+       * `root-only` daemon keys (and masked `<set>` credentials like
+       * `mcpServers`). Comparing against what this connection was shown in
+       * `rootFor` treats echoed unchanged keys as untouched, while any
+       * modified `root-only` key, any `file-only` key (never present in
+       * `shown`), and every key on a normal merge push still go to `port.write`.
+       */
+      const shown = action.replace === true
+        ? (((ctx.rootFor(ctx.stateOf(ROOT) ?? {}, connection).config as { values?: Bag } | undefined)?.values) ?? {})
+        : {};
+      const theirs = Object.fromEntries(Object.entries(config).filter(([key, value]) => {
+        if (!daemonKey(key)) return false;
+        if (action.replace === true && Object.hasOwn(shown, key) && isDeepStrictEqual(value, shown[key])) return false;
+        return true;
+      }));
       if (Object.keys(theirs).length === 0 || options.rootConfig === undefined) {
         apply();
         return;
@@ -640,6 +656,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
       };
       return Promise.resolve(port.write(theirs, caller)).then(async (answer) => {
         if (answer.restartNeeded === true) ctx.markRestart();
+        for (const warning of answer.warnings ?? []) log.warn(warning);
         /*
          * Read back so the echo is what the daemon holds. The client sent
          * the credential in clear, and the echo is one envelope for every
@@ -652,93 +669,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
           if (Object.hasOwn(held, key)) said[key] = held[key];
         }
         apply();
-        /*
-         * Which sessions are offered the session tools, keys the daemon applies
-         * while it runs: `toolDefinitions` and the bound tools are worked out
-         * per session from the provider it runs, so
-         * every running session is told and retooled and each is handed its own
-         * answer. Either key moving is enough, because the two decide together.
-         *
-         * Read back from what the daemon now holds rather than off what was
-         * asked, because a pushed `null` takes a key away - and the value a key
-         * taken away holds is its default, every session and every provider
-         * again.
-         *
-         * Only when the push names either key: what the daemon holds is the
-         * file alone, so a push of any other key would otherwise undo a
-         * `--no-session-tools` or a `--session-tools-providers` the line set.
-         */
-        const touched = Object.hasOwn(theirs, 'sessionTools') || Object.hasOwn(theirs, 'sessionToolsProviders');
-        const heldOn = held['sessionTools'];
-        const offering = heldOn === false ? false : true;
-        const named = held['sessionToolsProviders'];
-        const narrowing = Array.isArray(named)
-          ? named.filter((one): one is string => typeof one === 'string')
-          : [];
-        if (touched && (offering !== ctx.sessionTools || JSON.stringify(narrowing) !== JSON.stringify(ctx.sessionToolsProviders))) {
-          ctx.sessionTools = offering;
-          ctx.sessionToolsProviders = narrowing;
-          for (const uri of sessions.keys()) {
-            ctx.serverToolsMoved(uri);
-            retool(uri);
-          }
-        }
-        /*
-         * And what closing a chat does, which is a key of the host's own option
-         * too, and one the daemon applies while it runs. Nothing is rebuilt and
-         * no session is told: the setting is read where a chat is dropped, so
-         * every chat dropped from here on follows the value that was just set.
-         */
-        const closing = theirs['closedChats'];
-        if ((closing === 'hidden' || closing === 'delete') && closing !== ctx.closedChats) ctx.closedChats = closing;
-        // And what a turn naming a model its agent does not offer does, read the same way: as the next turn is sent.
-        const unoffered = theirs['unofferedModel'];
-        if (unoffered === 'fail' || unoffered === 'keep') ctx.unofferedModel = unoffered;
-        // And where a session that names no folder works, read the same way: as the next session is made.
-        const workspaceless = theirs['workspacelessFolder'];
-        if (workspaceless === 'first' || workspaceless === 'scratch') ctx.workspacelessFolder = workspaceless;
-        // And whose a root connection's session is, read the same way: as the next session is made.
-        const rootOwner = theirs['rootOwner'];
-        if (rootOwner === 'host' || rootOwner === 'none') ctx.rootOwner = rootOwner;
-        // And whether a turn's sender is said, read the same way: as the next start is said or turn read back.
-        const senders = theirs['turnSenders'];
-        if (senders === 'said' || senders === 'kept') ctx.turnSenders = senders;
-        // And how a read-back steer shows, read as the next transcript is read.
-        const steers = theirs['steerReadBack'];
-        if (steers === 'inTurn' || steers === 'ownTurn') ctx.steerReadBack = steers;
-        // And what a backend's own background work actions come to, read as the next one arrives.
-        const work = theirs['backendBackgroundWork'];
-        if (work === 'drop' || work === 'say') ctx.backendBackgroundWork = work;
-        // And what the session tools' counts are kept per, read as the next call is counted.
-        const per = theirs['agentOrchestrationLimitsScope'];
-        if (per === 'sessionTree' || per === 'session') ctx.agentOrchestrationLimitsScope = per;
-        // And what archive does with a dirty tree, read the same way: when a tree is given back.
-        const dirtyTree = theirs['archiveDirtyWorktree'];
-        if (dirtyTree === 'keep' || dirtyTree === 'commit') ctx.archiveDirtyWorktree = dirtyTree;
-        // And how a running turn's writes are seen, read as each turn starts.
-        const writes = theirs['turnWrites'];
-        if (writes === 'poll' || writes === 'watch') ctx.turnWrites = writes;
-        // And which base Branch Changes diffs against when nobody set one, read as each changeset is composed.
-        const baseMode = theirs['branchChangesBase'];
-        if (baseMode === 'ref' || baseMode === 'cut') ctx.branchChangesBase = baseMode;
-        // And how the merged sessions pass looks a pull request up, read at its next pass.
-        const lookup = theirs['pullRequestLookup'];
-        if (lookup === 'url' || lookup === 'branch') ctx.pullRequestLookup = lookup;
-        // And what becomes of a client silent after a ping, read at its next timeout.
-        const silent = theirs['silentClients'];
-        if (silent === 'close' || silent === 'keep') ctx.silentClients = silent;
-        // And what an agent turned off does to its sessions, read at the next one.
-        const off = theirs['agentOffSessions'];
-        if (off === 'sleep' || off === 'finish') ctx.agentOffSessions = off;
-        // And whether a side chat carries its selection, read as the next one is made.
-        const picked = theirs['sideChatSelection'];
-        if (picked === 'send' || picked === 'omit') ctx.sideChatSelection = picked;
-        // And what a dispose does with a row whose agent is not loaded, read at the next one.
-        const orphan = theirs['orphanSessions'];
-        if (orphan === 'refuse' || orphan === 'dispose') ctx.orphanSessions = orphan;
-        // And what a backend's own cancel does with the queue, read at the next turn's end.
-        const ownCancel = theirs['queueAfterOwnCancel'];
-        if (ownCancel === 'wait' || ownCancel === 'start') ctx.queueAfterOwnCancel = ownCancel;
+        ctx.applyLiveDaemonValues(new Set(Object.keys(theirs)), held);
       });
     }
     /*
