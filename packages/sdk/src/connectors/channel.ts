@@ -218,6 +218,16 @@ export interface ConnectorsChannelOptions {
    * a browser reaches it by.
    */
   callbackUrl?(): string | undefined;
+  /**
+   * Whose session with this host the browser that came back to the callback
+   * carries, as an owner such as `user:<id>`, or nothing when it carries none.
+   *
+   * With a session, the callback takes the state only when the session is
+   * the starter's own, and ends the sign-in when it is somebody else's. With
+   * none, as when a desktop or mobile app opened the system browser, the
+   * state alone is the proof, as it was before. Absent, no browser is asked.
+   */
+  browserSession?(request: Request): Promise<Owner | undefined>;
   /** What the token endpoint is asked with; the global `fetch` when absent. */
   fetch?: typeof fetch;
   /** Where a connector that could not be opened is said. */
@@ -1467,6 +1477,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * put runs as the reader who started the sign-in, whose grant and owner rule
    * are asked again. A state it does not hold is told nothing about the
    * sign-ins it does hold.
+   *
+   * When the browser carries a session with this host, it has to be the
+   * starter's: a state that arrives in another person's browser was carried
+   * there, so the sign-in ends unexchanged. A browser with no session is
+   * proved by the state alone.
    */
   const callback = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -1494,6 +1509,20 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       endDevice(state, entry, { ok: false, error });
       return page(400, 'Sign-in not finished', error.message);
     };
+    let session: Owner | undefined;
+    try {
+      session = await options.browserSession?.(request);
+    } catch (error) {
+      // Closed rather than open: the state stays, so the browser may come back.
+      problem(`the browser's session at the callback could not be read: ${reason(error)}`);
+      device.finishing = false;
+      return page(500, 'Sign-in not finished', 'This host could not read who this browser is signed in as. Try again.');
+    }
+    if (session !== undefined && session !== entry.caller) {
+      device.finishing = false;
+      endDevice(state, entry, { ok: false, error: new RpcError(DENIED, 'This sign-in came back to a browser signed in to this host as somebody else') });
+      return page(403, 'Sign-in refused', 'This browser is signed in to this host as somebody other than the person who started this sign-in. Start it again from your own session.');
+    }
     const code = url.searchParams.get('code') ?? '';
     // The provider's own error text is not shown: it came in the URL, from anybody.
     if (url.searchParams.get('error') !== null || code === '') return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} did not finish the sign-in`));

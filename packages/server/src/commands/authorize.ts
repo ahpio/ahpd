@@ -93,3 +93,24 @@ export function authorizeOverHttp(options: AuthorizeOptions): (request: ServeReq
     return who;
   };
 }
+
+/**
+ * Whose session with this host a browser request carries, for the redirect
+ * sign-in's callback: `user:<id>` for a person this directory verifies, or
+ * nothing.
+ *
+ * The host keeps no cookie, so the one session a request can carry is the
+ * bearer the HTTP API reads. A credential the directory does not know, or a
+ * person since removed, is no session. The deployment's own token is no
+ * person's session either, so it is nothing here, and the state alone proves
+ * that browser.
+ */
+export const browserSessionOver = (users: Users | undefined) => async (request: Request): Promise<`user:${string}` | undefined> => {
+  if (users === undefined) return undefined;
+  const presented = bearer(request.headers);
+  if (presented === undefined || presented === '') return undefined;
+  const who: Principal | undefined = await users.verify(presented);
+  if (who === undefined || who.plugin !== undefined || who.team !== undefined) return undefined;
+  if (who.standing !== undefined && !who.standing()) return undefined;
+  return `user:${who.id}`;
+};

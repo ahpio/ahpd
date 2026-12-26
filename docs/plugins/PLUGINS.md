@@ -2175,11 +2175,25 @@ a page and nothing else. It exchanges the code with the verifier and the
 redirect URI the start kept, then runs the put as the person who started the
 sign-in, and a finish that waits answers the row. An `error` from the provider
 ends the sign-in, and its words are not shown. The callback's page is
-`no-store` and `no-referrer`, and carries no code or token. Only the fields the
+`no-store` and `no-referrer`, and carries no code or token.
+
+When the browser that comes back carries a session with this host, the session
+has to be the starter's. The callback asks whose session it is before it
+exchanges the code. The starter's own session goes on as above. Another
+person's session is refused with a `403` page that names nobody, and the
+sign-in ends unexchanged, so the state cannot be used after. A browser with no
+host session, as when ahp-desk or a mobile app opened the system browser, is
+proved by the state alone: issued by this host for this starter, used once,
+within ten minutes. The host keeps no cookie, so the one session a request can
+carry today is an `Authorization: Bearer` credential that the users directory
+verifies. A browser that follows the provider's redirect sends none, and falls
+back to the state. A session that cannot be read is answered with a `500`
+page, and the state stays for another try. Only the fields the
 sign-in fills are taken from an exchange, so an adapter cannot write another
 field through one. A plugin that registered a route under the name `connectors`
-does not reach it: the host's callback answers there. With `routes.allow`, the
-callback is served on the routes port only when `connectors` is allowed.
+does not reach it: the host's callback answers there. The callback is always
+served on the routes port, even when `routes.allow` leaves `connectors` out,
+because it takes only a state this host issued.
 
 The put's grant and the owner's rule are asked again before the exchange or the
 approval, because a sign-in outlasts the call that started it. The host keeps at

@@ -131,7 +131,7 @@ const writeUsers = (writer: string[]): void => {
 
 type Host = ReturnType<typeof createHost>;
 
-async function served(options: { callbackUrl?: string | undefined } = { callbackUrl: CALLBACK }) {
+async function served(options: { callbackUrl?: string | undefined; browserSession?: (request: Request) => Promise<`user:${string}` | undefined> } = { callbackUrl: CALLBACK }) {
   const collection: RecordCollection = await memoryRecords().collection('connectors', { format: 'json' });
   const opened: Connector[] = [];
   const problems: string[] = [];
@@ -186,6 +186,7 @@ async function served(options: { callbackUrl?: string | undefined } = { callback
     vault: () => vault,
     check,
     callbackUrl: () => options.callbackUrl,
+    ...(options.browserSession === undefined ? {} : { browserSession: options.browserSession }),
     fetch: fetching,
     onProblem: (line) => { problems.push(line); },
   });
@@ -201,8 +202,8 @@ async function served(options: { callbackUrl?: string | undefined } = { callback
     users,
   });
   /** The browser arriving at the callback with `query`. */
-  const arrive = async (query: Record<string, string>, method = 'GET'): Promise<{ status: number; text: string; headers: Headers }> => {
-    const answer = await connectors.callback(new Request(`${CALLBACK}?${new URLSearchParams(query).toString()}`, { method }));
+  const arrive = async (query: Record<string, string>, method = 'GET', headers: Record<string, string> = {}): Promise<{ status: number; text: string; headers: Headers }> => {
+    const answer = await connectors.callback(new Request(`${CALLBACK}?${new URLSearchParams(query).toString()}`, { method, headers }));
     return { status: answer.status, text: await answer.text(), headers: answer.headers };
   };
   return { host, users, collection, opened, problems, vault, provider, custom, arrive, close: async () => { await host.close(); } };
@@ -330,6 +331,68 @@ it('uses a state once, and refuses one it never issued', async () => {
   const again = await arrive({ state, code: 'another-code' });
   expect(again.status).toBe(400);
   expect(provider.forms).toHaveLength(1);
+  await close();
+});
+
+type Arrive = Awaited<ReturnType<typeof served>>['arrive'];
+
+/** The browser arriving with a host session of `who`'s, carried as the test's `x-session` header. */
+const arriveWith = (arrive: Arrive, query: Record<string, string>, who: string) => arrive(query, 'GET', { 'x-session': who });
+
+/** A browser session read off a `x-session` header, as the daemon reads one off the bearer. */
+const sessionHeader = async (request: Request): Promise<`user:${string}` | undefined> => {
+  const who = request.headers.get('x-session');
+  if (who === 'broken') throw new Error('the directory did not answer');
+  return who === null ? undefined : `user:${who}`;
+};
+
+it('takes the callback in the starter\'s own browser session', async () => {
+  const { host, users, provider, arrive, close } = await served({ callbackUrl: CALLBACK, browserSession: sessionHeader });
+  const cy = await as(host, users, 'cy');
+  const { state } = await started(cy);
+  const finished = cy.call(FINISH, { state });
+  const answer = await arriveWith(arrive, { state, code: CODE }, 'cy');
+  expect(answer.status).toBe(200);
+  expect(provider.forms).toHaveLength(1);
+  expect(await finished).toMatchObject({ result: { id: 'pv', owner: 'user:cy' } });
+  await close();
+});
+
+it('refuses the callback in another person\'s browser session, and ends the sign-in unexchanged', async () => {
+  const { host, users, provider, collection, arrive, close } = await served({ callbackUrl: CALLBACK, browserSession: sessionHeader });
+  const cy = await as(host, users, 'cy');
+  const { state } = await started(cy);
+  const finished = cy.call(FINISH, { state });
+  const answer = await arriveWith(arrive, { state, code: CODE }, 'di');
+  expect(answer.status).toBe(403);
+  expect(answer.text).toContain('Sign-in refused');
+  expect(answer.text).not.toContain('cy');
+  expect(provider.forms).toHaveLength(0);
+  expect(await finished).toMatchObject({ code: -32009 });
+  expect(await collection.get('pv')).toBeUndefined();
+  // The state is spent: the starter's own browser cannot use it after.
+  expect((await arriveWith(arrive, { state, code: CODE }, 'cy')).status).toBe(400);
+  await close();
+});
+
+it('falls back to the state alone when the browser carries no host session', async () => {
+  const { host, users, provider, arrive, close } = await served({ callbackUrl: CALLBACK, browserSession: sessionHeader });
+  const cy = await as(host, users, 'cy');
+  const { state } = await started(cy);
+  expect((await arrive({ state, code: CODE })).status).toBe(200);
+  expect(provider.forms).toHaveLength(1);
+  await close();
+});
+
+it('keeps the state when the browser\'s session cannot be read', async () => {
+  const { host, users, provider, arrive, problems, close } = await served({ callbackUrl: CALLBACK, browserSession: sessionHeader });
+  const cy = await as(host, users, 'cy');
+  const { state } = await started(cy);
+  const broken = await arriveWith(arrive, { state, code: CODE }, 'broken');
+  expect(broken.status).toBe(500);
+  expect(provider.forms).toHaveLength(0);
+  expect(problems.some((line) => line.includes('could not be read'))).toBe(true);
+  expect((await arriveWith(arrive, { state, code: CODE }, 'cy')).status).toBe(200);
   await close();
 });
 
