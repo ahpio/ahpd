@@ -35,11 +35,11 @@ const BUILT_IN: Record<string, Grant[]> = {
   // serves, the trust a window answers a folder with, a destination socket on
   // this machine's network, and their own push devices, which the push plugin
   // keeps to their owner. No automations.
-  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect'],
+  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect', 'approval:answer'],
   // Looks and does not touch: what the sessions and the automations are, and
   // neither a file nor a shell nor a session of their own, nor the tools at
   // `/mcp`.
-  guest: ['session:read', 'automation:read'],
+  guest: ['session:read', 'automation:read', 'approval:answer'],
 };
 
 /** Every role name a host defines: the file's own and the built-in ones, sorted. */
@@ -89,6 +89,9 @@ export const SUBJECTS = [
   // Running the host's tools from a person's MCP client at `/mcp`, which the
   // gate asks for as `mcp:call`; the write group covers it.
   'mcp',
+  // The host's list of what waits for a person, which every built-in role
+  // holds: each item is still shown only to whoever may answer it.
+  'approval',
   // Pushing the host's answer about the folders sessions load their projects
   // from, which a window sends. The gate asks for `trust:push`, and the write
   // group covers it.
@@ -268,6 +271,12 @@ export const OPERATIONS: Record<string, SubjectOperations> = {
     description: 'Running the host\'s tools, which need no session, from a person\'s MCP client at /mcp.',
     operations: ['call'],
     groups: { read: [], write: ['call'] },
+  },
+  approval: {
+    title: 'Approvals',
+    description: 'The list of calls and questions that wait for a person, and an answer to one: each item is shown only to whoever may answer it.',
+    operations: ['answer'],
+    groups: { read: [], write: ['answer'] },
   },
   // The third of those, and the only one with nothing to write: what the
   // harness says about who it is signed in as, which only the harness can know.

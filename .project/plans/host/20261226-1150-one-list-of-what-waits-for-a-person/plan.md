@@ -106,7 +106,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - the list, its grant and its commands](task-01-the-list-its-grant-and-its-commands.md) | todo | - |
+| [01 - the list, its grant and its commands](task-01-the-list-its-grant-and-its-commands.md) | done | - |
 | [02 - scheduled calls wait on the list](task-02-scheduled-calls-wait-on-the-list.md) | todo | 01 |
 | [03 - a plugin call asks its owner](task-03-a-plugin-call-asks-its-owner.md) | todo | 01 |
 | [04 - push tells each item once](task-04-push-tells-each-item-once.md) | todo | 01 |
@@ -120,8 +120,8 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 
 ## Resume state
 
-- **Done so far:** nothing.
-- **Next action:** [task-01-the-list-its-grant-and-its-commands.md](task-01-the-list-its-grant-and-its-commands.md).
+- **Done so far:** task 01, 2026-12-26.
+- **Next action:** [task-02-scheduled-calls-wait-on-the-list.md](task-02-scheduled-calls-wait-on-the-list.md).
 - **Open questions:**
   1. Who answers a flow item whose owner is the host or a plugin? - proposed: a holder of `*:*`, as built.
   2. Should a sessionless item show its input? - proposed: yes, as a session's confirmation of that tool shows it, to the owner alone.

@@ -1,6 +1,6 @@
 ---
 title: The list, its grant and its commands
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -43,3 +43,6 @@ The host keeps one list of waiting items, served to whoever may answer each one,
 
 ## Resume
 
+Done 2026-12-26.
+The list mirrors `toolConfirmation` and `chatInput` entries alone; `toolClientExecution` and `toolAuthentication` wait on no person's answer.
+An answer from the list sends its chat action under an origin of its own, `x-ahpd/approvals:<client>`, so the client's own sequence is not touched.
