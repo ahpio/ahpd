@@ -16,6 +16,7 @@ import { userInfo } from 'node:os';
 import { canForRow, isRecord, reason, RpcError } from '@ahpd/sdk';
 import type {
   Grant,
+  ListFieldsHandle,
   ListKindHandle,
   ListOperationHandle,
   ListProcess,
@@ -32,7 +33,7 @@ import {
   normalizeDeployOptions,
 } from './options.js';
 import { executeDeploy, executeRollback, type PipelineDeps } from './pipeline.js';
-import { createDeployStore } from './store.js';
+import { createDeployStore, type DeployStore } from './store.js';
 import { createDeployTools } from './tools.js';
 import type { DeploymentRecord, ReleaseRecord, TargetServiceInfo } from './types.js';
 
@@ -132,6 +133,98 @@ const DEPLOY_INPUT_SCHEMA: Record<string, unknown> = {
       description: 'Git branch/tag/commit or artifact version to deploy.',
     },
   },
+};
+
+const DEPLOYED_FIELD_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  title: 'Deployed release',
+  description: 'Currently active release on disk for this service.',
+  readOnly: true,
+  additionalProperties: false,
+  properties: {
+    releaseId: { type: 'string', readOnly: true },
+    version: { type: 'string', readOnly: true },
+    sha: { type: 'string', readOnly: true },
+    strategy: { type: 'string', enum: ['git', 'artifact'], readOnly: true },
+    deployedAt: { type: 'string', readOnly: true },
+    deploymentId: { type: 'string', readOnly: true },
+  },
+};
+
+const DEPLOYING_FIELD_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  title: 'Active deployment',
+  description: 'In-progress deployment or rollback currently running for this service.',
+  readOnly: true,
+  additionalProperties: false,
+  properties: {
+    deploymentId: { type: 'string', readOnly: true },
+    versionAsked: { type: 'string', readOnly: true },
+    step: { type: 'string', readOnly: true },
+    startedAt: { type: 'string', readOnly: true },
+    rollbackOf: { type: 'string', readOnly: true },
+  },
+};
+
+const activeStepOf = (row: DeploymentRecord): string => {
+  for (let i = row.steps.length - 1; i >= 0; i -= 1) {
+    const step = row.steps[i];
+    if (step?.status === 'running') return step.name;
+  }
+  return row.steps.at(-1)?.name ?? 'resolve';
+};
+
+const isSwitchedOutcome = (outcome: string): boolean =>
+  outcome === 'switched, checked' || outcome === 'switched, unchecked';
+
+const compareFinishedDesc = (left: DeploymentRecord, right: DeploymentRecord): number => {
+  const byTime = (right.finishedAt ?? right.startedAt).localeCompare(left.finishedAt ?? left.startedAt);
+  if (byTime !== 0) return byTime;
+  return right.id.localeCompare(left.id);
+};
+
+/**
+ * Compute read-only live `deployed` and `deploying` fields for one service row.
+ *
+ * Intentionally omits `whoAsked` so deployer identity stays behind `deployment:get`.
+ * `deployed.deployedAt` and `deployed.deploymentId` reflect the most recent finished
+ * deployment that switched `current` to that release (including rollbacks), falling
+ * back to `release.createdAt` and `release.deploymentId` when no matching deployment
+ * row exists.
+ */
+export const readServiceDeployFields = (
+  store: DeployStore,
+  service: string,
+): Record<string, unknown> | undefined => {
+  const deployments = store.listDeployments(service);
+  const current = store.currentRelease(service);
+  const active = deployments.find((d) => d.outcome === 'running');
+  if (current === undefined && active === undefined) return undefined;
+
+  const out: Record<string, unknown> = {};
+  if (current !== undefined) {
+    const switched = deployments
+      .filter((d) => d.to === current.id && isSwitchedOutcome(d.outcome))
+      .sort(compareFinishedDesc)[0];
+    out['deployed'] = {
+      releaseId: current.id,
+      version: current.version,
+      sha: current.sha,
+      strategy: current.strategy,
+      deployedAt: switched?.finishedAt ?? switched?.startedAt ?? current.createdAt,
+      deploymentId: switched?.id ?? current.deploymentId,
+    };
+  }
+  if (active !== undefined) {
+    out['deploying'] = {
+      deploymentId: active.id,
+      versionAsked: active.versionAsked,
+      step: activeStepOf(active),
+      startedAt: active.startedAt,
+      ...(active.rollbackOf === undefined ? {} : { rollbackOf: active.rollbackOf }),
+    };
+  }
+  return out;
 };
 
 const canReadService = (reader: Principal | undefined, service: string): boolean => {
@@ -240,6 +333,7 @@ export function apply(
   const activeInstances = new Set<string>();
   let deploymentHandle: ListKindHandle | undefined;
   let releaseHandle: ListKindHandle | undefined;
+  let serviceFieldsHandle: ListFieldsHandle | undefined;
 
   const ensureInstance = (serviceName: string): void => {
     if (serviceName === '' || serviceName.includes('/')) return;
@@ -337,8 +431,14 @@ export function apply(
     readService,
     restartService,
     ensureInstance,
-    onDeploymentChanged: (service, id) => { deploymentHandle?.changed(service, id); },
-    onReleaseChanged: (service, id) => { releaseHandle?.changed(service, id); },
+    onDeploymentChanged: (service, id) => {
+      deploymentHandle?.changed(service, id);
+      serviceFieldsHandle?.changed(undefined, service);
+    },
+    onReleaseChanged: (service, id) => {
+      releaseHandle?.changed(service, id);
+      serviceFieldsHandle?.changed(undefined, service);
+    },
     emitTrigger,
   };
 
@@ -531,6 +631,24 @@ export function apply(
       } finally {
         work?.signal.removeEventListener('abort', onWorkAbort);
       }
+    },
+  });
+
+  // Attach read-only live `deployed` and `deploying` fields onto `x-ahpd-services://` rows.
+  serviceFieldsHandle = host.registerListFields({
+    channel: 'x-ahpd-services',
+    ...(options.kinds.length > 0 ? { kinds: options.kinds } : {}),
+    schema: {
+      deployed: DEPLOYED_FIELD_SCHEMA,
+      deploying: DEPLOYING_FIELD_SCHEMA,
+    },
+    read: (rows) => {
+      const out: Record<string, Record<string, unknown>> = {};
+      for (const row of rows) {
+        const fields = readServiceDeployFields(store, row.id);
+        if (fields !== undefined) out[row.id] = fields;
+      }
+      return out;
     },
   });
 

@@ -81,6 +81,7 @@
       "lists": ["deployment", "release"],
       "kinds": ["deployment", "release"],
       "operations": ["deploy"],
+      "listFields": ["deployed", "deploying"],
       "triggerTypes": ["deploy"],
       "tools": [
         "deploy_list",

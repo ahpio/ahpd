@@ -118,6 +118,12 @@ export interface ListDeclaration {
    * reader sees the rows of the instances whose owner lets them in.
    */
   instances?: boolean;
+  /**
+   * Whether other plugins may attach read-only live fields onto rows of this
+   * list through `host.registerListFields`. Defaults to `false`; only the
+   * owning (first) declaration of a list decides this.
+   */
+  acceptsFields?: boolean;
   /** The filters a query may set, in the order a client draws them. */
   filters?: ListFilter[];
   /** The fields a free-text search reads, as `?search=`. */
@@ -469,6 +475,67 @@ export interface ListOperationHandle {
   processChanged(id: string): void;
 }
 
+/**
+ * Frozen narrowed view of one row handed to a `registerListFields` batch reader.
+ *
+ * Carries only the row's identity and kind — never its stored record, `env`,
+ * secrets, or reader identity.
+ */
+export interface ListFieldRow {
+  readonly id: string;
+  readonly instance?: string;
+  readonly kind: string;
+}
+
+/**
+ * What `registerListFields` is given: read-only live fields a plugin attaches
+ * onto rows of another plugin's list (only when that list opted in with
+ * `acceptsFields: true`).
+ */
+export interface ListFields {
+  /** Target list channel, such as `x-ahpd-services`. */
+  channel: string;
+  /** Optional subset of kind names to attach to; absent attaches to every kind on the list. */
+  kinds?: string[];
+  /**
+   * Map of added field names to their JSON Schema property definitions.
+   * The host enforces `readOnly: true` and `x-ahpd-live: true` on every added
+   * property and drops any name that collides with the kind's own schema or an
+   * earlier plugin's added field.
+   */
+  schema: Record<string, Record<string, unknown>>;
+  /**
+   * Batch reader returning added field values keyed by row key (`<instance>/<id>`
+   * on an instance list, `<id>` on a plain list) or `row.id` within the batch's
+   * instance. Undefined field values are omitted; undeclared keys are ignored.
+   */
+  read(
+    rows: readonly ListFieldRow[],
+    instance: string | undefined,
+  ): Record<string, Record<string, unknown>> | Map<string, Record<string, unknown>>
+    | Promise<Record<string, Record<string, unknown>> | Map<string, Record<string, unknown>>>;
+}
+
+/** What `registerListFields` answers: how the plugin triggers live row refreshes. */
+export interface ListFieldsHandle {
+  /** Notify the host that added fields on one row changed so subscribers receive an updated row. */
+  changed(instance: string | undefined, id: string): void;
+}
+
+/** One added field set as the fold keeps it. */
+export interface ServedListFields extends ListFields {
+  /** The plugin that added these fields. */
+  by: string;
+  /** Accepted field names per kind name after dropping collisions. */
+  onto?: Record<string, string[]>;
+  /** Accepted property schemas (marked `readOnly: true`, `x-ahpd-live: true`) per kind name. */
+  schemas?: Record<string, Record<string, Record<string, unknown>>>;
+  /** A warning on the adding plugin's row. */
+  problem?: (line: string) => void;
+  /** Set by the list channel once a host serves it: how `changed` triggers a row refresh. */
+  changed?: (instance: string | undefined, id: string) => void;
+}
+
 /** One added operation as the fold keeps it. */
 export interface ServedListOperation extends ListOperation {
   /** The plugin that added it. */
@@ -519,4 +586,6 @@ export interface ServedList extends ListDeclaration {
   kinds: Record<string, ServedListKind>;
   /** The operations other plugins added onto its kinds or onto it. */
   operations?: ServedListOperation[];
+  /** The read-only live field sets other plugins added onto its kinds (only when `acceptsFields === true`). */
+  fields?: ServedListFields[];
 }

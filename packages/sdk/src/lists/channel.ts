@@ -29,7 +29,7 @@ import { ownerOfPrincipal, reason } from '../utils/values.js';
 import type { ConnectorOwner } from '../types/connectors.js';
 import type { RuntimeStateChangedEvent } from '../types/events.js';
 import type { ChannelOperation, KindOperation, Operation, OperationStatus } from '../types/kinds.js';
-import type { ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, RuntimeState, RuntimeStatus, ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
+import type { ListFieldRow, ListInstance, ListQuery, ListRow, OperationCaller, ProcessLifecycle, RuntimeState, RuntimeStatus, ServedList, ServedListFields, ServedListKind, ServedListOperation } from '../types/lists.js';
 import {
   asOwner,
   atPath,
@@ -121,34 +121,36 @@ const queryOf = (list: ServedList, uri: string): ListQuery => {
   return query;
 };
 
-/** The fields a kind's schema marks `x-ahpd-live`, which what runs sets and no form writes. */
-const liveFields = (kind: ServedListKind): string[] => {
+/** The fields a kind's schema (or plugin-added fields) marks `x-ahpd-live`, which what runs sets and no form writes. */
+const liveFields = (kind: ServedListKind, extra: readonly string[] = []): string[] => {
   const properties = kind.schema['properties'];
-  if (typeof properties !== 'object' || properties === null) return [];
-  return Object.entries(properties as Record<string, unknown>)
-    .filter(([, field]) => typeof field === 'object' && field !== null && (field as Record<string, unknown>)['x-ahpd-live'] === true)
-    .map(([name]) => name);
+  const own = typeof properties !== 'object' || properties === null
+    ? []
+    : Object.entries(properties as Record<string, unknown>)
+      .filter(([, field]) => typeof field === 'object' && field !== null && (field as Record<string, unknown>)['x-ahpd-live'] === true)
+      .map(([name]) => name);
+  return extra.length === 0 ? own : [...new Set([...own, ...extra])];
 };
 
-/** The schema of one field of a kind, or nothing when the kind has no such field. */
-const fieldOf = (kind: ServedListKind, field: string): Record<string, unknown> | undefined => {
-  const properties = kind.schema['properties'];
+/** The schema of one field of a schema, or nothing when it has no such field. */
+const fieldOf = (schema: Record<string, unknown>, field: string): Record<string, unknown> | undefined => {
+  const properties = schema['properties'];
   if (typeof properties !== 'object' || properties === null) return undefined;
   const held = (properties as Record<string, unknown>)[field];
   return typeof held === 'object' && held !== null ? held as Record<string, unknown> : undefined;
 };
 
 /** Whether a kind takes part in a query: it has each filter's field with the filter's type, a search field, and the field asked to sort by. */
-const takesPart = (list: ServedList, kind: ServedListKind, query: ListQuery): boolean => {
+const takesPart = (list: ServedList, schema: Record<string, unknown>, query: ListQuery): boolean => {
   for (const field of Object.keys(query.filters)) {
-    const schema = fieldOf(kind, field);
+    const prop = fieldOf(schema, field);
     const type = list.filters?.find((one) => one.field === field)?.type;
-    if (schema === undefined) return false;
-    if (type === 'enum' && !Array.isArray(schema['enum'])) return false;
-    if (type === 'boolean' && schema['type'] !== 'boolean') return false;
+    if (prop === undefined) return false;
+    if (type === 'enum' && !Array.isArray(prop['enum'])) return false;
+    if (type === 'boolean' && prop['type'] !== 'boolean') return false;
   }
-  if (query.search !== undefined && !(list.search ?? []).some((field) => fieldOf(kind, field) !== undefined)) return false;
-  if (query.sort !== undefined && fieldOf(kind, query.sort.replace(/^-/, '')) === undefined) return false;
+  if (query.search !== undefined && !(list.search ?? []).some((field) => fieldOf(schema, field) !== undefined)) return false;
+  if (query.sort !== undefined && fieldOf(schema, query.sort.replace(/^-/, '')) === undefined) return false;
   return true;
 };
 
@@ -352,6 +354,108 @@ export function listChannel(
   const addedOnto = (kind: ServedListKind): ServedListOperation[] => (list.operations ?? []).filter((one) => one.onto?.includes(kind.name) === true);
   /** The operations other plugins added onto the list as a whole. */
   const addedOnList = (): ServedListOperation[] => (list.operations ?? []).filter((one) => one.kinds === undefined);
+  /** The read-only live field sets other plugins added onto a kind. */
+  const fieldsOnto = (kind: ServedListKind): ServedListFields[] =>
+    (list.fields ?? []).filter((one) => (one.onto?.[kind.name]?.length ?? 0) > 0);
+  /** The field names added onto a kind by other plugins. */
+  const addedFieldNames = (kind: ServedListKind): string[] =>
+    fieldsOnto(kind).flatMap((one) => one.onto?.[kind.name] ?? []);
+  /** A kind's schema merged with read-only live fields added onto it, without mutating `kind.schema`. */
+  const schemaFor = (kind: ServedListKind): Record<string, unknown> => {
+    const providers = fieldsOnto(kind);
+    if (providers.length === 0) return kind.schema;
+    const existing = typeof kind.schema['properties'] === 'object' && kind.schema['properties'] !== null
+      ? kind.schema['properties'] as Record<string, unknown>
+      : {};
+    const merged: Record<string, unknown> = { ...existing };
+    for (const provider of providers) {
+      const props = provider.schemas?.[kind.name];
+      if (props === undefined) continue;
+      for (const [name, propSchema] of Object.entries(props)) {
+        if (!(name in merged)) merged[name] = propSchema;
+      }
+    }
+    return { ...kind.schema, properties: merged };
+  };
+  /** Report a problem on a plugin that attached fields to this list, without breaking the list. */
+  const warnFields = (provider: ServedListFields, line: string): void => {
+    provider.problem?.(line);
+    onProblem(`plugin ${provider.by}: ${line}`);
+  };
+  /**
+   * Read plugin-added live fields in one batch per provider, passing only frozen
+   * `{ id, instance?, kind }` references (never the stored record, `env`, secrets,
+   * or reader). Undeclared keys are ignored, `undefined` values are omitted, and
+   * thrown errors log a plugin warning without breaking the list.
+   */
+  const readAddedFieldsBatch = async (
+    kind: ServedListKind,
+    listRows: readonly ListRow[],
+    instance: string | undefined,
+  ): Promise<Map<string, Record<string, unknown>>> => {
+    const out = new Map<string, Record<string, unknown>>();
+    const providers = fieldsOnto(kind);
+    if (providers.length === 0 || listRows.length === 0) return out;
+    const refs: readonly ListFieldRow[] = Object.freeze(listRows.map((row) => Object.freeze({
+      id: row.id,
+      ...(row.instance === undefined ? {} : { instance: row.instance }),
+      kind: kind.name,
+    })));
+    await Promise.all(providers.map(async (provider) => {
+      const allowed = provider.onto?.[kind.name] ?? [];
+      if (allowed.length === 0) return;
+      let raw: unknown;
+      try {
+        raw = await provider.read(refs, instance);
+      }
+      catch (error) {
+        warnFields(provider, `could not read added fields on ${list.name} kind ${kind.name}${instance === undefined ? '' : ` in ${instance}`}: ${reason(error)}`);
+        return;
+      }
+      if (raw === undefined || raw === null || (typeof raw !== 'object' && !(raw instanceof Map)) || Array.isArray(raw)) {
+        warnFields(provider, `returned invalid added fields map on ${list.name} kind ${kind.name}`);
+        return;
+      }
+      for (const row of listRows) {
+        const key = keyOf(row);
+        let entry: unknown;
+        if (raw instanceof Map) {
+          entry = raw.has(key) ? raw.get(key) : raw.get(row.id);
+        }
+        else {
+          const obj = raw as Record<string, unknown>;
+          entry = Object.prototype.hasOwnProperty.call(obj, key)
+            ? obj[key]
+            : Object.prototype.hasOwnProperty.call(obj, row.id)
+              ? obj[row.id]
+              : undefined;
+        }
+        if (entry === undefined || entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const source = entry as Record<string, unknown>;
+        let acc = out.get(row.id);
+        for (const field of allowed) {
+          if (!Object.prototype.hasOwnProperty.call(source, field)) continue;
+          const value = source[field];
+          if (value === undefined) continue;
+          if (acc === undefined) {
+            acc = {};
+            out.set(row.id, acc);
+          }
+          if (!(field in acc)) acc[field] = value;
+        }
+      }
+    }));
+    return out;
+  };
+  /** Merge plugin-added live fields into a fresh copy of `row.record`, never clobbering existing fields. */
+  const withAddedFields = (row: ListRow, added: Record<string, unknown> | undefined): ListRow => {
+    if (added === undefined) return row;
+    const entries = Object.entries(added).filter(([field, value]) => value !== undefined && !(field in row.record));
+    if (entries.length === 0) return row;
+    const record: Record<string, unknown> = { ...row.record };
+    for (const [field, value] of entries) record[field] = value;
+    return { ...row, record };
+  };
   /** The last observed live status of each runtime row, by `<kind> <rowKey>`, to detect transitions. */
   const lastStatus = new Map<string, RuntimeStatus>();
   const RUNTIME_STATUSES = new Set<RuntimeStatus>(['running', 'starting', 'backoff', 'stopped', 'failed', 'completed', 'unreachable']);
@@ -449,9 +553,9 @@ export function listChannel(
     }
     return { ...row, record };
   };
-  /** Whether a runtime row satisfies query filters targeting `x-ahpd-live: true` fields. */
+  /** Whether a row satisfies query filters targeting `x-ahpd-live: true` fields (runtime or plugin-added). */
   const matchesLiveFilters = (kind: ServedListKind, row: ListRow, query: ListQuery): boolean => {
-    const allowed = new Set(liveFields(kind));
+    const allowed = new Set(liveFields(kind, addedFieldNames(kind)));
     for (const [field, values] of Object.entries(query.filters)) {
       if (!allowed.has(field) || values.length === 0) continue;
       if (!values.includes(String(row.record[field]))) return false;
@@ -658,19 +762,28 @@ export function listChannel(
 
   /** Every row a query asks for, from each kind that takes part, merged in the order asked. */
   const rowsOf = async (query: ListQuery, reader: Principal | undefined): Promise<ServedRow[]> => {
-    const asked = kinds().filter((kind) => takesPart(list, kind, query))
+    const asked = kinds().filter((kind) => takesPart(list, schemaFor(kind), query))
       .flatMap((kind) => instancesOf(kind, reader, query.instances).map((instance) => ({ kind, instance })));
     const answers = await Promise.all(asked.map(async ({ kind, instance }) => {
       try {
         const listedRows = (await kind.rows.list(query, instance?.id, reader))
           .map((row) => (instance === undefined ? row : { ...row, instance: instance.id }))
           .filter((row) => mayReadRow(keyOf(row), reader));
-        if (kind.class !== 'runtime') return await Promise.all(listedRows.map((row) => served(kind, row)));
-        const liveById = await readLiveBatch(kind, listedRows, instance?.id);
+        if (kind.class !== 'runtime') {
+          const addedById = await readAddedFieldsBatch(kind, listedRows, instance?.id);
+          return await Promise.all(listedRows
+            .map((row) => withAddedFields(row, addedById.get(row.id)))
+            .filter((row) => matchesLiveFilters(kind, row, query))
+            .map((row) => served(kind, row)));
+        }
+        const [liveById, addedById] = await Promise.all([
+          readLiveBatch(kind, listedRows, instance?.id),
+          readAddedFieldsBatch(kind, listedRows, instance?.id),
+        ]);
         return await Promise.all(listedRows
           .map((row) => {
             const live = liveById.get(row.id) ?? { status: 'stopped' };
-            return { row: withLiveFields(kind, row, live), live };
+            return { row: withAddedFields(withLiveFields(kind, row, live), addedById.get(row.id)), live };
           })
           .filter(({ row }) => matchesLiveFilters(kind, row, query))
           .map(({ row, live }) => served(kind, row, live)));
@@ -706,8 +819,12 @@ export function listChannel(
       }
       if (row !== undefined) {
         const withInstance = instance === undefined ? row : { ...row, instance };
-        const live = await readLive(kind, withInstance);
-        return { kind, row: withLiveFields(kind, withInstance, live), ...(live === undefined ? {} : { live }) };
+        const [live, addedById] = await Promise.all([
+          readLive(kind, withInstance),
+          readAddedFieldsBatch(kind, [withInstance], instance),
+        ]);
+        const enriched = withAddedFields(withLiveFields(kind, withInstance, live), addedById.get(withInstance.id));
+        return { kind, row: enriched, ...(live === undefined ? {} : { live }) };
       }
     }
     return undefined;
@@ -763,7 +880,7 @@ export function listChannel(
       let query: ListQuery;
       try { query = queryOf(list, uri); }
       catch { continue; }
-      const belongs = found !== undefined && takesPart(list, found.kind, query) && matches(list, found.row, query);
+      const belongs = found !== undefined && takesPart(list, schemaFor(found.kind), query) && matches(list, found.row, query);
       for (const one of servedChannel.subscribers?.(uri) ?? []) {
         const ids = shownFor(uri, one.client, one.reader);
         let visible = belongs && mayRead(held, one.reader) && mayReadRow(key, one.reader);
@@ -834,7 +951,7 @@ export function listChannel(
       let query: ListQuery;
       try { query = queryOf(list, uri); }
       catch { continue; }
-      if (instance === undefined || !takesPart(list, kind, query)) continue;
+      if (instance === undefined || !takesPart(list, schemaFor(kind), query)) continue;
       if (query.instances !== undefined && query.instances.length > 0 && !query.instances.includes(id)) continue;
       let rows: ListRow[];
       try { rows = await kind.rows.list(query, id, undefined); }
@@ -843,7 +960,10 @@ export function listChannel(
         continue;
       }
       const withInstance = rows.map((row) => ({ ...row, instance: id }));
-      const liveById = kind.class === 'runtime' ? await readLiveBatch(kind, withInstance, id) : undefined;
+      const [liveById, addedById] = await Promise.all([
+        kind.class === 'runtime' ? readLiveBatch(kind, withInstance, id) : Promise.resolve(undefined),
+        readAddedFieldsBatch(kind, withInstance, id),
+      ]);
       const readerVisibleIds = new Map<string, Set<string>>();
       for (const one of subs) {
         if (one.reader === undefined || !mayRead(instance, one.reader) || readerVisibleIds.has(one.reader.id)) continue;
@@ -856,8 +976,8 @@ export function listChannel(
       }
       for (const row of withInstance) {
         const live = liveById?.get(row.id);
-        const enriched = withLiveFields(kind, row, live);
-        if (kind.class === 'runtime' && !matchesLiveFilters(kind, enriched, query)) continue;
+        const enriched = withAddedFields(withLiveFields(kind, row, live), addedById.get(row.id));
+        if (!matchesLiveFilters(kind, enriched, query)) continue;
         const key = `${id}/${row.id}`;
         let servedRow: ServedRow | undefined;
         for (const one of subs) {
@@ -945,6 +1065,12 @@ export function listChannel(
     }
     for (const added of list.operations ?? []) {
       added.processChanged = (id) => { processes?.changed(list.channel, added.owner, id); };
+    }
+    for (const added of list.fields ?? []) {
+      added.changed = (instance, id) => {
+        const key = list.instances === true && instance !== undefined ? `${instance}/${id}` : id;
+        void changed(key).catch((error: unknown) => { onProblem(`list ${list.name} could not send ${key}: ${reason(error)}`); });
+      };
     }
   };
   wire();
@@ -1035,7 +1161,7 @@ export function listChannel(
         title: translated(['kinds', kind.name, 'title'], kind.title, locale, kind.catalogs),
         ...(description === undefined ? {} : { description }),
         ...(kind.icon === undefined ? {} : { icon: kind.icon }),
-        schema: kind.schema,
+        schema: schemaFor(kind),
         operations: operations().filter((one) => one.kind === kind.name)
           .map((one) => inLocale(one, locale, kind, addedOnto(kind).find((added) => `${kind.name}/${added.operation.id}` === one.id)))
           .map(({ status: _status, error: _error, kind: _kind, offered: _offered, ...rest }) => rest),
@@ -1128,9 +1254,9 @@ export function listChannel(
           const after = await find(target, reader);
           return after === undefined ? {} : await served(after.kind, after.row, after.live);
         }
-        // A field the kind says is live is the runtime's to set, never a form's.
+        // A field the kind (or an attached field provider) says is live is never a form's to write.
         if ((name === 'create' || name === 'update') && input !== undefined) {
-          const live = liveFields(kind!).filter((field) => field in input);
+          const live = liveFields(kind!, addedFieldNames(kind!)).filter((field) => field in input);
           if (live.length > 0) throw new RpcError(INVALID_PARAMS, `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} live, set by what runs; a ${name} may not write ${live.length === 1 ? 'it' : 'them'}`);
         }
         const rules = secretRules();
