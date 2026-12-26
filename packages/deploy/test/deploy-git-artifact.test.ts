@@ -9,7 +9,9 @@ import type { LoaderContext } from '@ahpd/sdk';
 import {
   createDeployStore,
   executeDeploy,
+  gitRepoAllowed,
   normalizeDeployOptions,
+  parseDeployDeclaration,
   runStepProcess,
   safeUntar,
 } from '../src/index.js';
@@ -303,4 +305,48 @@ setTimeout(() => {}, 60000);
     stillRunning = false;
   }
   expect(stillRunning).toBe(false);
+});
+
+it('refuses empty, dot, dot-dot, and percent-encoded repo path segments in git.allowedRepos and deploy.repo', () => {
+  const allowed = ['https://github.com/acme'];
+
+  // Valid nested repos stay allowed.
+  expect(gitRepoAllowed('https://github.com/acme/web', allowed)).toBe(true);
+  expect(gitRepoAllowed('https://github.com/acme/team/nested-service.git', allowed)).toBe(true);
+  expect(gitRepoAllowed('https://github.com/acme', allowed)).toBe(true);
+  expect(gitRepoAllowed('https://github.com/acme/web', ['https://github.com/acme/'])).toBe(true);
+
+  // Path traversal, empty segments, trailing dot, and percent-encoded forms are refused.
+  const badRepos = [
+    'https://github.com/acme/../other/repo',
+    'https://github.com/acme/%2e%2e/other/repo',
+    'https://github.com/acme/%2E%2E/other/repo',
+    'https://github.com/acme/.%2e/other/repo',
+    'https://github.com/acme/%2e/repo',
+    'https://github.com/acme/repo%2f..%2fother',
+    'https://github.com/acme/repo%2Fother',
+    'https://github.com/acme/.',
+    'https://github.com/acme/web/.',
+    'https://github.com/acme/web/./app',
+    'https://github.com/acme//web',
+    'https://github.com/acme/web//',
+    'https://github.com/acme/web/%ZZ',
+    'https://github.com/acme\\..\\other',
+  ];
+  const opts = normalizeDeployOptions(fakeHost(), { git: { allowedRepos: allowed } });
+  for (const bad of badRepos) {
+    expect(gitRepoAllowed(bad, allowed), `gitRepoAllowed must refuse ${bad}`).toBe(false);
+    expect(
+      () => parseDeployDeclaration({ strategy: 'git', repo: bad }, opts),
+      `parseDeployDeclaration must refuse ${bad}`,
+    ).toThrow();
+  }
+
+  // The same segment rules apply to `git.allowedRepos` entries at plugin load.
+  for (const bad of badRepos) {
+    expect(
+      () => normalizeDeployOptions(fakeHost(), { git: { allowedRepos: [bad] } }),
+      `normalizeDeployOptions must refuse allowedRepos entry ${bad}`,
+    ).toThrow();
+  }
 });

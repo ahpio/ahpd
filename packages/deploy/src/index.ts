@@ -20,6 +20,7 @@ export {
   parseSha256Hex,
   requireAllowedUser,
   validateArtifactVersionSegment,
+  validateGitRepoSpec,
   validateVersionInput,
 } from './options.js';
 export { executeDeploy, executeRollback, switchCurrentSymlink } from './pipeline.js';
