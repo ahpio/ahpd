@@ -523,3 +523,92 @@ describe('publishing', () => {
     await host.close();
   });
 });
+
+describe('effects, setups and Facebook Login extras', () => {
+  const fb = { 'ig-f': { login: 'facebook', pageId: 'page-1', accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-f' } };
+
+  it('says each action effect, and which actions each setup runs', async () => {
+    const { host, adapter, connector } = await daemon({ ...fb, 'ig-a': { accountId: '222', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true } }, { fetch: fakeGraph(() => undefined).fetch });
+    const effect = (name: string) => adapter.capabilities.find((one) => one.name === name)?.effect;
+    expect([effect('list_comments'), effect('send_message'), effect('delete_comment'), effect('delete_media'), effect('publish_media')]).toEqual(['read', 'write', 'destructive', 'destructive', 'write']);
+    expect(adapter.capabilities.filter((one) => one.type === 'action').every((one) => one.effect !== undefined)).toBe(true);
+    const onIg = adapter.actions!(connector('ig-a'))!;
+    const onFb = adapter.actions!(connector('ig-f'))!;
+    expect(onIg).toContain('set_ice_breakers');
+    expect(onIg).not.toContain('delete_media');
+    expect(onFb).toEqual(expect.arrayContaining(['delete_media', 'like', 'search_hashtag', 'discover_business', 'list_live_media', 'publish_media']));
+    await expect(adapter.run!(connector('ig-a'), 'delete_media', { mediaId: 'm1' })).rejects.toThrow(/^unsupported: delete_media needs Facebook Login/);
+    await host.close();
+  });
+
+  it('names the ids a call touched for the audit, and never the text', async () => {
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true } });
+    const touched: string[] = [];
+    await adapter.run!(connector('ig-a'), 'reply_to_comment', { commentId: 'c42', text: 'secret words' }, { target: (...ids) => { touched.push(...ids); } });
+    expect(touched).toContain('c42');
+    expect(touched.join(' ')).not.toContain('secret words');
+    await host.close();
+  });
+
+  it('deletes media, likes, searches a hashtag once and discovers a business on Facebook Login', async () => {
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/ig_hashtag_search')) return { data: [{ id: 'h1' }] };
+      if (url.pathname.endsWith('/h1/top_media')) return { data: [{ id: 'x1' }] };
+      if (url.searchParams.get('fields')?.startsWith('business_discovery')) return { business_discovery: { id: '9', username: 'other', media: { data: [{ id: 'y1' }] } }, id: '111' };
+      return undefined;
+    });
+    const { host, adapter, connector } = await daemon(fb, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-f'), 'delete_media', { mediaId: 'm1' });
+    expect(graph.calls.at(-1)).toMatchObject({ method: 'DELETE' });
+    expect(graph.calls.at(-1)!.url).toMatch(/^https:\/\/graph\.facebook\.com\/v27\.0\/m1/);
+    await adapter.run!(connector('ig-f'), 'like', { commentId: 'c1' });
+    expect(graph.calls.at(-1)!.url).toContain('/111/likes?comment_id=c1');
+    await adapter.run!(connector('ig-f'), 'like', { mediaId: 'm2', unlike: true });
+    expect(graph.calls.at(-1)).toMatchObject({ method: 'DELETE' });
+    expect(await adapter.run!(connector('ig-f'), 'search_hashtag', { hashtag: '#Coffee' })).toMatchObject({ hashtagId: 'h1', items: [{ id: 'x1' }] });
+    await adapter.run!(connector('ig-f'), 'search_hashtag', { hashtag: 'coffee', order: 'top' });
+    expect(graph.calls.filter((one) => one.url.includes('ig_hashtag_search'))).toHaveLength(1);
+    expect(await adapter.run!(connector('ig-f'), 'discover_business', { username: '@other' })).toMatchObject({ username: 'other', media: { items: [{ id: 'y1' }] } });
+    await expect(adapter.run!(connector('ig-f'), 'discover_business', { username: 'a}b' })).rejects.toThrow('username');
+    await host.close();
+  });
+
+  it('sets ice breakers, and sends with the HUMAN_AGENT tag only for a person', async () => {
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.h1' } : undefined));
+    const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't' } }, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-a'), 'set_ice_breakers', { questions: [{ question: 'Opening hours?', key: 'hours' }] });
+    const set = graph.calls.at(-1)!;
+    expect(set.url).toContain('/me/messenger_profile');
+    expect(JSON.parse(set.body!)).toMatchObject({ platform: 'instagram', ice_breakers: [{ locale: 'default', call_to_actions: [{ question: 'Opening hours?', payload: 'hours' }] }] });
+    await expect(adapter.run!(connector('ig-a'), 'set_ice_breakers', { questions: Array.from({ length: 5 }, (_, i) => ({ question: `q${i}`, key: `k${i}` })) })).rejects.toThrow('unsupported');
+
+    await adapter.run!(connector('ig-a'), 'send_message', { to: 'u1', text: 'Sorry for the wait', humanAgent: true }, { caller: { via: 'session', person: 'ana' } });
+    expect(JSON.parse(graph.calls.at(-1)!.body!)).toMatchObject({ messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT', message: { text: 'Sorry for the wait' } });
+    await expect(adapter.run!(connector('ig-a'), 'send_message', { to: 'u1', text: 'x', humanAgent: true }, { caller: { via: 'automation' } })).rejects.toThrow(/^unsupported: the HUMAN_AGENT tag/);
+    await host.close();
+  });
+
+  it('uploads a local video to a resumable container on Facebook Login', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'clip.mp4'), Buffer.from('video-bytes'));
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.hostname === 'rupload.facebook.com') return { success: true, message: 'Upload successful.' };
+      if (url.pathname.endsWith('/content_publishing_limit')) return { data: [{ quota_usage: 0, config: { quota_total: 100 } }] };
+      if (url.pathname.endsWith('/111/media') && call.method === 'POST') return { id: 'cv1' };
+      if (url.pathname.endsWith('/cv1')) return { status_code: 'FINISHED' };
+      if (url.pathname.endsWith('/media_publish')) return { id: 'mv1' };
+      return undefined;
+    });
+    const { host, adapter, connector } = await daemon(fb, { fetch: graph.fetch });
+    const out = await adapter.run!(connector('ig-f'), 'publish_media', { kind: 'reel', path: 'clip.mp4', caption: 'Reel' }, { files, caller: { via: 'session', person: 'ana' } });
+    expect(out).toMatchObject({ state: 'published', mediaId: 'mv1' });
+    const container = new URL(graph.calls.find((one) => one.method === 'POST' && one.url.includes('/111/media?'))!.url);
+    expect(container.searchParams.get('upload_type')).toBe('resumable');
+    expect(container.searchParams.get('video_url')).toBeNull();
+    const upload = graph.calls.find((one) => one.url.startsWith('https://rupload.facebook.com/ig-api-upload/v27.0/cv1'))!;
+    expect(upload.auth).toBe('OAuth tok-f');
+    await host.close();
+  });
+});

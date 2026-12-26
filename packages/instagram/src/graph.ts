@@ -19,6 +19,7 @@ import type { FetchLike, InstagramConnectorConfig } from './types.js';
 
 export const IG_HOST = 'https://graph.instagram.com';
 export const FB_HOST = 'https://graph.facebook.com';
+export const RUPLOAD_HOST = 'https://rupload.facebook.com';
 
 /** The codes a failed action starts its message with. */
 export type InstagramErrorCode =
@@ -143,6 +144,8 @@ export interface GraphClient {
   refreshToken(cfg: InstagramConnectorConfig): Promise<{ token: string; expiresIn: number }>;
   /** Read the bytes at a URL Meta gave, such as an attachment on its CDN. */
   fetchBytes(url: string): Promise<{ bytes: Uint8Array; mime: string }>;
+  /** Send a video's bytes to a resumable container, on Facebook Login. */
+  upload(cfg: InstagramConnectorConfig, containerId: string, bytes: Uint8Array): Promise<void>;
 }
 
 export interface GraphClientOptions {
@@ -321,6 +324,28 @@ export function createGraphClient(options: GraphClientOptions = {}): GraphClient
     },
 
     refreshToken: async (cfg) => await tokenCall('refresh_access_token', { grant_type: 'ig_refresh_token', access_token: cfg.token }),
+
+    upload: async (cfg, containerId, bytes) => {
+      if (cfg.simulate) {
+        options.onSimulated?.(cfg, 'POST', `ig-api-upload/${containerId}`, { bytes: bytes.byteLength });
+        return;
+      }
+      const response = await fetchImpl(`${RUPLOAD_HOST}/ig-api-upload/${cfg.graphVersion || DEFAULT_GRAPH_VERSION}/${encodeURIComponent(containerId)}`, {
+        method: 'POST',
+        headers: { authorization: `OAuth ${cfg.token}`, offset: '0', file_size: String(bytes.byteLength) },
+        body: bytes,
+      });
+      const text = await response.text();
+      let body: Record<string, unknown> = {};
+      try { body = asObj(JSON.parse(text)) ?? {}; }
+      catch { body = {}; }
+      if (response.ok && body['success'] === true) return;
+      const debug = asObj(body['debug_info']);
+      if (debug !== undefined) {
+        throw new InstagramError('media_rejected', `the video upload failed: ${typeof debug['message'] === 'string' ? debug['message'] : String(debug['type'] ?? 'unknown')}`);
+      }
+      throw mapGraphError(response.status, metaErrorOf(response.status, body, ''));
+    },
 
     fetchBytes: async (url) => {
       if (!/^https:\/\//i.test(url)) throw new InstagramError('unsupported', 'only an https: URL Meta gave can be read');

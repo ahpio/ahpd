@@ -8,7 +8,7 @@ revalidated: 2026-12-26
 changes:
   - specs/host-tools.md
 refs:
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *Changes to ahpd*, the row for per-connector actions"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *Changes to ahpd*, the row for per-connector actions
   - "[code://packages/sdk/src/types/connectors.ts#L535](../../../../packages/sdk/src/types/connectors.ts#L535) - `Adapter.actions`"
   - "[code://packages/sdk/src/connectors/channel.ts#L850](../../../../packages/sdk/src/connectors/channel.ts#L850) - `supports`, read from the open connector"
   - "[code://packages/sdk/src/connectors/actions.ts#L88](../../../../packages/sdk/src/connectors/actions.ts#L88) - `aliasesFor`, narrowed by `supports`"

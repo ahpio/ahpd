@@ -20,6 +20,7 @@ import { createGraphClient, InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
 import { DEFAULT_GRAPH_VERSION, INSTAGRAM, MESSAGING_PLATFORM_SLOT } from './types.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, MessagingRuntime, OutboundMessage, StoredInstagramMessage } from './types.js';
+import { extrasPart } from './extras.js';
 import { publishingPart } from './publisher.js';
 import { createWebhookMonitor } from './views.js';
 import { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
@@ -163,7 +164,7 @@ export interface PluginPart {
 }
 
 /** The parts the plugin is built of past its core. */
-export const PARTS: ((state: PluginState) => PluginPart)[] = [publishingPart];
+export const PARTS: ((state: PluginState) => PluginPart)[] = [publishingPart, extrasPart];
 
 export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}, parts: ((state: PluginState) => PluginPart)[] = PARTS): void {
   const seams = rawOptions as Seams;

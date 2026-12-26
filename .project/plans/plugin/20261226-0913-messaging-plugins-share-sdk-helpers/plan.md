@@ -7,7 +7,7 @@ created: 2026-12-26
 revalidated: 2026-12-26
 refs:
   - git://64aee3813 - the commit that holds the Instagram connector brief this plan builds a part of
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *The SDK helpers*, the four parts and who uses them"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *The SDK helpers*, the four parts and who uses them
   - "[code://packages/sdk/src/plugins/pluginparts.ts#L111-L112](../../../../packages/sdk/src/plugins/pluginparts.ts#L111-L112) - the private `within`, now `isInside`"
   - "[code://packages/webhook/src/auth.ts#L27-L50](../../../../packages/webhook/src/auth.ts#L27-L50) - the webhook plugin's comparison and HMAC, now the SDK's"
   - "[code://packages/whatsapp/src/webhook.ts#L1-L14](../../../../packages/whatsapp/src/webhook.ts#L1-L14) - WhatsApp's signature check, now `verifyHmac`"
@@ -54,7 +54,7 @@ plugin client -> limiter.take(key, rules) -> fetch, or refuse with the wait
 | `safeEqual` hashes both sides first, so a length differs in no time either | [code://packages/webhook/src/auth.ts#L27](../../../../packages/webhook/src/auth.ts#L27) | 01 |
 | The limiter keeps a sliding window per key and rule, in memory | (defaulted: Meta counts each limit over a sliding window) | 01 |
 | The minute meter stays as it is | (defaulted: it sums amounts per calendar minute, which a limit on calls is not) | 01 |
-| Moving `markSeen` to `seenIds` is its own change | [code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) *The SDK helpers* | - |
+| Moving `markSeen` to `seenIds` is its own change | the Instagram connector brief at `git://64aee3813`, *The SDK helpers* | - |
 
 ## Proposed architecture
 

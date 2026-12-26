@@ -9,7 +9,7 @@ refs:
   - "[code://packages/whatsapp/src/adapter.ts#L1054-L1058](../../packages/whatsapp/src/adapter.ts#L1054-L1058) - `upload_media` reads `path`"
   - "[code://packages/whatsapp/src/adapter.ts#L1080-L1083](../../packages/whatsapp/src/adapter.ts#L1080-L1083) - `download_media` writes to `saveTo`"
   - "[code://packages/sdk/src/types/connectors.ts#L509-L523](../../packages/sdk/src/types/connectors.ts#L509-L523) - `ActionCall.files`, the session's attachments folder, which the adapter ignores"
-  - "[code://.project/briefs/an-instagram-connector.md](../briefs/an-instagram-connector.md) - the Instagram connector, whose plan fixes this"
+  - "[code://.project/plans/plugin/20261226-0913-an-instagram-account-is-a-connector/plan.md](../plans/plugin/20261226-0913-an-instagram-account-is-a-connector/plan.md) - the Instagram plan, which fixed this"
   - git://dbe1b9300 - the change that added the WhatsApp actions
   - git://7b3ce808b - main when the problem was read
   - "[code://packages/whatsapp/src/adapter.ts#L719-L746](../../packages/whatsapp/src/adapter.ts#L719-L746) - `localPathFor`, the connector's `files` setting"

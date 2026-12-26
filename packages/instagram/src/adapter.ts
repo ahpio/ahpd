@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { ActionCall, Adapter, Capability, CheckResult, Connector, ViewHandle } from '@ahpd/sdk';
+import type { ActionCall, ActionEffect, Adapter, Capability, CheckResult, Connector, ViewHandle } from '@ahpd/sdk';
 import { InstagramError } from './graph.js';
 import type { GraphClient } from './graph.js';
 import { DEFAULT_GRAPH_VERSION, INSTAGRAM } from './types.js';
@@ -18,35 +18,37 @@ import type { InstagramConnectorConfig, InstagramLogin, MessageEvent, OutboundMe
 export interface ActionSpec {
   setups: readonly InstagramLogin[];
   permission: string;
+  /** What the action does to the world, which the host turns into the tool's hints and a default ask. */
+  effect: ActionEffect;
 }
 
 const BOTH: readonly InstagramLogin[] = ['instagram', 'facebook'];
 
 /** The setups and permissions of each action, which `run` checks and `get_account` reports. */
 export const ACTION_SPECS: Record<string, ActionSpec> = {
-  get_account: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
-  send_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  send_media: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  send_private_reply: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments and pages_messaging' },
-  react_to_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  mark_seen: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  list_conversations: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  read_conversation: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  get_user_profile: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages' },
-  simulate_inbound: { setups: BOTH, permission: 'none' },
-  list_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
-  get_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
-  list_stories: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic' },
-  set_comments_enabled: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  list_comments: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  reply_to_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  create_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  hide_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  delete_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  list_mentions: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  reply_to_mention: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments' },
-  get_account_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights' },
-  get_media_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights' },
+  get_account: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  send_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  send_media: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  send_private_reply: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments and pages_messaging', effect: 'write' },
+  react_to_message: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  mark_seen: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'write' },
+  list_conversations: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  read_conversation: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  get_user_profile: { setups: BOTH, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  simulate_inbound: { setups: BOTH, permission: 'none', effect: 'write' },
+  list_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  get_media: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  list_stories: { setups: BOTH, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
+  set_comments_enabled: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  list_comments: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
+  reply_to_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  create_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  hide_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  delete_comment: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'destructive' },
+  list_mentions: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'read' },
+  reply_to_mention: { setups: BOTH, permission: 'instagram_business_manage_comments / instagram_manage_comments', effect: 'write' },
+  get_account_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
+  get_media_insights: { setups: BOTH, permission: 'instagram_business_manage_insights / instagram_manage_insights', effect: 'read' },
 };
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
@@ -67,6 +69,24 @@ const COMMENT_FIELDS = 'id,text,timestamp,username,like_count,hidden,parent_id,f
 const PROFILE_FIELDS = 'name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user,is_verified_user';
 const ACCOUNT_METRICS = ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'replies', 'follows_and_unfollows', 'profile_links_taps'];
 const MEDIA_METRICS = ['reach', 'views', 'likes', 'comments', 'saved', 'shares', 'total_interactions'];
+
+/** The input and answer keys that hold an id a call touched, for the host's audit. Never text or a token. */
+const TARGET_KEYS = ['to', 'userId', 'from', 'commentId', 'mediaId', 'messageId', 'conversationId', 'id', 'containerId', 'hashtagId'];
+
+/** The ids a call touched, read from its input and its answer. */
+export const targetsOf = (input: Record<string, unknown>, answer: unknown): string[] => {
+  const ids = new Set<string>();
+  const take = (from: unknown): void => {
+    if (typeof from !== 'object' || from === null || Array.isArray(from)) return;
+    for (const key of TARGET_KEYS) {
+      const value = (from as Record<string, unknown>)[key];
+      if (typeof value === 'string' && value !== '' && value.length <= 200) ids.add(value);
+    }
+  };
+  take(input);
+  take(answer);
+  return [...ids];
+};
 
 /** One action capability. */
 const action = (name: string, title: string, description: string, properties: Record<string, unknown>, required: string[] = []): Capability => ({
@@ -92,6 +112,7 @@ export const INSTAGRAM_CAPABILITIES: Capability[] = [
       items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' } }, required: ['key', 'label'] },
     },
     replyTo: { type: 'string', description: 'The message id (mid) to reply to.' },
+    humanAgent: { type: 'boolean', description: 'A person answers, up to 7 days after the person last wrote (the HUMAN_AGENT tag). Never for automation; the app needs Meta\'s Human Agent feature.' },
   }, ['to', 'text']),
   action('send_media', 'Send Instagram media', 'Send images (up to 10), an audio, a video or a PDF to a person who wrote in the last 24 hours. Each is a public https: URL or a file of the session\'s attachments.', {
     to: { type: 'string', description: 'The person\'s IGSID.' },
@@ -290,6 +311,17 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
         const message: OutboundMessage = quick.length > 0
           ? { kind: 'choices', text, menu: 'quickReplies', options: quick.map((one) => ({ key: String(one['key']), label: String(one['label']) })), ...(replyTo === undefined ? {} : { replyTo }) }
           : { kind: 'text', text, ...(replyTo === undefined ? {} : { replyTo }) };
+        if (input['humanAgent'] === true) {
+          // Meta allows the tag only for a person's reply, so a call an automation, a bot or a plugin made is refused.
+          const via = call?.caller?.via;
+          if (via === 'automation' || via === 'bot' || via === 'plugin') {
+            throw new InstagramError('unsupported', `the HUMAN_AGENT tag is for a person's reply, and this call came from ${via}`);
+          }
+          if (quick.length > 0) throw new InstagramError('unsupported', 'a HUMAN_AGENT message takes no quick replies');
+          const body = { recipient: { id: to }, messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT', message: { text }, ...(replyTo === undefined ? {} : { reply_to: { mid: replyTo } }) };
+          const tagged = await deps.send(cfg, to, { kind: 'raw', body, text });
+          return { ok: true, messageId: tagged.externalId, humanAgent: true, simulated: cfg.simulate };
+        }
         const sent = await deps.send(cfg, to, message);
         return { ok: true, messageId: sent.externalId, simulated: cfg.simulate };
       }
@@ -485,9 +517,22 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
     description: 'One professional Instagram account: its messages, comments, media, insights and posts.',
     icons: [{ src: 'mark:instagram' }],
     schema: INSTAGRAM_SCHEMA,
-    capabilities: [...INSTAGRAM_CAPABILITIES, ...(deps.capabilities ?? [])],
+    // Each action says its effect, from its spec, so the host sets the tool's hints and asks before a destructive one.
+    capabilities: [...INSTAGRAM_CAPABILITIES, ...(deps.capabilities ?? [])].map((one) => {
+      const effect = one.type === 'action' ? specs[one.name]?.effect : undefined;
+      return effect === undefined ? one : { ...one, effect };
+    }),
+    // A connector runs only the actions its setup serves, so a Facebook Login action is not offered on Instagram Login.
+    actions: (connector) => {
+      const login: InstagramLogin = connector.config['login'] === 'facebook' ? 'facebook' : 'instagram';
+      return Object.entries(specs).filter(([, spec]) => spec.setups.includes(login)).map(([name]) => name);
+    },
     open: (connector, view) => deps.open(deps.configOf(connector), view),
     check: async (connector) => await deps.check(deps.configOf(connector)),
-    run: async (connector, name, input, call) => await run(deps.configOf(connector), name, input, call),
+    run: async (connector, name, input, call) => {
+      const answer = await run(deps.configOf(connector), name, input, call);
+      call?.target?.(...targetsOf(input, answer));
+      return answer;
+    },
   };
 }

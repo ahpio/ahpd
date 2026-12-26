@@ -38,6 +38,16 @@ Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, 
    Pass: the check is `ok`, and `accountId` is the account linked to the Page.
 2. Delete a test post with `instagram_delete_media`. Pass: the post is gone.
 3. Like a comment with `instagram_like`. Pass: the like shows on the phone.
+4. Publish a reel from a local `.mp4` session attachment. Pass: the container is made with `upload_type=resumable`, and the reel appears.
+5. Search a hashtag with `instagram_search_hashtag`, on an app with Public Content Access. Pass: media of the hashtag come back.
+6. Read another business with `instagram_discover_business`. Pass: its profile and latest media come back.
+
+## Request shapes no Meta page settles
+
+1. Set ice breakers with `instagram_set_ice_breakers` on each setup, then remove them with an empty list.
+   Pass: the questions show on the phone, then go. Fail: Meta refuses the path `me/messenger_profile` or the Page's, or the `DELETE` body.
+2. With the Human Agent feature on the app, answer a person 2 days after they wrote, with `instagram_send_message` and `humanAgent: true`.
+   Pass: the message arrives. Fail: Meta refuses `messaging_type: MESSAGE_TAG` with `tag: HUMAN_AGENT`.
 
 ## Last
 

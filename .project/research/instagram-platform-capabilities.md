@@ -12,7 +12,7 @@ refs:
 
 # What the Instagram Platform lets an ahpd connector do
 
-This note holds the facts that the [Instagram connector brief](../briefs/an-instagram-connector.md) builds on.
+This note holds the facts that the Instagram connector brief builds on. The brief is at `git://64aee3813`, and [the Instagram plan](../plans/plugin/20261226-0913-an-instagram-account-is-a-connector/plan.md) built it.
 Every fact was read on 2026-12-26 from a Meta page, unless it is marked **unverified** or **conflict**.
 Meta is moving its pages from `/docs/...` to `/documentation/...`, so a link can redirect.
 The mobile app does more than the public API, so a feature is in this note only when a documented endpoint exists for it.

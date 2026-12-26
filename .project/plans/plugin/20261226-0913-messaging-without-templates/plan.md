@@ -7,7 +7,7 @@ created: 2026-12-26
 revalidated: 2026-12-26
 refs:
   - git://64aee3813 - the commit that holds the Instagram connector brief this plan builds a part of
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *Changes to ahpd*, the row *Messaging without templates*, and *The webhook* on echoes"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *Changes to ahpd*, the row *Messaging without templates*, and *The webhook* on echoes
   - "[code://packages/messaging/src/hub.ts#L245-L267](../../../../packages/messaging/src/hub.ts#L245-L267) - the window error, which now reads `window.template`, and the template refusal"
   - "[code://packages/messaging/src/hub.ts#L69-L94](../../../../packages/messaging/src/hub.ts#L69-L94) - `fitChoices`, which draws a `choices` message as the platform can"
   - "[code://packages/messaging/src/hub.ts#L816-L872](../../../../packages/messaging/src/hub.ts#L816-L872) - `ingestEcho`, the business's own reply from the vendor's app"
@@ -49,7 +49,7 @@ webhook echo -> runtime.ingest({ kind: 'echo', takeover }) -> ingestEcho -> outb
 | What | Source | Task |
 | --- | --- | --- |
 | A platform with `window.template: false` answers `window_closed` and names no template; a template send answers `unsupported` | Softov, 2026-12-26, the brief's *Messaging without templates* | 01 |
-| An `auto` menu goes out as quick replies where the platform has them and they fit; more options than any form go as numbered text | [code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) *Messaging* | 01 |
+| An `auto` menu goes out as quick replies where the platform has them and they fit; more options than any form go as numbered text | the Instagram connector brief at `git://64aee3813`, *Messaging* | 01 |
 | An echo is an outbound message; with `takeover`, a flow or bot conversation passes to `app:<platform>` | Softov, 2026-12-26: echo takeover "configurable, default yes" | 01 |
 | The platform plugin decides `takeover` per connector, and drops the echoes of its own sends | (defaulted: only the plugin knows its sends and its connector's setting) | 01 |
 | An echo for a chat with no conversation is not kept | (defaulted: the platform's rules make the contact write first) | 01 |

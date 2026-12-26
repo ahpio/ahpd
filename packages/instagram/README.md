@@ -115,6 +115,14 @@ The connector's actions are tools named `instagram_<action>`. A list answers `{ 
 - **Media:** `list_media`, `get_media`, `list_stories` and `set_comments_enabled`.
 - **Comments:** `list_comments`, `reply_to_comment`, `create_comment`, `hide_comment`, `delete_comment`, `list_mentions` and `reply_to_mention`.
 - **Insights:** `get_account_insights` and `get_media_insights`.
+- **Facebook Login only:** `delete_media`, `like`, `search_hashtag`, `discover_business` and `list_live_media`. Hashtag search and business discovery also need Meta's Public Content Access.
+- **Ice breakers:** `set_ice_breakers` sets up to 4 questions a person can tap to start a conversation.
+
+Each action says its effect: a read, a write, or `delete_comment` and `delete_media`, which destroy and so ask every time. A connector offers only the actions its setup runs. Each call names the ids it touched, such as a comment or a media, for the host's audit, and never a message's text.
+
+`send_message` with `humanAgent` sends with Meta's `HUMAN_AGENT` tag, which answers up to 7 days after the person last wrote. Meta allows it only for a person's reply, from an app with its Human Agent feature. A call from an automation, a bot or a plugin is refused.
+
+On Facebook Login, a local video is sent to Meta as bytes, through a resumable upload, rather than served.
 
 An action that the connector's setup does not serve answers `unsupported`, with the setup and the permission it needs. A failure comes back as one of `files_refused`, `window_closed`, `quota_exhausted`, `rate_limited`, `token_invalid`, `permission_missing`, `media_rejected`, `not_found` and `meta_error`, with what to do next. The plugin keeps to Meta's limits per account, and slows down above 80 percent of Meta's usage. A failed read is tried twice more, and a write never is.
 

@@ -12,9 +12,9 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { open as openFile } from 'node:fs/promises';
+import { open as openFile, readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import type { ActionCall, Capability } from '@ahpd/sdk';
+import type { ActionCall, ActionCaller, Capability } from '@ahpd/sdk';
 import { reason } from '@ahpd/sdk';
 import { accountPathOf } from './adapter.js';
 import type { ActionSpec } from './adapter.js';
@@ -36,6 +36,8 @@ export interface PublicationMedia {
   token?: string;
   path?: string;
   mime?: string;
+  /** Whether the bytes went to a resumable container, on Facebook Login. */
+  uploaded?: boolean;
 }
 
 /** A publish job, kept in `instagram-publications`. */
@@ -47,6 +49,8 @@ export interface Publication {
   media: PublicationMedia[];
   options: { shareToFeed?: boolean; coverUrl?: string; thumbOffset?: number; altText?: string };
   state: 'publishing' | 'published' | 'failed';
+  /** Who asked for the publish, as the host named the call's caller. */
+  caller?: ActionCaller;
   childIds?: string[];
   containerId?: string;
   mediaId?: string;
@@ -73,7 +77,8 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' &
 /**
  * Refuse an image that is not JPEG, as Meta does for a post.
  *
- * Phase 1 refuses: see `.project/briefs/an-instagram-connector.md`, *Media*.
+ * Phase 1 refuses: see the Instagram connector brief, *Media*, at git 64aee3813,
+ * and the Instagram plan's `deferred.md` in `.project/plans/plugin/`.
  * Note for later: converting an image to JPEG is phase 3 work, a host or
  * plugin feature that WhatsApp's audio needs too; until then the caller sends
  * a JPEG.
@@ -107,12 +112,12 @@ const kindOfFile = (pathOrUrl: string): 'image' | 'video' => {
   return VIDEO_EXT.has(ext) ? 'video' : 'image';
 };
 
-const PUBLISHING: ActionSpec = { setups: ['instagram', 'facebook'], permission: 'instagram_business_content_publish / instagram_content_publish' };
+const PUBLISHING = { setups: ['instagram', 'facebook'], permission: 'instagram_business_content_publish / instagram_content_publish' } as const;
 
 export const PUBLISHING_SPECS: Record<string, ActionSpec> = {
-  publish_media: PUBLISHING,
-  list_publications: { setups: ['instagram', 'facebook'], permission: 'none' },
-  get_publishing_limit: PUBLISHING,
+  publish_media: { ...PUBLISHING, effect: 'write' },
+  list_publications: { setups: ['instagram', 'facebook'], permission: 'none', effect: 'read' },
+  get_publishing_limit: { ...PUBLISHING, effect: 'read' },
 };
 
 const MEDIA_ITEM = {
@@ -212,6 +217,16 @@ export const publishingPart = (state: PluginState): PluginPart => {
 
   /** One container: its fields as Meta takes them. */
   const containerQuery = (cfg: InstagramConnectorConfig, job: Publication, one: PublicationMedia, carouselItem: boolean): Record<string, string | number | boolean | undefined> => {
+    if (resumable(cfg, one)) {
+      // A local video on Facebook Login goes to Meta as bytes, with no served URL.
+      const mediaType = carouselItem ? 'VIDEO' : job.kind === 'story' ? 'STORIES' : 'REELS';
+      return {
+        upload_type: 'resumable',
+        media_type: mediaType,
+        ...(carouselItem ? { is_carousel_item: true } : {}),
+        ...(mediaType === 'REELS' ? { caption: job.caption, share_to_feed: job.options.shareToFeed, cover_url: job.options.coverUrl, thumb_offset: job.options.thumbOffset } : {}),
+      };
+    }
     const url = urlOf(cfg, one);
     if (carouselItem) {
       return one.media === 'video' ? { media_type: 'VIDEO', video_url: url, is_carousel_item: true } : { image_url: url, is_carousel_item: true };
@@ -228,6 +243,20 @@ export const publishingPart = (state: PluginState): PluginPart => {
       };
     }
     return { image_url: url, caption: job.caption, alt_text: job.options.altText };
+  };
+
+  /** Whether a media goes as bytes to a resumable container: a local video, on Facebook Login. */
+  const resumable = (cfg: InstagramConnectorConfig, one: PublicationMedia): boolean =>
+    cfg.login === 'facebook' && one.media === 'video' && one.path !== undefined;
+
+  /** Create one media's container, and send its bytes when it is resumable. */
+  const containerFor = async (cfg: InstagramConnectorConfig, job: Publication, one: PublicationMedia, carouselItem: boolean): Promise<string> => {
+    const id = await createContainer(cfg, containerQuery(cfg, job, one, carouselItem));
+    if (resumable(cfg, one)) {
+      await state.graph.upload(cfg, id, new Uint8Array(await readFile(one.path!)));
+      one.uploaded = true;
+    }
+    return id;
   };
 
   const createContainer = async (cfg: InstagramConnectorConfig, query: Record<string, string | number | boolean | undefined>): Promise<string> => {
@@ -308,14 +337,14 @@ export const publishingPart = (state: PluginState): PluginPart => {
       if (job.kind === 'carousel') {
         const childIds = job.childIds ?? [];
         for (const one of job.media.slice(childIds.length)) {
-          childIds.push(await createContainer(cfg, containerQuery(cfg, job, one, true)));
+          childIds.push(await containerFor(cfg, job, one, true));
           job.childIds = childIds;
           await save(job);
         }
         job.containerId = await createContainer(cfg, { media_type: 'CAROUSEL', children: childIds.join(','), caption: job.caption });
       }
       else {
-        job.containerId = await createContainer(cfg, containerQuery(cfg, job, job.media[0]!, false));
+        job.containerId = await containerFor(cfg, job, job.media[0]!, false);
       }
       await save(job);
     }
@@ -377,6 +406,12 @@ export const publishingPart = (state: PluginState): PluginPart => {
         out.push({ media: mediaKind, url });
         continue;
       }
+      if (cfg.login === 'facebook' && mediaKind === 'video') {
+        // A local video on Facebook Login goes to Meta as bytes, so it is not served.
+        const checked = await media.checkFile(call?.files, path!);
+        out.push({ media: mediaKind, path: checked.path, mime: checked.mime });
+        continue;
+      }
       const served = await media.serveFile(cfg, call?.files, path!, MEDIA_LIFE_MS);
       try {
         if (mediaKind === 'image') await refuseNotJpeg({ path: served.path });
@@ -415,6 +450,7 @@ export const publishingPart = (state: PluginState): PluginPart => {
         ...(str(input['altText']) === undefined ? {} : { altText: str(input['altText'])! }),
       },
       state: 'publishing',
+      ...(call?.caller === undefined ? {} : { caller: call.caller }),
       createdAt: new Date(at).toISOString(),
       updatedAt: new Date(at).toISOString(),
       mediaExpiresAt: at + MEDIA_LIFE_MS,
@@ -450,6 +486,13 @@ export const publishingPart = (state: PluginState): PluginPart => {
       if (job.containerId === undefined && job.media.some((one) => one.token !== undefined) && job.mediaExpiresAt <= state.now()) {
         await finish(cfg, job, { error: 'the daemon stopped before Meta took the media, and the served files have expired; publish again' });
         continue;
+      }
+      const single = job.media[0];
+      if (job.kind !== 'carousel' && job.containerId !== undefined && single !== undefined && resumable(cfg, single) && single.uploaded !== true) {
+        // The bytes did not all reach Meta before the stop, so they go again from the start.
+        await state.graph.upload(cfg, job.containerId, new Uint8Array(await readFile(single.path!)));
+        single.uploaded = true;
+        await save(job);
       }
       state.host.log.info(`instagram ${cfg.id}: resuming publication ${job.id}`);
       const left = Math.max(1, Math.ceil((Date.parse(job.createdAt) + 24 * 3_600_000 - state.now()) / LATER_EVERY_MS));

@@ -1,18 +1,19 @@
 ---
 title: An Instagram account is a connector that messages, publishes, moderates and reports
 domain: plugin
-status: active
+status: built
 priority: high
 created: 2026-12-26
 revalidated: 2026-12-26
 requires:
   - plans/plugin/20261226-0913-messaging-plugins-share-sdk-helpers/plan.md
   - plans/plugin/20261226-0913-messaging-without-templates/plan.md
+changes:
+  - specs/messaging-and-flows.md
 problems:
   - problems/a-whatsapp-action-reads-and-writes-any-local-path.md
 refs:
-  - git://64aee3813 - the last commit that holds the Instagram connector brief, the design this plan builds
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - the design: tools, events, form, webhook, errors, phases"
+  - git://64aee3813 - the last commit that holds the Instagram connector brief, .project/briefs/an-instagram-connector.md, the design this plan builds: tools, events, form, webhook, errors, phases
   - "[code://.project/research/instagram-platform-capabilities.md](../../../research/instagram-platform-capabilities.md) - what the Instagram API allows, with Meta's pages"
   - "[code://packages/whatsapp/src/plugin.ts](../../../../packages/whatsapp/src/plugin.ts) - the shape copied: one adapter, one signed route, one messaging driver"
   - "[code://packages/whatsapp/src/graph.ts](../../../../packages/whatsapp/src/graph.ts) - the Graph client copied and extended"
@@ -71,8 +72,9 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | A WhatsApp change is taken only when the connector it names signed the body; changes for a connector that did not are dropped, and a body no named connector signed is `401` | Softov, 2026-12-26: fix it within this plan; the first candidate of the problem file | 01 |
 | WhatsApp file access is a connector setting `files`: `any`, `session` or `folders`, with a `folders` list | Softov, 2026-12-26: make it configurable per connector | 01 |
 | The default of WhatsApp's `files` is `any`, today's behaviour, until Softov picks one | Softov, 2026-12-26: "has not decided the default: keep the DEFAULT = today's behaviour" | 01 |
-| The Instagram plugin reads and writes local files only inside `call.files` | [code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) *Media* | 02, 03 |
-| `delete_media` and `delete_comment` declare no effect until the host has action effects | (defaulted: lane A builds action effects on its own branch) | 04 |
+| The Instagram plugin reads and writes local files only inside `call.files` | the Instagram connector brief at `git://64aee3813`, *Media* | 02, 03 |
+| `delete_media` and `delete_comment` are `destructive`, on the host's action effects merged from `feat/instagram-host` | (defaulted: lane A built action effects first) | 04 |
+| The `HUMAN_AGENT` tag is refused for a call from an automation, a bot or a plugin | (defaulted: Meta allows it only for a person's reply) | 04 |
 
 ## Proposed architecture
 
@@ -92,7 +94,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | [01 - WhatsApp checks each connector and its files](task-01-whatsapp-checks-each-connector.md) | done | - |
 | [02 - The Instagram plugin connects an account](task-02-the-instagram-plugin.md) | done | 01 |
 | [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | done | 02 |
-| [04 - Facebook Login extras](task-04-facebook-login-extras.md) | todo | 03 |
+| [04 - Facebook Login extras](task-04-facebook-login-extras.md) | done | 03 |
 
 ## Risks and tradeoffs
 
@@ -102,15 +104,15 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 03, 2026-12-26.
-- **Next action:** [task-04-facebook-login-extras.md](task-04-facebook-login-extras.md).
+- **Done so far:** tasks 01 to 04, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
+- **Next action:** the live checks in [the pending checks](../../../pending/instagram-connector-checks.md).
 - **Open questions:**
   1. The default of WhatsApp's `files` - proposed: `session`, which the Instagram plugin uses; kept `any` until Softov answers.
-- **Watch out for:** the brief stays until tasks 02 to 04 cover it.
+- **Watch out for:** the brief is covered, and deleted; `git://64aee3813` holds it.
   Never put a token in a tool's answer, an event or a log line.
 
 ## Final verification checklist
 
 - [x] WhatsApp: a body signed by another connector's secret is refused for this connector; a path outside the allowed folders is refused.
-- [ ] Instagram: the unit tests of the brief's *Testing* pass with a fake Graph API (tasks 02 and 03 pass).
-- [ ] `pnpm typecheck`, `pnpm build` and `pnpm test` pass.
+- [x] Instagram: the unit tests of the brief's *Testing* pass with a fake Graph API.
+- [x] `pnpm typecheck`, `pnpm build` and `pnpm test` pass.

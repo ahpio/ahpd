@@ -60,6 +60,8 @@ export interface MediaDeps {
 }
 
 export interface MediaServer {
+  /** A file of the session's attachments, resolved and checked, not served. */
+  checkFile(files: string | undefined, path: string): Promise<{ path: string; mime: string }>;
   /** A file of the session's attachments, served under a new token. */
   serveFile(cfg: InstagramConnectorConfig, files: string | undefined, path: string, lifeMs?: number): Promise<{ url: string; token: string; path: string; mime: string }>;
   /** A local path the plugin resolved before, served again under a token it kept, after a restart. */
@@ -91,24 +93,30 @@ export function createMediaServer(deps: MediaDeps): MediaServer {
 
   const urlOf = (cfg: InstagramConnectorConfig, token: string): string => `${publicBaseOf(cfg, deps.learnedOrigin())}${MEDIA_PATH}${token}`;
 
+  const checkFile: MediaServer['checkFile'] = async (files, path) => {
+    if (files === undefined || files === '') {
+      throw new InstagramError('files_refused', `${path} is not a file of this session, and this call has no attachments folder`);
+    }
+    let resolved: string;
+    try {
+      resolved = await resolveInside(files, path);
+    }
+    catch {
+      throw new InstagramError('files_refused', `${path} is outside the session's attachments`);
+    }
+    const info = await stat(resolved).catch(() => undefined);
+    if (info === undefined || !info.isFile()) throw new InstagramError('not_found', `${path} is not a file of this session`);
+    if (info.size > MOST_BYTES) throw new InstagramError('media_rejected', `${path} is larger than Meta takes`);
+    return { path: resolved, mime: mimeOf(resolved) };
+  };
+
   return {
+    checkFile,
+
     serveFile: async (cfg, files, path, lifeMs = MEDIA_LIFE_MS) => {
-      if (files === undefined || files === '') {
-        throw new InstagramError('files_refused', `${path} is not a file of this session, and this call has no attachments folder`);
-      }
-      let resolved: string;
-      try {
-        resolved = await resolveInside(files, path);
-      }
-      catch {
-        throw new InstagramError('files_refused', `${path} is outside the session's attachments`);
-      }
-      const info = await stat(resolved).catch(() => undefined);
-      if (info === undefined || !info.isFile()) throw new InstagramError('not_found', `${path} is not a file of this session`);
-      if (info.size > MOST_BYTES) throw new InstagramError('media_rejected', `${path} is larger than Meta takes`);
+      const { path: resolved, mime } = await checkFile(files, path);
       sweep();
       const token = randomBytes(24).toString('base64url');
-      const mime = mimeOf(resolved);
       const url = urlOf(cfg, token);
       served.set(token, { connectorId: cfg.id, mime, expiresAt: deps.now() + lifeMs, path: resolved });
       return { url, token, path: resolved, mime };

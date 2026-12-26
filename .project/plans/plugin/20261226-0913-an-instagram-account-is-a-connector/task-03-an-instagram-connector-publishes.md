@@ -4,7 +4,7 @@ status: done
 depends: [task-02-the-instagram-plugin.md]
 layer: instagram
 refs:
-  - "[code://.project/briefs/an-instagram-connector.md](../../../briefs/an-instagram-connector.md) - *Publishing and schedules* and *Media*"
+  - git://64aee3813 - the Instagram connector brief, .project/briefs/an-instagram-connector.md: *Publishing and schedules* and *Media*
 ---
 
 ## Objective
