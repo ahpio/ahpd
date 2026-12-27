@@ -11,11 +11,13 @@ export {
   DENIED,
   hasAnySecrets,
   hasRowGrant,
+  POSIX_USERNAME_RE,
   requireRemoteCommands,
   requireRowGrant,
   validateActions,
   validateCapabilities,
   validateEnvRules,
+  validateOsUser,
   validateSafePrefix,
 } from './core/policy.js';
 export { registerServiceKind } from './core/register.js';
@@ -79,9 +81,25 @@ export type {
 } from './core/types.js';
 export { createSystemdKind, defaultSystemdUnitDir, SYSTEMD_CAPABILITIES } from './systemd/index.js';
 export type { SystemdKindOptions } from './systemd/index.js';
+export {
+  createSystemdSystemKind,
+  DEFAULT_SYSTEMD_SYSTEM_CREDENTIALS_DIR,
+  DEFAULT_SYSTEMD_SYSTEM_HELPER_PATH,
+  DEFAULT_SYSTEMD_SYSTEM_PREFIX,
+  DEFAULT_SYSTEMD_SYSTEM_UNIT_DIR,
+  MIN_SYSTEMD_SYSTEM_VERSION,
+  SYSTEMD_SYSTEM_CAPABILITIES,
+} from './systemd/system.js';
+export type { SystemdSystemKindOptions } from './systemd/system.js';
 export { classifyUnitDrift, readSidecar, removeSidecar, sidecarPath, writeSidecar } from './systemd/sidecar.js';
 export type { SystemdSidecar } from './systemd/sidecar.js';
-export { createSystemctlClient, defaultRunCommand, MIN_SYSTEMD_VERSION } from './systemd/systemctl.js';
+export {
+  createSystemctlClient,
+  defaultRunCommand,
+  MIN_SYSTEMD_VERSION,
+  readSystemUnitLogs,
+  showSystemBatch,
+} from './systemd/systemctl.js';
 export type { CommandResult, RunCommand, SystemctlClient } from './systemd/systemctl.js';
 export {
   collectUnitEnv,
@@ -97,7 +115,7 @@ export {
   timerFileName,
   unitFileName,
 } from './systemd/units.js';
-export type { ParsedUnit } from './systemd/units.js';
+export type { ParsedUnit, SystemdUnitRenderOptions } from './systemd/units.js';
 export { createLaunchdKind, defaultLaunchdAgentDir, defaultLaunchdLogDir, LAUNCHD_CAPABILITIES } from './launchd/index.js';
 export type { LaunchdKindOptions } from './launchd/index.js';
 export { createLaunchctlClient, parseLaunchctlList } from './launchd/launchctl.js';
@@ -126,3 +144,49 @@ export {
   validateLaunchdRecord,
 } from './launchd/plist.js';
 export type { ParsedPlist, PlistValue } from './launchd/plist.js';
+export {
+  createProcessComposeKind,
+  defaultProcessComposeFile,
+  PROCESS_COMPOSE_CAPABILITIES,
+} from './process-compose/index.js';
+export type { ProcessComposeKindOptions } from './process-compose/index.js';
+export {
+  compareSemver,
+  createProcessComposeClient,
+  MIN_PROCESS_COMPOSE_VERSION,
+  MIN_TOKEN_LENGTH,
+  parseSemver,
+  projectFileNamesMatch,
+  resolveCanonicalPath,
+  validateComposePath,
+  validateComposeSocket,
+} from './process-compose/client.js';
+export type {
+  ProcessComposeClient,
+  ProcessComposeClientOptions,
+  ProcessComposeProcessState,
+  ProcessComposeProjectState,
+} from './process-compose/client.js';
+export {
+  classifyComposeDrift,
+  composeSidecarPath,
+  readComposeSidecar,
+  removeComposeSidecar,
+  writeComposeSidecar,
+} from './process-compose/sidecar.js';
+export type { ProcessComposeSidecar } from './process-compose/sidecar.js';
+export {
+  buildComposeProcessFields,
+  buildProcessConfigPayload,
+  composeEntryRevision,
+  composeSha256,
+  MANAGED_COMPOSE_KEYS,
+  parseComposeProcess,
+  parsePosixShellWords,
+  quotePosixArg,
+  readComposeYaml,
+  removeProcessFromYaml,
+  upsertProcessInYaml,
+  validateProcessComposeRecord,
+} from './process-compose/yaml.js';
+export type { ComposeFileEntry, ParsedComposeProcess } from './process-compose/yaml.js';

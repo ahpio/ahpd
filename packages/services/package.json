@@ -38,9 +38,13 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "ahpd-systemd-helper": "./bin/ahpd-systemd-helper.cjs"
+  },
   "files": [
     "dist",
     "src",
+    "bin",
     "icon.svg",
     "icon-dark.svg",
     "README.md"
@@ -51,6 +55,9 @@
   "scripts": {
     "prepack": "tsc -p .",
     "test": "cd ../.. && node tools/test-run.mjs packages/services/test"
+  },
+  "dependencies": {
+    "yaml": "2.9.0"
   },
   "peerDependencies": {
     "@ahpd/sdk": ">=0.18.0 <0.19.0-0"
@@ -80,7 +87,7 @@
     "contracts": {
       "grants": ["service"],
       "lists": ["service"],
-      "kinds": ["systemd", "launchd"],
+      "kinds": ["systemd", "launchd", "systemd-system", "process-compose"],
       "triggerTypes": ["services"],
       "tools": [
         "service_list",
@@ -173,6 +180,38 @@
             }
           }
         },
+        "systemdSystem": {
+          "type": "object",
+          "description": "Settings for the opt-in systemd-system kind (cross-user system units with LoadCredential=). All paths and prefix are file-only and must match /etc/ahpd/systemd-helper.conf.",
+          "properties": {
+            "unitDir": {
+              "type": "string",
+              "default": "/etc/systemd/system",
+              "readOnly": true,
+              "description": "System systemd unit directory. File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "credentialsDir": {
+              "type": "string",
+              "default": "/var/lib/ahpd/credentials",
+              "readOnly": true,
+              "description": "Root-only persistent directory for LoadCredential= secret files (dir 0700, files 0600). File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!.*\\.\\.)[^/\\\\\\s\\u0000-\\u001f\\u007f]+$",
+              "default": "ahpd-sys-",
+              "readOnly": true,
+              "description": "System unit filename prefix. File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "helperPath": {
+              "type": "string",
+              "default": "/usr/local/libexec/ahpd-systemd-helper",
+              "readOnly": true,
+              "description": "Absolute path to the root-owned ahpd-systemd-helper invoked via sudo -n. File-only."
+            }
+          }
+        },
         "launchd": {
           "type": "object",
           "properties": {
@@ -193,6 +232,38 @@
               "type": "string",
               "rootOnly": true,
               "description": "Directory for combined launchd service log files (<name>.log). Defaults to <configDir>/services/logs. Root-only."
+            }
+          }
+        },
+        "processCompose": {
+          "type": "object",
+          "description": "Settings for the opt-in process-compose kind (Unix socket only, minimum process-compose v1.124.0). All paths are file-only.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Managed process-compose YAML file that ahpd writes (mode 0600). Defaults to <configDir>/services/process-compose.yaml. File-only."
+            },
+            "baseFiles": {
+              "type": "array",
+              "items": { "type": "string" },
+              "readOnly": true,
+              "description": "Optional read-only earlier -f YAML files whose processes appear as provenance \"inherited\". File-only."
+            },
+            "socket": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Absolute Unix domain socket path for process-compose (-U / --unix-socket). TCP URLs are refused. File-only."
+            },
+            "tokenFile": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Optional absolute path to the process-compose --token-file secret (min 20 chars, sent via X-PC-Token-Key). File-only."
+            },
+            "binary": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Optional absolute path to the process-compose executable. Defaults to \"process-compose\" on PATH. File-only."
             }
           }
         }
