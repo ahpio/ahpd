@@ -7,7 +7,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -520,6 +520,35 @@ describe('publishing', () => {
     expect((await route(new Request(url))).status).toBe(200);
     clock += 2 * 3_600_000;
     expect((await route(new Request(url))).status).toBe(404);
+    await host.close();
+  });
+
+  it('answers HEAD on a served file from its size, and streams GET from disk', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    const bytes = new Uint8Array(300 * 1024).map((_, i) => i % 251);
+    writeFileSync(join(files, 'clip.mp4'), bytes);
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.h1' } : undefined));
+    const { host, adapter, connector, route } = await daemon(live, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-a'), 'send_media', { to: 'u1', media: 'video', paths: ['clip.mp4'] }, { files });
+    const url = (JSON.parse(graph.calls.find((one) => one.url.includes('/messages'))!.body!) as { message: { attachment: { payload: { url: string } } } }).message.attachment.payload.url;
+
+    const got = await route(new Request(url));
+    expect(got.headers.get('content-length')).toBe(String(bytes.byteLength));
+    expect(got.headers.get('content-type')).toBe('video/mp4');
+    const chunks: Uint8Array[] = [];
+    const reader = got.body!.getReader();
+    for (let next = await reader.read(); !next.done; next = await reader.read()) chunks.push(next.value);
+    // A stream from disk comes in chunks of 64 KiB, where a file read whole would come as one.
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(Buffer.concat(chunks)).toEqual(Buffer.from(bytes));
+
+    // HEAD reads only the size: a file nobody may read still answers it.
+    chmodSync(join(files, 'clip.mp4'), 0o000);
+    const head = await route(new Request(url, { method: 'HEAD' }));
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-length')).toBe(String(bytes.byteLength));
+    expect(head.body).toBeNull();
+    chmodSync(join(files, 'clip.mp4'), 0o600);
     await host.close();
   });
 
