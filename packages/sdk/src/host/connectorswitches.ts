@@ -33,6 +33,8 @@ const SOURCE_KEY = 'agentHost.mcpServerSource';
 const DISPLAY_NAME_KEY = 'vscode.mcpServerDisplayName';
 /** The `_meta` key that says which alias the model names the connector by. */
 const ALIAS_KEY = 'ahpd.connectorAlias';
+/** The `_meta` key that says which account the connector is, as its last check said. */
+const ACCOUNT_KEY = 'ahpd.connectorAccount';
 
 /** What the switches read of the host they serve. */
 export interface SwitchHost {
@@ -221,7 +223,10 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
 
   /** One connector as a session's customization. */
   const customizationOf = (uri: string, one: Listed): Bag => {
-    const name = one.ref.title ?? one.ref.id;
+    // The account after the title, so two connectors of one service read apart
+    // where a client draws only the name: VS Code and ahpw both do.
+    const title = one.ref.title ?? one.ref.id;
+    const name = one.ref.account === undefined ? title : `${title} · ${one.ref.account}`;
     const icons = host.adapters()[one.ref.adapter]?.icons;
     const entries = entriesOf(uri, one);
     return {
@@ -232,7 +237,12 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),
       ...(entries.length === 0 ? {} : { enablement: entries }),
-      _meta: { [SOURCE_KEY]: 'account', [DISPLAY_NAME_KEY]: name, [ALIAS_KEY]: one.alias },
+      _meta: {
+        [SOURCE_KEY]: 'account',
+        [DISPLAY_NAME_KEY]: name,
+        [ALIAS_KEY]: one.alias,
+        ...(one.ref.account === undefined ? {} : { [ACCOUNT_KEY]: one.ref.account }),
+      },
     };
   };
 

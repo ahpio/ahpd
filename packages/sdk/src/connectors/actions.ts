@@ -19,7 +19,7 @@ import { isRecordSlug } from '../resources/records.js';
 import { teamsOf } from '../usage/scopes.js';
 import { isRecord, reason } from '../utils/values.js';
 import { bindingTarget } from './bindings.js';
-import type { ConnectorsChannel } from './channel.js';
+import { readsConnector, type ConnectorsChannel } from './channel.js';
 import type { ToolDefinition, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { ActionCall, Capability, ConnectorRef, ServedAdapter } from '../types/connectors.js';
 import type { HostTool, ToolCaller } from '../types/host.js';
@@ -53,7 +53,58 @@ export interface ActionHost {
   attachmentsDir(uri: string): string | undefined;
   /** Where a tool name two actions claim is reported. */
   onProblem(message: string): void;
+  /**
+   * The connector one binding names, as the host knows it now: its title, its
+   * account and its state. Nothing for one this host does not have.
+   */
+  connector?(adapter: string, id: string): ConnectorRef | undefined;
+  /**
+   * What bound each alias of one session: a switch, the `connectors` map it
+   * started with, or a plugin, such as a bot. An alias it does not name is
+   * read as bound by a switch.
+   */
+  boundBy?(uri: string): Record<string, BoundBy>;
 }
+
+/** What bound one alias to a session. */
+export type BoundBy = 'switch' | 'start' | 'plugin';
+
+/** A connector's state, in the words the model reads. */
+const STATE_WORDS: Record<string, string> = {
+  ready: 'ready',
+  disabled: 'switched off',
+  failed: 'could not be opened',
+  invalid: 'not open',
+  unauthorized: 'its credential was refused',
+  unavailable: 'no plugin serves its adapter',
+};
+
+/** A state in plain words, `not found` for a connector the host does not have. */
+const stateWords = (ref: ConnectorRef | undefined): string =>
+  ref === undefined ? 'not found' : STATE_WORDS[ref.state ?? 'ready'] ?? String(ref.state);
+
+/**
+ * Whether the session may be told about a connector: its owner reads it, or
+ * the session is the host's own. A binding to anything else is named by its
+ * alias alone, and its call is refused.
+ */
+const shownTo = (ref: ConnectorRef | undefined, reader: Principal | 'nobody' | undefined): ref is ConnectorRef =>
+  ref !== undefined && reader !== 'nobody' && (reader === undefined || readsConnector(ref.owner, reader));
+
+/**
+ * One alias as the model reads it: the alias, the title in quotes, the
+ * adapter, the account where its check named one, and the state where it is
+ * not ready. The id is never in it.
+ *
+ * `wpb: "WPB" (whatsapp), +55 67 99999-6777 · Shop`
+ */
+export const bindingLine = (alias: string, adapter: string, ref: ConnectorRef | undefined, reader: Principal | 'nobody' | undefined): string => {
+  if (!shownTo(ref, reader)) return `${alias}: (${adapter}), ${ref === undefined ? 'not found' : 'not one this session may use'}`;
+  const title = ref.title === undefined || ref.title === '' ? '' : ` "${ref.title}"`;
+  const account = ref.account === undefined ? '' : `, ${ref.account}`;
+  const state = ref.state === undefined || ref.state === 'ready' ? '' : `, ${stateWords(ref)}`;
+  return `${alias}:${title} (${adapter})${account}${state}`;
+};
 
 /** Every character a tool name may not hold, written as `_` instead. */
 const UNSAFE = /[^A-Za-z0-9_]/gu;
@@ -100,7 +151,7 @@ const targetFor = (bindings: Record<string, string> | undefined, alias: unknown,
  * none of it when one binding is all, an `enum` of the aliases and required
  * when there are more, and a plain string property on the unshaped form.
  */
-const formOf = (capability: Capability, aliases: string[] | undefined): InputSchema => {
+const formOf = (capability: Capability, aliases: string[] | undefined, lines: string[] = []): InputSchema => {
   const held = isRecord(capability.input) ? capability.input : {};
   const base = isRecord(held.properties) ? held.properties as Record<string, object> : {};
   const required = Array.isArray(held.required)
@@ -117,11 +168,26 @@ const formOf = (capability: Capability, aliases: string[] | undefined): InputSch
       connector: {
         type: 'string',
         ...(aliases === undefined ? {} : { enum: aliases }),
-        description: 'The connector to run on, by the name this session gave it.',
+        description: lines.length === 0
+          ? 'The connector to run on, by the name this session gave it.'
+          : `The connector to run on, by the name this session gave it:\n${lines.join('\n')}`,
       },
     },
     required: aliases === undefined ? required : [...required, 'connector'],
   } as InputSchema;
+};
+
+/**
+ * One line for each alias, read now, for the session's owner: a connector
+ * the owner may not read is named by its alias alone.
+ */
+const linesFor = (uri: string | undefined, bindings: Record<string, string> | undefined, aliases: string[], adapter: string, host: ActionHost): string[] => {
+  if (host.connector === undefined || bindings === undefined || uri === undefined) return [];
+  const reader = host.principalOf(uri);
+  return aliases.map((alias) => {
+    const target = bindingTarget(bindings[alias]);
+    return bindingLine(alias, adapter, target === undefined ? undefined : host.connector?.(target.adapter, target.id), reader);
+  });
 };
 
 /** One tool, for one action of one adapter. */
@@ -147,7 +213,17 @@ const actionTool = (
      * binding that arrived since the last one reaches it.
      */
     isEnabledForSession: ({ bindings }) => aliasesFor(bindings, adapter.name).length > 0,
-    forSession: ({ bindings }) => ({ definition: { inputSchema: formOf(capability, aliasesFor(bindings, adapter.name)) } }),
+    forSession: ({ bindings, uri }) => {
+      const aliases = aliasesFor(bindings, adapter.name);
+      const lines = linesFor(uri, bindings, aliases, adapter.name, host);
+      // One binding has no `connector` to describe, so the tool says which it runs on.
+      return {
+        definition: {
+          inputSchema: formOf(capability, aliases, lines),
+          ...(aliases.length === 1 && lines[0] !== undefined ? { description: `${capability.description}\n\nRuns on ${lines[0]}` } : {}),
+        },
+      };
+    },
     run: async (input, at) => {
       // Read now, not when the list was built: a binding removed since is a
       // connector this call may not use, whatever the model was offered.
@@ -225,6 +301,61 @@ export const actionTools = (
     }
   }
   return tools;
+};
+
+/** The name the tool that lists a session's connectors goes by. */
+export const LIST_CONNECTORS = 'list_connectors';
+
+/**
+ * The tool that lists a session's connectors: what the model reads to tell one
+ * account from another before it picks an alias.
+ *
+ * Offered to a session that binds at least one connector, and read-only. It
+ * answers what the session binds and nothing else: each alias, the title, the
+ * adapter, the account, the state in plain words, what bound it, and the
+ * action tools it serves. A connector the session's owner may not read is
+ * named by its alias alone. The id is never in the answer.
+ */
+export const listConnectorsTool = (adapters: () => Record<string, ServedAdapter>, host: ActionHost): HostTool => {
+  /** The valid bindings of one map, in the order they were declared. */
+  const bound = (bindings: Record<string, string> | undefined): { alias: string; adapter: string; id: string }[] =>
+    Object.entries(bindings ?? {}).flatMap(([alias, value]) => {
+      const target = isRecordSlug(alias) ? bindingTarget(value) : undefined;
+      return target === undefined ? [] : [{ alias, ...target }];
+    });
+  return {
+    definition: {
+      name: LIST_CONNECTORS,
+      title: 'List connectors',
+      description: 'Lists the connectors this session may use: for each, the alias a connector argument takes, its title, its adapter, the account it is, its state, what bound it, and the tools it serves. Call it to tell two accounts of one service apart before you pick one.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { title: 'List connectors', readOnlyHint: true, openWorldHint: false },
+    },
+    isEnabledForSession: ({ bindings }) => bound(bindings).length > 0,
+    run: (_input, at) => {
+      const reader = host.principalOf(at.session);
+      const by = host.boundBy?.(at.session) ?? {};
+      const served = adapters();
+      const connectors = bound(host.bindings(at.session)).map(({ alias, adapter, id }) => {
+        const ref = host.connector?.(adapter, id);
+        const shown = shownTo(ref, reader);
+        const offered = served[adapter];
+        const tools = offered === undefined || typeof offered.run !== 'function'
+          ? []
+          : offered.capabilities.filter((one) => one.type === 'action').map((one) => actionToolName(adapter, one.name));
+        return {
+          alias,
+          ...(shown && ref.title !== undefined ? { title: ref.title } : {}),
+          adapter,
+          ...(shown && ref.account !== undefined ? { account: ref.account } : {}),
+          state: shown ? stateWords(ref) : ref === undefined ? 'not found' : 'not one this session may use',
+          boundBy: by[alias] ?? 'switch',
+          tools,
+        };
+      });
+      return JSON.stringify({ connectors });
+    },
+  };
 };
 
 /** Whether a `/mcp` caller can read a stored connector ref. */

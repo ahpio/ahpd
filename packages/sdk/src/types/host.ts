@@ -1596,6 +1596,8 @@ export type TitleStrategy = 'activeAgent' | 'utility' | 'deferred';
  */
 export interface ToolSession {
   titleStrategy: TitleStrategy;
+  /** The session's channel URI, where the host builds the list for one. */
+  uri?: string | undefined;
   /** The session's config, or nothing where it has none. */
   config?: Record<string, unknown> | undefined;
   /** The connectors this session may use, by alias. */

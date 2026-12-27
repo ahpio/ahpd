@@ -463,3 +463,26 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
 
   await host.close();
 });
+
+it('says which account a number is from its check, with one Graph call on the same token', async () => {
+  const calls: { url: string; auth?: string }[] = [];
+  const fakeFetch: typeof fetch = async (url, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push({ url: String(url), ...(headers.get('authorization') === null ? {} : { auth: headers.get('authorization') as string }) });
+    return new Response(JSON.stringify({ id: '777', display_phone_number: '+55 67 99999-6777', verified_name: 'Shop' }), { status: 200 });
+  };
+  const adapter = createWhatsAppAdapter({
+    defaultGraphVersion: 'v25.0',
+    graph: createGraphClient(fakeFetch),
+    connectors: new Map<string, WhatsAppConnectorConfig>(),
+    storeMessage: async () => {},
+    readMessages: async () => [],
+    emitInbound: async () => {},
+  });
+  const connector: Connector = { id: 'wpb', adapter: 'whatsapp', owner: 'host', config: { phoneNumberId: '777', token: 'tok', simulate: false } };
+  const checked = await adapter.check!(connector);
+  expect(checked).toMatchObject({ result: 'ok', account: '+55 67 99999-6777 · Shop' });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.url).toContain('/777?fields=');
+  expect(calls[0]?.auth).toBe('Bearer tok');
+});

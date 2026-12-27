@@ -100,6 +100,11 @@ const adapter: ServedAdapter = {
     input: { type: 'object', properties: { to: { type: 'string' } }, required: ['to'] },
   }],
   open: () => undefined,
+  // The account a test names in the config, as a real adapter reads it from its service.
+  check: async (connector) => ({
+    result: 'ok',
+    ...(typeof connector.config.account === 'string' ? { account: connector.config.account } : {}),
+  }),
   run: async () => 'sent',
 };
 
@@ -264,6 +269,19 @@ describe('a session lists its connectors', () => {
       state: { kind: 'ready' },
       _meta: { 'agentHost.mcpServerSource': 'account', 'vscode.mcpServerDisplayName': 'Work Mail', 'ahpd.connectorAlias': 'work-mail' },
     }]);
+  });
+
+  it('names the account its check said beside the title', async () => {
+    const { put, as } = await world();
+    await put('wpb', 'user:ana', { title: 'WPB', config: { account: '+55 67 99999-6777 · Shop' } });
+    const ana = await as('ana');
+    await ana.start('ahp-session:/ana');
+    const [one] = await ana.listed('ahp-session:/ana');
+    expect(one?.name).toBe('WPB · +55 67 99999-6777 · Shop');
+    expect(one?._meta).toMatchObject({
+      'vscode.mcpServerDisplayName': 'WPB · +55 67 99999-6777 · Shop',
+      'ahpd.connectorAccount': '+55 67 99999-6777 · Shop',
+    });
   });
 
   it('binds every listed connector by default, under its title or its id', async () => {

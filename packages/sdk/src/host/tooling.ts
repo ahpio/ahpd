@@ -11,7 +11,8 @@ import { notServed } from '../resources/resources.js';
 import { TOOL_RESULT_RESOURCE_SCHEME } from '../resources/toolresults.js';
 import { RpcError } from '../rpc.js';
 import { BINDINGS_KEY } from '../connectors/bindings.js';
-import { actionTools, sessionlessActionTools } from '../connectors/actions.js';
+import { actionTools, listConnectorsTool, sessionlessActionTools } from '../connectors/actions.js';
+import type { ActionHost, BoundBy } from '../connectors/actions.js';
 import { connectorSwitches } from './connectorswitches.js';
 import { CREATED_BY_META, SEND_REMOTE_MESSAGE } from '../sessions/remotesession.js';
 import { SESSION_TOOL_NAMES } from '../tools/session.js';
@@ -740,16 +741,37 @@ export function createTooling(ctx: HostContext): Tooling {
    * A host with no `connectors` port has nothing to run an action on, so it
    * offers none - and a session that binds one sees no tool for it.
    */
+  /**
+   * What bound each alias of a session: a plugin's reader, the `connectors`
+   * map it started with, or a switch for everything else.
+   */
+  const boundBy = (uri: string): Record<string, BoundBy> => {
+    const out: Record<string, BoundBy> = {};
+    for (const served of options.bindings ?? []) {
+      for (const alias of Object.keys(served.read(uri) ?? {})) out[alias] = 'plugin';
+    }
+    const held = kept.config(idOf(uri))?.[BINDINGS_KEY] ?? ctx.decided.get(uri)?.[BINDINGS_KEY];
+    if (typeof held === 'object' && held !== null && !Array.isArray(held)) {
+      for (const alias of Object.keys(held)) out[alias] = 'start';
+    }
+    return out;
+  };
+  const actionHost: ActionHost = {
+    bindings: sessionBindings,
+    // The store owns a session's folder, and the folder is what an action
+    // reads a file from and writes one to.
+    attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
+    principalOf: ownerPrincipal,
+    onProblem: (message) => log.warn(message),
+    connector: (adapter, id) => options.connectors?.refs().find((one) => one.adapter === adapter && one.id === id),
+    boundBy,
+  };
   ctx.actionTools = options.connectors === undefined
     ? []
-    : actionTools(options.adapters ?? {}, options.connectors.run, {
-      bindings: sessionBindings,
-      // The store owns a session's folder, and the folder is what an action
-      // reads a file from and writes one to.
-      attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
-      principalOf: ownerPrincipal,
-      onProblem: (message) => log.warn(message),
-    });
+    : [
+      ...actionTools(options.adapters ?? {}, options.connectors.run, actionHost),
+      listConnectorsTool(() => options.adapters ?? {}, actionHost),
+    ];
   ctx.contributing = [...ctx.contributed, ...ctx.actionTools];
   /**
    * What one session brings to a tool asking about it.
@@ -760,6 +782,7 @@ export function createTooling(ctx: HostContext): Tooling {
    */
   const toolSession = (uri: string, provider?: string): ToolSession => ({
     titleStrategy: strategyOf(uri),
+    uri,
     config: kept.config(idOf(uri)),
     bindings: sessionBindings(uri),
     startedWorkspaceless: ctx.startedWorkspaceless.has(uri),

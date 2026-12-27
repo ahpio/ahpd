@@ -59,6 +59,8 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 
 The connector's owner sees its conversations, and its flows run tools as that owner.
 
+The connector's check reads the number from Meta with its token. It says the account as the display number and the verified name, such as `+55 67 99999-6777 · Shop`. That line is on the connector's row, beside its title in a session's MCP servers, and in what the model reads to pick a number.
+
 ## The webhook
 
 In the Meta app, set the webhook URL to `https://<host>/plugins/whatsapp`, the verify token to the connector's `verifyToken`, and subscribe to `messages`. One URL serves every number: a call goes to the connector whose `phoneNumberId` it names. A call that no connector's `appSecret` signed is refused. The connector's Webhook activity view shows the last calls and the ones refused.

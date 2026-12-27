@@ -711,6 +711,17 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
   };
 };
 
+/**
+ * The account a phone number is, as a person reads it: the display number and
+ * the verified business name, such as `+55 67 99999-6777 · Shop`.
+ */
+export const accountOf = (number: Record<string, unknown>): string | undefined => {
+  const parts = [number['display_phone_number'], number['verified_name']]
+    .filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    .map((one) => one.trim());
+  return parts.length === 0 ? undefined : parts.join(' · ');
+};
+
 export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
   const recordOutbound = async (
     cfg: WhatsAppConnectorConfig,
@@ -773,8 +784,11 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
       if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
       try {
-        await deps.graph.getProfile(cfg);
-        return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
+        // The number's own fields: one call that proves the token and names
+        // the account, which a model reads to tell two numbers apart.
+        const number = await deps.graph.getPhoneNumber(cfg);
+        const account = accountOf(number);
+        return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})`, ...(account === undefined ? {} : { account }) };
       }
       catch (error) {
         return { result: 'failed', message: error instanceof Error ? error.message : String(error) };

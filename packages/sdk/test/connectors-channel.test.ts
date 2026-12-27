@@ -314,6 +314,39 @@ it('keeps a connector\'s default for sessions on its record and its reference, a
   await close();
 });
 
+it('keeps the account a check names on the row and the ref, one line and cut, and keeps it through a failed check', async () => {
+  const collection = await memoryRecords().collection('connectors', { format: 'json' });
+  let answer: CheckResult = { result: 'ok', account: '  +55 67 99999-6777\n· Shop  ' };
+  const adapter: ServedAdapter = {
+    name: 'wa', title: 'WA', description: 'A number.', by: 'test', schema: { type: 'object', properties: {} }, capabilities: [],
+    open: () => undefined,
+    check: async () => answer,
+  };
+  const channel = connectorsChannel({
+    collection,
+    adapters: () => ({ wa: adapter }),
+    vault: () => undefined,
+    check: () => undefined,
+  });
+  const put = channel.methods['x-ahpd/connectors/put']!;
+  const row = await put.handle({ id: 'wpb', adapter: 'wa', owner: 'host', config: {} }, undefined, 'daemon') as Record<string, unknown>;
+  expect(row.account).toBe('+55 67 99999-6777 · Shop');
+  expect(channel.refs()[0]?.account).toBe('+55 67 99999-6777 · Shop');
+
+  // A failed check keeps it: the connector is still that account.
+  answer = { result: 'failed', message: 'down' };
+  await channel.methods['x-ahpd/connectors/check']?.handle({ id: 'wpb' }, undefined, 'daemon');
+  expect(channel.refs()[0]?.account).toBe('+55 67 99999-6777 · Shop');
+
+  // One that worked and named none clears it, and a long one is cut.
+  answer = { result: 'ok' };
+  await channel.methods['x-ahpd/connectors/check']?.handle({ id: 'wpb' }, undefined, 'daemon');
+  expect(channel.refs()[0]).not.toHaveProperty('account');
+  answer = { result: 'ok', account: 'x'.repeat(300) };
+  await channel.methods['x-ahpd/connectors/check']?.handle({ id: 'wpb' }, undefined, 'daemon');
+  expect(channel.refs()[0]?.account).toHaveLength(120);
+});
+
 it('keeps a connector\'s tags once each, on its row, on what its adapter opens, and on its reference', async () => {
   const { host, users, connectors, opened, close } = await served();
   const cy = await as(host, users, 'cy');

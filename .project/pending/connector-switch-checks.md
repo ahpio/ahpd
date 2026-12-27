@@ -2,6 +2,7 @@
 title: Check a session's connector switches from VS Code
 plans:
   - plans/host/20261227-0504-a-connector-is-switched-in-a-session/plan.md
+  - plans/host/20261227-0727-a-model-tells-its-connectors-apart/plan.md
 ---
 
 # Check a session's connector switches from VS Code
@@ -38,3 +39,11 @@ You need two people on the daemon, and at least two connectors: one of yours, an
 
 1. Set `connectorSwitchNotes` to `true` in the root config from VS Code or ahpw.
 2. Switch a connector off in a session, then send a message. Ask the agent what it was told. See one line that names the connector.
+
+## Three numbers
+
+1. Switch on three WhatsApp connectors in one session, one of them the business number ending 6777.
+2. Switch one of them off on its connector row, so it is not open.
+3. See each number beside its title on the MCP Servers page.
+4. Ask the agent to send a message from the number ending 6777. See it pick the right alias without reading stored messages.
+5. Ask the agent to call `list_connectors`. See each alias with its account, and the one that is off as `switched off`.

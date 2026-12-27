@@ -181,6 +181,17 @@ export const readsConnector = (owner: ConnectorOwner | undefined, reader: Princi
   return onTeam(reader, owner.slice('team:'.length));
 };
 
+/** The most characters an account label keeps. */
+const ACCOUNT_LIMIT = 120;
+
+/** An account label as one line of at most `ACCOUNT_LIMIT` characters, or nothing. */
+const accountLine = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const line = value.replace(/\s+/gu, ' ').trim();
+  if (line === '') return undefined;
+  return line.length > ACCOUNT_LIMIT ? `${line.slice(0, ACCOUNT_LIMIT - 1)}…` : line;
+};
+
 /** The one value besides on a record's `sessionDefault` may hold. */
 const sessionDefaultOf = (value: unknown): 'off' | undefined => (value === 'off' ? 'off' : undefined);
 
@@ -401,7 +412,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   /** Every reference, with the state each connector is in now. */
   const refsNow = (): ConnectorRef[] => [...known.values()].map((ref) => {
     const record = lastRecords.get(ref.id);
-    return record === undefined ? ref : { ...ref, state: stateOf(record) };
+    const account = accounts.get(ref.id);
+    return record === undefined ? ref : { ...ref, state: stateOf(record), ...(account === undefined ? {} : { account }) };
   });
   /** The references as one string, so a change is said only when there is one. */
   const refsKey = (): string => JSON.stringify(refsNow().sort((left, right) => left.id.localeCompare(right.id)));
@@ -423,6 +435,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const alerts = new Map<string, AlertList>();
   /** The last check result of each connector, by id, which `unauthorized` reads. */
   const checks = new Map<string, CheckResult>();
+  /**
+   * Which account each open connector is, as its last check said, by id.
+   *
+   * A check that worked and named none clears it; a check that failed keeps
+   * the last one, because the connector is still that account. Closing the
+   * connector drops it, since an edit may name another account.
+   */
+  const accounts = new Map<string, string>();
   /** The ids whose open failed, which a record reads `failed` for. */
   const openFailures = new Set<string>();
   /** The provider problems already said, so a route on every call says each one once. */
@@ -572,9 +592,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       ? record
       : { ...record, config: writeOnlyHeld(adapter.schema, configOf(record)) };
     const state = stateOf(record);
+    const account = accounts.get(record.id);
     return {
       ...shown,
       state,
+      ...(account === undefined ? {} : { account }),
       operations: offersOn(state),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -710,6 +732,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return { result: 'failed', ...(message === '' ? {} : { message }) };
     });
     checks.set(id, result);
+    const account = accountLine(result.account);
+    if (account !== undefined) accounts.set(id, account);
+    else if (result.result === 'ok') accounts.delete(id);
     openFailures.delete(id);
     noteCheck(id, result);
     return result;
@@ -749,6 +774,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     open.delete(id);
     alerts.delete(id);
     checks.delete(id);
+    accounts.delete(id);
     openFailures.delete(id);
     views.drop(id);
     const stop = entry?.stop;

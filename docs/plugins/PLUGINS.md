@@ -780,7 +780,7 @@ host.registerAdapter({
   with neither is handed no `call`. It answers a promise of the result, which the host hands the
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
-- `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
+- `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message?, account? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. `account` says which account the connector is, as a person reads it, such as `+55 67 99999-6777 · Shop` or `@username`. The host keeps it as one line of at most 120 characters on the connector's row and its ref. A check that answers `ok` with no `account` clears it, a check that fails keeps the last one, and closing the connector drops it. The model reads it where it picks a connector, so it holds nothing secret. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
 
 - `provider(connector)` is optional, and is how the model gateway calls a
   connector of the adapter. It answers `{ endpoint, accepts, key?, paths?,
@@ -1141,6 +1141,37 @@ argument at all, because the session has already said whose account this is,
 and the host fills it in; with two or more, `connector` is required, with an
 `enum` of the aliases. The model names an alias and never a connector's id.
 
+The schema also says which connector each alias is, read again at each tool
+list. With two or more, the `connector` argument's description has one line
+for each alias; with one, the tool's description ends with `Runs on` and that
+line. A line holds the alias, the title in quotes, the adapter, the account its
+check named, and the state where it is not ready:
+
+```text
+wpb: "WPB" (whatsapp), +55 67 99999-6777 · Shop
+whatsapp: "Support" (whatsapp), not open
+```
+
+A connector the session's owner may not read is named by its alias and the
+adapter alone.
+
+`list_connectors` is offered to a session that binds at least one connector.
+It is read-only and takes no input. It answers `{ connectors }`, one entry for
+each alias the session binds and nothing else:
+
+| Field | What it is |
+| --- | --- |
+| `alias` | The name the `connector` argument takes |
+| `title` | The connector's title, where it has one |
+| `adapter` | The adapter it is one of |
+| `account` | The account its last check named, where it named one |
+| `state` | `ready`, `not open`, `could not be opened`, `switched off`, `its credential was refused`, `no plugin serves its adapter` or `not found` |
+| `boundBy` | `switch`, `start` for the session's `connectors` map, or `plugin` for a plugin's reader, such as a bot's |
+| `tools` | The action tools it serves |
+
+A connector the owner may not read has no `title` and no `account`, and its
+state is `not one this session may use`. No answer holds a connector's id.
+
 Every call checks four things again, because a remove or a revoke changes them
 while the session runs:
 
@@ -1184,11 +1215,11 @@ Each listed connector is one `mcpServer` customization:
 | Field | Value |
 | --- | --- |
 | `id`, `uri` | `connectors://<adapter>/<id>`, the value a binding holds |
-| `name` | The connector's title, or its id |
+| `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
 | `icons` | The adapter's icons |
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
 | `enablement` | The decisions, most specific first |
-| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, and `ahpd.connectorAlias` with the alias |
+| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
 
 A switch is `session/customizationToggled` with the customization's id, and it
 has the three scopes every customization has:
