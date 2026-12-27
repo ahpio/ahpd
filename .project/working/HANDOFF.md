@@ -4,7 +4,7 @@ title: "Handoff: where ahpd stands, and what is pending"
 
 # Handoff: where `ahpd` stands, and what is pending
 
-Current progress and pending items only, as of 2026-12-26. *Outside this repository* was last checked on 2026-11-04, apart from the ahpw follow-ups listed under it.
+Current progress and pending items only, as of 2026-12-27. *Outside this repository* was last checked on 2026-11-04, apart from the ahpw follow-ups listed under it.
 `node .agents/skills/do-spec/scripts/plans.mjs` lists the backlog, and each plan's Resume state is its detail. What merged is in `git log`, and what was released is in [docs/updates/](../../docs/updates/).
 
 ## The release
@@ -12,34 +12,37 @@ Current progress and pending items only, as of 2026-12-26. *Outside this reposit
 - **0.18.0 is released**, from the tag `v0.18.0` on `1d02c099c` on 2026-12-23 (#793, release run 51284406886). npm serves the 16 packages at `latest: 0.18.0`. Softov chose to release it with no rc.2. #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, so no rc carried them. [pending/release.md](../pending/release.md) has the steps.
 - **ahpw 0.12.0 is released**, from `v0.12.0` on 2026-12-23 (run 51296708391). npm serves `@ahpd/web` at `latest: 0.12.0`.
 - 0.17.0 went out without the working day, the ahpapp check or the part check's steps 2 and 3. 0.18.0 went out with no rc day. Whether those checks ran since is not recorded here.
-- Everything merged after `v0.18.0`, #795 to #819, is on main only and in no rc. The next release needs its notes in `docs/updates/`.
+- Everything merged after `v0.18.0`, #795 to #823, is on main only and in no rc. Softov chose on 2026-12-27 to keep the notes as a draft in [pending/release.md](../pending/release.md) until the rc commit moves them to `docs/updates/v0_19.md`.
+- `@ahpd/services` and `@ahpd/deploy` are new packages, at `0.18.0` in their manifests, but `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) does not name them and npm has neither name. Their first release needs the placeholder and trusted publisher steps the messaging plugins took, in [pending/release.md](../pending/release.md). CLAUDE.md's package list lacks them too.
+- Since #797, two plugins break on a host with people. `@ahpd/computer` reads `user:` and `team:` secrets with no proof, and a new bot's private session needs a standing delegation that nothing makes. [pending/release.md](../pending/release.md#0-19-0) has both, and the `advancedTools` drop the 0.18 notes promised for 0.19.
 - The drop of `advancedTools` and `--advanced-tools` is set for 0.19 (#776). Both still work in 0.18.
 - The fork `@ahpio/sandbox-runtime` is `0.0.84` under `latest`, pinned in `packages/computer` (#765, #767). Upstream issue anthropics/sandbox-runtime#921 is a flaky proxy test seen once on macOS, not ours to fix.
 - The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says.
 
-## In progress: services and deploy
+## Done: services and deploy
 
-A builder session builds the services and deploy briefs ([the-host-keeps-a-machines-services.md](../briefs/the-host-keeps-a-machines-services.md)), and a reviewer session reviews each PR and takes every choice to Softov.
+The services and deploy briefs ([the-host-keeps-a-machines-services.md](../briefs/the-host-keeps-a-machines-services.md)) are built through #823, except the `kubernetes` kind.
 
-- The builder is the Agy (antigravity) session `ahp-session:/d5f5b1d7-5ad2-4df0-938f-c0bb4f78f729`, in the worktree `/github/ahpd.worktrees/d5f5b1d7`. It sends its plans, questions and PR reports to the reviewer session `ahp-session:/5197fb60-ff81-4051-835b-2a1db2094e21`. Its branches are kept after each merge, because its worktree uses them.
-- The flow, step by step:
+- An Agy (antigravity) builder session, `ahp-session:/d5f5b1d7-5ad2-4df0-938f-c0bb4f78f729` in the worktree `/github/ahpd.worktrees/d5f5b1d7`, built #818 to #823. A reviewer session, `ahp-session:/5197fb60-ff81-4051-835b-2a1db2094e21`, reviewed each PR and took every choice to Softov. On 2026-12-27 Softov moved development to the reviewer session and left the builder idle. Its branches are kept, because its worktree uses them.
+- The flow that worked:
   1. The builder writes a plan and asks its open choices.
-  2. The reviewer asks Softov each choice, with options and the recommended one first. An access change lists what it opens: identity, grants, reach.
+  2. The reviewer checks the plan's claims in the code and upstream, then asks Softov each choice, with options and the recommended one first. An access change lists what it opens: identity, grants, reach.
   3. The builder records each answer as "Softov, <date>, chose X over Y", builds, and opens a PR.
   4. The reviewer reads the diff and CI, and sends fixes. It merges only on Softov's word.
-- **Next: PR 3, systemd units that run as other OS users, and `LoadCredential=`.** On 2026-12-26 the builder was asked for its plan and its questions, with no code. Each question must say:
-  - which OS users ahpd may run units as, and who decides;
-  - whether ahpd needs root, sudo or polkit, and what that privilege could do beyond services;
-  - who can read the passed credentials, and where they sit on disk;
-  - how `remoteCommands`, `allowedUsers` and `service:command` apply;
-  - what changes for units that run as ahpd's own user.
-- **Then PR 4: more service kinds**, `process-compose` and `kubernetes`. Softov chose the order 1 → 2 → 3 → 4 on 2026-12-26, each planned and reviewed before code. The four are the deferred items of [the deploy plan](../plans/plugin/20261225-2347-deploy-plugin/deferred.md) and the services brief.
+- Check a builder's claim about an upstream tool against that tool's source. #822's fake server accepted a `POST /process` body that real process-compose refuses. A test against the real binary found it, and a wrong CLI flag.
+- Deferred, each in its plan's `deferred.md`:
+  - `kubernetes`, postponed by Softov on 2026-12-27 until there is a real cluster to try it on. `kubectl rollout restart` already needs `patch` on `deployments`, so a restart-only kind does not need less RBAC than one that updates images.
+  - systemd-system: `LoadCredentialEncrypted=`, distro units ahpd did not write (nginx, postgres), and `exec` actions, `health.exec` and `settings.deliver.file` on its rows.
+  - process-compose: two new rows saved before either starts block each other, so the README says to start each first. Also replicas, memory polling, cron catch-up and `extensionPrefix`.
+  - In the services brief: provisioning (packages, the supervisor, OS users, folders), and `ahpd cgroup exec` with a kernel memory cap, which has no brief.
 - Each plan's *Answers* table under `.project/plans/` holds the choices behind its PR. The main lines:
-  - **Services** (#810, #812):
+  - **Services** (#810, #812, #821, #822):
     - `service:configure` runs no code, and a new env name needs `service:command`.
     - The file-only `remoteCommands` blocks command changes for every caller, root included.
-    - Units run only as ahpd's own OS user, behind the file-only `allowedUsers` opt-in.
+    - `allowedUsers` is strict for every kind: each OS user a unit runs as must be listed, and root is refused.
     - `env` holds secrets only, and writes from agent tools are opt-in.
+    - `systemd-system` is opt-in. It runs units as other OS users through the root helper `ahpd-systemd-helper.cjs`, by `sudo -n` and the policy file `/etc/ahpd/systemd-helper.conf`. The helper allows only listed unit sections and keys, refuses `Group=` and the `+` and `!` prefixes, and runs with a fixed `PATH`. Secrets reach the unit as plain `LoadCredential=` files in root-only folders.
+    - `process-compose` is opt-in and needs process-compose 1.124.0 or later. It talks only over a Unix socket with an optional `--token-file`, and all five of its options are file-only. Saving marks a running row `pendingApply`. `apply` and `restart` update only their own process, through `POST /process`. A new row is added by `project update` only after the running project's `fileNames` match `baseFiles + file`, and only while no other row waits.
   - **Deploy** (#813, #814, #818, #819):
     - Releases and deployments are instance lists keyed `<service>/<release>`. Rollback never fetches.
     - Service rows carry live `deployed` and `deploying` fields, without `whoAsked`. They come through the opt-in `host.registerListFields`, and the owning list sets `acceptsFields: true`.
@@ -67,7 +70,7 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 - [briefs/vscode-methods-ahpd-does-not-serve.md](../briefs/vscode-methods-ahpd-does-not-serve.md) counts the `vscode/*` methods at `ddbdd50a9ed1`. The comparison counts them again at main.
 - [problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) waits for research after 0.17.0, and fits this comparison.
 
-## 2026-12-21 to 2026-12-26
+## 2026-12-21 to 2026-12-27
 
 - #781 to #791 merged before 0.18.0:
   - the messaging, WhatsApp and flow plugins (#781);
@@ -82,17 +85,20 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
   - vault bindings and the CLI-only `ahpd vault exec` (#799), and file-only `readOnly` plugin options (#800);
   - per-row operations (#801), and row-narrowed grants `<subject>:<operation>:<pattern>` (#802, #803);
   - the full row key in `ListProcess.origin.row` (#804).
-- #806 to #819 are the services and deploy work in *In progress* above:
+- #806 to #823 are the services and deploy work in *Done* above:
   - own-row secrets in `vault exec` (#806), list row secrets (#808), and `rowKey` on owned creates (#809);
   - `@ahpd/services` with systemd (#810) and launchd (#812), and the `rootOnly` option marker (#811);
   - `@ahpd/deploy` (#813, #814), live deploy fields on service rows (#818), and the `image` strategy (#819);
-  - the shared config writer (#815, #816), and the people switch (#817).
+  - the shared config writer (#815, #816), and the people switch (#817);
+  - the handoff (#820), `systemd-system` with `LoadCredential=` (#821), and `process-compose` (#822, #823).
 - Holes found in review and fixed before merge:
   - #810: a newline in a unit field injected `ExecStartPre=`.
   - #815: the HTTP config route could unset `users` or change the token file with only `config:write`.
   - #815: `shellEnv` values reached every `config:read` holder.
   - #817: a host started with `--without-connection-token` accepted people on, and then could not start.
   - #819: the rootless check and the pull could reach two different Docker daemons.
+  - #821: `Group=docker` and unchecked `[Unit]` and `[Install]` keys reached root through the helper, and credential writes followed symlinks.
+  - #822: `apply` sent a body real process-compose refuses, and adding one new row could start other rows nobody asked for.
 - Another session runs an Instagram connector build in the `ig-*` worktrees, on the union branch `feat/instagram`. Its state is not in this handoff.
 
 ## 2026-12-17 to 2026-12-20
@@ -128,7 +134,7 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 ## Waiting for Softov
 
 - Each tag and each npm approval is his. The checks 0.17.0 and 0.18.0 skipped (the working day, ahpapp `b794b3d`, the part check's steps 2 and 3) are not recorded as run.
-- Every choice of the services and deploy PRs, starting with PR 3's questions, waits for his answer. The reviewer session does not answer them for him.
+- Whether and when to publish `@ahpd/services` and `@ahpd/deploy`, and the next release, are his. Any service or deploy follow-up starts with his choices.
 - His two brief edits on `wip/briefs-from-working-tree`, above, wait for him.
 - His answers of 2026-12-11 on three problems (#726):
   - [The lost Claude turn](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md) stays open and does not block 0.17.0.

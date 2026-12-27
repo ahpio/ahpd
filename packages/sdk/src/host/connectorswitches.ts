@@ -18,7 +18,7 @@
  */
 
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
-import { runsActions } from '../connectors/actions.js';
+import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
@@ -42,6 +42,8 @@ export interface SwitchHost {
   refs(): readonly ConnectorRef[] | undefined;
   /** The adapters: which run actions, and each connector's icons. */
   adapters(): Record<string, ServedAdapter>;
+  /** Whether one connector runs one action, as its adapter's `actions` says; absent, it runs them all. */
+  supports?(id: string, action: string): boolean;
   /** Where the folder and global decisions are kept, or nothing. */
   store(): EnablementStore | undefined;
   /**
@@ -152,8 +154,8 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
     if (reader === 'nobody') return [];
     const adapters = host.adapters();
     return refs
-      // A connector whose adapter runs no action has no tool to offer, so it is no switch.
-      .filter((one) => runsActions(adapters[one.adapter]))
+      // A connector that runs no action has no tool to offer, so it is no switch.
+      .filter((one) => toolsOf(adapters[one.adapter], one.id, host.supports).length > 0)
       .filter((one) => reader === undefined || readsConnector(one.owner, reader))
       .slice()
       .sort((one, two) => one.id.localeCompare(two.id) || one.adapter.localeCompare(two.adapter));

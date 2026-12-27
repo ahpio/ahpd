@@ -10,6 +10,7 @@ import type {
 } from './types.js';
 import { handleVerifyChallenge, parseMetaWebhook, safeEqual, verifyMetaSignature } from './webhook.js';
 import { createWebhookMonitor } from './views.js';
+import { createAccountViews, PICTURE_SCHEME, PROFILE_EVERY_MS } from './profile.js';
 
 /** Safely peek `metadata.phone_number_id` values from raw webhook bytes for 401/diagnostic logging only. */
 const peekWebhookPhoneIds = (rawBytes: Buffer): { phoneNumberId: string; displayPhone?: string }[] => {
@@ -38,6 +39,28 @@ const peekWebhookPhoneIds = (rawBytes: Buffer): { phoneNumberId: string; display
   return found;
 };
 
+/** The envelope without the changes that name one of `phoneIds`, which the route refused. */
+const dropChangesOf = (envelope: unknown, phoneIds: ReadonlySet<string>): unknown => {
+  if (phoneIds.size === 0 || typeof envelope !== 'object' || envelope === null) return envelope;
+  const root = envelope as Record<string, unknown>;
+  if (!Array.isArray(root['entry'])) return envelope;
+  const phoneOf = (change: unknown): string | undefined => {
+    const value = typeof change === 'object' && change !== null ? (change as Record<string, unknown>)['value'] : undefined;
+    const meta = typeof value === 'object' && value !== null ? (value as Record<string, unknown>)['metadata'] : undefined;
+    const id = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>)['phone_number_id'] : undefined;
+    return typeof id === 'string' ? id : undefined;
+  };
+  return {
+    ...root,
+    entry: root['entry'].map((entry: unknown) => {
+      if (typeof entry !== 'object' || entry === null) return entry;
+      const one = entry as Record<string, unknown>;
+      if (!Array.isArray(one['changes'])) return entry;
+      return { ...one, changes: one['changes'].filter((change: unknown) => !phoneIds.has(phoneOf(change) ?? '')) };
+    }),
+  };
+};
+
 export const name = 'whatsapp';
 export const title = 'WhatsApp Business';
 export const defaults: WhatsAppPluginOptions = {
@@ -53,6 +76,17 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   const graph = createGraphClient(fetchImpl);
   const connectors = new Map<string, WhatsAppConnectorConfig>();
   const monitor = createWebhookMonitor();
+  const accountViews = createAccountViews({
+    graph,
+    configOf: (id) => connectors.get(id),
+    now: Date.now,
+    warn: (line) => { host.log.warn(`whatsapp ${line}`); },
+  });
+  host.registerResourceProvider(PICTURE_SCHEME, accountViews.provider);
+  const profileEveryMs = typeof rawOptions['profileEveryMs'] === 'number' ? rawOptions['profileEveryMs'] : PROFILE_EVERY_MS;
+  const profileTimer = setInterval(() => { accountViews.refreshAll(); }, profileEveryMs);
+  profileTimer.unref?.();
+  host.registerClose(async () => { clearInterval(profileTimer); });
   const messagesCollection = host.records('whatsapp-messages');
   let messagingRuntime: MessagingRuntime | undefined;
 
@@ -113,6 +147,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     readMessages,
     emitInbound,
     monitor,
+    accountViews,
   }));
 
   // 2. Register the Meta Cloud API webhook route at `/plugins/whatsapp`
@@ -146,39 +181,56 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       return new Response('No WhatsApp connector configured', { status: 404 });
     }
 
-    // Fail closed: require at least one configured connector whose appSecret verifies the HMAC signature
-    // (unless ALL configured connectors are explicitly in local `simulate` mode and no signature was provided).
-    const allSimulate = allConnectors.every((one) => one.simulate);
-    const verified = allConnectors.some((one) => verifyMetaSignature(rawBytes, signature, one.appSecret));
-    if (!verified && !(allSimulate && signature === null)) {
-      const peeked = peekWebhookPhoneIds(rawBytes);
+    // Fail closed, per connector: a change is ingested only when the connector it names verifies the
+    // body with its own app secret. A connector in local `simulate` mode also takes an unsigned body.
+    let body: unknown;
+    let bodyIsJson = true;
+    try {
+      body = JSON.parse(rawBytes.toString('utf8'));
+    }
+    catch {
+      bodyIsJson = false;
+    }
+    const signs = (one: WhatsAppConnectorConfig): boolean =>
+      verifyMetaSignature(rawBytes, signature, one.appSecret) || (one.simulate && signature === null);
+    const peeked = peekWebhookPhoneIds(rawBytes);
+    const named = peeked
+      .map((p) => findByPhoneId(p.phoneNumberId))
+      .filter((one): one is WhatsAppConnectorConfig => one !== undefined);
+    const verifiedIds = new Set(named.filter(signs).map((one) => one.id));
+    const refused = named.filter((one) => !verifiedIds.has(one.id));
+    // A body that names no connector is judged against every one, as before, so a test ping or an
+    // unknown number still answers 401 or 200 by whether the sender holds a secret here.
+    const anyVerifies = verifiedIds.size > 0 || (named.length === 0 && allConnectors.some(signs));
+    if (!anyVerifies) {
       const phoneHint = peeked.length > 0
         ? peeked.map((p) => (p.displayPhone ? `${p.phoneNumberId} (${p.displayPhone})` : p.phoneNumberId)).join(', ')
         : 'unknown';
       const sigReason = signature === null ? 'Missing X-Hub-Signature-256 header' : 'Invalid X-Hub-Signature-256 signature';
       const configured = allConnectors.map((one) => `${one.id}=${one.phoneNumberId} [appSecret:${one.appSecret ? 'set' : 'empty'}]`).join(', ');
       host.log.warn(`whatsapp webhook POST 401: ${sigReason} (incoming phone_number_id: ${phoneHint}; connectors: ${configured})`);
-      const matchedIds = peeked
-        .map((p) => findByPhoneId(p.phoneNumberId)?.id)
-        .filter((id): id is string => id !== undefined);
+      const matchedIds = named.map((one) => one.id);
       monitor.record({
         status: '401 · Auth failed',
         detail: `${sigReason} · phone_number_id: ${phoneHint} — check App Secret matches the Meta App sending this webhook.`,
       }, matchedIds.length > 0 ? matchedIds : undefined);
       return new Response('Invalid or missing X-Hub-Signature-256', { status: 401 });
     }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(rawBytes.toString('utf8'));
+    for (const one of refused) {
+      host.log.warn(`whatsapp webhook: a body signed for another connector named ${one.id} (phone_number_id ${one.phoneNumberId}); its changes were dropped`);
+      monitor.record({
+        status: '401 · Auth failed',
+        detail: `A webhook body named phone_number_id ${one.phoneNumberId}, and this connector's App Secret did not sign it, so its changes were dropped.`,
+      }, [one.id]);
     }
-    catch {
+
+    if (!bodyIsJson) {
       host.log.warn('whatsapp webhook POST 400: invalid JSON body');
       monitor.record({ status: '400 · Bad JSON', detail: 'Webhook request body could not be parsed as JSON.' });
       return new Response('Invalid JSON body', { status: 400 });
     }
 
-    const parsed = parseMetaWebhook(body, findByPhoneId);
+    const parsed = parseMetaWebhook(dropChangesOf(body, new Set(refused.map((one) => one.phoneNumberId))), findByPhoneId);
     for (const p of parsed.problems) {
       const configured = [...connectors.values()].map((one) => `${one.id}=${one.phoneNumberId}`).join(', ');
       host.log.warn(`whatsapp webhook: ${p}${configured ? ` (configured connectors: ${configured})` : ''}`);

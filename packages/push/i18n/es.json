@@ -27,6 +27,11 @@
     "sessions.notification.completed": "Sesión completada.",
     "sessions.notification.completedWithWorkspace": "Completada en {0}.",
     "sessions.notification.failed": "La sesión falló.",
-    "sessions.notification.failedWithWorkspace": "Falló en {0}."
+    "sessions.notification.failedWithWorkspace": "Falló en {0}.",
+    "scheduledCall.notification.title": "Llamada programada: {0}",
+    "approval.notification.title": "Aprobación: {0}",
+    "approval.notification.waiting": "Esperando tu respuesta.",
+    "scheduledCall.notification.completed": "Llamada completada.",
+    "scheduledCall.notification.failed": "La llamada falló."
   }
 }

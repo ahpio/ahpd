@@ -11,7 +11,7 @@ import type { CliOptions } from './devcontainer.js';
 import { CATALOGUE_PASS_MS, COMPUTERS_SCHEME, computerCatalogue } from './catalogue.js';
 import { computerMethods, computerProvider } from './provider.js';
 import { scopeOf } from './reference.js';
-import { madeAgain, namedAgain, revealed, scopedTo, vaultNamed, withDefaults } from './secrets.js';
+import { madeAgain, namedAgain, namedNow, revealed, scopedTo, vaultNamed, withDefaults } from './secrets.js';
 import type { VaultRead } from './secrets.js';
 import { absoluteOnHost, manifestOf } from './manifest.js';
 import { ensureJoined, ensureParts, PART_VOLUME_SWEEP_DELAY_MS, readParts, refusedWithout, requestedVolume } from './parts.js';
@@ -1064,6 +1064,9 @@ export const apply: Plugin['apply'] = (host, options) => {
    */
   const secret = async (name: string, work: SecretWork): Promise<string> => host.secret(name, work);
 
+  /** The actor a machine's secret reads and its delegation name: `computer:<id>`. */
+  const subjectOf = (id: string): string => `${name}:${id}`;
+
   /*
    * One open stretch of up time per running machine.
    *
@@ -1175,7 +1178,8 @@ export const apply: Plugin['apply'] = (host, options) => {
     const key = profileOf(held);
     const profile = key === undefined ? undefined : profiles?.[key];
     const claimed = await claimOf(id);
-    const work: SecretWork = { owner: claimed.owner, ...(claimed.team === undefined ? {} : { team: claimed.team }) };
+    // Named by its subject, so the delegation its owner left when they made or started it is the one found.
+    const work: SecretWork = { owner: claimed.owner, subject: subjectOf(id), ...(claimed.team === undefined ? {} : { team: claimed.team }) };
     const recorded = madeNeedsOf(host.configDir, id, noted);
     const read = recorded === undefined
       ? await namedAgain(profile?.needs, needValues, await made.agents(id) ?? [], (provider) => host.machineNeeds(provider), work, secret)
@@ -1189,6 +1193,47 @@ export const apply: Plugin['apply'] = (host, options) => {
     }
     for (const one of read.unread) noted(`${id} is reached without ${one.variable}: ${one.said}`);
     return scopedTo(read, provider);
+  };
+
+  /**
+   * Whether a machine reads a secret only a delegation lets it read later: a
+   * `user:` or `team:` one. Its recorded needs say, and a machine made before
+   * they were recorded is asked what its agents' needs name now, as
+   * `namedOnce` reads them.
+   */
+  const readsRelayed = async (id: string): Promise<boolean> => {
+    const relayed = (secretName: string): boolean => !secretName.startsWith('host:');
+    const recorded = madeNeedsOf(host.configDir, id, noted);
+    if (recorded !== undefined) return recorded.some((one) => relayed(one.secret));
+    const held = await computerRouter.inspect(id);
+    if (held === undefined) return false;
+    const key = profileOf(held);
+    const profile = key === undefined ? undefined : profiles?.[key];
+    return namedNow(profile?.needs, needValues, await made.agents(id) ?? [], (provider) => host.machineNeeds(provider))
+      .some((one) => relayed(one.name));
+  };
+
+  /*
+   * The standing delegation a machine reads its secrets with once nobody is
+   * present: `vault:read` for its owner, bound to `computer:<id>`, which every
+   * read of `namedOnce` names.
+   *
+   * Made only while the owner is here - making or starting the machine, with
+   * the proof the host minted for them - and only for a machine whose owner is
+   * the person asking and that reads a secret a delegation is needed for. The
+   * host answers the one already there, so each start may ask. One that cannot
+   * be made is a warning and not a failed make: the machine is there, and a
+   * later read says what it lacks.
+   */
+  const delegateMachine = async (id: string, owner: Owner | undefined, proof: string | undefined): Promise<void> => {
+    if (proof === undefined || owner === undefined || !owner.startsWith('user:') || host.delegate === undefined) return;
+    try {
+      if ((await claimOf(id)).owner !== owner || !await readsRelayed(id)) return;
+      await host.delegate({ owner, proof, subject: subjectOf(id), grants: ['vault:read'] });
+    }
+    catch (error) {
+      noted(`${id} cannot read its secrets once its owner is gone until it is delegated: ${error instanceof Error ? error.message : String(error)}`, 'warn');
+    }
   };
 
   /**
@@ -1352,6 +1397,9 @@ export const apply: Plugin['apply'] = (host, options) => {
     forgetOwned(host.configDir, id, noted);
     void catalogue.refresh();
     await close(id, claimed);
+    // The delegation that read its secrets goes with it, whatever removed it.
+    try { await host.undelegate?.(subjectOf(id)); }
+    catch (error) { noted(`the delegation of ${id} was not removed: ${error instanceof Error ? error.message : String(error)}`, 'warn'); }
   };
 
   const made: Routed = {
@@ -1834,6 +1882,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     needsOf: (provider) => host.machineNeeds(provider),
     ...(needValues === undefined ? {} : { needValues }),
     secret,
+    delegate: delegateMachine,
   });
   host.registerResourceProvider('computer', scheme);
   for (const [command, method] of Object.entries(computerMethods(scheme, catalogue.refresh))) {
@@ -2564,9 +2613,11 @@ export const apply: Plugin['apply'] = (host, options) => {
           throw new Error(`${answer} has no devcontainer.json or .devcontainer/devcontainer.json, so there is no dev container to make`);
         }
         const id = `${prefix}-${randomUUID().slice(0, 8)}`;
+        // The proof the host gave for the person creating the session, which reads the secrets now.
         const work: SecretWork = {
           ...(asked.owner === undefined ? {} : { owner: asked.owner }),
           ...(asked.team === undefined ? {} : { team: asked.team }),
+          ...(asked.proof === undefined ? {} : { proof: asked.proof }),
         };
         // No profile stands behind this one, so the machine is made for the
         // session's own harness and for nothing else's needs.
@@ -2598,7 +2649,7 @@ export const apply: Plugin['apply'] = (host, options) => {
         // One create at a time per runtime, as VS Code queues a source's dev
         // container operations; a session's machine is made as a client's is,
         // with `max` capping the agent's tool alone.
-        return queue(made, async () => {
+        const devId = await queue(made, async () => {
           try {
             // The CLI decides the container's name, so the id is the one it made
             // rather than the one this host suggested.
@@ -2608,6 +2659,9 @@ export const apply: Plugin['apply'] = (host, options) => {
             throw new Error(`The machine for ${asked.source} could not be made: ${error instanceof Error ? error.message : String(error)}`);
           }
         });
+        // Under the id it was made with, so every later read finds it.
+        await delegateMachine(devId, asked.owner, asked.proof);
+        return devId;
       }
       const prefixOf = 'disposable:';
       if (!asked.source.startsWith(prefixOf)) return undefined;
@@ -2626,6 +2680,7 @@ export const apply: Plugin['apply'] = (host, options) => {
         const work: SecretWork = {
           ...(asked.owner === undefined ? {} : { owner: asked.owner }),
           ...(asked.team === undefined ? {} : { team: asked.team }),
+          ...(asked.proof === undefined ? {} : { proof: asked.proof }),
         };
         // The agents this machine is made for: the profile's own, and the
         // harness the session runs. Their declared needs are the whole of what a
@@ -2728,6 +2783,10 @@ export const apply: Plugin['apply'] = (host, options) => {
             ...(asked.sandbox === true ? { sandbox: true } : {}),
           }, asked.progress));
         });
+        // Delegated before the watch is armed, so the delay a disposable
+        // machine waits for its session starts as close to the session
+        // entering as it did.
+        await delegateMachine(machine.id, asked.owner, asked.proof);
         // Watched before the host says the session entered, so a session that
         // never starts still leaves a machine that goes. A record's machine goes
         // with its record instead.

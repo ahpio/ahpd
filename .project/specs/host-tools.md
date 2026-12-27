@@ -31,7 +31,7 @@ refs:
 The host gives every session its own tools, the protocol `serverTools`, as `HostTool` records from `hostTools()` in [`code://packages/sdk/src/tools/index.ts`](../../packages/sdk/src/tools/index.ts).
 The nine session tools and the three artifact tools have the names and schemas of the VS Code agent host.
 This is so that a skill written for that host works here.
-Three more are this host's own: `ahp_resource`, `ahp_terminals` and `schedule_wakeup`.
+Six more are this host's own: `ahp_resource`, `ahp_terminals`, `schedule_wakeup`, and the three scheduled-call tools `schedule_tool_call`, `list_scheduled_tool_calls` and `cancel_scheduled_tool_call`.
 Each tool says what it does to the world in `effects`, and a backend's policy reads that to decide what to ask.
 A backend calls the tools in its own process, or through an MCP endpoint that the host opens for the session.
 The host also stamps the times of every tool call in its `_meta`.
@@ -84,6 +84,62 @@ AND then it calls the adapter's `run` with the connector and the input, without 
 An error names the alias the model used and the reason, and never the connector's id or a secret.
 A key the session was started with wins a shared alias over a reader's map.
 An action tool is not opt-in: a binding is what offers it.
+
+### An action says its effect
+
+WHEN an `action` capability says `effect: 'read'`, `'write'` or `'destructive'`
+THEN its tool says `readOnlyHint`, `destructiveHint` and `effects` to match, on a session and on `/mcp`
+AND `toolReady` asks about a `destructive` action every time with Allow Once and Skip, as for `eligibleForAutoApproval: false`
+AND the operator's `eligibleForAutoApproval` naming the tool `true`, or `host/*` `true`, lets it run as any tool.
+WHEN a capability says no effect
+THEN its tool is as it was: `readOnlyHint: false` and no `effects`.
+
+### A connector runs only some actions
+
+WHEN an adapter has `actions(connector)`
+THEN a session sees an action's tool only when a bound connector's answer names the action
+AND the `connector` choices hold only those aliases, on a session and on `/mcp`
+AND the channel's `run` refuses a call of an action the connector's answer does not name.
+WHEN an adapter has no `actions`, or it answers nothing or throws
+THEN every connector of the adapter runs every action, as before.
+
+### An action with no session where a session would ask
+
+WHEN a plugin's `toolsFor` runs a connector action, as a flow does
+AND a session's call of it would ask every time, because `eligibleForAutoApproval` sets it `false` or it is `destructive` and not set `true`
+THEN with `sessionlessActionAsks: 'ask'`, the default, the call waits for its owner on the host's list, as *A call waits for a person* says
+AND with `sessionlessActionAsks: 'run'` the call runs as it did before the setting
+AND with `sessionlessActionAsks: 'refuse'` the call is refused with an error that names the rule, and an access line says `asks-every-time`
+AND under `managedRules: 'handed'` the call runs.
+
+WHEN `/mcp` runs the same call
+THEN it runs whatever the setting says, and the connectors channel audits it.
+The caller is a signed-in person whose own client asks them from the tool's hints.
+
+### A call waits for a person
+
+WHEN a session's chat waits on a tool confirmation or a question, a scheduled call asks, or a plugin's call asks
+THEN the host puts one item on its list, a session's under its `inputNeeded` id, and says it with `x-ahpd/approvals/changed` and the `approval` event
+AND `x-ahpd/approvals/list` shows it to a holder of `approval:answer` who may answer it
+AND the first answer wins, from the chat, `x-ahpd/approvals/answer`, or `x-ahpd/answerScheduledCall`
+AND the item goes from the list and the session, and a later answer is refused as already answered.
+
+WHEN a session's item is answered from the list
+THEN the host sends the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted` as the person who answers
+AND the gate refuses what it would refuse in the chat, and a grant the answer picks is kept as the chat keeps it
+AND every other waiting item the grant now allows is answered with it.
+
+WHEN a sessionless item waits
+THEN it shows its tool, the connector its input names, and the input
+AND it offers Allow and Deny, and Always on a scheduled call where no rule asked
+AND it waits the call's `wait` seconds, 1800 by default and 86400 at most, and `0` fails the call at once
+AND a refusal, a wait that runs out, or a caller that stops waiting fails the call with no run.
+
+| Item | Who sees and answers it |
+| --- | --- |
+| A session's | A holder of `chat:answer` who owns the session, acts for it, is a member, or holds `session:others` |
+| A scheduled call's or a plugin's call's, owned by a person | That person |
+| Owned by the host or a plugin | A holder of `*:*` |
 
 ### An artifact is added
 

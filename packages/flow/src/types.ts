@@ -41,7 +41,7 @@ export interface AskOption {
 }
 
 /** How an `ask` draws its labelled options. */
-export type AskMenu = 'none' | 'auto' | 'buttons' | 'list';
+export type AskMenu = 'none' | 'auto' | 'buttons' | 'list' | 'quickReplies';
 
 /** Earlier free-text capture, read as one silent option. */
 export interface AskCapture {
@@ -109,6 +109,12 @@ export type FlowNode = (
     input?: Record<string, unknown>;
     as?: string;
     timeout?: string;
+    /**
+     * How long the call waits for its owner where a rule asks, such as `30m`:
+     * 30 minutes when absent, 24 hours at most, `0s` fails at once. The
+     * timeout does not count it, and the conversation is told nothing.
+     */
+    wait?: string;
     next?: string;
     on_error?: string;
   }

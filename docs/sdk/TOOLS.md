@@ -63,9 +63,19 @@ People also comment on a file outside any session, on its own channel ([Shared r
 
 The four Agent Merge tools are offered beside them, in VS Code's names and words: `setAgentMergeEnabled`, `readAgentMergeCI`, `replyToAgentMergeReviewThread` and `rerunAgentMergeWorkflow`. The first turns Agent Merge on, off or different for the calling chat's folder and answers the configuration in force, including when it merges. The other three answer only inside a repair turn Agent Merge started, and only for what that turn was asked to fix - its failed required checks and their workflow runs, its unresolved review threads - and refuse otherwise with a sentence telling the model to end the turn rather than reach for another GitHub tool or the CLI. A review reply is published before its thread is resolved, and nothing submits or discards the person's pending review: a reply that would land in one is answered `pending`, and the folder's watch stops when the turn ends. `readAgentMergeCI` pages the failed jobs' logs, with a line-numbered tail, range or literal search behind an evidence id, and `rerunAgentMergeWorkflow` asks once and defers while the run's current attempt is still going. The watches and the authorization are in `host/agentmerge.ts`.
 
-This host's own three come after them. Two are read-only, and answer what an agent cannot reach for itself. `ahp_resource` reads a resource by URI, including one a connected client publishes ([RESOURCES.md](RESOURCES.md)), and returns a binary one, such as a voice note, as base64 under a line naming its type and size; and `ahp_terminals` lists the terminals this host has open, as `uri`, `title`, `cwd` and `running` on a line each - the list a person can see, which is not the same as a shell run from a tool.
+This host's own come after them. Two are read-only, and answer what an agent cannot reach for itself. `ahp_resource` reads a resource by URI, including one a connected client publishes ([RESOURCES.md](RESOURCES.md)), and returns a binary one, such as a voice note, as base64 under a line naming its type and size; and `ahp_terminals` lists the terminals this host has open, as `uri`, `title`, `cwd` and `running` on a line each - the list a person can see, which is not the same as a shell run from a tool.
 
 The third, `schedule_wakeup`, begins a new turn in the calling chat later. It takes `delaySeconds`, the seconds from now until the turn, from 60 to 2592000 (30 days), and `prompt`, the text the turn begins with, and answers when the wakeup is due. A chat holds one wakeup: a new call replaces it, and `stop: true` cancels it. The host keeps it on the chat's record in the session store, so it survives the session going to sleep and the daemon restarting. When it is due, the host wakes the session if it sleeps and begins the turn, or queues the prompt behind a turn that is running. A wakeup that fell due while the daemon was down begins once, when the daemon starts. The turn goes through the same checks as a client's message, and a wakeup whose turn is refused or whose session cannot resume stays stored and fires again when the daemon next starts. A pending wakeup does not keep the session awake - [SESSIONS.md](SESSIONS.md#sleep-and-wake).
+
+## Scheduled tool calls
+
+Three more of this host's own schedule a tool call to run later, with no session, as the person behind the turn ([`scheduledcalls.ts`](../../packages/sdk/src/tools/scheduledcalls.ts)). Each call is an automation, as [AUTOMATIONS.md](AUTOMATIONS.md#a-scheduled-tool-call) says, and needs a host that keeps automations.
+
+- `schedule_tool_call` takes `tool`, `input`, and either `at`, an ISO 8601 time in the future, or `cron`, a five-field expression with an optional `timeZone`. `wait` is the seconds a run waits for the owner's answer where the rules ask: 1800 when absent, 86400 at most, and `0` fails at once. `title` is what a person reads. The tool has to be a host tool this chat has now and one that runs with no session, so a schedule gives nobody more reach than the session has. A connector action names its connector by the alias this session binds, and the host keeps the connector's id, so a run uses the connector the session had. It answers the automation and its next run.
+- `list_scheduled_tool_calls` answers the person's scheduled calls, one a line: the automation, its title, its tool, its wait, its next run and the status of its last run.
+- `cancel_scheduled_tool_call` removes one of the person's scheduled calls by its automation. A run that waits for an answer ends with no call.
+
+The schedule is a write, so a backend asks the person before it runs, as it asks for any write tool, and the question shows the tool and the input.
 
 ## Tools that need no session
 
@@ -224,6 +234,9 @@ A session tool is reached from a turn and not from a socket, and the turn says w
 | `delete_session` | `session:write`, and then the owner's own say: only the session's owner, or a person holding `session:*`, may delete one |
 | `move_session` | `session:write` |
 | `schedule_wakeup` | None, because it acts on the calling chat alone |
+| `schedule_tool_call` | `automation:create` |
+| `list_scheduled_tool_calls` | `automation:list` |
+| `cancel_scheduled_tool_call` | `automation:remove` |
 | `add_artifact_or_reference`, `remove_artifact_or_reference`, `list_artifacts_and_references` | None: they write the calling session's own record |
 | `addComment`, `replyToComment`, `resolveComments`, `deleteComments`, `viewUnreviewedComments` | `session:review`, the grant that says a person may write a review on this session |
 | `listComments` | None: it answers the comments the calling session may already read |

@@ -348,7 +348,7 @@ describe('building the action tools', () => {
     expect(problems[0]).toContain('ap_resend_send_email');
   });
 
-  it('hands the adapter the tool call\'s partial content, and a call with nothing beside its input no call', async () => {
+  it('hands the adapter the tool call\'s partial content, and every call its caller', async () => {
     const ran: Ran[] = [];
     const calls: unknown[] = [];
     const [tool] = actionTools({ 'ap-resend': { ...adapterOf(ran), name: 'ap-resend' } }, async (_id, _reader, _action, _input, call) => {
@@ -362,10 +362,11 @@ describe('building the action tools', () => {
       onProblem: () => undefined,
     });
     const said: unknown[] = [];
-    await tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one', setContent: (content: unknown) => { said.push(content); } } as never);
+    await tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one', person: () => 'ana', setContent: (content: unknown) => { said.push(content); } } as never);
     expect(said).toEqual([[{ type: 'text', text: 'half way' }]]);
-    await tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one' } as never);
-    expect(calls[1]).toBeUndefined();
+    await tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one', chat: 'ahp-chat:/one/main', toolCallId: 'call-1', person: () => 'ana' } as never);
+    // A call with nothing else beside its input still says who made it.
+    expect(calls[1]).toEqual({ caller: { via: 'session', owner: 'host', person: 'ana', session: 'ahp-session:/one', chat: 'ahp-chat:/one/main', toolCall: 'call-1' } });
   });
 
   it('refuses a call for an owner who has not signed in, and runs nothing', async () => {
@@ -377,7 +378,7 @@ describe('building the action tools', () => {
       principalOf: () => 'nobody',
       onProblem: () => undefined,
     });
-    await expect(tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one' } as never))
+    await expect(tool!.run({ to: 'ana@example.com' }, { session: 'ahp-session:/one', person: () => undefined } as never))
       .rejects.toThrow('work: this session\'s owner has to sign in once');
     expect(runs).toEqual([]);
   });

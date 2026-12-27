@@ -289,6 +289,15 @@ const CONFLICT = -32011;
        */
       const owner = ownerFor(connection);
       const writer = connection.clientId;
+      /*
+       * A proof for the person writing, handed only to the plugin that serves
+       * this host's machines: a person making or starting a machine is present,
+       * and this is how that plugin shows it when it leaves the delegation the
+       * machine reads its secrets with. Every other plugin's scheme gets none,
+       * so a write to it lends that plugin nothing of the writer's.
+       */
+      const by = options.resourceProviderBy?.[schemeOf(uri)];
+      const proof = by === undefined || owner === undefined || by !== options.computersBy ? undefined : ctx.mintRelayProof(by, owner);
       await served(need(storeFor(uri), 'resourceWrite').write, 'write', uri)(uri, {
         data: String(params.data ?? ''),
         encoding,
@@ -307,7 +316,7 @@ const CONFLICT = -32011;
         ...(typeof params.position === 'number' ? { position: params.position } : {}),
         ...(params.createOnly === true ? { createOnly: true } : {}),
         ...(typeof params.ifMatch === 'string' ? { ifMatch: params.ifMatch } : {}),
-      }, owner, writer === '' ? undefined : writer, connection.principal);
+      }, owner, writer === '' ? undefined : writer, connection.principal, proof);
       void fire({ type: 'resource_write', uri });
       log.debug(`${connection.clientId} wrote ${uri}`);
       wroteThrough(uri);

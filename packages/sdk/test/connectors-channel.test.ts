@@ -1690,7 +1690,11 @@ it('skips a provider that throws, and says the problem once', async () => {
   breakProvider(true);
   expect(connectors.providers()).toEqual([]);
   expect(connectors.providers()).toEqual([]);
-  expect(problems).toEqual(['x-ahpd-connectors: work serves no model: the endpoint is missing']);
+  // The plain key moves to the vault when the record opens; the broken provider is said once.
+  expect(problems).toEqual([
+    "x-ahpd-connectors: work's key moved from the record to the vault",
+    'x-ahpd-connectors: work serves no model: the endpoint is missing',
+  ]);
 });
 
 it('leaves a turned-off provider connector out of providers, and refuses its models', async () => {
@@ -1890,3 +1894,90 @@ it('lists its operations in the locale the client sent, and in English for one t
   await close();
 });
 
+
+/*
+ * A record written before its adapter marked a field secret holds the value
+ * itself. A read answers it as `<set>`, an open moves it to the vault once,
+ * and a vault that refuses it leaves the connector working with an alert.
+ */
+
+/** The webhook adapter with its `secret` field marked a vault field. */
+const markSecret = (adapters: Record<string, ServedAdapter>): void => {
+  adapters['webhook'] = {
+    ...adapters['webhook']!,
+    schema: { ...SCHEMA, properties: { ...(SCHEMA['properties'] as Bag), secret: { type: 'string', secret: true } } },
+  };
+};
+
+it('answers a plain secret as set, moves it to the vault on open, once, and opens with the value', async () => {
+  const { host, users, collection, adapters, opened, connectors, problems, vault, close } = await served();
+  markSecret(adapters);
+  await collection.put({ id: 'old', adapter: 'webhook', owner: 'team:backend', config: { target: 'bot://motion', secret: 'sk-plain-1' } });
+  const di = await as(host, users, 'di');
+
+  expect((await di.rows())['old']?.['config']).toEqual({ target: 'bot://motion', secret: '<set>' });
+
+  await connectors.openAll();
+  expect((await collection.get('old'))?.['config']).toEqual({ target: 'bot://motion', secret: { $secret: 'team:backend/connector/old/secret' } });
+  expect(vault.held.get('team:backend/connector/old/secret')).toBe('sk-plain-1');
+  expect(opened.at(-1)?.config['secret']).toBe('sk-plain-1');
+  expect(problems).toEqual(["x-ahpd-connectors: old's secret moved from the record to the vault"]);
+  const row = (await di.rows())['old'];
+  expect(row?.['config']).toEqual({ target: 'bot://motion', secret: { $secret: 'team:backend/connector/old/secret' } });
+  expect(row).not.toHaveProperty('alerts');
+
+  problems.length = 0;
+  await connectors.openAll();
+  expect(problems).toEqual([]);
+  expect(JSON.stringify(await di.rows())).not.toContain('sk-plain-1');
+  await close();
+});
+
+it('moves the plain secret of a record that is off, and opens nothing', async () => {
+  const { collection, adapters, opened, connectors, vault, close } = await served();
+  markSecret(adapters);
+  await collection.put({ id: 'off', adapter: 'webhook', owner: 'host', enabled: false, config: { target: 'bot://motion', secret: 'sk-plain-2' } });
+
+  await connectors.openAll();
+  expect((await collection.get('off'))?.['config']).toEqual({ target: 'bot://motion', secret: { $secret: 'host:connector/off/secret' } });
+  expect(vault.held.get('host:connector/off/secret')).toBe('sk-plain-2');
+  expect(opened).toEqual([]);
+  await close();
+});
+
+it('keeps a plain secret the vault refuses, opens with it, raises an alert, and a save sent as set moves it', async () => {
+  const { host, users, collection, adapters, opened, connectors, problems, vault, close } = await served();
+  markSecret(adapters);
+  const set = vault.set;
+  vault.set = async () => { throw new Error('the store is read-only, sk-plain-3'); };
+  await collection.put({ id: 'old', adapter: 'webhook', owner: 'user:cy', config: { target: 'bot://motion', secret: 'sk-plain-3' } });
+  const cy = await as(host, users, 'cy');
+
+  await connectors.openAll();
+  expect((await collection.get('old'))?.['config']).toEqual({ target: 'bot://motion', secret: 'sk-plain-3' });
+  expect(opened.at(-1)?.config['secret']).toBe('sk-plain-3');
+  expect(problems).toEqual(["x-ahpd-connectors: old's secret could not be moved to the vault, so the record still holds it"]);
+  const row = (await cy.rows())['old'];
+  expect(row?.['config']).toEqual({ target: 'bot://motion', secret: '<set>' });
+  expect(row?.['alerts']).toEqual([expect.objectContaining({ level: 'warning', ref: 'plain-secret' })]);
+  expect(JSON.stringify(row)).not.toContain('sk-plain-3');
+
+  // A client sends back what it was shown, and the held value moves.
+  vault.set = set;
+  expect(await cy.call('x-ahpd/connectors/put', {
+    id: 'old', adapter: 'webhook', owner: 'user:cy', config: { target: 'bot://motion', secret: '<set>' },
+  })).toHaveProperty('result');
+  expect((await collection.get('old'))?.['config']).toEqual({ target: 'bot://motion', secret: { $secret: 'user:cy/connector/old/secret' } });
+  expect(vault.held.get('user:cy/connector/old/secret')).toBe('sk-plain-3');
+  expect((await cy.rows())['old']).not.toHaveProperty('alerts');
+  await close();
+});
+
+it('answers no plain value of a connector whose adapter nobody registers', async () => {
+  const { host, users, collection, close } = await served(false);
+  await collection.put({ id: 'lost', adapter: 'webhook', owner: 'host', config: { target: 'bot://motion', nested: { key: 'sk-lost' }, empty: '', ref: { $secret: 'host:connector/lost/key' } } });
+  const ana = await as(host, users, 'ana');
+
+  expect((await ana.rows())['lost']?.['config']).toEqual({ target: '<set>', nested: { key: '<set>' }, empty: '', ref: { $secret: 'host:connector/lost/key' } });
+  await close();
+});

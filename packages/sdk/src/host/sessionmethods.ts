@@ -1813,7 +1813,7 @@ export function createSessionMethods(ctx: HostContext, conn: ConnectionContext):
           // backend is started with it.
           // A machine the agent keeps for a record of its own - a bot's - is
           // found for this session rather than made for it.
-          await placedIn(uri, provider, config, running, ownerFor(connection), progress, placed?.machine);
+          await placedIn(uri, provider, config, running, ownerFor(connection), progress, placed?.machine, actsFor === undefined);
           // This connection's tokens and no other's. A client that pushed
           // nothing gets a session on the daemon's own credentials, which is
           // how every session worked before there was anything to push.

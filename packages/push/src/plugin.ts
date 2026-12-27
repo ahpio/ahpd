@@ -140,6 +140,12 @@ const BODIES: Record<Told, { key: string; english: string; inKey: string; inEngl
   },
 };
 
+/** Each scheduled call notice's body, by how the call ended. */
+const CALL_BODIES: Record<'completed' | 'failed', { key: string; english: string }> = {
+  completed: { key: 'scheduledCall.notification.completed', english: 'Call completed.' },
+  failed: { key: 'scheduledCall.notification.failed', english: 'Call failed.' },
+};
+
 /** One session the list holds. */
 interface Listed {
   /** What it is called, as VS Code titles it. */
@@ -305,7 +311,18 @@ export const apply: Plugin['apply'] = (host, options) => {
     const data = { uri: session, kind: status === 'needsInput' ? 'needsInput' : 'idle' };
     // A retry is worth sending while the session is still where it was told to be.
     const due = (): boolean => listed.get(session)?.status === status;
+    await deliver(reachable, shown, data, session, status === 'needsInput' ? 'high' : 'normal', due);
+  };
 
+  /** Send one notice to each device by its transport, Expo or Web Push. */
+  const deliver = async (
+    reachable: { id: string; device: Device }[],
+    shown: (device: Device) => { title: string; body: string },
+    data: Record<string, string>,
+    topic: string,
+    urgency: 'high' | 'normal',
+    due: () => boolean,
+  ): Promise<void> => {
     // Each device goes by its transport, whatever its platform: a phone whose
     // app has a Web Push relay is in the webpush group.
     const expo = reachable.flatMap((one): ExpoDevice[] => (isWebPush(one.device) ? [] : [one.device]));
@@ -335,11 +352,78 @@ export const apply: Plugin['apply'] = (host, options) => {
         keys: one.device.keys,
         ...shown(one.device),
         data,
-        session,
-        urgency: status === 'needsInput' ? 'high' : 'normal',
+        session: topic,
+        urgency,
       })), due);
     }
   };
+
+  /**
+   * The devices of the person an owner names: every device of that person on
+   * a host with people, and every device that hears its person on a host with
+   * none. An owner that is no person, or none on a host with people, has none.
+   */
+  const ownerDevices = (owner: string | undefined): { id: string; device: Device }[] => store.ids().flatMap((id) => {
+    const device = store.get(id);
+    if (device === undefined || device.audience === 'device') return [];
+    if (host.hasUsers === true && (owner === undefined || device.owner !== owner)) return [];
+    return [{ id, device }];
+  });
+
+  /** The items on the host's list that wait now, which a retry of their notice reads. */
+  const waiting = new Set<string>();
+
+  /**
+   * One notice per item on the host's list of approvals, when it starts to
+   * wait, to its owner's devices: a scheduled call's and a plugin's call's.
+   * A session's item is the session's to tell, which its move into needing
+   * input already does, so it gets no second notice. A retry stops once the
+   * item is answered or withdrawn, wherever that happened. The notice names
+   * the tool, and the item's id rides in `data` so a client can open it or
+   * drop it; it never carries the call's input.
+   */
+  host.on('approval', async (event) => {
+    if (event.state !== 'waiting') {
+      waiting.delete(event.id);
+      return;
+    }
+    if (event.source === 'session') return;
+    waiting.add(event.id);
+    const reachable = ownerDevices(event.owner);
+    if (reachable.length === 0) return;
+    const tool = event.tool ?? '';
+    const shown = (device: Device): { title: string; body: string } => ({
+      title: say('approval.notification.title', 'Approval: {0}', device.lang, tool),
+      body: say('approval.notification.waiting', 'Waiting for your answer.', device.lang, ''),
+    });
+    const data = {
+      approval: event.id,
+      kind: 'needsInput',
+      ...(event.run === undefined ? {} : { uri: event.run }),
+      ...(event.automation === undefined ? {} : { automation: event.automation }),
+    };
+    await deliver(reachable, shown, data, event.id, 'high', () => waiting.has(event.id))
+      .catch((error: unknown) => { host.log.error(`${name}: ${event.id} could not be told: ${reason(error)}`); });
+  });
+
+  /**
+   * A scheduled tool call that ended, told to the owner's devices. The ask
+   * itself is an item on the host's list, which `approval` tells once. The
+   * notice names the tool and never its input, its answer or its error.
+   */
+  host.on('scheduled_call', async (event) => {
+    if (event.state === 'asking') return;
+    const reachable = ownerDevices(event.owner);
+    if (reachable.length === 0) return;
+    const words = CALL_BODIES[event.state];
+    const shown = (device: Device): { title: string; body: string } => ({
+      title: say('scheduledCall.notification.title', 'Scheduled call: {0}', device.lang, event.tool),
+      body: say(words.key, words.english, device.lang, ''),
+    });
+    const data = { uri: event.run, automation: event.automation, kind: 'idle' };
+    await deliver(reachable, shown, data, event.run, 'normal', () => true)
+      .catch((error: unknown) => { host.log.error(`${name}: ${event.run} could not be told: ${reason(error)}`); });
+  });
 
   const tell = (session: string, status: Told): void => {
     notify(session, status).catch((error: unknown) => { host.log.error(`${name}: ${session} could not be told: ${reason(error)}`); });

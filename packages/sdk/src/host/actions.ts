@@ -1,6 +1,7 @@
 import { MULTIPLE_CHAT_PROVIDERS } from '../vscoderootconfig.js';
 import { APPROVAL_KEYS, filePersonRules } from '../access/personrules.js';
 import { oneTimeProblem, oneTimeRunOf } from '../automations/onetime.js';
+import { callOf, callProblem } from '../automations/calls.js';
 import { targetProblem } from '../automations/targets.js';
 import { isDeepStrictEqual } from 'node:util';
 import { IS_CLIENT_DISPATCHABLE } from '@microsoft/agent-host-protocol';
@@ -824,8 +825,33 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         return;
       }
       const becomes = type === 'automation/createRequested' ? written : { ...existing?.definition, ...written };
-      const oneTimeRefusal = oneTimeProblem(becomes) ?? targetProblem(becomes);
+      const oneTimeRefusal = oneTimeProblem(becomes) ?? targetProblem(becomes) ?? callProblem(becomes);
       if (oneTimeRefusal !== undefined) { no(oneTimeRefusal); return; }
+      // Whose work the automation is: this connection's on a create, and on an update the owner it has, which a patch never moves.
+      const runsAs = type === 'automation/createRequested' ? ownerFor(connection) : (typeof existing?._meta?.['ahpd.owner'] === 'string' ? existing._meta['ahpd.owner'] as Owner : undefined);
+      /*
+       * A tool call the definition carries, written here rather than through
+       * `schedule_tool_call`, runs as the owner with no session. So a write
+       * that adds or changes one needs what a call with no session needs at
+       * `/mcp`, `mcp:call`, and gets the checks `schedule_tool_call` gets, for
+       * the owner. Only the owner sets the call on an update, so a person who
+       * may edit someone else's automation cannot plant a call that runs as
+       * them. A patch that leaves the call as it was is not checked again.
+       */
+      const call = callOf(becomes);
+      if (call !== undefined && !isDeepStrictEqual(call, existing === undefined ? undefined : callOf(existing.definition))) {
+        const grant = 'mcp:call' as Grant;
+        if (connection.principal !== undefined && !connection.principal.can(grant)) {
+          no(`${connection.principal.id} may not ${grant}, so an automation they write cannot carry a tool call`);
+          return;
+        }
+        if (type === 'automation/updateRequested' && ownerFor(connection) !== runsAs) {
+          no(`Only the automation's owner may set the tool call it runs: ${resource}`);
+          return;
+        }
+        const refusal = ctx.scheduledCalls.written(runsAs, call);
+        if (refusal !== undefined) { no(refusal); return; }
+      }
       /*
        * A chat target names a chat this host has, which the automation's owner
        * may drive, and the host says which session owns it, replacing what the
@@ -838,8 +864,7 @@ export function createActions(ctx: HostContext, conn: ConnectionContext): Action
         const session = ctx.sessionFor(chat);
         const known = session !== chat && knownSession(session) && (ctx.defaultChatFor(session) === chat || sessions.get(session)?.chats.has(chat) === true);
         if (!known) { no(`Automation chat target not found: ${chat}`); return; }
-        const owner = type === 'automation/createRequested' ? ownerFor(connection) : (typeof existing?._meta?.['ahpd.owner'] === 'string' ? existing._meta['ahpd.owner'] as Owner : undefined);
-        if (owner !== undefined && kept.owner(idOf(session)) !== owner) { no(`Automation chat target may not be driven by this automation: ${chat}`); return; }
+        if (runsAs !== undefined && kept.owner(idOf(session)) !== runsAs) { no(`Automation chat target may not be driven by this automation: ${chat}`); return; }
         written['target'] = { kind: 'chat', session, chat };
       }
       /*

@@ -680,7 +680,7 @@ describe('what a session recorded', () => {
       'add_artifact_or_reference', 'remove_artifact_or_reference', 'list_artifacts_and_references',
       'addComment', 'listComments', 'replyToComment', 'deleteComments', 'resolveComments', 'viewUnreviewedComments',
       'setAgentMergeEnabled', 'readAgentMergeCI', 'replyToAgentMergeReviewThread', 'rerunAgentMergeWorkflow',
-      'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'ask_user',
+      'ahp_resource', 'ahp_terminals', 'schedule_wakeup', 'schedule_tool_call', 'list_scheduled_tool_calls', 'cancel_scheduled_tool_call', 'ask_user',
     ]);
     const described = tools.find((one) => one.name === 'add_artifact_or_reference')?.description;
     expect(described).toContain('Record one or more artifacts or references so they are surfaced next to the chat input.');

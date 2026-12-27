@@ -145,6 +145,18 @@ export interface ToolCallFacts {
    * client that timed out or disconnected, or the host's own tool timeout.
    */
   signal?: AbortSignal;
+  /**
+   * How long a call with no session waits for its owner's answer, in seconds,
+   * where a rule asks about it: 1800 when absent, 86400 at most, and `0` fails
+   * at once. A plugin's call reads it, as a flow's tool node names it.
+   */
+  wait?: number;
+  /**
+   * Told `true` when the call starts waiting for a person on the host's list,
+   * and `false` when the wait ends, so a caller's own timeout can leave the
+   * wait out.
+   */
+  waiting?: (waiting: boolean) => void;
 }
 
 /**

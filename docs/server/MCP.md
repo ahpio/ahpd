@@ -56,7 +56,9 @@ The token is the one `ahpd user token <id>` prints, or one minted with `ahpd tok
 | `delete_session` | Delete a session |
 | `move_session` | Reorder, move or promote a session's chats, while moving chats is on |
 
-`get_current_session`, `set_workspace`, `isolate_session` and the artifact tools act on the calling session, so there is no sessionless form of them and `/mcp` does not offer them. Connector actions and a schedule are not served here either.
+`get_current_session`, `set_workspace`, `isolate_session` and the artifact tools act on the calling session, so there is no sessionless form of them and `/mcp` does not offer them. A schedule is not served here either.
+
+A connector action is served as `<adapter>_<action>` for the connectors the caller may read, with `connector` naming one of them when there are two or more ([An action offered as a tool](../plugins/PLUGINS.md#an-action-offered-as-a-tool)). Each call is kept as an [audit record](../plugins/PLUGINS.md#audit-records). A call that a session would ask about every time, because `eligibleForAutoApproval` sets the tool `false` or the action is `destructive`, runs here and is audited: the caller is a signed-in person, and their own MCP client asks them from the tool's read, write and destructive hints. `sessionlessActionAsks` applies to a plugin's calls, such as a flow's, and never to `/mcp`.
 
 Each tool checks its own grants, so the list is only what the caller may run. A `member` sees all eleven. A role with `mcp:call` and `session:read` only sees `list_sessions`, `list_agents`, `list_models` and `get_session_context`, and a call to `create_session` gets `No tool named create_session`.
 

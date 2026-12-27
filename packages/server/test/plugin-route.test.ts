@@ -20,7 +20,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { announcedNames } from '../src/commands/run.js';
+import { announcedNames, connectorsCallbackUrl } from '../src/commands/run.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 const REPO = join(import.meta.dirname, '../../..');
@@ -200,6 +200,14 @@ describe('a route with http off', () => {
     expect((await hook(one.port, `${PREFIX}/hook`, 'a=1')).status).toBe(200);
   });
 
+  it('serves the host\'s redirect sign-in callback beside the plugins\' routes', async () => {
+    // A state this host never issued is refused with a page, never a 404.
+    const answer = await fetch(`http://127.0.0.1:${String(one.port)}/plugins/connectors/callback?state=nobody&code=x`);
+    expect(answer.status).toBe(400);
+    expect(answer.headers.get('content-type')).toContain('text/html');
+    expect(await answer.text()).not.toContain('nobody');
+  });
+
   it('answers 404 for a plugin this daemon did not load', async () => {
     const answer = await hook(one.port, '/plugins/nobody/hook', 'a=1');
     expect(answer.status).toBe(404);
@@ -312,6 +320,11 @@ describe('routes on a port of their own', () => {
     expect((await hook(one.port, `${PREFIX}/hook`, 'a=1')).status).toBe(404);
   });
 
+  it('serves the redirect sign-in callback on that port, and not on the daemon port', async () => {
+    expect((await fetch(`http://127.0.0.1:${String(routes)}/plugins/connectors/callback?state=nobody`)).status).toBe(400);
+    expect((await fetch(`http://127.0.0.1:${String(one.port)}/plugins/connectors/callback?state=nobody`)).status).toBe(404);
+  });
+
   it('answers 404 to an AHP upgrade, to /api and to /v1 on the routes port', async () => {
     const upgrade = await rawAt(routes, 'GET / HTTP/1.1', `Host: 127.0.0.1:${String(routes)}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n`);
     expect(status(upgrade)).toBe(404);
@@ -326,6 +339,25 @@ describe('routes on a port of their own', () => {
     expect(status(await raw(routes, `Host: 127.0.0.1:${String(routes)}\r\n`))).toBe(200);
     expect(status(await raw(routes, `Host: 127.0.0.1:${String(one.port)}\r\n`))).toBe(403);
     expect(status(await raw(routes, `Host: evil.example:${String(routes)}\r\n`))).toBe(403);
+  });
+});
+
+describe('routes on a port of their own, with an allow-list', () => {
+  let routes: number;
+
+  beforeAll(async () => {
+    const one = await daemon({ routes: { port: 0, allow: ['some-other-plugin'] }, plugins: [BACKEND, ROUTE] }, ['--without-connection-token']);
+    routes = routesPortOf(one);
+  }, 40000);
+
+  it('leaves out a plugin the list does not name', async () => {
+    expect((await hook(routes, `${PREFIX}/hook`, 'a=1')).status).toBe(404);
+  });
+
+  it('serves the redirect sign-in callback even though the list leaves connectors out', async () => {
+    const answer = await fetch(`http://127.0.0.1:${String(routes)}/plugins/connectors/callback?state=nobody`);
+    expect(answer.status).toBe(400);
+    expect(await answer.text()).toContain('Sign-in not found');
   });
 });
 
@@ -345,5 +377,14 @@ describe('the names an announcement adds', () => {
     expect(names).toContain('example.com');
     expect(names).not.toContain('nowhere');
     expect(names).not.toContain('not-a-url');
+  });
+});
+describe('the redirect sign-in callback URL', () => {
+  it('is the public resource when one is named, and the bound listener otherwise', () => {
+    expect(connectorsCallbackUrl({ resource: 'https://ahpd.example.com/', host: '0.0.0.0', port: 8080 })).toBe('https://ahpd.example.com/plugins/connectors/callback');
+    expect(connectorsCallbackUrl({ resource: undefined, host: '127.0.0.1', port: 8080 })).toBe('http://127.0.0.1:8080/plugins/connectors/callback');
+    expect(connectorsCallbackUrl({ resource: undefined, host: '0.0.0.0', port: 8080 })).toBe('http://localhost:8080/plugins/connectors/callback');
+    expect(connectorsCallbackUrl({ resource: undefined, host: '::1', port: 8080 })).toBe('http://[::1]:8080/plugins/connectors/callback');
+    expect(connectorsCallbackUrl({ resource: undefined, host: '', port: 0 })).toBeUndefined();
   });
 });

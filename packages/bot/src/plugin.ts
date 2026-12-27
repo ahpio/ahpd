@@ -820,6 +820,26 @@ export const apply: Plugin['apply'] = (host, options) => {
    * would wake nothing.
    */
   const available = (provider: string): boolean => host.machineNeeds(provider) !== undefined;
+  /*
+   * The standing delegation a bot wakes with: `session:create` for its owner,
+   * bound to `bot:<slug>`, which is the participant its private session names.
+   *
+   * Made only while the owner is present, with the proof the host minted for
+   * them on the call being answered - a save of the bot, or a bot tool call in
+   * their own talk - and only for the owner, since a proof is for the person
+   * who sent it. The host answers the one already there, so every save may
+   * ask. One that cannot be made is a problem line and not a failed save: the
+   * record is kept, and the wake says what it lacks.
+   */
+  const delegated = async (bot: BotRecord, writer: Owner | undefined, proof: string | undefined): Promise<void> => {
+    if (proof === undefined || writer !== bot.owner || !bot.owner.startsWith('user:') || host.delegate === undefined) return;
+    try {
+      await host.delegate({ owner: bot.owner, proof, subject: `${name}:${bot.id}`, grants: ['session:create'] });
+    }
+    catch (error) {
+      host.problem(`${name}: ${bot.id} cannot wake on its own until it is delegated: ${reason(error)}`);
+    }
+  };
   const provider = botProvider({
     root,
     botsDir: join(host.configDir, BOTS_DIR),
@@ -845,6 +865,16 @@ export const apply: Plugin['apply'] = (host, options) => {
     releaseMachine: async (keeper: string) => {
       try { await host.releaseMachine?.(keeper); }
       catch (error) { host.problem(`The machine kept for ${keeper} was not removed: ${reason(error)}`); }
+    },
+    delegate: async (bot: BotRecord, writer: Owner | undefined, proof: string) => { await delegated(bot, writer, proof); },
+    /*
+     * The delegation goes with the bot. One that cannot be removed is said
+     * rather than thrown, as the machine is: the bot is gone either way, and
+     * the relay check finds no bot to wake for it.
+     */
+    undelegate: async (bot: BotRecord) => {
+      try { await host.undelegate?.(`${name}:${bot.id}`); }
+      catch (error) { host.problem(`${name}: the delegation of ${bot.id} was not removed: ${reason(error)}`); }
     },
   });
   /*
@@ -1212,6 +1242,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     ...(host.ownerGrants === undefined ? {} : { ownerGrants: (owner: Owner) => host.ownerGrants!(owner) }),
     hasUsers: host.hasUsers === true,
     log: host.log,
+    delegate: async (bot: BotRecord, writer: Owner | undefined, proof: string) => { await delegated(bot, writer, proof); },
     /*
      * A group chat made on the plugin's own connection, acting for the bot's
      * owner: the host asks that owner's session:create, writes them in as its

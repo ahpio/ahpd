@@ -25,7 +25,8 @@ import { SUBJECTS, isUnscopedGrant, isOperationWord } from '../access/users.js';
 import { isSecret, secretFields } from '../channels/owners.js';
 import { RECORD_SLUG, isRecordSlug } from '../resources/records.js';
 import { schemaGaps, type SchemaGap } from './schemagaps.js';
-import { VIEW_SURFACES } from './view.js';
+import { RECORD_SURFACES } from './view.js';
+import { ACTION_EFFECTS } from '../types/connectors.js';
 
 /**
  * The one message shape every check reports through.
@@ -249,6 +250,7 @@ const PORT_MEMBERS: Record<PortKey, Record<string, Kind>> = {
   computers: { how: 'function' },
   containers: { docker: 'function', available: 'function', connect: 'function', send: 'function', disconnect: 'function' },
   usage: { record: 'function', total: 'function', pools: 'function', records: 'function', groups: 'function' },
+  audit: { append: 'function', list: 'function' },
   policies: { list: 'function', get: 'function', put: 'function', remove: 'function' },
   vault: { get: 'function', set: 'function', delete: 'function', list: 'function' },
   records: { collection: 'function' },
@@ -282,6 +284,7 @@ export const PORT_METHOD: Record<PortKey, string> = {
   computers: 'registerComputers',
   containers: 'registerContainers',
   usage: 'registerUsage',
+  audit: 'registerAudit',
   policies: 'registerPolicies',
   vault: 'registerVault',
   records: 'registerRecords',
@@ -883,10 +886,12 @@ const checkSignIn = (value: unknown, schema: Record<string, unknown>, by: string
   if (typeof signIn.field !== 'string' || signIn.field === '') {
     throw new Error(miss(by, 'registerAdapter', 'signIn.field', 'a non-empty string, naming a field the schema marks secret'));
   }
-  if (signIn.flow !== undefined && signIn.flow !== 'code' && signIn.flow !== 'device') {
-    throw new Error(miss(by, 'registerAdapter', 'signIn.flow', 'code or device, or nothing for the pasted code'));
+  if (signIn.flow !== undefined && signIn.flow !== 'code' && signIn.flow !== 'device' && signIn.flow !== 'redirect') {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.flow', 'code, device or redirect, or nothing for the pasted code'));
   }
-  if (signIn.flow === 'device') {
+  if (signIn.flow === 'redirect') {
+    checkRedirectSignIn(signIn, schema, by);
+  } else if (signIn.flow === 'device') {
     for (const member of ['start', 'poll']) {
       if (typeof signIn[member] !== 'function') {
         throw new Error(miss(by, 'registerAdapter', `signIn.${member}`, 'a function, the half of a device sign-in the host calls'));
@@ -906,6 +911,59 @@ const checkSignIn = (value: unknown, schema: Record<string, unknown>, by: string
   const field = signIn.field;
   if (!secretFields(schema).includes(field)) {
     throw new Error(miss(by, 'registerAdapter', field, `a field the schema marks secret, so the exchanged value is kept in the vault`));
+  }
+};
+
+/**
+ * Check a redirect sign-in: either the declared endpoints with a client id
+ * field, or the adapter's own `url` and `exchange`, and fields the schema
+ * keeps where it keeps a secret.
+ */
+const checkRedirectSignIn = (signIn: Record<string, unknown>, schema: Record<string, unknown>, by: string): void => {
+  for (const member of ['url', 'exchange', 'refresh']) {
+    if (signIn[member] !== undefined && typeof signIn[member] !== 'function') {
+      throw new Error(miss(by, 'registerAdapter', `signIn.${member}`, 'a function, or nothing for the declared endpoints'));
+    }
+  }
+  for (const member of ['authorize', 'token']) {
+    const value = signIn[member];
+    if (value === undefined) continue;
+    let https = false;
+    try {
+      const parsed = new URL(String(value));
+      https = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname));
+    }
+    catch { /* refused below */ }
+    if (typeof value !== 'string' || !https) {
+      throw new Error(miss(by, 'registerAdapter', `signIn.${member}`, 'an https URL, or http on loopback'));
+    }
+  }
+  if (signIn.url === undefined && signIn.authorize === undefined) {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.authorize', 'the provider\'s authorization URL, or a url function'));
+  }
+  if (signIn.exchange === undefined && signIn.token === undefined) {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.token', 'the provider\'s token URL, or an exchange function'));
+  }
+  if (signIn.scopes !== undefined && (!Array.isArray(signIn.scopes) || !signIn.scopes.every((one) => typeof one === 'string'))) {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.scopes', 'a list of strings'));
+  }
+  if (signIn.pkce !== undefined && typeof signIn.pkce !== 'boolean') {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.pkce', 'true or false, or nothing'));
+  }
+  if (signIn.switchAccount !== undefined && typeof signIn.switchAccount !== 'boolean') {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.switchAccount', 'true or false, or nothing'));
+  }
+  checkSignInAccount(signIn.account, schema, by);
+  const properties = schema['properties'];
+  const described = right(properties, 'object') ? properties as Record<string, unknown> : {};
+  if (signIn.clientId !== undefined && (typeof signIn.clientId !== 'string' || !(signIn.clientId in described) || isSecret(described[signIn.clientId]))) {
+    throw new Error(miss(by, 'registerAdapter', 'signIn.clientId', 'a plain field the schema describes'));
+  }
+  for (const member of ['refreshField', 'clientSecret']) {
+    const field = signIn[member];
+    if (field !== undefined && (typeof field !== 'string' || !secretFields(schema).includes(field))) {
+      throw new Error(miss(by, 'registerAdapter', `signIn.${member}`, 'a field the schema marks secret, so it is kept in the vault'));
+    }
   }
 };
 
@@ -971,8 +1029,17 @@ const checkCapabilities = (
         throw new Error(miss(by, method, 'path', 'a path that starts with /, such as /plugins/webhook/{id}'));
       }
     }
-    if (capability.type === 'view' && !(VIEW_SURFACES as readonly string[]).includes(capability.name as string)) {
-      throw new Error(miss(by, method, 'name', `a view capability named for a surface, one of ${VIEW_SURFACES.join(', ')}, and ${String(capability.name)} is not one`));
+    // An effect says what an action does, so only an action carries one.
+    if (capability.effect !== undefined) {
+      if (capability.type !== 'action') {
+        throw new Error(miss(by, method, 'effect', `an effect only on an action capability, and ${String(capability.name)} is a ${String(capability.type)}`));
+      }
+      if (!(ACTION_EFFECTS as readonly unknown[]).includes(capability.effect)) {
+        throw new Error(miss(by, method, 'effect', `one of ${ACTION_EFFECTS.join(', ')}`));
+      }
+    }
+    if (capability.type === 'view' && !(RECORD_SURFACES as readonly string[]).includes(capability.name as string)) {
+      throw new Error(miss(by, method, 'name', `a view capability named for a surface, one of ${RECORD_SURFACES.join(', ')}, and ${String(capability.name)} is not one`));
     }
   }
 };
@@ -1010,6 +1077,9 @@ export const checkAdapter = (value: unknown, by: string): { name: string; checke
   // then no action of it is ever offered as a tool.
   if (object.run !== undefined && typeof object.run !== 'function') {
     throw new Error(miss(by, 'registerAdapter', 'run', 'a function running one action of a connector, or nothing'));
+  }
+  if (object.actions !== undefined && typeof object.actions !== 'function') {
+    throw new Error(miss(by, 'registerAdapter', 'actions', 'a function answering the actions one connector runs, or nothing'));
   }
   return { name, checked };
 };

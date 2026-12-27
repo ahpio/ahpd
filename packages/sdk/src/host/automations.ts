@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { continues, retargeted, targetOf } from '../automations/targets.js';
+import { callOf } from '../automations/calls.js';
 import { computerSource } from '../machines/computers.js';
 import { Status, idOf, uriFor } from '../sessions/catalog.js';
 import { mintDefaultChatUri } from '../vscode/chatminting.js';
@@ -480,6 +481,8 @@ export function createAutomations(ctx: HostContext): Automations {
     }
     if (found.sessions.length === 0) {
       waiting.delete(found.automation);
+      // A scheduled call waiting for its owner stops waiting, and calls nothing.
+      ctx.scheduledCalls.cancelled(run);
       store?.settle?.(run, { status: 'cancelled' });
       return undefined;
     }
@@ -1153,6 +1156,9 @@ export function createAutomations(ctx: HostContext): Automations {
      * it needs a session of its own.
      */
     const automation = wanted.origin?.automation;
+    // A scheduled tool call runs the call, as its owner, and makes no session.
+    const call = automation === undefined ? undefined : callOf(options.automations?.get(automation)?.definition);
+    if (automation !== undefined && call !== undefined) return await ctx.scheduledCalls.begin(automation, call, wanted);
     const wake = automation === undefined ? undefined : wakeOf(bag(options.automations?.get(automation)?.definition));
     // A chat target sends each run to its one chat, and never makes a session.
     const target = automation === undefined ? undefined : targetOf(options.automations?.get(automation)?.definition);

@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalFromCli, check, createRegistry, optionTable, optionsOf, tokenize } from '@cofold/commands';
 import type { Command, JsonSchema, Registry } from '@cofold/commands';
 import { childEnvironment } from '@ahpd/sdk';
-import type { Agent, Alert, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
+import type { Agent, Alert, Audit, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import {
   adaptersChannel,
@@ -23,6 +23,8 @@ import {
   agentsChannel,
   clientsChannel,
   clientPluginsIn,
+  CONNECTORS_CALLBACK_PATH,
+  CONNECTORS_CALLBACK_ROUTE,
   connectorsChannel,
   countFrame,
   completionsCommand,
@@ -38,6 +40,8 @@ import {
   ripgrepFiles,
   fileSessions,
   fileUsage,
+  fileAudit,
+  auditMethods,
   meteredUsage,
   filePolicies,
   policyChannels,
@@ -89,6 +93,7 @@ import { mcpHandler } from '../mcp.js';
 import { servedRegistry, type ServedFacts } from './served.js';
 import { updateMethod, versionMethod } from './update.js';
 import { writeRefusalsTo } from './scopes.js';
+import { browserSessionOver } from './authorize.js';
 import { connectorModels, proxyHandler, type ProxyOptions } from '../proxy/listener.js';
 import { modelCatalog } from '../proxy/catalog.js';
 import { hostAdapters } from '../proxy/adapters.js';
@@ -152,6 +157,21 @@ const clientOrigins = [
   'ahpio://localhost',
   'http://ahpio.localhost',
 ] as const;
+
+/**
+ * Where a provider sends a person back after a connector's redirect sign-in.
+ *
+ * The public `resource` when one is named, because that is the origin a
+ * browser outside the host reaches. Otherwise the listener the routes are
+ * served on, with a wildcard bind read as `localhost`. With no port bound,
+ * over stdio or before the socket opens, there is none.
+ */
+export function connectorsCallbackUrl(at: { resource: string | undefined; host: string; port: number }): string | undefined {
+  if (at.resource !== undefined) return `${at.resource.replace(/\/+$/, '')}${CONNECTORS_CALLBACK_PATH}`;
+  if (at.port === 0) return undefined;
+  const named = at.host === '' || at.host === '0.0.0.0' || at.host === '::' ? 'localhost' : at.host;
+  return `http://${urlHost(named)}:${String(at.port)}${CONNECTORS_CALLBACK_PATH}`;
+}
 
 /**
  * The names the API answers to.
@@ -602,6 +622,18 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // This daemon's own once a plugin has folded in a store of its own; before
   // the host is built, a request finds the daemon's.
   let metered: Usage = store;
+  /*
+   * The record of each act done through this host: a folder of monthly JSONL
+   * files beside the usage. The connectors channel appends to it, and
+   * `x-ahpd/audit/list` reads it. A plugin's store, once folded in, takes
+   * its place for both.
+   */
+  const auditStore = fileAudit({
+    folder: join(configDir(), 'audit'),
+    keepMonths: options.auditKeepMonths,
+    onProblem: (message) => { stamp(message, 'warn'); },
+  });
+  let audited: Audit = auditStore;
   /*
    * The secrets this host's work needs, one plain file beside the
    * configuration.
@@ -1113,6 +1145,9 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const connectorLists = connectorsChannel({
     collection: connectorRecords,
     adapters: () => adapters,
+    // Where each action call is recorded: the daemon's files, or the store a
+    // plugin brought once the fold has run.
+    audit: () => audited,
     // The vault a plugin may have replaced, so a secret is written where
     // `ahpd vault` reads it once the host exists.
     vault: () => held,
@@ -1145,6 +1180,12 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       // And each open session, which lists the connectors its owner reads.
       sessionsRefresh?.();
     },
+    // Where a provider sends a person back after a redirect sign-in: on the listener the routes are served on.
+    callbackUrl: () => connectorsCallbackUrl(routesPort === undefined
+      ? { resource: options.resource, host: options.stdio ? '' : boundHost, port: options.stdio ? 0 : boundPort }
+      : { resource: options.resource, host: routesHost, port: routesBoundPort }),
+    // The person whose host session the returning browser carries, when it carries one.
+    browserSession: browserSessionOver(users),
   });
   /*
    * The tunnel list, beside the connectors.
@@ -1700,6 +1741,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     ...(options.managedSettingsSandbox === undefined ? {} : { managedSettingsSandbox: options.managedSettingsSandbox }),
     ...(options.eligibleForAutoApproval === undefined ? {} : { eligibleForAutoApproval: options.eligibleForAutoApproval }),
     managedRules: options.managedRules,
+    // What a connector action with no session does where a session's call would ask.
+    sessionlessActionAsks: options.sessionlessActionAsks,
     unattendedAutoApprove: options.unattendedAutoApprove,
     // Each person's own permission rules, a file per person.
     personPermissionsDir: join(configDir(), 'permissions'),
@@ -1806,6 +1849,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // What this host's work cost, built above so the scheme and the command
     // read the same records this host charges to.
     usage: store,
+    // Where each act is recorded, which a plugin may take over.
+    audit: auditStore,
     // The minute totals a `minute` limit reads, which the store above fills and
     // a turn counts itself in as it is allowed.
     meter,
@@ -1908,6 +1953,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   base.methods = {
     ...base.methods,
     ...Object.fromEntries(Object.entries(usageMethods(usageScheme)).map(([name, method]) => [name, { by: 'ahpd', name, method }])),
+    // The audit read, over the store this daemon writes to now.
+    ...Object.fromEntries(Object.entries(auditMethods(() => audited)).map(([name, method]) => [name, { by: 'ahpd', name, method }])),
     /*
      * The token commands over AHP, when there is a directory that keeps tokens.
      * A host with no users file has nobody to mint one for, so it serves none.
@@ -2051,6 +2098,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   let liveRoutes: Record<string, Route> = {};
   /*
+   * The routes served: the plugins' and the host's own redirect sign-in
+   * callback, set last so a plugin that took the same name cannot answer it.
+   */
+  const servedRoutes = (): Record<string, Route> => ({ ...liveRoutes, [CONNECTORS_CALLBACK_ROUTE]: (request) => connectorLists.callback(request) });
+  /*
    * The handlers of every plugin held now, which the way down raises `stopping`
    * to: a plugin loaded later is in it, and one unloaded since is not.
    */
@@ -2159,6 +2211,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    * record's agent is folded in before the host is built.
    */
   if (folded.usage !== undefined) metered = meteredUsage(folded.usage, meter);
+  if (folded.audit !== undefined) audited = folded.audit;
   if (folded.vault !== undefined) held = folded.vault;
   // The daemon's own store that could not read its state file, when no plugin
   // brought one: the host has none, and `ahpd automation` says why.
@@ -2256,7 +2309,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   pluginRequests = pluginRoutes({
     // With a port of their own, the routes are not on this listener, and a
     // path under `/plugins/` here is told there is nothing there.
-    routes: () => (routesPort === undefined ? liveRoutes : {}),
+    routes: () => (routesPort === undefined ? servedRoutes() : {}),
     // What a plugin announced, and each tunnel's URL the list holds now. The
     // host of a tunnel is a fresh name on every start, so it is read here
     // rather than configured.
@@ -2274,9 +2327,15 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   const routesAllow = options.routes?.allow;
   const allowedRoutes = (): Record<string, Route> => {
-    if (routesAllow === undefined || routesAllow.length === 0) return liveRoutes;
+    if (routesAllow === undefined || routesAllow.length === 0) return servedRoutes();
     const filtered: Record<string, Route> = {};
-    for (const [pluginName, handler] of Object.entries(liveRoutes)) {
+    for (const [pluginName, handler] of Object.entries(servedRoutes())) {
+      // The host's own callback is always served: it takes only a state this
+      // host issued, so an operator who lists the routes need not name it.
+      if (pluginName === CONNECTORS_CALLBACK_ROUTE) {
+        filtered[pluginName] = handler;
+        continue;
+      }
       const prefix = `/plugins/${pluginName}`;
       const matched = routesAllow.some((entry) => {
         const clean = entry.trim().replace(/\/+$/, '');
@@ -2345,7 +2404,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     const reached = at === '' || at === '0.0.0.0' ? '127.0.0.1' : at === '::' ? '::1' : at;
     return `http://${urlHost(reached)}:${port}`;
   };
-  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
   sessionsRefresh = () => { host.connectorsMoved(); };
   /*
    * The client list's source, now that the host holding the connections exists,
@@ -2402,7 +2461,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     tunnelKinds = now.tunnelKinds ?? {};
     pluginTypes = pluginTriggerTypes(now.pluginTriggers);
     engines = now.engines ?? {};
-    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run } });
+    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
     if (refused !== undefined) throw new Error(refused);
     // After the host took the fold, so a refused one offers nothing it does not serve.
     pluginOperations.serve(now.channels);

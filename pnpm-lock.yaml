@@ -238,6 +238,15 @@ importers:
         specifier: ^1.1.0
         version: 1.1.0
 
+  packages/instagram:
+    devDependencies:
+      '@ahpd/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      '@microsoft/agent-host-protocol':
+        specifier: ^1.1.0
+        version: 1.1.0
+
   packages/messaging:
     devDependencies:
       '@ahpd/sdk':

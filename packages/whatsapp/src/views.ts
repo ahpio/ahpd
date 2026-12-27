@@ -74,7 +74,7 @@ export function createWebhookMonitor(): WebhookMonitor {
   const push = (connectorId: string): void => {
     const entry = handles.get(connectorId);
     if (entry?.view === undefined) return;
-    entry.view.setViewData('/', dataFor(connectorId, entry.phoneNumberId));
+    entry.view.setViewData('/', dataFor(connectorId, entry.phoneNumberId), 'webhook');
   };
 
   return {
@@ -87,7 +87,7 @@ export function createWebhookMonitor(): WebhookMonitor {
         view.showView({
           ...WHATSAPP_WEBHOOK_VIEW,
           dataModel: dataFor(connectorId, phoneNumberId) as unknown as Record<string, unknown>,
-        });
+        }, 'webhook');
       }
     },
 

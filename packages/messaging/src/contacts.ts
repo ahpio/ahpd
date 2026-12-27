@@ -111,7 +111,7 @@ export function contactKind(store: MessagingStore, callbacks: ContactKindCallbac
         name: { type: 'string', title: 'Name' },
         username: { type: 'string', title: 'Username' },
         tags: { type: 'array', items: { type: 'string' }, title: 'Tags' },
-        vars: { type: 'object', title: 'Variables' },
+        vars: { type: 'object', title: 'Variables', additionalProperties: {} },
         client: { type: 'string', title: 'CRM Client URI' },
         verified: { type: 'boolean', title: 'Verified' },
         optedOut: { type: 'boolean', title: 'Opted Out' },

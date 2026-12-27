@@ -55,6 +55,12 @@ export interface BotToolSeams {
    * host that serves no group chats.
    */
   makeGroup?(owner: Owner, title: string | undefined, participants: { id: string }[], proof?: string, subject?: string): Promise<string>;
+  /**
+   * Make sure the calling bot can wake on its own, with the proof the host
+   * minted for its owner on this call. Asked on every call in the owner's own
+   * talk; absent where nothing delegates.
+   */
+  delegate?(bot: BotRecord, writer: Owner | undefined, proof: string): Promise<void>;
 }
 
 /** A refusal, said to the model as text: a call it can recover from, not a failure of the tool. */
@@ -79,6 +85,11 @@ interface Acting {
   talker: OwnerGrants | 'host';
   /** The talk's owner as the host names it, or nothing on a host with no users directory. */
   talkerOwner: Owner | undefined;
+  /**
+   * The call's proof where the person talking owns the bot, for a write to
+   * hand on; nothing in anybody else's talk, whose proof is not the owner's.
+   */
+  proof: string | undefined;
 }
 
 /** Whether these grants hold `grant`; the host holds every one. */
@@ -141,7 +152,14 @@ const actingOf = async (seams: BotToolSeams, at: ToolCall, said: Said): Promise<
   if (owner === undefined) {
     throw new Refused(`${bot.id} belongs to ${bot.owner}, whose grants this host cannot read, so it changes no bot. A bot of a team or a project cannot use this tool.`);
   }
-  return { bot, owner, talker, talkerOwner };
+  /*
+   * A call in the owner's own talk carries a proof for them: the owner is
+   * present, so the bot's delegation is made where it is missing, which is how
+   * a bot made before there were delegations comes to wake on its own.
+   */
+  const proof = at.proof !== undefined && talkerOwner !== undefined && talkerOwner === bot.owner ? at.proof : undefined;
+  if (proof !== undefined) await seams.delegate?.(bot, talkerOwner, proof);
+  return { bot, owner, talker, talkerOwner, proof };
 };
 
 /**
@@ -221,7 +239,7 @@ export function botCreate(seams: BotToolSeams): HostTool {
         data: JSON.stringify(bodyOf(input)),
         encoding: 'utf-8',
         createOnly: true,
-      }, acting.bot.owner, undefined, readerOf(acting.owner));
+      }, acting.bot.owner, undefined, readerOf(acting.owner), acting.proof);
       return `Made bot://${slug}, owned by ${acting.bot.owner}.`;
     }),
   };
@@ -258,7 +276,7 @@ export function botUpdate(seams: BotToolSeams): HostTool {
         data: JSON.stringify(bodyOf(input)),
         encoding: 'utf-8',
         ...(typeof ifMatch === 'string' ? { ifMatch } : {}),
-      }, acting.bot.owner, undefined, readerOf(acting.owner));
+      }, acting.bot.owner, undefined, readerOf(acting.owner), acting.proof);
       return `Changed bot://${asked}.`;
     }),
   };

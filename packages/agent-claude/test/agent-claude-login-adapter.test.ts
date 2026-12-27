@@ -47,7 +47,7 @@ const adapterOf = (fetcher?: typeof fetch, logins = new OpenLogins()): Adapter =
 /** The pasted-code sign-in of an adapter, which is the one claude-login declares. */
 const signInOf = (adapter: Adapter): CodeSignIn => {
   const signIn = adapter.signIn;
-  if (signIn === undefined || signIn.flow === 'device') throw new Error('claude-login has a pasted-code sign-in');
+  if (signIn === undefined || signIn.flow === 'device' || signIn.flow === 'redirect') throw new Error('claude-login has a pasted-code sign-in');
   return signIn;
 };
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BoundTool, RecordCollection, StoredRecord } from '@ahpd/sdk';
+import type { BoundTool, RecordCollection, StoredRecord, ToolCallFacts } from '@ahpd/sdk';
 import { evalExpression, matchMatcher, parseDurationMs, renderTemplate, writeVar } from './expr.js';
 import type { EvalScope } from './expr.js';
 import type { FlowStore } from './store.js';
@@ -82,14 +82,46 @@ type Input = { text: string; choiceKey?: string; choiceLabel?: string };
 
 const OPTIONS_PLACEHOLDER = /\{\{\s*OPTIONS\s*\}\}/g;
 
-const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
+/**
+ * A tool call under a deadline that stops while the call waits for a person.
+ *
+ * The host tells a call with no session when it starts and ends waiting for
+ * its owner's answer on the host's list, so a call that waits half an hour is
+ * not cut at the node's 30 seconds. Past the deadline the call's signal is
+ * aborted, which takes its waiting item off the list.
+ */
+const callWithDeadline = async (
+  run: (facts: ToolCallFacts) => Promise<string> | string,
+  timeoutMs: number,
+  label: string,
+  wait: number | undefined,
+): Promise<string> => {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let left = timeoutMs;
+  let since = Date.now();
+  let fail: (error: Error) => void = () => {};
+  const timedOut = new Promise<never>((_resolve, reject) => { fail = reject; });
+  const arm = (): void => {
+    since = Date.now();
+    timer = setTimeout(() => {
+      controller.abort();
+      fail(new Error(`${label} timed out after ${String(timeoutMs)}ms`));
+    }, left);
+  };
+  const waiting = (now: boolean): void => {
+    if (now) {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      left = Math.max(0, left - (Date.now() - since));
+    }
+    else if (timer === undefined) arm();
+  };
+  arm();
   try {
     return await Promise.race([
-      work,
-      new Promise<T>((_resolve, reject) => {
-        timer = setTimeout(() => { reject(new Error(`${label} timed out after ${timeoutMs}ms`)); }, timeoutMs);
-      }),
+      Promise.resolve(run({ signal: controller.signal, waiting, ...(wait === undefined ? {} : { wait }) })),
+      timedOut,
     ]);
   }
   finally {
@@ -467,7 +499,10 @@ export function createFlowEngine(
           throw new Error(`Flow ${flow.id} node ${nodeId}: tool ${node.tool} is not available`);
         }
         try {
-          const rawAnswer = await withTimeout(Promise.resolve(tool.run(renderedInput)), deadlineMs, `tool ${node.tool}`);
+          // How long the call waits for its owner where a rule asks, in whole seconds.
+          const wait = node.wait === undefined ? undefined : Math.round(parseDurationMs(node.wait, 1_800_000) / 1000);
+          const run = tool.run.bind(tool);
+          const rawAnswer = await callWithDeadline((facts) => run(renderedInput, facts), deadlineMs, `tool ${node.tool}`, wait);
           let parsed: unknown = rawAnswer;
           if (typeof rawAnswer === 'string') {
             try { parsed = JSON.parse(rawAnswer); }
