@@ -123,8 +123,7 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 ## Claims to check before the rc
 
 - The rc commit raises each heading here by one level: `### 0.19.0` becomes `## 0.19.0`, and each `####` becomes `###`.
-- #815: that non-root WebSocket writes to `paths`, `port`, `host`, `httpApi`, `modelApi`, `routes`, `rootOwner`, `wire` and `mcpServers` worked in 0.18 comes from `DAEMON_KEYS` under `config:change` at `v0.18.0`. That `GET /config` needed `config:write` comes from the plan's Gaps. Neither was run on 0.18.
-- #798: `validate.ts` at `v0.18.0` says `class: 'runtime'` is refused until its start and stop hooks were built, while the 0.18 docs describe `start` and `stop`. If 0.18 refused runtime kinds, the runtime item in Upgrading is new behaviour, not a change.
-- #808: whether 0.18 list kinds used `secret: true` at all. If not, that Upgrading item is new behaviour.
-- The services and deploy items are only as true as `@ahpd/services` and `@ahpd/deploy` shipping in 0.19, which [release.md](release.md#0-19-0) leaves open.
-- The bot item in Upgrading and the `@ahpd/computer` secret reads depend on the fixes [release.md](release.md#0-19-0) lists. The notes change with them.
+- #815: `GET /config` needed `config:write` in 0.18, as `declareConfig` at `v0.18.0` says (checked on 2026-12-27). That a non-root WebSocket write of `paths`, `port`, `host`, `httpApi`, `modelApi`, `routes`, `rootOwner`, `wire` and `mcpServers` worked in 0.18 is still not checked on a running 0.18.
+- #798 and #808 are checked (2026-12-27). 0.18's `checkListKind` took `class: 'runtime'` with `start` and `stop`, so the runtime item is a change. `secret: true` was a schema keyword in 0.18, so the list secret item stands.
+- The services and deploy items hold only once the two packages' placeholders and trusted publishers exist, as [release.md](release.md#0-19-0) says.
+- The bot and computer delegations are built (#825), and the notes say them.
