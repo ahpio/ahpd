@@ -880,6 +880,9 @@ export function createRoot(ctx: HostContext): Root {
       const value = held['steerReadBack'];
       ctx.steerReadBack = value === 'ownTurn' ? 'ownTurn' : 'inTurn';
     }
+    if (touched.has('connectorSwitchNotes')) {
+      ctx.connectorSwitchNotes = held['connectorSwitchNotes'] === true;
+    }
     if (touched.has('backendBackgroundWork')) {
       const value = held['backendBackgroundWork'];
       ctx.backendBackgroundWork = value === 'say' ? 'say' : 'drop';

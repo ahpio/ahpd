@@ -383,13 +383,40 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     owner: asOwner(record.owner),
     ...(typeof record.title === 'string' ? { title: record.title } : {}),
     ...(tagsOf(record.tags).length === 0 ? {} : { tags: tagsOf(record.tags) }),
-    // The state too, so a session's list of connectors says whether each one
-    // answers, and a change of state is a change of the refs.
-    state: stateOf(record),
     ...(sessionDefaultOf(record.sessionDefault) === undefined ? {} : { sessionDefault: 'off' as const }),
   });
+  /**
+   * The stored records as the last read or write left them, by id.
+   *
+   * What a reference's state is read from when it is asked for: the state
+   * moves as a connector opens, fails or is checked, and none of that writes
+   * the record.
+   */
+  const lastRecords = new Map<string, StoredRecord>();
+  /** Keep a record's last known form, and its reference. */
+  const learn = (record: StoredRecord): void => {
+    lastRecords.set(record.id, record);
+    known.set(record.id, refOf(record));
+  };
+  /** Every reference, with the state each connector is in now. */
+  const refsNow = (): ConnectorRef[] => [...known.values()].map((ref) => {
+    const record = lastRecords.get(ref.id);
+    return record === undefined ? ref : { ...ref, state: stateOf(record) };
+  });
   /** The references as one string, so a change is said only when there is one. */
-  const refsKey = (): string => JSON.stringify([...known.values()].sort((left, right) => left.id.localeCompare(right.id)));
+  const refsKey = (): string => JSON.stringify(refsNow().sort((left, right) => left.id.localeCompare(right.id)));
+  /** The references as last said, so `onRefs` is called once for each change. */
+  let saidRefs = '[]';
+  /**
+   * Call `onRefs` where the references moved since they were last said: an id,
+   * an adapter, an owner, a title, a default or a state.
+   */
+  const refsMoved = (): void => {
+    const now = refsKey();
+    if (now === saidRefs) return;
+    saidRefs = now;
+    options.onRefs?.();
+  };
   /** What stops each open connector, by id; an id in the map was opened. */
   const open = new Map<string, Opened>();
   /** What the host knows of each connector's alerts, by id, in memory only. */
@@ -557,14 +584,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   /** The connector records the store holds, and the owner each names. */
   const stored = async (): Promise<StoredRecord[]> => {
     const records = await options.collection.list();
-    const before = refsKey();
     owners.clear();
     known.clear();
+    lastRecords.clear();
     for (const one of records) {
       owners.set(one.id, asOwner(one.owner));
-      known.set(one.id, refOf(one));
+      learn(one);
     }
-    if (refsKey() !== before) options.onRefs?.();
+    refsMoved();
     return records;
   };
 
@@ -644,6 +671,12 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     }),
     onProblem: problem,
   });
+  /*
+   * Every refresh is where a state moved - an open, a check, a switch - so the
+   * references are compared after each one, whether or not a client holds the
+   * list.
+   */
+  channel.listing.onRefresh(refsMoved);
 
   /** One check, or `unreachable` when it takes more than the limit to answer. */
   const within = async (check: Promise<CheckResult>): Promise<CheckResult> => {
@@ -1000,9 +1033,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await close(id);
     await options.collection.put(record);
     owners.set(id, owner);
-    const refsBefore = refsKey();
-    known.set(id, refOf(record));
-    if (refsKey() !== refsBefore) options.onRefs?.();
+    learn(record);
+    refsMoved();
     // The secrets kept under the owner it left are no record's any more.
     if (moving && was !== undefined && before !== undefined) {
       await forgetRecordSecrets(configOf(before), was, id, CONNECTOR_SECRETS, options.vault(), problem);
@@ -1455,7 +1487,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await options.collection.remove(id);
     owners.delete(id);
     known.delete(id);
-    options.onRefs?.();
+    lastRecords.delete(id);
+    refsMoved();
     await channel.refresh();
     return {};
   };
@@ -1624,6 +1657,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const after: StoredRecord = changed ? { ...before, config } : before;
       if (changed) {
         await options.collection.put(after);
+        learn(after);
         await channel.refresh();
       }
       return connectorRow(after);
@@ -1715,6 +1749,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       await close(id);
       const record: StoredRecord = { ...before, enabled: false };
       await options.collection.put(record);
+      learn(record);
       await channel.refresh();
       return connectorRow(record);
     }
@@ -1723,6 +1758,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (adapter === undefined) throw new RpcError(INVALID_PARAMS, `${String(before.adapter)} is not an adapter this host serves`);
     const record: StoredRecord = { ...before, enabled: true };
     await options.collection.put(record);
+    learn(record);
     try {
       await openOne(adapter, record, owner);
       await checkOne(id);
@@ -1841,7 +1877,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       views.dropUnless((name) => adapters[name] !== undefined);
       return channel.refresh();
     },
-    refs: () => [...known.values()],
+    refs: refsNow,
     /*
      * Every stored connector of a registered adapter, in id order, so two
      * connectors that answer on one URL open the same way on every start.

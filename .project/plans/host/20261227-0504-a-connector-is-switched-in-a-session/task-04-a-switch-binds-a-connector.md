@@ -1,6 +1,6 @@
 ---
 title: A switch binds and unbinds a connector while the session runs
-status: todo
+status: done
 depends: [task-03-a-session-lists-its-connectors.md]
 layer: "sdk, server"
 refs:
@@ -35,3 +35,6 @@ A change to the connectors does the same.
 - A folder decision reaches a session in that folder, and a global one every session.
 
 ## Resume
+
+- Built `toggle` and `moved`, `Host.connectorsMoved`, and the branch in `session/customizationToggled` after `keeps`. The daemon's `onRefs` calls `connectorsMoved`.
+- Tests: `packages/sdk/test/host-connector-switches.test.ts` (13 cases).

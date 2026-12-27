@@ -1,6 +1,6 @@
 ---
 title: The docs say how a connector is switched
-status: todo
+status: done
 depends: [task-05-the-agent-hears-a-switch.md]
 layer: "docs"
 refs:
@@ -30,3 +30,6 @@ The server docs list `connectorSwitchNotes`.
 - `pnpm docs:build` or the docs check passes, where the repository has one.
 
 ## Resume
+
+- Wrote *A session switches its connectors* in `docs/plugins/PLUGINS.md`, the put's `sessionDefault`, and the row in `docs/server/CONFIGURE.md`.
+- The repository keeps release notes per minor release in `docs/updates/`, with no section for unreleased work, so no entry was added.

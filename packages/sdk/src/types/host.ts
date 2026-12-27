@@ -1342,6 +1342,14 @@ export interface HostOptions {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeReplayMapper.ts#L282-L292
    */
   steerReadBack?: 'inTurn' | 'ownTurn';
+  /**
+   * Whether a session's next turn tells its agent which connectors were
+   * switched on or off in the session since its last turn. `false`, the
+   * default, tells it nothing: the tools it is offered move, and that is all.
+   * A daemon's `connectorSwitchNotes` key is this option, and it takes hold
+   * while the daemon runs.
+   */
+  connectorSwitchNotes?: boolean;
   /** The clock sleep and wakes read. A test supplies its own so a timeout can be reached without waiting for it. */
   now?(): Date;
   /**
@@ -2837,6 +2845,15 @@ export interface Host {
    * A provider this host does not serve is nothing to ask.
    */
   probeAgain(provider: string): void;
+  /**
+   * Say that the connectors moved: one was added, removed, renamed, switched
+   * on or off, or its state changed.
+   *
+   * Every open session lists its connectors again, and one whose bound
+   * connectors moved is handed its tools again. A daemon calls it from the
+   * connectors channel's `onRefs`.
+   */
+  connectorsMoved(): void;
   /**
    * Say that a restart is what puts the configuration in force.
    *

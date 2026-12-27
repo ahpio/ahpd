@@ -92,10 +92,10 @@ client switch -> session/customizationToggled -> tooling: store and session deci
 | --- | --- | --- |
 | [01 - The store keeps a decision against a default](task-01-the-store-keeps-a-default.md) | done | - |
 | [02 - A connector ref carries its state and default](task-02-a-ref-carries-state-and-default.md) | done | - |
-| [03 - A session lists its connectors as MCP servers](task-03-a-session-lists-its-connectors.md) | todo | 01, 02 |
-| [04 - A switch binds and unbinds a connector](task-04-a-switch-binds-a-connector.md) | todo | 03 |
-| [05 - The agent hears a switch when the host says so](task-05-the-agent-hears-a-switch.md) | todo | 04 |
-| [06 - The docs say how a connector is switched](task-06-the-docs-say-how.md) | todo | 05 |
+| [03 - A session lists its connectors as MCP servers](task-03-a-session-lists-its-connectors.md) | done | 01, 02 |
+| [04 - A switch binds and unbinds a connector](task-04-a-switch-binds-a-connector.md) | done | 03 |
+| [05 - The agent hears a switch when the host says so](task-05-the-agent-hears-a-switch.md) | done | 04 |
+| [06 - The docs say how a connector is switched](task-06-the-docs-say-how.md) | done | 05 |
 
 ## Risks and tradeoffs
 
@@ -106,8 +106,8 @@ client switch -> session/customizationToggled -> tooling: store and session deci
 
 ## Resume state
 
-- **Done so far:** tasks 01 and 02, 2026-12-27.
-- **Next action:** [task-03-a-session-lists-its-connectors.md](task-03-a-session-lists-its-connectors.md).
+- **Done so far:** every task, 2026-12-27.
+- **Next action:** the full test run, then [implemented.md](implemented.md) and Softov's VS Code check.
 - **Open questions:** none.
 - **Watch out for:** `memoryEnablement` drops a decision equal to on, and the daemon's file store seeds itself through the setters.
 

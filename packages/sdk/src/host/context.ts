@@ -490,6 +490,12 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    */
   steerReadBack: 'inTurn' | 'ownTurn';
   /**
+   * Whether a session's next turn tells its agent which connectors were
+   * switched on or off since its last one. Off, the agent is told nothing. A
+   * daemon key that takes hold while the daemon runs.
+   */
+  connectorSwitchNotes: boolean;
+  /**
    * What a backend's own background work actions come to: `drop`, the host
    * drawing every row, or `say`, VS Code's, the backend's action said as the
    * host's. A daemon key that takes hold while the daemon runs, read as each

@@ -1155,6 +1155,78 @@ secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
 
+#### A session switches its connectors
+
+A session also lists each connector its owner may read in its
+`customizations`, as an MCP server with a switch. VS Code draws each one on its
+MCP Servers page as "title (Connector)", and ahpw draws it with the session's
+other MCP servers. A switch that is on binds the connector to the session, so
+its action tools are offered. A switch that is off takes them away. Both work
+while the session runs.
+
+Which connectors a session lists is the connectors channel's read rule, for
+the person the session acts for:
+
+| The session's owner | Lists |
+| --- | --- |
+| A person with `connector:list` | Their own connectors, their teams' and the host's |
+| A person with `connector:all` | Every connector |
+| A person with neither | None |
+| The host itself, the root connection, or a host with no users | Every connector |
+
+A connector the owner may not read is not listed at all. The check on each
+call stays as *An action offered as a tool* says.
+
+Each listed connector is one `mcpServer` customization:
+
+| Field | Value |
+| --- | --- |
+| `id`, `uri` | `connectors://<adapter>/<id>`, the value a binding holds |
+| `name` | The connector's title, or its id |
+| `icons` | The adapter's icons |
+| `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
+| `enablement` | The decisions, most specific first |
+| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, and `ahpd.connectorAlias` with the alias |
+
+A switch is `session/customizationToggled` with the customization's id, and it
+has the three scopes every customization has:
+
+| Scope | Where it is kept |
+| --- | --- |
+| This session | In memory, for as long as the session is open |
+| The folder | The daemon's customization state file, for each session working in that folder |
+| Every session | The same file, for every session |
+
+A folder or a global decision needs `config:change` on a host with people. A
+sender without it switches the session it sent from, as any other
+customization's switch does. A decision about a connector that was removed, or
+that its reader can no longer read, stays in the file and reaches nothing.
+
+A connector is on where nothing was decided. A connector whose record says
+`sessionDefault: "off"` is off, and its customization carries
+`{ kind: "global", enabled: false }` to say so. `x-ahpd/connectors/put` sets
+it.
+
+A connector the switch binds goes by its title as a lowercase slug, such as
+`work-mail` for "Work Mail", or by its id where the title gives none. An alias
+another binding holds gets `-2`, `-3` and on. A connector named in the session's
+`connectors` key keeps the alias the key gave it, and is listed as on, as the
+session's own decision. Only a switch in this session takes it away.
+
+A session a plugin owns, or one a plugin's `registerBindings` reader answers
+for, lists no connector and keeps what its plugin binds. A bot's session is
+one.
+
+The agent is told nothing of a switch: the tools it is offered change. With
+the daemon key `connectorSwitchNotes` on, the session's next turn carries one
+line for each connector switched on or off since its last turn. See
+[CONFIGURE.md](../server/CONFIGURE.md).
+
+The connectors channel calls `Host.connectorsMoved()` when a connector is
+added, removed, renamed, switched on or off, or its state changes. Every open
+session then lists its connectors again, and a session whose bound connectors
+moved is handed its tools again.
+
 ### A command of your own
 
 A plugin may serve a command: a request a client sends by name, which the
@@ -2021,7 +2093,7 @@ Eight commands serve a connector:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
-| `x-ahpd/connectors/put` | `connector:put`, and the owner's | Makes or changes `{ id, adapter, owner, title?, config }`, moves each `secret` value to the vault, writes the record and opens it. Answers the row, with the check it waited for. A record that is off keeps its `enabled`, and is not opened or checked |
+| `x-ahpd/connectors/put` | `connector:put`, and the owner's | Makes or changes `{ id, adapter, owner, title?, sessionDefault?, config }`, where `sessionDefault` is `on`, the default, or `off`, which leaves the connector switched off in a session until someone switches it on, moves each `secret` value to the vault, writes the record and opens it. Answers the row, with the check it waited for. A record that is off keeps its `enabled`, and is not opened or checked |
 | `x-ahpd/connectors/remove` | `connector:remove`, and the owner's | Closes `{ id }`, takes its secrets out of the vault and takes the record out |
 | `x-ahpd/connectors/check` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Runs the check of `{ id }` again and answers the row. It refuses a connector that is not ready, or one whose adapter has no `check` |
 | `x-ahpd/connectors/disable` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Closes the connector and writes `enabled: false` on `{ id }`, so it answers no call and lists no model, and answers the row |

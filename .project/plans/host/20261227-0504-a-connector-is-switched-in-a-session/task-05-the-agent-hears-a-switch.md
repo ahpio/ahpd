@@ -1,6 +1,6 @@
 ---
 title: The agent hears a switch when the host says so
-status: todo
+status: done
 depends: [task-04-a-switch-binds-a-connector.md]
 layer: "sdk, server"
 refs:
@@ -38,3 +38,6 @@ Off, the default, the agent is told nothing.
 - A switch with the key off leaves no instruction; with it on, the next turn carries one note.
 
 ## Resume
+
+- Built `connectorSwitchNotes` as `steerReadBack` is built, a boolean and a flag. The notes join `turnInstructions`.
+- `config-write-parity.test.ts`: the sample value, and 41 `config:change` keys.

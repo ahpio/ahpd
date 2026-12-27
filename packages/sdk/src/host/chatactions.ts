@@ -2255,6 +2255,11 @@ export function chatAction(
        */
       const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)
         || connection.principal?.can('config:change') === true);
+      /*
+       * A connector the session lists is this host's own switch: on binds it
+       * to the session and off unbinds it, and no backend has heard of it.
+       */
+      if (ctx.toggleConnector(session.uri, id, enablement, keeps)) break;
       const lasting = keeps && key !== undefined;
       /*
        * The decision this session made for itself, which is the whole of what

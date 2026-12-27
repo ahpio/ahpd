@@ -128,8 +128,8 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
   };
   // The daemon's own reader: a connector is made and removed here as the
   // daemon makes one on start, not as a client would through the gate.
-  const put = async (id: string, owner = 'host') => await method('x-ahpd/connectors/put').handle({
-    id, adapter: adapter.name, owner, config: { apiKey: 'sk-very-secret' },
+  const put = async (id: string, owner = 'host', extra: Record<string, unknown> = {}) => await method('x-ahpd/connectors/put').handle({
+    id, adapter: adapter.name, owner, config: { apiKey: 'sk-very-secret' }, ...extra,
   }, undefined, 'daemon');
   const remove = async (id: string) => await method('x-ahpd/connectors/remove').handle({ id }, undefined, 'daemon');
 
@@ -232,7 +232,8 @@ describe('an action offered as a tool', () => {
 
   it('offers nothing to a session that binds no connector of the adapter', async () => {
     const { put, start } = await world();
-    await put('account-123');
+    // Off by default, so the session's switch does not bind it either.
+    await put('account-123', 'host', { sessionDefault: 'off' });
     const tools = await start('ahp-session:/unbound');
     expect(tools.map((one) => one.name)).not.toContain('ap_resend_send_email');
     expect(toolsOf()['ap_resend_send_email']).toBeUndefined();

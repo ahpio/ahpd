@@ -1352,7 +1352,10 @@ export function createHost(options: HostOptions): Host {
     const backend = (Array.isArray(reported) ? reported : []).map((one) => ctx.withEntries(channel, bag(one)));
     const clients = ctx.clientPluginsOf(channel);
     const agent = sessions.get(channel)?.agent ?? owners.get(channel);
-    return agent?.sessionCustomizations?.(backend, clients) ?? [...backend, ...clients];
+    // The session's connectors last: they are this host's own, and no backend
+    // orders them.
+    const connectors = ctx.connectorCustomizationsOf(channel);
+    return [...agent?.sessionCustomizations?.(backend, clients) ?? [...backend, ...clients], ...connectors];
   };
   /**
    * Tell a plugin channel a client stopped watching it.
@@ -2493,6 +2496,7 @@ export function createHost(options: HostOptions): Host {
       // session woken for them.
       await ctx.runQueues(provider);
     },
+    connectorsMoved: () => { ctx.connectorsMoved(); },
     probeAgain: (provider) => {
       const agent = agents.get(provider);
       if (agent !== undefined && !ctx.closed) probeAgent(agent);

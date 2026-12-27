@@ -113,6 +113,7 @@ export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Obj
   workspacelessFolder: 'config:change',
   turnSenders: 'config:change',
   steerReadBack: 'config:change',
+  connectorSwitchNotes: 'config:change',
   backendBackgroundWork: 'config:change',
   agentOrchestrationLimitsScope: 'config:change',
   archiveDirtyWorktree: 'config:change',
@@ -179,7 +180,7 @@ export class ConfigWriteError extends Error {
  */
 export const LIVE_DAEMON_KEYS = new Set<string>([
   'sessionTools', 'sessionToolsProviders', 'closedChats', 'unofferedModel',
-  'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack',
+  'workspacelessFolder', 'rootOwner', 'turnSenders', 'steerReadBack', 'connectorSwitchNotes',
   'backendBackgroundWork', 'agentOrchestrationLimitsScope', 'archiveDirtyWorktree',
   'turnWrites', 'branchChangesBase', 'pullRequestLookup', 'silentClients',
   'agentOffSessions', 'sideChatSelection', 'orphanSessions', 'queueAfterOwnCancel',

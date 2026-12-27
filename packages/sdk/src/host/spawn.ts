@@ -268,6 +268,7 @@ export function createSpawn(ctx: HostContext): Spawn {
   /** The rules each person keeps for their own sessions, on a host with users. */
   const personRules = options.users === undefined || options.personPermissionsDir === undefined ? undefined : filePersonRules(options.personPermissionsDir);
   ctx.steerReadBack = options.steerReadBack ?? 'inTurn';
+  ctx.connectorSwitchNotes = options.connectorSwitchNotes ?? false;
   ctx.backendBackgroundWork = options.backendBackgroundWork ?? 'drop';
 
   /*

@@ -12,6 +12,7 @@ import { TOOL_RESULT_RESOURCE_SCHEME } from '../resources/toolresults.js';
 import { RpcError } from '../rpc.js';
 import { BINDINGS_KEY } from '../connectors/bindings.js';
 import { actionTools, sessionlessActionTools } from '../connectors/actions.js';
+import { connectorSwitches } from './connectorswitches.js';
 import { CREATED_BY_META, SEND_REMOTE_MESSAGE } from '../sessions/remotesession.js';
 import { SESSION_TOOL_NAMES } from '../tools/session.js';
 import { ENABLE_CUSTOM_TERMINAL_TOOL, SHELL_TOOL_NAMES } from '../tools/shell.js';
@@ -246,6 +247,19 @@ export interface Tooling {
   strategyOf(uri: string): TitleStrategy;
   /** The connectors a session may use, by alias, read live. */
   sessionBindings(uri: string): Record<string, string>;
+  /**
+   * The connectors a session's owner may read, as MCP server customizations
+   * with a switch: laid after the backend's and the clients' customizations.
+   */
+  connectorCustomizationsOf(uri: string): Bag[];
+  /**
+   * Take a client's switch of one connector, if the id names one; `keeps` says
+   * whether the sender may write a folder or a global decision. `false` for an
+   * id that names no connector.
+   */
+  toggleConnector(uri: string, id: string, enablement: Bag[], keeps: boolean): boolean;
+  /** Publish and retool every open session whose connectors moved. */
+  connectorsMoved(): void;
   /** One tool's definition for a session, after the strategy's shaping. */
   shapedDefinition(one: HostTool, uri: string, provider?: string): ToolDefinition | undefined;
   /** The definitions alone for one session, which is the half that goes on the wire. */
@@ -652,7 +666,7 @@ export function createTooling(ctx: HostContext): Tooling {
    * than kept, which is what makes a bot's edit reach a session it already
    * started.
    */
-  const sessionBindings = (uri: string): Record<string, string> => {
+  const heldBindings = (uri: string): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const served of options.bindings ?? []) {
       const read = served.read(uri);
@@ -677,6 +691,46 @@ export function createTooling(ctx: HostContext): Tooling {
     }
     return out;
   };
+  /**
+   * Who reads one session's connectors and runs its calls: the principal of
+   * the owner it acts for, nothing for the host's own, and `'nobody'` for a
+   * person not met since the start, whose grants cannot be read.
+   */
+  const ownerPrincipal = (uri: string): Principal | 'nobody' | undefined => {
+    const owner = ctx.actingOwner(uri);
+    const person = principalFor(owner);
+    // A person not met since the start has no grants to read, and a call
+    // that ran as the daemon would pass every connector's check.
+    return person === undefined && owner?.startsWith('user:') === true ? 'nobody' : person;
+  };
+  /*
+   * The connectors a session lists as MCP servers with a switch, and binds
+   * where the switch is on. A session a plugin owns, or one a plugin's reader
+   * binds, keeps what its plugin binds and lists none.
+   */
+  const switches = connectorSwitches({
+    refs: () => options.connectors?.refs(),
+    adapters: () => options.adapters ?? {},
+    store: () => options.enablement,
+    readerOf: ownerPrincipal,
+    pluginSession: (uri) => kept.owner(idOf(uri))?.startsWith('plugin:') === true
+      || (options.bindings ?? []).some((served) => served.read(uri) !== undefined),
+    heldBindings,
+    workingDirectoryOf: (uri) => workingDirectoryOf(uri),
+    sessions: () => sessions.keys(),
+    publish: (uri) => { publishSessionCustomizations(uri); },
+    retool: (uri) => {
+      serverToolsMoved(uri);
+      retool(uri);
+    },
+    notes: () => ctx.connectorSwitchNotes,
+  });
+  /**
+   * The connectors this session may use, by alias: what plugins and the
+   * session's own `connectors` key bind, with the session's switches laid over
+   * them.
+   */
+  const sessionBindings = (uri: string): Record<string, string> => switches.bindingsOf(uri, heldBindings(uri));
   /*
    * The action tools: one for each `action` capability of an adapter that can
    * run one, built once because the adapters do not change while the host
@@ -693,13 +747,7 @@ export function createTooling(ctx: HostContext): Tooling {
       // The store owns a session's folder, and the folder is what an action
       // reads a file from and writes one to.
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
-      principalOf: (uri) => {
-        const owner = ctx.actingOwner(uri);
-        const person = principalFor(owner);
-        // A person not met since the start has no grants to read, and a call
-        // that ran as the daemon would pass every connector's check.
-        return person === undefined && owner?.startsWith('user:') === true ? 'nobody' : person;
-      },
+      principalOf: ownerPrincipal,
       onProblem: (message) => log.warn(message),
     });
   ctx.contributing = [...ctx.contributed, ...ctx.actionTools];
@@ -1208,10 +1256,14 @@ export function createTooling(ctx: HostContext): Tooling {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentSideEffects.ts#L609-L647
    */
   const publishSessionCustomizations = (uri: string): void => {
-    const current = ctx.stateOf(uri)?.customizations;
-    if (current === undefined) return;
+    const state = ctx.stateOf(uri);
+    const current = state?.customizations;
+    // A session's connectors are this host's own, so a state that holds no list
+    // yet is given one where the session has a connector to list.
+    const connectors = state === undefined ? [] : switches.customizationsOf(uri);
+    if (current === undefined && connectors.length === 0) return;
     const reported = reportedBy(uri);
-    const resolved = [...reported.map((one) => withEntries(uri, bag(one))), ...clientPluginsOf(uri)];
+    const resolved = [...reported.map((one) => withEntries(uri, bag(one))), ...clientPluginsOf(uri), ...connectors];
     if (isDeepStrictEqual(current, resolved)) return;
     dispatch(uri, { type: 'session/customizationsChanged', customizations: reported });
   };
@@ -3630,6 +3682,7 @@ export function createTooling(ctx: HostContext): Tooling {
     for (const opened of served.get(uri) ?? []) opened.close();
     served.delete(uri);
     decided.delete(uri);
+    switches.forget(uri);
     ctx.startedWorkspaceless.delete(uri);
   };
 
@@ -3894,6 +3947,7 @@ export function createTooling(ctx: HostContext): Tooling {
         if (block !== undefined) toldWorkingDirectories.set(chatUri, key);
         return [
           ...undone,
+          ...switches.notesOf(uri),
           ...(pointers ? [GIT_LFS_POINTER_INSTRUCTION] : []),
           ...(kept.remoteOrigin?.(idOf(uri)) === undefined || !offersSendRemoteMessage(uri) ? [] : [REMOTE_SESSION_ORIGIN_INSTRUCTION]),
           ...(block === undefined ? [] : [block]),
@@ -3942,7 +3996,8 @@ export function createTooling(ctx: HostContext): Tooling {
   };
 
   return {
-    strategyOf, sessionBindings, shapedDefinition, toolDefinitions, serverToolsMoved,
+    strategyOf, sessionBindings, shapedDefinition,
+    connectorCustomizationsOf: switches.customizationsOf, toggleConnector: switches.toggle, connectorsMoved: switches.moved, toolDefinitions, serverToolsMoved,
     clientTools, clientPluginsOf, toggleClientPlugin, customizationUnder, workingDirectoryOf, withEntries, tellOff, forgetTold, recordCustomizationEnablement, publishSessionCustomizations,
     retool, pluginsSettled, chatMeant, renameChat, renameSession, snapshotDefaultChatTitle, toolContext, sessionlessContext,
     pluginsFor, pluginsMoved, mcpFor, deniedMcpServers,

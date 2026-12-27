@@ -121,6 +121,8 @@ export interface Options {
   /** Whether a turn's sender is said on what clients read. */
   turnSenders: 'said' | 'kept';
   steerReadBack: 'inTurn' | 'ownTurn';
+  /** Whether a session's next turn tells its agent which connectors were switched on or off. */
+  connectorSwitchNotes: boolean;
   /** What a backend's own background work actions come to. */
   backendBackgroundWork: 'drop' | 'say';
   /** What the session tools' counts are kept per. */
@@ -847,6 +849,11 @@ export const serverFields = {
     type: 'string',
     enum: ['inTurn', 'ownTurn'],
     description: 'How a steering message reads back after a restart: inTurn in the turn it steered, as shown live; ownTurn as VS Code reads it.',
+  },
+  connectorSwitchNotes: {
+    type: 'boolean',
+    title: 'Connector switch notes',
+    description: 'Tell the agent on its next turn when a connector is switched on or off in its session. Off by default: the tools it is offered change, and it is told nothing.',
   },
   backendBackgroundWork: {
     type: 'string',
@@ -1798,6 +1805,7 @@ const noCwd = input['noCwd'] === true;
     rootOwner: given('rootOwner') ?? 'host',
     turnSenders: given('turnSenders') ?? 'said',
     steerReadBack: given('steerReadBack') ?? 'inTurn',
+    connectorSwitchNotes: given('connectorSwitchNotes') ?? false,
     backendBackgroundWork: given('backendBackgroundWork') ?? 'drop',
     agentOrchestrationLimitsScope: given('agentOrchestrationLimitsScope') ?? 'sessionTree',
     archiveDirtyWorktree: given('archiveDirtyWorktree') ?? 'keep',
