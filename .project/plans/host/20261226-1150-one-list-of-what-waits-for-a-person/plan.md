@@ -85,6 +85,8 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 | An answer to a session item goes through the chat's dispatch path, as the person who answers | Softov, 2026-12-26: "the list answers through the same path a client's answer takes" | 01 |
 | A session item is seen by whoever may send `chat/toolCallConfirmed` there: `chat:answer`, and the owner, a member or `session:others` | (defaulted: the gate `applyDispatch` already applies) | 01 |
 | A sessionless item whose owner is not a person, `root:` or `plugin:`, is seen by a holder of `*:*` alone | (defaulted: the most closed answer; open point 1) | 01 |
+| A flow item whose owner is the host or a plugin is answered by a holder of `*:*` | Softov, 2026-12-27: "anyone with *:* can answer." | 01 |
+| A host's or a plugin's item reaches no one's devices; a person who wants to watch them is later work | Softov, 2026-12-27: "push latter we can see for someone if interested in to 'watch', not a thing for now." | 04 |
 | A sessionless item shows its tool, its connector and the input a session's confirmation of the same tool would show | Softov, 2026-12-27, asked whether the owner sees a call's input on an approval item: "maybe yes? can be changed latter?" | 01 |
 | A plugin item offers Allow and Deny; a scheduled item also offers Always where the owner has a rules file and no managed rule asked | (defaulted: a plugin call asks only by the operator's ask-every-time rule, which a person cannot answer for good) | 02, 03 |
 | Always on a scheduled item writes `Mcp(host/<tool>)` to the owner's own allow rules | (defaulted: the rule the scheduled call's check reads) | 02 |
@@ -124,9 +126,7 @@ any change -> x-ahpd/approvals/changed on the root, per connection + `approval` 
 - **Done so far:** every task, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
 - **Next action:** Softov answers the open questions.
 - **Open questions:**
-  1. Who answers a flow item whose owner is the host or a plugin? - proposed: a holder of `*:*`, as built.
   3. Should push take back a notice once its item is answered? - proposed: a client drops it on `x-ahpd/approvals/changed`; the host sends nothing more.
-  4. Should a host's or a plugin's item reach an admin's devices? - proposed: no, as built.
 - **Watch out for:** an answer to a session item must take the chat's path, so the gate and the kept grant stay one.
 
 ## Final verification checklist
