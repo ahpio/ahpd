@@ -4,9 +4,11 @@ title: Connectors get commands from their operations - implemented
 
 ## What exists now
 
-- `x-ahpd-connectors` lists `connector/create`, `connector/update`, `connector/check`, `connector/enable`, `connector/disable` and `connector/remove`. [`code://packages/sdk/src/connectors/channel.ts`](../../../../packages/sdk/src/connectors/channel.ts) exports the list as `connectorOperations()`.
+- `x-ahpd-connectors` lists `connector/create`, `connector/update`, `connector/check`, `connector/signin`, `connector/enable`, `connector/disable` and `connector/remove`. [`code://packages/sdk/src/connectors/channel.ts`](../../../../packages/sdk/src/connectors/channel.ts) exports the list as `connectorOperations()`.
 - `ServedFacts.invoke` and `ServedFacts.records` come from `servedOperations` in [`code://packages/server/src/commands/served.ts`](../../../../packages/server/src/commands/served.ts).
 - [`code://packages/server/src/commands/kinds.ts`](../../../../packages/server/src/commands/kinds.ts) declares `ahpd connector list` and one command for each operation, at the terminal and under `/api/connector/`.
+- `connector/signin` and `connector signin` start a sign-in from the record, and `connector signin-finish` finishes it. Each row carries `rowOperations` with its own Edit and Sign in.
+- ahpw has branch `feat/connector-row-operations`. There a row's own operation wins in `rowOperations()`, and Sign in opens the sign-in step in a dialog.
 
 ## What was verified
 

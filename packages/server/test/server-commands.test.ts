@@ -908,6 +908,8 @@ describe('what a served command says it does', () => {
       ['connector.enable', 'change', { kind: 'connector', key: 'id' }],
       ['connector.list', 'read', { kind: 'connector' }],
       ['connector.remove', 'remove', { kind: 'connector', key: 'id' }],
+      ['connector.signin', 'change', { kind: 'connector', key: 'id' }],
+      ['connector.signin-finish', 'change', { kind: 'connector' }],
       ['connector.update', 'change', { kind: 'connector', key: 'id' }],
       ['daemon.config', 'read', null],
       ['daemon.config.set', 'change', null],

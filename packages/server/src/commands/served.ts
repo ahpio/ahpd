@@ -12,7 +12,7 @@
 import { createRegistry } from '@cofold/commands';
 import type { Registry } from '@cofold/commands';
 import { randomUUID } from 'node:crypto';
-import { bag, OPERATION_GRANT, RpcError } from '@ahpd/sdk';
+import { bag, OPERATION_GRANT, ownerOfPrincipal, RpcError } from '@ahpd/sdk';
 import type { AutomationStore, LiveNodes, PluginChannel, PluginMethod, Principal, Usage, Users, Vault } from '@ahpd/sdk';
 import { isRoot } from './authorize.js';
 import type { DaemonRootConfigPort } from '../rootconfig.js';
@@ -88,7 +88,8 @@ export interface ListedRecord {
 export const servedOperations = (
   command: PluginMethod,
   lists: Record<string, PluginChannel>,
-): Required<Pick<ServedFacts, 'invoke' | 'records'>> => ({
+  methods: Record<string, PluginMethod> = {},
+): Required<Pick<ServedFacts, 'invoke' | 'records' | 'call'>> => ({
   invoke: async (params, actor) => {
     const reader = isRoot(actor) ? undefined : actor;
     const asked = params as unknown as Record<string, unknown>;
@@ -96,6 +97,19 @@ export const servedOperations = (
       throw new RpcError(-32009, `${reader.id} may not run ${params.operationId} on ${params.channel}`);
     }
     return await command.handle(asked, reader, `api:${randomUUID()}`);
+  },
+  /*
+   * The owner is the one `x-ahpd/invokeOperation` works out for the same
+   * caller, so a sign-in an operation started is finished by its starter.
+   */
+  call: async (method, params, actor) => {
+    const reader = isRoot(actor) ? undefined : actor;
+    const served = methods[method];
+    if (served === undefined) throw new RpcError(-32601, `No method ${method}`);
+    if (reader !== undefined && !reader.can(served.grant) && !(await served.authorize?.(params, reader))) {
+      throw new RpcError(-32009, `${reader.id} may not send ${method}`);
+    }
+    return await served.handle(params, reader, `api:${randomUUID()}`, reader === undefined ? undefined : ownerOfPrincipal(reader));
   },
   records: async (uri, actor) => {
     const reader = isRoot(actor) ? undefined : actor;
@@ -181,6 +195,12 @@ export interface ServedFacts {
    * snapshot over AHP answers them. Throws for a list the daemon does not serve.
    */
   records?(channel: string, actor: Principal): Promise<ListedRecord[]>;
+  /**
+   * Send one of the daemon's own methods, such as
+   * `x-ahpd/connectors/signin-finish`, as the caller of a served command, with
+   * the grant and the `authorize` the gate asks over AHP.
+   */
+  call?(method: string, params: Record<string, unknown>, actor: Principal): Promise<unknown>;
   /** Shared daemon root config port used by both WS and HTTP config writes. */
   rootConfig?(): DaemonRootConfigPort | undefined;
   /** Mark the running host as needing a restart after a non-live HTTP config write. */

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { connectorsChannel } from '../src/connectors/channel.js';
+import { invokeOperation } from '../src/kinds/operations.js';
 import { adaptersChannel } from '../src/connectors/adapters.js';
 import { createHost } from '../src/host.js';
 import { fileUsers } from '../src/access/users.js';
@@ -254,7 +255,10 @@ async function served() {
     onProblem: (line) => { problems.push(line); },
   });
   const lists = adaptersChannel({ adapters: () => adapters });
-  const wire = servedRecords('ahpd', [connectors.channel, lists.channel], connectors.methods);
+  const wire = servedRecords('ahpd', [connectors.channel, lists.channel], {
+    ...connectors.methods,
+    'x-ahpd/invokeOperation': invokeOperation({ channels: () => ({ [CONNECTORS]: connectors.operations }), check }),
+  });
   const users = fileUsers({ path: usersFile });
   const host = createHost({
     path: home,
@@ -356,6 +360,33 @@ it('signs in: the start answers a URL and a state, and the finish stores the exc
     expect(JSON.stringify(stored)).not.toContain(secret);
   }
   expect(problems).toEqual([]);
+  await close();
+});
+
+it('signs in again through connector/signin, offered only where the adapter signs in', async () => {
+  const { host, users, vault, vendor, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const first = await started(cy);
+  await cy.call(FINISH, { state: first.state, code: CODE });
+  await cy.call('x-ahpd/connectors/put', { id: 'pl', adapter: 'plain', owner: 'user:cy', config: { secret: 'sk-typed' } });
+
+  const rows = await cy.rows();
+  expect(rows['ci']?.['operations']).toContain('connector/signin');
+  // The row names the operation as its adapter does.
+  expect((rows['ci']?.['rowOperations'] as Bag[]).find((one) => one['id'] === 'connector/signin')).toMatchObject({ label: 'Sign in with Vendor' });
+  // A key a person types is not a sign-in.
+  expect(rows['pl']?.['operations']).not.toContain('connector/signin');
+
+  const again = await cy.call('x-ahpd/invokeOperation', { channel: CONNECTORS, operationId: 'connector/signin', target: { id: 'ci' } });
+  expect(again).toMatchObject({ result: { flow: 'code' } });
+  const state = (again as { result: Bag }).result['state'] as string;
+  expect((again as { result: Bag }).result['url']).toBe(`https://vendor.test/auth?challenge=${vendor.challenge}&state=${state}`);
+
+  // The same caller finishes it, and the record keeps its title and target.
+  expect(await cy.call(FINISH, { state, code: CODE })).toMatchObject({
+    result: { id: 'ci', adapter: 'vendor', owner: 'user:cy', title: 'CI', state: 'ready', config: { target: 'bot://motion' } },
+  });
+  expect(await vault.get('user:cy/connector/ci/secret')).toBe(KEY);
   await close();
 });
 

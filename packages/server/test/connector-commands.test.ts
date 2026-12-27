@@ -62,6 +62,22 @@ async function daemon() {
       open: (connector: Connector) => { opened.push(connector); return () => {}; },
       check: async (connector: Connector) => { checked.push(connector.id); return { result: 'ok' }; },
     },
+    vendor: {
+      name: 'vendor',
+      title: 'Vendor',
+      description: 'An account a person signs in to and pastes a code from.',
+      by: 'vendor',
+      schema: { type: 'object', properties: { key: { type: 'string', secret: true } }, required: ['key'] },
+      capabilities: [],
+      open: (connector: Connector) => { opened.push(connector); return () => {}; },
+      check: async () => ({ result: 'ok' }),
+      signIn: {
+        title: 'Sign in with Vendor',
+        field: 'key',
+        url: (challenge: string, state: string) => `https://vendor.test/auth?state=${state}`,
+        exchange: async (code: string) => `sk-for-${code}`,
+      },
+    },
   };
   const schemaCheck = (value: unknown, schema: Record<string, unknown>, label: string): void => { check(value, schema as JsonSchema, label); };
   const connectors = connectorsChannel({ collection, adapters: () => adapters, vault: () => vault, check: schemaCheck });
@@ -74,7 +90,7 @@ async function daemon() {
     running: () => ({ pid: process.pid, url: `ws://${AUTHORITY}`, host: '127.0.0.1', port: 9352, paths: [], startedAt: '' }),
     turning: () => [],
     restart: () => ({ restartDelayMs: 0 }),
-    ...servedOperations(command, { [URI]: connectors.channel.channel }),
+    ...servedOperations(command, { [URI]: connectors.channel.channel }, connectors.methods),
   };
   const registry = servedRegistry(facts);
   const handler = apiHandler({
@@ -137,6 +153,39 @@ describe('connector commands, served', () => {
     expect(vault.held.has('host:connector/hook/key')).toBe(false);
   });
 
+  it('signs a connector in again: the start answers the page, and the finish takes the pasted code', async () => {
+    const { api, vault } = await daemon();
+    // A key typed by hand first, as a person who has one does.
+    await api('POST', '/connector/create', { id: 'v', adapter: 'vendor', config: { key: 'sk-typed' } });
+    expect(vault.held.get('host:connector/v/key')).toBe('sk-typed');
+
+    const started = await api('POST', '/connector/signin/v');
+    expect(started.status).toBe(200);
+    expect(started.body).toMatchObject({ flow: 'code', url: `https://vendor.test/auth?state=${String(started.body['state'])}` });
+
+    const finished = await api('POST', '/connector/signin-finish', { state: started.body['state'], code: 'abc' });
+    expect(finished.body).toMatchObject({ id: 'v', adapter: 'vendor', state: 'ready' });
+    expect(vault.held.get('host:connector/v/key')).toBe('sk-for-abc');
+  });
+
+  it('takes the adapter an update is sent only when it is the record\'s own', async () => {
+    const { api } = await daemon();
+    await api('POST', '/connector/create', { id: 'hook', adapter: 'webhook', config: { target: 'a' } });
+    // The file a record was made from names its adapter, and serves its update.
+    expect((await api('POST', '/connector/update/hook', { adapter: 'webhook', title: 'Same' })).body).toMatchObject({ title: 'Same' });
+    const moved = await api('POST', '/connector/update/hook', { adapter: 'vendor' });
+    expect(moved.status).toBe(400);
+    expect(moved.body['message']).toBe('hook is made from webhook, and an edit keeps it; remove it and create one from vendor');
+  });
+
+  it('offers no sign-in on a connector whose adapter takes a typed key alone', async () => {
+    const { api } = await daemon();
+    await api('POST', '/connector/create', { id: 'hook', adapter: 'webhook', config: { target: 'a' } });
+    const refused = await api('POST', '/connector/signin/hook');
+    expect(refused.status).toBe(400);
+    expect(refused.body['message']).toBe('connector/signin is not offered on hook now');
+  });
+
   it('lets a person make their own connector, and not the host\'s', async () => {
     const { as, collection } = await daemon();
     const cy = person('cy', ['connector:list', 'connector:put', 'connector:remove']);
@@ -172,7 +221,8 @@ describe('connector commands at the terminal', () => {
   it('declares every operation of the list as a command', () => {
     const ids = cliRegistry().commands.map((one) => one.id).filter((id) => id.startsWith('connector.'));
     expect(ids.sort()).toEqual([
-      'connector.check', 'connector.create', 'connector.disable', 'connector.enable', 'connector.list', 'connector.remove', 'connector.update',
+      'connector.check', 'connector.create', 'connector.disable', 'connector.enable', 'connector.list', 'connector.remove',
+      'connector.signin', 'connector.signin-finish', 'connector.update',
     ]);
   });
 

@@ -1536,6 +1536,38 @@ it('changes one value through connector/update, and keeps every other one and th
   await close();
 });
 
+it('lists on each row an Edit with its adapter\'s fields, none required, and keeps a secret sent back as its reference', async () => {
+  const { host, users, collection, opened, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a', secret: 'sk-1' } });
+
+  const row = (await cy.rows())['ci'] as Bag;
+  const edit = (row['rowOperations'] as Bag[]).find((one) => one['id'] === 'connector/update') as Bag;
+  const config = ((edit['input'] as Bag)['properties'] as Bag)['config'] as Bag;
+  expect(Object.keys(config['properties'] as Bag)).toEqual(['target', 'secret', 'reply']);
+  expect(config).not.toHaveProperty('required');
+  expect((edit['input'] as Bag)['properties']).not.toHaveProperty('adapter');
+
+  // A form sends back what it was shown: the reference for the secret.
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'ci' },
+    input: { config: { target: 'b', secret: { $secret: 'user:cy/connector/ci/secret' } } },
+  })).toMatchObject({ result: { id: 'ci', state: 'ready' } });
+  expect((await collection.get('ci'))?.['config']).toEqual({ target: 'b', secret: { $secret: 'user:cy/connector/ci/secret' } });
+  expect(opened.at(-1)?.config).toEqual({ target: 'b', secret: 'sk-1' });
+  await close();
+});
+
+it('refuses an edit that changes the adapter', async () => {
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a' } });
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'ci' }, input: { adapter: 'other' },
+  })).toMatchObject({ message: expect.stringMatching(/adapter/u) });
+  await close();
+});
+
 it('checks an open connector through connector/check, and answers its row', async () => {
   const { host, users, probe, close } = await served();
   const cy = await as(host, users, 'cy');
@@ -1935,7 +1967,7 @@ it('lists its operations in the locale the client sent, and in English for one t
 
   // One client id has one locale, so the English client comes after the Spanish one is read.
   const inEs = await operationsOf(await as(host, users, 'cy', 'es'));
-  expect(Object.keys(inEs)).toEqual(['connector/create', 'connector/update', 'connector/check', 'connector/enable', 'connector/disable', 'connector/remove']);
+  expect(Object.keys(inEs)).toEqual(['connector/create', 'connector/update', 'connector/check', 'connector/signin', 'connector/enable', 'connector/disable', 'connector/remove']);
   expect(inEs['connector/remove']).toMatchObject({
     label: 'Eliminar',
     description: 'Elimina el conector y sus credenciales guardadas.',

@@ -54,7 +54,6 @@ ahpd connector create -> /api/connector/create on the recorded daemon -> ServedF
 | `put` splits into `connector/create`, which refuses an id that exists, and `connector/update`, both run by `x-ahpd/invokeOperation`. `x-ahpd/connectors/put` stays | Softov, 2026-12-27: "we also need to split put into create/update" | 01 |
 | Every connector operation id takes the prefix `connector/` | Softov, 2026-12-27: "yes, renaming the id" | 01 |
 | `/api` allows what AHP allows, with the same grants | Softov, 2026-12-27: "Same as AHP" | 02 |
-| Sign-in is the next plan | Softov, 2026-12-27: "After the first set" | later plan |
 | `connector/remove` keeps the grant `connector:remove` | (defaulted: no person's grants change) | 01 |
 | `connector/update` keeps every field it is not sent: the adapter, the owner, the title, the tags and each config value, secrets as well. A new adapter starts from an empty config | (defaulted: an edit of one value keeps the rest, as a form does) | 01 |
 | `connector/check` is offered on an open connector only | (defaulted: the check needs an open connector) | 01 |
@@ -63,6 +62,11 @@ ahpd connector create -> /api/connector/create on the recorded daemon -> ServedF
 | `create` takes `--owner`, and `host` when none is given | (defaulted: the terminal's caller is the host's owner) | 03 |
 | `--from-file` takes the whole record as JSON or YAML, or `-` for standard input, read at the terminal | Softov, 2026-12-27: "maybe --from-file?", and the whole record over the config alone | 03 |
 | A flag beside `--from-file` wins, and an object such as `config` is merged one level | Softov, 2026-12-27: "--flag override the --from-file" | 03 |
+| `connector/update` does not change the adapter, and refuses one that differs | Softov, 2026-12-27: "I dont think the 'adapter' could be editable" | 01 |
+| Each row lists its own Edit, with its adapter's fields under `config` and none required, in `rowOperations` | Softov, 2026-12-27: "onto edit it does not show settings" | 01 |
+| `connector/signin` is offered only for an adapter with a sign-in flow, never for a typed key | Softov, 2026-12-27: "connectors that support only keys aren't sign process" | 01 |
+| Sign-in is in this plan, at the terminal as `ahpd connector signin` and in ahpw as the row's button | Softov, 2026-12-27: "Sign-in operation now" | 03 |
+| ahpw keeps Edit visible on the connector page | Softov, 2026-12-27: "do not hide edit for now" | ahpw |
 | A key `--from-file` does not take is refused by name, and an `id` in it is ignored for the one on the line | (defaulted: a misspelled key would send nothing and say nothing) | 03 |
 
 ## Proposed architecture

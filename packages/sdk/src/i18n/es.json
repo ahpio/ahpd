@@ -115,6 +115,10 @@
         "label": "Verificar",
         "description": "Vuelve a ejecutar la verificación propia del conector."
       },
+      "signin": {
+        "label": "Iniciar sesión",
+        "description": "Vuelve a iniciar sesión en la cuenta del conector, y guarda la clave que devuelve el inicio de sesión."
+      },
       "enable": {
         "label": "Activar",
         "description": "Activa el conector y lo comprueba."

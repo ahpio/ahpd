@@ -18,7 +18,7 @@
  */
 
 import { output } from '@cofold/commands';
-import type { Command, CommandContext, Field, Registry } from '@cofold/commands';
+import type { Command, CommandContext, Field, Output, Registry } from '@cofold/commands';
 import { HttpError, httpTransport } from '@cofold/remote';
 import { readFileSync } from 'node:fs';
 import { parseYaml } from '@cofold/yaml';
@@ -26,6 +26,7 @@ import { bag, connectorOperations, isRecord } from '@ahpd/sdk';
 import type { Operation, Principal } from '@ahpd/sdk';
 import { running } from '../daemon.js';
 import { API_PREFIX } from '../http.js';
+import { answering, ask, here } from '../ask.js';
 import { conflict, stop } from './options.js';
 import { reachable, tokenIn } from './paths.js';
 import type { InvokeParams, ServedFacts } from './served.js';
@@ -49,6 +50,14 @@ export interface Kind {
   flags?: Record<string, Field['cli']>;
   /** A field's value when none is given, for `create` alone: an edit keeps what the record holds. */
   defaults?: Record<string, unknown>;
+  /**
+   * What one operation's answer becomes, where the kind does more with it than
+   * print the record: a sign-in's start, which the terminal follows to its
+   * finish. Nothing answered is the record printed as a line.
+   */
+  after?(operation: Operation, answer: unknown, context: CommandContext, served: boolean): Promise<Output | undefined>;
+  /** Commands of the kind's own beside its operations', such as a sign-in's finish. */
+  commands?(registry: Registry<object>, served?: ServedFacts): Command[];
   /** Fields of the kind's own beside the schema's, for the operations `takes` names. */
   extra?: {
     takes(operation: Operation): boolean;
@@ -154,7 +163,7 @@ export const overlaid = (file: Record<string, unknown>, flags: Record<string, un
 };
 
 /** The JSON-RPC code a channel refused with, as an HTTP error a caller reads. */
-const refusal = (error: unknown): never => {
+export const refusal = (error: unknown): never => {
   const said = error as { code?: unknown; message?: unknown };
   const message = typeof said.message === 'string' ? said.message : String(error);
   if (said.code === -32009) throw new HttpError(403, message);
@@ -175,21 +184,21 @@ const daemonApi = (): { base: string; token: string | undefined } => {
 };
 
 /** Send one command's input to the recorded daemon's `/api`, and answer what it answered. */
-const throughApi = async (method: 'GET' | 'POST', path: string, input: Record<string, unknown>): Promise<unknown> => {
+export const throughApi = async (method: 'GET' | 'POST', path: string, input: Record<string, unknown>, waitMs = API_WAIT_MS): Promise<unknown> => {
   const { base, token } = daemonApi();
   const transport = httpTransport({
     baseUrl: base,
-    timeoutMs: API_WAIT_MS,
+    timeoutMs: waitMs,
     ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }),
   });
   return await transport.request({ method, path }, input);
 };
 
 /** The caller of a served command, which `checkScopes` has already admitted. */
-const actorOf = (context: Pick<CommandContext, 'request'>): Principal => context.request?.actor as Principal;
+export const actorOf = (context: Pick<CommandContext, 'request'>): Principal => context.request?.actor as Principal;
 
 /** What one command answers: the record as a line, or the removal. */
-const answered = (kind: Kind, id: string | undefined, answer: unknown) => {
+export const answered = (kind: Kind, id: string | undefined, answer: unknown): Output => {
   const row = bag(answer);
   if (Object.keys(row).length === 0) return output({}, `Removed ${kind.name} ${id ?? ''}.\n`);
   return output(row, `${kind.line(row)}\n`);
@@ -234,13 +243,34 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
     const takesId = target || 'id' in fields;
     const required = bag(operation.input).required;
     const fromFile = served === undefined && operation.input !== undefined;
+    /*
+     * A create's field this operation does not take, such as the adapter on an
+     * update, is declared hidden and sent on, so a file a record was made from
+     * serves its updates and the list refuses a value that would change it.
+     */
+    const createOf = kind.operations().find((one) => verbOf(one) === 'create');
+    const carried: Record<string, Field> = {};
+    if (operation.input !== undefined && createOf !== undefined && createOf !== operation) {
+      for (const [name, field] of Object.entries(schemaFields(kind, createOf))) {
+        if (name === 'id' || name in fields) continue;
+        carried[name] = { ...field, cli: { ...field.cli, hidden: true } } as Field;
+      }
+    }
     const declared: Record<string, Field> = {
+      ...carried,
       ...fields,
       ...(takesId ? { id: { type: 'string', description: `The ${kind.name}'s id.` } } : {}),
       ...own,
       ...(fromFile ? { fromFile: FROM_FILE } : {}),
     };
     const needed = (Array.isArray(required) ? required : []).filter((one): one is string => typeof one === 'string' && one !== 'id');
+    /*
+     * What a file may name: this operation's fields and the create's, so the
+     * file a record was made from serves its updates too. A create's field the
+     * update does not take, such as the adapter, is sent on, and the list
+     * refuses it when it would change the record.
+     */
+    const fileKeys = [...new Set(['id', ...Object.keys(fields), ...Object.keys(carried)])];
     return registry.action({
       id: `${kind.name}.${verb}`,
       summary: operation.label === undefined ? `${verb} a ${kind.name}` : `${operation.label}: ${operation.description ?? ''}`.trim(),
@@ -256,7 +286,7 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
       run: async (context) => {
         const id = takesId ? context.value<string>('id') : undefined;
         const flags: Record<string, unknown> = {};
-        for (const name of Object.keys(fields)) {
+        for (const name of [...Object.keys(fields), ...Object.keys(carried)]) {
           const value = name === 'id' ? id : context.optional<unknown>(name);
           if (value !== undefined) flags[name] = value;
         }
@@ -266,7 +296,7 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
         }
         // A file may name the id, so one file serves a create and its updates;
         // the id on the line is the one used.
-        const file = filePath === undefined ? {} : await readFromFile(context, filePath, [...new Set(['id', ...Object.keys(fields)])], `${kind.name} ${verb}`);
+        const file = filePath === undefined ? {} : await readFromFile(context, filePath, fileKeys, `${kind.name} ${verb}`);
         const input = overlaid(file, flags);
         delete input.id;
         if (fields.id !== undefined && id !== undefined) input.id = id;
@@ -280,7 +310,8 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
         }
         if (served === undefined) {
           const sent = { ...input, ...(target ? { id } : {}) };
-          return answered(kind, id, await throughApi('POST', path, sent));
+          const answer = await throughApi('POST', path, sent);
+          return await kind.after?.(operation, answer, context, false) ?? answered(kind, id, answer);
         }
         if (served.invoke === undefined) conflict('This daemon is not ready yet.');
         const params: InvokeParams = {
@@ -289,12 +320,13 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
           ...(target && id !== undefined ? { target: { id } } : {}),
           ...(operation.input === undefined ? {} : { input }),
         };
-        return answered(kind, id, await served.invoke(params, actorOf(context)).catch(refusal));
+        const answer = await served.invoke(params, actorOf(context)).catch(refusal);
+        return await kind.after?.(operation, answer, context, true) ?? answered(kind, id, answer);
       },
     });
   });
 
-  return [list, ...commands];
+  return [list, ...commands, ...(kind.commands?.(registry, served) ?? [])];
 };
 
 /** One connector as a line: its id, adapter, owner, state and title. */
@@ -311,6 +343,85 @@ const pairsOf = (values: readonly string[]): Record<string, string> => {
   }
   return out;
 };
+
+/** The method that finishes a connector sign-in, served under `/api` as `connector signin-finish`. */
+const SIGNIN_FINISH = 'x-ahpd/connectors/signin-finish';
+
+/** How long a pasted code's sign-in lasts on the daemon, which a finish waits no longer than. */
+const CODE_SIGNIN_MS = 10 * 60 * 1000;
+
+/** How long a finish may wait: as long as the start said it lasts, and a little more for the answer. */
+const finishWait = (started: Record<string, unknown>): number =>
+  (typeof started.expires === 'number' ? started.expires * 1000 : CODE_SIGNIN_MS) + 30_000;
+
+/** What a person does next, for a start answered over `/api`, where nothing waits. */
+const nextStep = (started: Record<string, unknown>): string => {
+  const state = String(started.state ?? '');
+  if (started.flow === 'device') return `Open ${String(started.url)} and enter ${String(started.code)}. Then run: ahpd connector signin-finish ${state}\n`;
+  if (started.flow === 'redirect') return `Open ${String(started.url)} and sign in. Then run: ahpd connector signin-finish ${state}\n`;
+  return `Open ${String(started.url)} and sign in. Then run: ahpd connector signin-finish ${state} --code <the code it shows>\n`;
+};
+
+/** A line to the person at the terminal, kept off standard output so `--json` stays one answer. */
+const tell = (line: string): void => { process.stderr.write(`${line}\n`); };
+
+/**
+ * Follow a sign-in the terminal started to its finish, as `gh auth login` does.
+ *
+ * A device code is shown with its page, and the finish waits for the approval.
+ * A redirect's page is shown, and the finish waits for the provider to call the
+ * daemon back. A pasted code is asked for, or read from standard input when
+ * nobody is at the terminal, so a script pipes it in.
+ */
+const followSignIn = async (started: Record<string, unknown>, context: CommandContext): Promise<unknown> => {
+  const state = String(started.state ?? '');
+  if (started.flow === 'device') {
+    tell(`Open ${String(started.url)} and enter the code ${String(started.code)}.`);
+    tell('Waiting for the approval...');
+    return await throughApi('POST', '/connector/signin-finish', { state }, finishWait(started));
+  }
+  if (started.flow === 'redirect') {
+    tell(`Open ${String(started.url)} and sign in.`);
+    tell('Waiting for the provider to answer...');
+    return await throughApi('POST', '/connector/signin-finish', { state }, finishWait(started));
+  }
+  tell(`Open ${String(started.url)} and sign in.`);
+  const code = answering(here)
+    ? await ask('Paste the code it shows', '')
+    : (await context.stdin()).trim();
+  if (code === '') stop('The sign-in needs the code the provider showed. Run the sign-in again, and paste it.');
+  return await throughApi('POST', '/connector/signin-finish', { state, code }, finishWait(started));
+};
+
+/**
+ * `connector signin-finish`: the finish of a sign-in, for a start answered over
+ * `/api`, or one a script finishes later. The state is its starter's, so the
+ * same caller finishes it.
+ */
+const signinFinishCommand = (registry: Registry<object>, served?: ServedFacts): Command[] => [registry.action({
+  id: 'connector.signin-finish',
+  summary: 'Finish a sign-in: the pasted code, or the approval a device or redirect sign-in waits for',
+  surfaces: { cli: { pattern: ['connector', 'signin-finish', ':state'] }, http: { method: 'POST', path: '/connector/signin-finish' } },
+  effect: 'change',
+  resource: { kind: 'connector' },
+  input: {
+    state: { type: 'string', description: 'The state the sign-in started with.' },
+    code: { type: 'string', description: 'The code the provider showed, for a sign-in that pastes one.', cli: { value: 'CODE' } },
+  },
+  scopes: ['connector:put'],
+  run: async (context) => {
+    const code = context.optional<string>('code');
+    const params = { state: context.value<string>('state'), ...(code === undefined ? {} : { code }) };
+    let answer: unknown;
+    if (served === undefined) {
+      answer = await throughApi('POST', '/connector/signin-finish', params, CODE_SIGNIN_MS + 30_000);
+    } else {
+      if (served.call === undefined) conflict('This daemon is not ready yet.');
+      answer = await served.call(SIGNIN_FINISH, params, actorOf(context)).catch(refusal);
+    }
+    return answered(connectorKind, undefined, answer);
+  },
+})];
 
 /**
  * The connectors kind: `ahpd connector <verb>`.
@@ -331,6 +442,14 @@ export const connectorKind: Kind = {
     config: { value: 'JSON' },
   },
   defaults: { owner: 'host' },
+  after: async (operation, answer, context, served) => {
+    if (operation.id !== 'connector/signin') return undefined;
+    const started = bag(answer);
+    if (served) return output(started, nextStep(started));
+    const row = bag(await followSignIn(started, context));
+    return output(row, `Signed in. ${connectorLine(row)}\n`);
+  },
+  commands: signinFinishCommand,
   extra: {
     takes: (operation) => ['connector/create', 'connector/update'].includes(operation.id),
     fields: (served) => ({

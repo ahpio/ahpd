@@ -704,7 +704,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   /** What a served command runs an operation and reads a list through. */
   const operationsServed = () => servedOperations(operationCommand, {
     [connectorLists.operations.uri]: connectorLists.channel.channel,
-  });
+  }, connectorLists.methods);
   const facts: ServedFacts = {
     options,
     configFile: options.configFile ?? configPath(),
@@ -750,6 +750,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // Read at the call: both are built after the facts are.
     invoke: (params, actor) => operationsServed().invoke(params, actor),
     records: (uri, actor) => operationsServed().records(uri, actor),
+    call: (method, params, actor) => operationsServed().call(method, params, actor),
     valuesMoved: () => valuesMoved(),
     rootConfig: () => sharedRootConfig,
     markRestart: () => markRestart(),
