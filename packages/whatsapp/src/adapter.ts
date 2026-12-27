@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { resolveInside, resolveInsideAny } from '@ahpd/sdk';
 import type { ActionCall, Adapter, Capability, CheckResult, Connector, ConnectorOwner } from '@ahpd/sdk';
 import type { GraphClient, TemplateListFilter } from './graph.js';
@@ -882,8 +882,8 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         const media = String(input['media'] ?? 'document') as 'image' | 'audio' | 'video' | 'document';
         let uri = String(input['uri'] ?? '').trim();
         if (uri === '') throw new Error('uri is required');
-        // If uri looks like a local filesystem path, upload it to Meta Media API first.
-        if (!/^https?:\/\//i.test(uri) && (uri.startsWith('/') || uri.startsWith('./') || uri.includes('/'))) {
+        // A local path, on POSIX or Windows, is uploaded to the Media API first; a URL or a media id is sent as it is.
+        if (!/^https?:\/\//i.test(uri) && (isAbsolute(uri) || uri.startsWith('.') || /[\\/]/.test(uri))) {
           const bytes = await readFile(await localPathFor(cfg, call, uri));
           const mime = cleanStr(input['mime']) ?? 'application/octet-stream';
           const uploaded = await deps.graph.uploadMedia(cfg, new Uint8Array(bytes), mime, cleanStr(input['filename']) ?? basename(uri));
