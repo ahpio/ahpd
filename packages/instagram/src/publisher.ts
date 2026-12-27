@@ -164,7 +164,7 @@ export const PUBLISHING_CAPABILITIES: Capability[] = [
     name: 'get_publishing_limit',
     title: 'Get Instagram publishing limit',
     description: 'The posts the account published in the last 24 hours, and the most Meta allows.',
-    input: { type: 'object', properties: {} },
+    input: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
 

@@ -54,12 +54,16 @@ const typesOf = (schema: Record<string, unknown>): string[] => {
  * Whether an object schema names what its values are.
  *
  * `properties` with at least one key names them, and so does an
- * `additionalProperties` that is a schema. An empty `properties` names
- * nothing, which is the same hole as leaving it off.
+ * `additionalProperties` that is a schema. `additionalProperties: false`
+ * names an object that holds nothing. An empty `properties` with nothing
+ * else names nothing, which is the same hole as leaving it off.
  */
 const namesItsValues = (schema: Record<string, unknown>): boolean => {
   const properties = schema['properties'];
   if (isSchema(properties) && Object.keys(properties).length > 0) return true;
+  // `additionalProperties: false` with no properties names its value too: an
+  // empty object, such as the input of a tool that takes nothing.
+  if (schema['additionalProperties'] === false) return true;
   return schema['additionalProperties'] !== undefined && typeof schema['additionalProperties'] !== 'boolean';
 };
 

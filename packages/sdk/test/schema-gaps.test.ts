@@ -31,6 +31,12 @@ describe('the gaps in one schema', () => {
     expect(schemaGaps({ type: 'object', properties: {} })).toEqual([{ path: '', reason: 'object with no properties' }]);
   });
 
+  it('takes an object that says it holds nothing, as a tool that takes no input', () => {
+    expect(schemaGaps({ type: 'object', properties: {}, additionalProperties: false })).toEqual([]);
+    expect(schemaGaps({ type: 'object', additionalProperties: false })).toEqual([]);
+    expect(schemaGaps({ type: 'object', additionalProperties: true })).toEqual([{ path: '', reason: 'object with no properties' }]);
+  });
+
   it('takes an object that names its properties, or a value schema', () => {
     expect(schemaGaps({ type: 'object', properties: { a: { type: 'string' } } })).toEqual([]);
     expect(schemaGaps({ type: 'object', additionalProperties: { type: 'string' } })).toEqual([]);
