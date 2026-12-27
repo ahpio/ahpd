@@ -13,13 +13,20 @@ export interface CommandResult {
   stderr: string;
 }
 
-export type RunCommand = (command: string, argv: string[]) => Promise<CommandResult>;
+export type RunCommand = (command: string, argv: string[], stdin?: string | Buffer) => Promise<CommandResult>;
 
 /** Default process runner invoking binaries directly with `shell: false`. */
-export const defaultRunCommand: RunCommand = (command, argv) => new Promise((resolve) => {
-  const child = spawn(command, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+export const defaultRunCommand: RunCommand = (command, argv, stdin) => new Promise((resolve) => {
+  const child = spawn(command, argv, {
+    shell: false,
+    stdio: [stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  });
   const out: string[] = [];
   const err: string[] = [];
+  if (stdin !== undefined && child.stdin !== null) {
+    child.stdin.on('error', () => { /* ignore EPIPE if helper exits early */ });
+    child.stdin.end(stdin);
+  }
   child.stdout?.on('data', (c: Buffer) => { out.push(c.toString('utf8')); });
   child.stderr?.on('data', (c: Buffer) => { err.push(c.toString('utf8')); });
   child.on('error', (error: NodeJS.ErrnoException) => {
@@ -189,4 +196,56 @@ export function createSystemctlClient(run: RunCommand = defaultRunCommand): Syst
       return rawLines.slice(-bounded);
     },
   };
+}
+
+/** Read-only `systemctl show` batch query for PID 1 system units (runs directly without `sudo`). */
+export async function showSystemBatch(
+  units: readonly string[],
+  run: RunCommand = defaultRunCommand,
+): Promise<Map<string, ServiceLiveReading>> {
+  const out = new Map<string, ServiceLiveReading>();
+  if (units.length === 0) return out;
+  const res = await run('systemctl', ['show', ...units, `--property=${SHOW_PROPERTIES}`]);
+  if (res.code !== 0) {
+    for (const u of units) out.set(u, { status: 'unreachable' });
+    return out;
+  }
+  const blocks = res.stdout.split(/\r?\n\r?\n+/u).filter((b) => b.trim() !== '');
+  for (let i = 0; i < blocks.length; i++) {
+    const parsed = parseShowBlock(blocks[i]!);
+    const key = parsed.id ?? units[i];
+    if (key !== undefined) out.set(key, parsed.reading);
+  }
+  for (const u of units) {
+    if (!out.has(u)) out.set(u, { status: 'stopped' });
+  }
+  return out;
+}
+
+const isJournalPermissionDenied = (stderr: string, stdout: string): boolean =>
+  /insufficient permissions|permission denied|not seeing messages from other users|no journal files were opened/iu.test(`${stderr}\n${stdout}`);
+
+/** Read bounded logs for a PID 1 system unit via direct `journalctl -u` (no `sudo`). */
+export async function readSystemUnitLogs(
+  unit: string,
+  lines: number,
+  run: RunCommand = defaultRunCommand,
+): Promise<string[]> {
+  const bounded = Math.max(1, Math.min(1000, Math.floor(lines)));
+  const res = await run('journalctl', ['-u', unit, '-n', String(bounded), '--no-pager', '--output=short-iso']);
+  if (res.code !== 0) {
+    if (isJournalPermissionDenied(res.stderr, res.stdout)) {
+      throw new Error(
+        `System logs for ${unit} are unavailable: add ahpd's OS user to the "systemd-journal" (or "adm") group to read system journal logs (note: that group lets ahpd read every system log on this machine).`,
+      );
+    }
+    throw new Error(`journalctl -u ${unit} failed (${String(res.code)}): ${res.stderr.trim() || res.stdout.trim()}`);
+  }
+  if (isJournalPermissionDenied(res.stderr, '')) {
+    throw new Error(
+      `System logs for ${unit} are unavailable: add ahpd's OS user to the "systemd-journal" (or "adm") group to read system journal logs (note: that group lets ahpd read every system log on this machine).`,
+    );
+  }
+  const rawLines = res.stdout.split(/\r?\n/u).filter((l) => l.length > 0);
+  return rawLines.slice(-bounded);
 }

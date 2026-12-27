@@ -5,6 +5,7 @@
  * `services` trigger type, agent tools, periodic monitor, and enabled OS kinds.
  */
 
+import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { isRecord, reason } from '@ahpd/sdk';
@@ -23,9 +24,13 @@ import type {
 } from './core/types.js';
 import { createLaunchdKind } from './launchd/index.js';
 import { DEFAULT_LAUNCHD_LABEL_PREFIX } from './launchd/plist.js';
-import { createSystemdKind } from './systemd/index.js';
+import { createSystemdKind, defaultSystemdUnitDir } from './systemd/index.js';
+import {
+  createSystemdSystemKind,
+  DEFAULT_SYSTEMD_SYSTEM_PREFIX,
+} from './systemd/system.js';
 import type { RunCommand } from './systemd/systemctl.js';
-import { DEFAULT_SYSTEMD_PREFIX } from './systemd/units.js';
+import { DEFAULT_SYSTEMD_PREFIX, unitFileName } from './systemd/units.js';
 
 export const name = 'services';
 export const title = 'Services';
@@ -75,6 +80,8 @@ export interface ServicesRuntimeOverrides {
   runCommand?: RunCommand;
   /** Override `ahpd` binary path for `vault exec` wrappers. */
   vaultExecBin?: string;
+  /** Override root helper path for `systemd-system` tests. */
+  systemdHelperPath?: string;
   /** Override `fetch` for health checks and HTTP actions. */
   fetchImpl?: typeof fetch;
   /** Extra adapters (for testing kind-agnostic core without systemd). */
@@ -119,10 +126,14 @@ export function apply(
   overrides: ServicesRuntimeOverrides = {},
 ): void {
   const systemdRaw = isRecord(rawOptions['systemd']) ? rawOptions['systemd'] : {};
+  const systemdSystemRaw = isRecord(rawOptions['systemdSystem']) ? rawOptions['systemdSystem'] : {};
   const launchdRaw = isRecord(rawOptions['launchd']) ? rawOptions['launchd'] : {};
   const systemdPrefix = systemdRaw['prefix'] !== undefined
     ? validateSafePrefix(systemdRaw['prefix'], 'systemd.prefix')
     : DEFAULT_SYSTEMD_PREFIX;
+  const systemdSystemPrefix = systemdSystemRaw['prefix'] !== undefined
+    ? validateSafePrefix(systemdSystemRaw['prefix'], 'systemdSystem.prefix')
+    : DEFAULT_SYSTEMD_SYSTEM_PREFIX;
   const launchdLabelPrefix = launchdRaw['labelPrefix'] !== undefined
     ? validateSafePrefix(launchdRaw['labelPrefix'], 'launchd.labelPrefix')
     : DEFAULT_LAUNCHD_LABEL_PREFIX;
@@ -195,17 +206,48 @@ export function apply(
   );
   const adaptersToRegister: ServiceKindAdapter[] = [...(overrides.extraAdapters ?? [])];
 
+  let systemdUserAdapter: ServiceKindAdapter | undefined;
   if (enabledKinds.includes('systemd')) {
     const unitDir = typeof systemdRaw['unitDir'] === 'string' && systemdRaw['unitDir'] !== ''
       ? systemdRaw['unitDir']
       : undefined;
-    adaptersToRegister.push(createSystemdKind({
+    systemdUserAdapter = createSystemdKind({
       configDir: host.configDir,
       options,
       currentOsUser,
       ...(unitDir === undefined ? {} : { unitDir }),
       prefix: systemdPrefix,
       ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
+      ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
+    });
+    adaptersToRegister.push(systemdUserAdapter);
+  }
+
+  if (enabledKinds.includes('systemd-system')) {
+    const unitDir = typeof systemdSystemRaw['unitDir'] === 'string' && systemdSystemRaw['unitDir'] !== ''
+      ? systemdSystemRaw['unitDir']
+      : undefined;
+    const credentialsDir = typeof systemdSystemRaw['credentialsDir'] === 'string' && systemdSystemRaw['credentialsDir'] !== ''
+      ? systemdSystemRaw['credentialsDir']
+      : undefined;
+    const helperPath = overrides.systemdHelperPath
+      ?? (typeof systemdSystemRaw['helperPath'] === 'string' && systemdSystemRaw['helperPath'] !== ''
+        ? systemdSystemRaw['helperPath']
+        : undefined);
+    const siblingUnitDir = typeof systemdRaw['unitDir'] === 'string' && systemdRaw['unitDir'] !== ''
+      ? systemdRaw['unitDir']
+      : defaultSystemdUnitDir();
+    adaptersToRegister.push(createSystemdSystemKind({
+      host,
+      configDir: host.configDir,
+      options,
+      ...(unitDir === undefined ? {} : { unitDir }),
+      ...(credentialsDir === undefined ? {} : { credentialsDir }),
+      prefix: systemdSystemPrefix,
+      ...(helperPath === undefined ? {} : { helperPath }),
+      ...(systemdUserAdapter === undefined ? {} : {
+        hasSiblingRow: (rowName) => existsSync(join(siblingUnitDir, unitFileName(systemdPrefix, rowName))),
+      }),
       ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
     }));
   }

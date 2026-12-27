@@ -38,9 +38,13 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "ahpd-systemd-helper": "./bin/ahpd-systemd-helper.cjs"
+  },
   "files": [
     "dist",
     "src",
+    "bin",
     "icon.svg",
     "icon-dark.svg",
     "README.md"
@@ -80,7 +84,7 @@
     "contracts": {
       "grants": ["service"],
       "lists": ["service"],
-      "kinds": ["systemd", "launchd"],
+      "kinds": ["systemd", "launchd", "systemd-system"],
       "triggerTypes": ["services"],
       "tools": [
         "service_list",
@@ -170,6 +174,38 @@
               "default": "ahpd-",
               "rootOnly": true,
               "description": "Unit filename prefix. Units without this prefix are never touched. Root-only."
+            }
+          }
+        },
+        "systemdSystem": {
+          "type": "object",
+          "description": "Settings for the opt-in systemd-system kind (cross-user system units with LoadCredential=). All paths and prefix are file-only and must match /etc/ahpd/systemd-helper.conf.",
+          "properties": {
+            "unitDir": {
+              "type": "string",
+              "default": "/etc/systemd/system",
+              "readOnly": true,
+              "description": "System systemd unit directory. File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "credentialsDir": {
+              "type": "string",
+              "default": "/var/lib/ahpd/credentials",
+              "readOnly": true,
+              "description": "Root-only persistent directory for LoadCredential= secret files (dir 0700, files 0600). File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!.*\\.\\.)[^/\\\\\\s\\u0000-\\u001f\\u007f]+$",
+              "default": "ahpd-sys-",
+              "readOnly": true,
+              "description": "System unit filename prefix. File-only; must match /etc/ahpd/systemd-helper.conf."
+            },
+            "helperPath": {
+              "type": "string",
+              "default": "/usr/local/libexec/ahpd-systemd-helper",
+              "readOnly": true,
+              "description": "Absolute path to the root-owned ahpd-systemd-helper invoked via sudo -n. File-only."
             }
           }
         },

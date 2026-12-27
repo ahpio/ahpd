@@ -50,7 +50,7 @@ Anyone holding `service:get` for a service row sees `deployed` and `deploying`. 
 | `allowedUsers` | `readOnly` (file-only) | `[]` | OS users allowed to run deploy and rollback steps. Must name `ahpd`'s OS user. |
 | `stateDir` | `rootOnly` | `<configDir>` | Base directory for `deploy/` stores and per-service folders. |
 | `strategies` | `rootOnly` | `["git", "artifact"]` | Enabled fetch strategies (`"git"`, `"artifact"`, `"image"`). |
-| `kinds` | `rootOnly` | `["systemd", "launchd", "process-compose"]` | Service kinds to attach `<kind>/deploy` onto. |
+| `kinds` | `rootOnly` | `["systemd", "launchd", "process-compose"]` | Service kinds to attach `<kind>/deploy` and live fields onto. Add `"systemd-system"` here when using `@ahpd/services`'s opt-in `systemd-system` kind. |
 | `passEnv` | `rootOnly` | `["PATH", "HOME", "LANG", "LC_ALL", "TZ"]` | Host environment variables passed to deploy steps. |
 | `git.allowedRepos` | `rootOnly` | `[]` | Allowed git repository URLs or prefixes (empty refuses all). |
 | `artifact.allowedSources` | `rootOnly` | `[]` | Allowed HTTPS URL prefixes for artifacts (empty refuses all; never `http:` or `file:`). |

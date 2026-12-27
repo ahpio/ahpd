@@ -31,6 +31,35 @@ export const CONFLICT = -32010;
 
 const UNSAFE_PREFIX_RE = /[/\\\s\u0000-\u001f\u007f]/u;
 
+/** Strict POSIX username: lowercase letters/digits/underscore/hyphen, no numeric-only UIDs. */
+export const POSIX_USERNAME_RE = /^[a-z_][a-z0-9_-]{0,31}$/u;
+
+/**
+ * Validate a target OS username against strict POSIX syntax, unconditional
+ * `root` refusal, and file-only `allowedUsers`.
+ */
+export const validateOsUser = (user: unknown, allowedUsers: readonly string[]): string => {
+  if (typeof user !== 'string' || user.length === 0) {
+    throw new RpcError(INVALID_PARAMS, 'user must be a non-empty POSIX username');
+  }
+  if (/[\u0000-\u001f\u007f]/u.test(user) || !POSIX_USERNAME_RE.test(user)) {
+    throw new RpcError(
+      INVALID_PARAMS,
+      `user ${JSON.stringify(user)} must be a strict lowercase POSIX username (numeric UIDs and special characters are refused)`,
+    );
+  }
+  if (user === 'root') {
+    throw new RpcError(DENIED, 'user "root" is never allowed for managed services');
+  }
+  if (!allowedUsers.includes(user)) {
+    throw new RpcError(
+      DENIED,
+      `user "${user}" is refused unless listed in allowedUsers under @ahpd/services in config.json`,
+    );
+  }
+  return user;
+};
+
 /**
  * Validate a managed filename prefix.
  * Refuses non-strings, empty strings, `/`, `\`, `..`, `.`, whitespace, and
@@ -294,13 +323,7 @@ export const validateCapabilities = (
         `kind ${kindName} does not support the user field (omit user to run under the supervisor's OS user once allowed in allowedUsers)`,
       );
     }
-    const restricted = record.user === 'root' || record.user === currentOsUser;
-    if (restricted && !options.allowedUsers.includes(record.user)) {
-      throw new RpcError(
-        INVALID_PARAMS,
-        `user "${record.user}" is refused unless listed in allowedUsers in config.json`,
-      );
-    }
+    validateOsUser(record.user, options.allowedUsers);
   }
   if (record.dependsOn !== undefined) {
     for (const dep of record.dependsOn) {
