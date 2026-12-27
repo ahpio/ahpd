@@ -65,7 +65,8 @@
     "icons": [{ "src": "mark:whatsapp" }],
     "contracts": {
       "adapters": ["whatsapp"],
-      "routes": ["get /plugins/whatsapp", "post /plugins/whatsapp"]
+      "routes": ["get /plugins/whatsapp", "post /plugins/whatsapp"],
+      "closers": ["whatsapp account profile refresh timer"]
     }
   }
 }

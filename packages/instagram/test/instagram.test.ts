@@ -7,7 +7,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ import {
   connectorsChannel, createHost, foldHostOptions, loggerOf, memoryConversations,
   memoryRecords, memorySessions, pluginHost, sdkVersion,
 } from '@ahpd/sdk';
-import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
+import type { Adapter, Connector, LoaderContext, PluginContracts, PluginHost, Vault } from '@ahpd/sdk';
 import {
   ACCOUNT_VIEW, apply, buildMessageBody, createAccountViews, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
@@ -1143,4 +1143,13 @@ describe('the account view', () => {
     expect(await accountOf(host, 'ig-a')).toMatchObject({ status: 'Not read from Meta', error: expect.stringContaining('Facebook-side token (EAA...)') });
     await host.close();
   });
+});
+
+it('registers only what its manifest\'s contracts declare', () => {
+  // The daemon holds a plugin to the contracts in its package.json, and refuses a registration they do not name.
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { ahpd: { contracts: PluginContracts } };
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-ig-contracts-'));
+  const context: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
+  const held = pluginHost('instagram', context, { records: async () => memoryRecords(), contracts: manifest.ahpd.contracts });
+  expect(() => { apply(held.host, {}); }).not.toThrow();
 });
