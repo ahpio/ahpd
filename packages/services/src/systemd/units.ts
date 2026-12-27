@@ -174,7 +174,11 @@ export interface ParsedUnit {
   cwd?: string;
   /** Raw on-disk `WorkingDirectory=` value when it contained an unescaped systemd specifier (e.g. `%h`). */
   rawCwd?: string;
+  /** Target OS user (`[Service] User=`) for system-scope units. */
+  user?: string;
   envSecrets: Record<string, { $secret: string }>;
+  /** Plain `LoadCredential=<VAR>:<path>` entries parsed from system-scope units. */
+  credentials?: Record<string, string>;
   plainEnv: Record<string, string>;
   restart?: ServiceRestart;
   dependsOn?: ServiceDependency[];
@@ -187,10 +191,17 @@ export interface ParsedUnit {
   extraLinesHash: string;
 }
 
+/** Optional rendering mode for `renderServiceUnit` (defaults to `'user'` scope). */
+export interface SystemdUnitRenderOptions {
+  scope?: 'user' | 'system';
+  /** Persistent root-only credential directory used for `LoadCredential=` in `'system'` scope. */
+  credentialsDir?: string;
+}
+
 const MANAGED_UNIT_KEYS = new Set(['Description', 'After', 'Wants', 'Requires', 'StartLimitBurst']);
 const MANAGED_SERVICE_KEYS = new Set([
-  'Type', 'NotifyAccess', 'WorkingDirectory', 'ExecStart', 'ExecReload',
-  'Environment', 'Restart', 'RestartSec', 'KillSignal', 'TimeoutStopSec',
+  'Type', 'NotifyAccess', 'User', 'WorkingDirectory', 'ExecStart', 'ExecReload',
+  'Environment', 'LoadCredential', 'Restart', 'RestartSec', 'KillSignal', 'TimeoutStopSec',
   'MemoryHigh', 'MemoryMax',
 ]);
 const MANAGED_INSTALL_KEYS = new Set(['WantedBy']);
@@ -297,6 +308,23 @@ export const parseServiceUnit = (text: string, prefix: string): ParsedUnit => {
     if (parsed !== undefined) plainEnv[parsed[0]] = parsed[1];
   }
 
+  const credentials: Record<string, string> = {};
+  for (const rawCred of allOf('Service', 'LoadCredential')) {
+    const colon = rawCred.indexOf(':');
+    if (colon <= 0 || colon === rawCred.length - 1) {
+      throw new RpcError(INVALID_PARAMS, `unit file has malformed LoadCredential= line: ${JSON.stringify(rawCred)}`);
+    }
+    const id = rawCred.slice(0, colon).trim();
+    const credPath = rawCred.slice(colon + 1).trim();
+    if (id === '' || credPath === '') {
+      throw new RpcError(INVALID_PARAMS, `unit file has malformed LoadCredential= line: ${JSON.stringify(rawCred)}`);
+    }
+    credentials[id] = credPath;
+  }
+
+  const userRaw = lastOf('Service', 'User');
+  const user = userRaw !== undefined && userRaw !== '' ? userRaw : undefined;
+
   const rawCwdValue = lastOf('Service', 'WorkingDirectory');
   const hasSpecifierCwd = rawCwdValue !== undefined && hasUnescapedSystemdSpecifier(rawCwdValue);
   const cwd = rawCwdValue === undefined
@@ -352,13 +380,17 @@ export const parseServiceUnit = (text: string, prefix: string): ParsedUnit => {
     }
   }
 
-  const boot = allOf('Install', 'WantedBy').some((v) => v.split(/\s+/u).includes('default.target'));
+  const boot = allOf('Install', 'WantedBy').some((v) =>
+    v.split(/\s+/u).some((t) => t === 'default.target' || t === 'multi-user.target'),
+  );
 
   return {
     exec,
     ...(cwd === undefined ? {} : { cwd }),
     ...(hasSpecifierCwd ? { rawCwd: rawCwdValue } : {}),
+    ...(user === undefined ? {} : { user }),
     envSecrets,
+    ...(Object.keys(credentials).length === 0 ? {} : { credentials }),
     plainEnv,
     ...(restart === undefined ? {} : { restart }),
     ...(dependsOn.length === 0 ? {} : { dependsOn }),
@@ -413,7 +445,9 @@ const buildManagedSections = (
   prefix: string,
   vaultExecBin: string,
   preservedRawCwd?: string,
+  renderOpts?: SystemdUnitRenderOptions,
 ): Record<'Unit' | 'Service' | 'Install', { key: string; value: string }[]> => {
+  const isSystem = renderOpts?.scope === 'system';
   const unit: { key: string; value: string }[] = [
     { key: 'Description', value: `ahpd service ${record.name}` },
   ];
@@ -436,9 +470,15 @@ const buildManagedSections = (
   const service: { key: string; value: string }[] = [];
   const unitType = record.type ?? (record.schedule !== undefined ? 'oneshot' : 'simple');
   service.push({ key: 'Type', value: unitType });
-  // NotifyAccess=all is added ONLY when Type=notify (per locked-in decision).
-  if (unitType === 'notify') {
+  // NotifyAccess=all is added ONLY when Type=notify on user units (where vault exec wraps the process).
+  if (!isSystem && unitType === 'notify') {
     service.push({ key: 'NotifyAccess', value: 'all' });
+  }
+  if (isSystem) {
+    if (typeof record.user !== 'string' || record.user === '') {
+      throw new RpcError(INVALID_PARAMS, 'systemd-system units require an explicit non-root user');
+    }
+    service.push({ key: 'User', value: record.user });
   }
   if (record.cwd !== undefined) {
     service.push({
@@ -455,10 +495,20 @@ const buildManagedSections = (
   const baseArgv = record.exec.shell !== undefined
     ? ['/bin/sh', '-c', record.exec.shell]
     : record.exec.argv;
-  const finalArgv = secretRefs.length > 0
-    ? [vaultExecBin, 'vault', 'exec', `service:${record.name}`, ...secretRefs.flatMap(([k, ref]) => ['--env', `${k}=${ref}`]), '--', ...baseArgv]
-    : baseArgv;
-  service.push({ key: 'ExecStart', value: finalArgv.map(systemdQuoteArg).join(' ') });
+  if (isSystem) {
+    if (secretRefs.length > 0) {
+      const credDir = (renderOpts?.credentialsDir ?? '/var/lib/ahpd/credentials').replace(/\/+$/u, '');
+      for (const [k] of secretRefs) {
+        service.push({ key: 'LoadCredential', value: `${k}:${credDir}/${record.name}/${k}` });
+      }
+    }
+    service.push({ key: 'ExecStart', value: baseArgv.map(systemdQuoteArg).join(' ') });
+  } else {
+    const finalArgv = secretRefs.length > 0
+      ? [vaultExecBin, 'vault', 'exec', `service:${record.name}`, ...secretRefs.flatMap(([k, ref]) => ['--env', `${k}=${ref}`]), '--', ...baseArgv]
+      : baseArgv;
+    service.push({ key: 'ExecStart', value: finalArgv.map(systemdQuoteArg).join(' ') });
+  }
 
   if (record.reload !== undefined) {
     if (record.reload.signal !== undefined) {
@@ -488,7 +538,7 @@ const buildManagedSections = (
 
   const install: { key: string; value: string }[] = [];
   if (record.boot === true) {
-    install.push({ key: 'WantedBy', value: 'default.target' });
+    install.push({ key: 'WantedBy', value: isSystem ? 'multi-user.target' : 'default.target' });
   }
 
   return { Unit: unit, Service: service, Install: install };
@@ -505,8 +555,9 @@ export const renderServiceUnit = (
   vaultExecBin: string,
   existingText?: string,
   preservedRawCwd?: string,
+  renderOpts?: SystemdUnitRenderOptions,
 ): string => {
-  const managed = buildManagedSections(record, prefix, vaultExecBin, preservedRawCwd);
+  const managed = buildManagedSections(record, prefix, vaultExecBin, preservedRawCwd, renderOpts);
   const managedSet: Record<string, Set<string>> = {
     Unit: MANAGED_UNIT_KEYS,
     Service: MANAGED_SERVICE_KEYS,

@@ -94,6 +94,7 @@ export const classifyUnitDrift = (
   let needsCommand = false;
 
   if (!deepEqual(parsed.exec, prev.exec)) { changed.push('exec'); needsCommand = true; }
+  if (parsed.user !== prev.user) { changed.push('user'); needsCommand = true; }
   if (parsed.rawCwd !== prev.rawCwd) {
     if (parsed.rawCwd !== undefined) changed.push('unclassified');
     else changed.push('cwd');
@@ -108,6 +109,14 @@ export const classifyUnitDrift = (
     const prevKeys = new Set(Object.keys(prev.envSecrets));
     const added = Object.keys(parsed.envSecrets).some((k) => !prevKeys.has(k));
     if (added) needsCommand = true;
+  }
+  if (!deepEqual(parsed.credentials ?? {}, prev.credentials ?? {})) {
+    if (!changed.includes('env')) changed.push('env');
+    const prevCreds = prev.credentials ?? {};
+    const nextCreds = parsed.credentials ?? {};
+    for (const [k, v] of Object.entries(nextCreds)) {
+      if (!(k in prevCreds) || prevCreds[k] !== v) needsCommand = true;
+    }
   }
   if (!deepEqual(parsed.reload, prev.reload)) {
     changed.push('reload');
