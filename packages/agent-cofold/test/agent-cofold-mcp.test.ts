@@ -108,6 +108,13 @@ const rowOf = (session: Session, name: string): Bag | undefined =>
 
 const ID = 'cofold-internal:/mcp/docs#mcp=docs';
 
+it('names the URI its row of a server carries, which the host lists the server under before a run', () => {
+  const { session } = opened({ docs: { type: 'http', url: 'https://docs.example.com/mcp' } }, []);
+  expect(cofoldAgent({}).mcpServerUri?.('docs')).toBe(rowOf(session, 'docs')?.uri);
+  expect(rowOf(session, 'docs')?.id).toBe(ID);
+  void session.close();
+});
+
 it('offers the model a server\'s tool, runs its call, and draws the server ready', async () => {
   const docs = await fake(false);
   const { model, session, sent, ended } = opened({ docs: { type: 'http', url: docs.url } }, [

@@ -1161,6 +1161,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgentSession.ts#L1499-L1562
    */
   sessionCustomizations?(reported: readonly Bag[], clients: readonly Bag[]): Bag[];
+  /**
+   * The URI this backend publishes one of the session's MCP servers under,
+   * by the name the host hands it in `Start.mcpServers`, or nothing for one it
+   * does not list. The host lists those servers as `stopped` on a session
+   * whose backend has not reported yet, such as one restored after a restart,
+   * under the id `mcpServerCustomization` makes from this URI and the name.
+   * The backend's own report replaces them once the session runs, so the two
+   * must agree. Absent, the host lists none: VS Code's host asks the agent for
+   * a restored session's customizations before anything runs.
+   * https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/src/vs/platform/agentHost/node/agentService.ts#L16443-L16478
+   */
+  mcpServerUri?(name: string): string | undefined;
 
   /**
    * Answers for a key of this backend's own schema, by key.

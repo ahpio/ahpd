@@ -121,6 +121,11 @@ const created = (servers: Record<string, McpServer>, extra: Partial<Parameters<t
 
 // Through a session --------------------------------------------------------
 
+it('names the URI its row of a server carries, which the host lists the server under before a run', () => {
+  const row = rowsOf(created({ docs: { type: 'http', url: 'https://docs.example.com/mcp' } }).rows()).docs;
+  expect(piAgent({}, [root]).mcpServerUri?.('docs')).toBe(row?.uri);
+});
+
 it('offers pi the tools of an http and a stdio server, and each row reads ready', async () => {
   const web = await fake('open');
   const { session, pi } = opened({ mcpServers: { web: { type: 'http', url: web.url }, local: stdioServer() } });

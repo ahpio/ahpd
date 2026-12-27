@@ -122,6 +122,8 @@ export function piAgent(
     description: options.description ?? 'The pi coding agent, embedded in this host',
     schema,
     defaults,
+    // Each server the host hands pi, under the URI its row in `mcp.ts` carries.
+    mcpServerUri: (name) => `pi-internal:/mcp/${encodeURIComponent(name)}`,
 
     /*
      * One directory per session.
