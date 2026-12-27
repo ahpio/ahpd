@@ -183,14 +183,14 @@ export const WHATSAPP_CAPABILITIES: Capability[] = [
   {
     type: 'view',
     name: 'main',
-    title: 'Webhook activity',
-    description: 'Last 10 webhook deliveries, auth failures (401/403), and phone_number_id alerts for this connector.',
+    title: 'Account',
+    description: 'The number and the business profile Meta serves: verified name, quality rating, about, description, address, email, websites and picture.',
   },
   {
     type: 'view',
-    name: 'account',
-    title: 'Account',
-    description: 'The number and the business profile Meta serves: verified name, quality rating, about, description, address, email, websites and picture.',
+    name: 'webhook',
+    title: 'Webhook activity',
+    description: 'Last 10 webhook deliveries, auth failures (401/403), and phone_number_id alerts for this connector.',
   },
   {
     type: 'receive',

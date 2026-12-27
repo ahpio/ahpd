@@ -21,12 +21,12 @@ export const VIEW_SURFACES: readonly ViewSurface[] = ['main'];
 /**
  * The surfaces a connector or an agent may show a view on.
  *
- * `main` is the record's own view. `account` is the account the record signed
- * in as: its name, its picture and what its provider says of it. A client
- * draws each surface the record's `views` holds, under the title of the
- * `view` capability that names it.
+ * `main` is the record's own view, such as the account it signed in as.
+ * `webhook` is what reached the record from its service, such as the last
+ * webhook deliveries. A client draws each surface the record's `views` holds,
+ * under the title of the `view` capability that names it.
  */
-export const RECORD_SURFACES: readonly RecordSurface[] = ['main', 'account'];
+export const RECORD_SURFACES: readonly RecordSurface[] = ['main', 'webhook'];
 
 /**
  * The component kinds a view may hold: a small set each client can draw.

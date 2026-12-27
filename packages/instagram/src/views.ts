@@ -74,7 +74,7 @@ export function createWebhookMonitor(): WebhookMonitor {
   const push = (connectorId: string): void => {
     const entry = handles.get(connectorId);
     if (entry?.view === undefined) return;
-    entry.view.setViewData('/', dataFor(connectorId, entry.accountId));
+    entry.view.setViewData('/', dataFor(connectorId, entry.accountId), 'webhook');
   };
 
   return {
@@ -87,7 +87,7 @@ export function createWebhookMonitor(): WebhookMonitor {
         view.showView({
           ...WEBHOOK_VIEW,
           dataModel: dataFor(connectorId, accountId) as unknown as Record<string, unknown>,
-        });
+        }, 'webhook');
       }
     },
 

@@ -350,22 +350,22 @@ describe('a canvas', () => {
 describe('a record\'s surfaces', () => {
   const VIEW: PluginView = { root: 'a', components: { a: { id: 'a', component: 'Text', text: { path: '/name' } } }, dataModel: { name: 'shop' } };
 
-  it('keeps a view on account beside main, when a view capability names both', () => {
+  it('keeps a view on webhook beside main, when a view capability names both', () => {
     const problems: string[] = [];
     const views = recordViews({ problem: (line) => { problems.push(line); }, changed: () => {}, data: () => {} });
-    const handle = views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main', 'account'], methods: {} });
+    const handle = views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main', 'webhook'], methods: {} });
     handle.showView(VIEW);
-    handle.showView(VIEW, 'account');
-    expect(Object.keys(views.of('ig') ?? {})).toEqual(['main', 'account']);
+    handle.showView(VIEW, 'webhook');
+    expect(Object.keys(views.of('ig') ?? {})).toEqual(['main', 'webhook']);
     expect(problems).toEqual([]);
   });
 
-  it('refuses account on a record no view capability names it for, and account on a plugin\'s page', () => {
+  it('refuses webhook on a record no view capability names it for, and webhook on a plugin\'s page', () => {
     const problems: string[] = [];
     const views = recordViews({ problem: (line) => { problems.push(line); }, changed: () => {}, data: () => {} });
-    views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main'], methods: {} }).showView(VIEW, 'account');
+    views.open({ id: 'ig', from: 'instagram', by: 'instagram', surfaces: ['main'], methods: {} }).showView(VIEW, 'webhook');
     expect(views.of('ig')).toBeUndefined();
-    expect(problems).toEqual(['ig: showView on account, a surface no view capability of instagram names']);
-    expect(denied(VIEW, 'account')).toBe('plugin board: showView needs the surface to be one a client draws: main');
+    expect(problems).toEqual(['ig: showView on webhook, a surface no view capability of instagram names']);
+    expect(denied(VIEW, 'webhook')).toBe('plugin board: showView needs the surface to be one a client draws: main');
   });
 });

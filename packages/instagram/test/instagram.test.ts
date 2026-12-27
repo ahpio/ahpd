@@ -969,7 +969,7 @@ describe('the account view', () => {
     return sub.snapshot?.state?.records?.find((one) => one.id === id)?.record?.views ?? {};
   };
   const accountOf = async (host: Awaited<ReturnType<typeof daemon>>['host'], id: string): Promise<Record<string, unknown>> =>
-    (await viewsOf(host, id))['account']?.dataModel ?? {};
+    (await viewsOf(host, id))['main']?.dataModel ?? {};
 
   it('shows an Instagram Login account read from graph.instagram.com, with its picture inline and no token on the CDN', async () => {
     const graph = fakeGraph((call) => {
@@ -981,8 +981,8 @@ describe('the account view', () => {
     const { host, settle } = await daemon({ 'ig-a': { accountId: '1784', appId: '900', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch });
     await settle();
     const views = await viewsOf(host, 'ig-a');
-    expect(Object.keys(views).sort()).toEqual(['account', 'main']);
-    expect(views['account']?.components).toEqual(ACCOUNT_VIEW.components);
+    expect(Object.keys(views).sort()).toEqual(['main', 'webhook']);
+    expect(views['main']?.components).toEqual(ACCOUNT_VIEW.components);
     const read = graph.calls.find((one) => one.url.includes('/me?'))!;
     expect(new URL(read.url).origin).toBe('https://graph.instagram.com');
     expect(new URL(read.url).searchParams.get('fields')).toBe('user_id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website');
