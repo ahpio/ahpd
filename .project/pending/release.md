@@ -4,9 +4,27 @@ title: What a release needs before its tag
 
 # What a release needs before its tag
 
-`v0.18.0` is released, and npm serves the 16 packages at `latest: 0.18.0`, and `@ahpd/web` at `latest: 0.12.0`. Status at 2026-12-23.
+`v0.18.0` is released, and npm serves the 16 packages at `latest: 0.18.0`, and `@ahpd/web` at `latest: 0.12.0`. Status at 2026-12-23. 0.19.0 is not started.
 
 A pushed `v*` tag runs [release.yml](../../.github/workflows/release.yml) and stages every package. The tag comes last, and only on Softov's word.
+
+## 0.19.0
+
+Not started. Everything merged after `v0.18.0`, #795 to #823, is on main only and in no rc. Status at 2026-12-27.
+
+Softov chose on 2026-12-27 to keep the notes as a draft in [release-0-19-notes.md](release-0-19-notes.md). The rc commit moves them to a new page `docs/updates/v0_19.md` and dates the section.
+
+Before the rc:
+
+1. **Publish the two new packages.** `@ahpd/services` and `@ahpd/deploy` are not in `PUBLISHED` in [release.yml](../../.github/workflows/release.yml), and npm has neither name. They need the steps messaging, whatsapp and flow took below: a placeholder of each, then a trusted publisher, then their names in `PUBLISHED`. CLAUDE.md's package list lacks them too. Softov chose on 2026-12-27 to ship both in 0.19: he publishes the placeholders and adds the trusted publishers, then a PR adds them to `PUBLISHED` and CLAUDE.md.
+2. **`@ahpd/computer` reads of `user:` and `team:` secrets.** Since #797, `host.secret` on a host with people needs a relay proof or a delegation for those scopes. `packages/computer/src/provider.ts` passes only `{ owner }`, so `relay.ts` refuses with "has no relay proof or delegation id". A machine profile whose needs name such a secret then fails to start. No test covers it. Softov chose on 2026-12-27 to forward the creating person's per-call relay proof into the read, over a standing delegation or a note. A machine started later with no person present still cannot read them.
+3. **A bot's private session on a host with people.** `packages/bot/src/plugin.ts` creates it with `ahpd.actsFor` and the bot as participant, and no proof. Since #797 that needs a standing delegation for `bot:<slug>` with `session:create`, as Softov chose on 2026-12-23 for async work. Nothing makes one, and only the AHP method `x-ahpd/delegations/add` adds one, with no CLI and no ahpw screen. A new bot's private session fails until its owner adds one. Softov chose on 2026-12-27 over a CLI or a note:
+   - Creating a bot adds a delegation for `bot:<slug>` with only `session:create`, for its owner.
+   - At load, each existing bot without one gets the same.
+   - Deleting a bot deletes its delegation.
+   - Every bot can then open its private session as its owner with no step from the owner, and its turns run with the owner's grants and the bot's reaches, as in 0.18.
+4. **`advancedTools`.** The 0.18 notes said 0.19 drops `advancedTools` and `--advanced-tools`. Nothing in #795 to #823 drops them. Softov chose on 2026-12-27 to keep them in 0.19 and drop them in 0.20. The notes say so.
+5. Check the draft's open claims, listed at the end of [release-0-19-notes.md](release-0-19-notes.md).
 
 ## 0.18.0
 
