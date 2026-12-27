@@ -299,11 +299,12 @@ describe('a view bound to its data model', () => {
     expect(refusedBound(view)).toContain('to be one of Text, Link, Button, Card, Row, Column, List, Divider, Icon, Progress, DateTime, KeyValue, Image');
   });
 
-  it('passes an Image whose url is bound, an http(s) URL or a raster data: URL', () => {
+  it('passes an Image whose url is bound, an http(s) URL, a raster data: URL or a resource URI', () => {
     const view: PluginView = {
       root: 'col',
       components: {
-        col: { id: 'col', component: 'Column', children: ['bound', 'web', 'inline'] },
+        col: { id: 'col', component: 'Column', children: ['bound', 'web', 'inline', 'served'] },
+        served: { id: 'served', component: 'Image', url: 'instagram-picture://ig-a/0123abcd.jpg', variant: 'avatar' },
         bound: { id: 'bound', component: 'Image', url: { path: '/picture' }, variant: 'avatar', label: 'Profile picture' },
         web: { id: 'web', component: 'Image', url: 'https://example.test/a.png' },
         inline: { id: 'inline', component: 'Image', url: 'data:image/jpeg;base64,/9j/4AAQ', variant: 'icon' },
@@ -315,11 +316,15 @@ describe('a view bound to its data model', () => {
 
   it('refuses an Image with no url, a url it cannot draw, or a variant it does not know', () => {
     const one = (component: Record<string, unknown>) => ({ root: 'a', components: { a: { id: 'a', component: 'Image', ...component } } });
-    const rule = 'plugin board: showView needs the url of the Image a to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, or a { path } binding';
+    const rule = 'plugin board: showView needs the url of the Image a to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, a resource URI other than file:, or a { path } binding';
     expect(refusedBound(one({}))).toBe(rule);
     expect(refusedBound(one({ url: 'javascript:alert(1)' }))).toBe(rule);
     expect(refusedBound(one({ url: 'data:image/svg+xml;base64,PHN2Zz4=' }))).toBe(rule);
     expect(refusedBound(one({ url: '/plugins/x/picture' }))).toBe(rule);
+    // A view cannot have a client read its reader's own files, or run a script.
+    expect(refusedBound(one({ url: 'file:///etc/passwd' }))).toBe(rule);
+    expect(refusedBound(one({ url: 'blob://x/y' }))).toBe(rule);
+    expect(refusedBound(one({ url: 'picture://' }))).toBe(rule);
     expect(refusedBound(one({ url: { path: '/p' }, variant: 'huge' })))
       .toBe('plugin board: showView needs the variant of the Image a to be one of icon, avatar, smallFeature, mediumFeature, largeFeature, header');
   });

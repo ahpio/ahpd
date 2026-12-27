@@ -103,7 +103,7 @@ The plugin reads the profile when the connector opens, after each check, and eve
 
 Each value is shown as Meta sent it. A field Meta did not send is left out of the view, so it shows as missing rather than as empty text.
 
-The picture is read once per read of the profile, with no token, and put in the view as a `data:` URL. So it shows wherever the view shows, to whoever may read the connector, after Meta's link expires. A picture larger than 40 KiB, or one that is not a PNG, JPEG, GIF or WebP, is not shown, and the view says why.
+The picture is read once per read of the profile, with no token, and kept in memory. The host serves it at `instagram-picture://<connector id>/<hash>.<ext>`, which the view names, so it shows after Meta's link expires. Anyone signed in to the host may read it, as anyone may see it on Meta. A picture larger than 256 KiB, or one that is not a PNG, JPEG, GIF or WebP, is not shown, and the view says why.
 
 ## Messages
 

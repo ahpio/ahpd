@@ -39,7 +39,8 @@ export const RECORD_SURFACES: readonly RecordSurface[] = ['main', 'webhook'];
  * or its `child` at the end in place of `value`, as a `DateTime` that is the
  * line's value.
  * `Image` is a picture: `url` is an absolute http(s) URL, a `data:` URL of a
- * PNG, JPEG, GIF or WebP in base64, or a `{ path }`, `variant` is one of
+ * PNG, JPEG, GIF or WebP in base64, a resource URI a client reads with
+ * `resourceRead`, or a `{ path }`, `variant` is one of
  * `IMAGE_VARIANTS` and `label` is its text for a reader who cannot see it.
  */
 export const VIEW_KINDS: readonly string[] = ['Text', 'Link', 'Button', 'Card', 'Row', 'Column', 'List', 'Divider', 'Icon', 'Progress', 'DateTime', 'KeyValue', 'Image'];
@@ -50,9 +51,26 @@ export const IMAGE_VARIANTS: readonly string[] = ['icon', 'avatar', 'smallFeatur
 /** A `data:` URL an `Image` may draw: a raster picture in base64, never an SVG, which can carry a script. */
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-/** Whether an `Image` can draw this URL: an absolute http(s) URL, or a raster `data:` URL. */
-export const isImageUrl = (value: unknown): boolean =>
-  isWebUrl(value) || (typeof value === 'string' && IMAGE_DATA_URL.test(value));
+/**
+ * A resource URI an `Image` may draw: `<scheme>://` and more, in a scheme a
+ * provider can serve. `file` is not one, so a view cannot have a client read
+ * its reader's own files, and the schemes a browser runs are not either.
+ */
+const IMAGE_RESOURCE_URI = /^([a-zA-Z][\w+.-]*):\/\/\S+$/;
+const NOT_RESOURCES: ReadonlySet<string> = new Set(['http', 'https', 'data', 'file', 'javascript', 'vbscript', 'blob']);
+
+/**
+ * Whether an `Image` can draw this URL: an absolute http(s) URL, a raster
+ * `data:` URL, or a resource URI the client reads through the host, which
+ * draws it only when it answers a raster picture.
+ */
+export const isImageUrl = (value: unknown): boolean => {
+  if (isWebUrl(value)) return true;
+  if (typeof value !== 'string') return false;
+  if (IMAGE_DATA_URL.test(value)) return true;
+  const resource = IMAGE_RESOURCE_URI.exec(value);
+  return resource !== null && !NOT_RESOURCES.has(resource[1]!.toLowerCase());
+};
 
 /**
  * How a `DateTime` shows its time: the hour, the day, both, or `auto`, which is
@@ -261,7 +279,7 @@ const checkKindProps = (component: Record<string, unknown>, key: string, fail: F
   }
   if (component['component'] === 'Image') {
     if (component['url'] === undefined || (bindingOf(component['url']) === undefined && !isImageUrl(component['url']))) {
-      fail(`the url of the Image ${key} to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, or a { path } binding`);
+      fail(`the url of the Image ${key} to be an absolute http(s) URL, a base64 data: URL of a PNG, JPEG, GIF or WebP, a resource URI other than file:, or a { path } binding`);
     }
     const variant = literal('variant');
     if (variant !== undefined && (typeof variant !== 'string' || !IMAGE_VARIANTS.includes(variant))) {

@@ -970,8 +970,19 @@ describe('the account view', () => {
   };
   const accountOf = async (host: Awaited<ReturnType<typeof daemon>>['host'], id: string): Promise<Record<string, unknown>> =>
     (await viewsOf(host, id))['main']?.dataModel ?? {};
+  /** What a client reading `uri` through the host gets. */
+  const readOf = async (host: Awaited<ReturnType<typeof daemon>>['host'], uri: string): Promise<{ data: string; encoding: string; contentType?: string }> => {
+    const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+    await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+    try {
+      return await conn.handle({ method: 'resourceRead', params: { channel: 'ahp-root://', uri, encoding: 'base64' } }) as { data: string; encoding: string; contentType?: string };
+    }
+    finally {
+      conn.close();
+    }
+  };
 
-  it('shows an Instagram Login account read from graph.instagram.com, with its picture inline and no token on the CDN', async () => {
+  it('shows an Instagram Login account read from graph.instagram.com, with its picture served by the host and no token on the CDN', async () => {
     const graph = fakeGraph((call) => {
       if (call.url.includes('/v27.0/me?')) {
         return { user_id: '1784', username: 'shop', name: 'The Shop', profile_picture_url: PICTURE_URL, followers_count: 12, follows_count: 3, media_count: 7, biography: 'We sell.', id: 'app-1' };
@@ -994,9 +1005,12 @@ describe('the account view', () => {
       status: 'Read from Meta',
       // Meta's answer as it came, less the picture's URL: no `website` was sent, so none is shown.
       profile: { user_id: '1784', username: 'shop', name: 'The Shop', followers_count: 12, follows_count: 3, media_count: 7, biography: 'We sell.', id: 'app-1' },
-      picture: `data:image/jpeg;base64,${Buffer.from(JPEG).toString('base64')}`,
+      picture: expect.stringMatching(/^instagram-picture:\/\/ig-a\/[0-9a-f]{16}\.jpg$/),
       refreshedAt: expect.any(String),
     });
+    expect(await readOf(host, data['picture'] as string)).toEqual({ data: Buffer.from(JPEG).toString('base64'), encoding: 'base64', contentType: 'image/jpeg' });
+    // A URI no view names is not served, so an old one stops when the picture changes.
+    await expect(readOf(host, 'instagram-picture://ig-a/0000000000000000.jpg')).rejects.toThrow();
     expect(graph.calls.find((one) => one.url === PICTURE_URL)!.auth).toBeNull();
     expect(JSON.stringify(data)).not.toContain('IGtok');
     await host.close();
@@ -1046,7 +1060,7 @@ describe('the account view', () => {
     expect(await accountOf(host, 'ig-u')).toEqual({
       setup: 'Unified Login', accountId: '1784', appId: '900', status: 'Read from Meta',
       profile: { id: '1784', username: 'shop', followers_count: 3, media_count: 1 },
-      picture: expect.stringMatching(/^data:image\/jpeg;base64,/),
+      picture: expect.stringMatching(/^instagram-picture:\/\/ig-u\//),
       refreshedAt: expect.any(String),
     });
     await host.close();
@@ -1093,13 +1107,21 @@ describe('the account view', () => {
   });
 
   it('names a picture too large or not an image, and shows none', async () => {
-    let bytes = new Uint8Array(PICTURE_MAX_BYTES + 1);
+    let bytes = new Uint8Array(PICTURE_MAX_BYTES);
     let type = 'image/jpeg';
     const graph = fakeGraph((call) => (call.url.includes('/me?') ? { user_id: '1784', profile_picture_url: PICTURE_URL } : cdn(call, bytes, type)));
     const { host, adapter, connector, settle } = await daemon({ 'ig-a': { accountId: '1784', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch });
     await settle();
-    expect(await accountOf(host, 'ig-a')).toMatchObject({ pictureError: expect.stringContaining('more than the 40 KiB a view holds') });
+    // 256 KiB is served, more than a view could hold.
+    const served = (await accountOf(host, 'ig-a'))['picture'] as string;
+    expect(Buffer.from((await readOf(host, served)).data, 'base64').byteLength).toBe(PICTURE_MAX_BYTES);
+    bytes = new Uint8Array(PICTURE_MAX_BYTES + 1);
+    await adapter.check!(connector('ig-a'));
+    await settle();
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ pictureError: 'The profile picture is 257 KiB, more than the 256 KiB the host serves' });
     expect(await accountOf(host, 'ig-a')).not.toHaveProperty('picture');
+    // The picture no view names any more is not served.
+    await expect(readOf(host, served)).rejects.toThrow();
     bytes = new Uint8Array([60, 115, 118, 103]);
     type = 'image/svg+xml';
     await adapter.check!(connector('ig-a'));
