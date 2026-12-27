@@ -186,7 +186,7 @@ export { linkAt } from './agents/links.js';
 export { removeAnsiEscapeCodes } from './host/shellcommand.js';
 export { hostAgent, mayUseAgent, mayUseAgentFor, ownershipOf } from './agents/usable.js';
 export type { Acting, Ownership } from './agents/usable.js';
-export { CONNECTORS_CALLBACK_PATH, CONNECTORS_CALLBACK_ROUTE, connectorsChannel, readsConnector } from './connectors/channel.js';
+export { CONNECTORS_CALLBACK_PATH, CONNECTORS_CALLBACK_ROUTE, connectorOperations, connectorsChannel, readsConnector } from './connectors/channel.js';
 export { authorizeUrl, exchangeCode, exchangeToken, refreshSignIn, refreshToken, tokenValues } from './connectors/oauth.js';
 export type { TokenAnswer } from './connectors/oauth.js';
 export type { ConnectorsChannel, ConnectorsChannelOptions, ConnectorState } from './connectors/channel.js';

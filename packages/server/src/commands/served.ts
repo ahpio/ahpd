@@ -11,13 +11,17 @@
 
 import { createRegistry } from '@cofold/commands';
 import type { Registry } from '@cofold/commands';
-import type { AutomationStore, LiveNodes, Usage, Users, Vault } from '@ahpd/sdk';
+import { randomUUID } from 'node:crypto';
+import { bag, OPERATION_GRANT, RpcError } from '@ahpd/sdk';
+import type { AutomationStore, LiveNodes, PluginChannel, PluginMethod, Principal, Usage, Users, Vault } from '@ahpd/sdk';
+import { isRoot } from './authorize.js';
 import type { DaemonRootConfigPort } from '../rootconfig.js';
 import type { VaultBindings } from '../vault.js';
 import type { Options } from './options.js';
 import type { Held } from '../service.js';
 import { declareAutomation } from './automation.js';
 import { declareConfig, declareConfigWrite } from './config.js';
+import { declareKinds } from './kinds.js';
 import { declarePaths } from './paths.js';
 import { declareNodes } from './nodes.js';
 import { declarePlugin } from './plugin.js';
@@ -56,6 +60,56 @@ export interface ServedRunning {
   /** The kind that started this daemon and holds it, when one did. */
   service?: Held;
 }
+
+/** What `x-ahpd/invokeOperation` takes: the channel, the operation, and its target and input. */
+export interface InvokeParams {
+  channel: string;
+  operationId: string;
+  target?: { id: string };
+  input?: Record<string, unknown>;
+}
+
+/** One record of a list, as its snapshot answers it. */
+export interface ListedRecord {
+  id: string;
+  record: Record<string, unknown>;
+}
+
+/**
+ * `ServedFacts.invoke` and `ServedFacts.records` over the daemon's one
+ * operation command and its lists.
+ *
+ * The deployment token is the root connection, which AHP hands no reader.
+ * Anyone else is let in as the gate lets a client in: with `operation:invoke`,
+ * or with what the command's own `authorize` asks, which is the operation's
+ * grant. A list is read under a one-time client, so the read leaves nothing the
+ * list keeps for a client.
+ */
+export const servedOperations = (
+  command: PluginMethod,
+  lists: Record<string, PluginChannel>,
+): Required<Pick<ServedFacts, 'invoke' | 'records'>> => ({
+  invoke: async (params, actor) => {
+    const reader = isRoot(actor) ? undefined : actor;
+    const asked = params as unknown as Record<string, unknown>;
+    if (reader !== undefined && !reader.can(OPERATION_GRANT) && !(await command.authorize?.(asked, reader))) {
+      throw new RpcError(-32009, `${reader.id} may not run ${params.operationId} on ${params.channel}`);
+    }
+    return await command.handle(asked, reader, `api:${randomUUID()}`);
+  },
+  records: async (uri, actor) => {
+    const reader = isRoot(actor) ? undefined : actor;
+    const list = lists[uri];
+    if (list === undefined) throw new RpcError(-32001, `No list at ${uri}`);
+    const client = `api:${randomUUID()}`;
+    try {
+      const state = bag(await list.snapshot(uri, reader, client));
+      return Array.isArray(state.records) ? state.records as ListedRecord[] : [];
+    } finally {
+      list.left?.(client);
+    }
+  },
+});
 
 /** What a served command reads instead of the request. */
 export interface ServedFacts {
@@ -115,6 +169,18 @@ export interface ServedFacts {
    * host is built, when there is no root to tell.
    */
   valuesMoved?(): Promise<void>;
+  /**
+   * Run one operation a channel lists, as the caller of a served command, with
+   * the checks `x-ahpd/invokeOperation` asks over AHP. The deployment's token
+   * is the root connection. Throws the channel's own error, with its code.
+   * Absent before the host is built.
+   */
+  invoke?(params: InvokeParams, actor: Principal): Promise<unknown>;
+  /**
+   * The records of one of the daemon's lists that the caller may read, as a
+   * snapshot over AHP answers them. Throws for a list the daemon does not serve.
+   */
+  records?(channel: string, actor: Principal): Promise<ListedRecord[]>;
   /** Shared daemon root config port used by both WS and HTTP config writes. */
   rootConfig?(): DaemonRootConfigPort | undefined;
   /** Mark the running host as needing a restart after a non-live HTTP config write. */
@@ -155,5 +221,6 @@ export const servedRegistry = (facts: ServedFacts): Registry<object> => {
   declareAutomation(registry, facts);
   declareRestart(registry, facts);
   declareUpdate(registry, facts);
+  declareKinds(registry, facts);
   return registry;
 };

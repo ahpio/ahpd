@@ -90,7 +90,7 @@ import { agentPluginsDir, childEnvWarnings, automationsDir, automationsPath, aut
 import { API_PREFIX, PROXY_PREFIX, apiHandler, isUnder, json, listenApi, plainRequests, pluginRoutes, withoutApi, type ApiListener, type ApiOrigins } from '../http.js';
 import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
-import { servedRegistry, type ServedFacts } from './served.js';
+import { servedOperations, servedRegistry, type ServedFacts } from './served.js';
 import { updateMethod, versionMethod } from './update.js';
 import { writeRefusalsTo } from './scopes.js';
 import { browserSessionOver } from './authorize.js';
@@ -701,6 +701,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // record a local one reads. Read per request; the load that fills the rows it
   // reads runs after the listener is bound, so it is replaced there.
   let skippedNow = (): string[] => [];
+  /** What a served command runs an operation and reads a list through. */
+  const operationsServed = () => servedOperations(operationCommand, {
+    [connectorLists.operations.uri]: connectorLists.channel.channel,
+  });
   const facts: ServedFacts = {
     options,
     configFile: options.configFile ?? configPath(),
@@ -742,6 +746,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       const answer = await appliedAfterWrite(reload);
       return { restart: answer.restart, changed: answer.changed };
     },
+    // The one operation command and the daemon's lists, as a served command's caller.
+    // Read at the call: both are built after the facts are.
+    invoke: (params, actor) => operationsServed().invoke(params, actor),
+    records: (uri, actor) => operationsServed().records(uri, actor),
     valuesMoved: () => valuesMoved(),
     rootConfig: () => sharedRootConfig,
     markRestart: () => markRestart(),
