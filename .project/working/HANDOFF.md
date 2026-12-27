@@ -4,22 +4,58 @@ title: "Handoff: where ahpd stands, and what is pending"
 
 # Handoff: where `ahpd` stands, and what is pending
 
-Current progress and pending items only, as of 2026-12-20. *Outside this repository* was last checked on 2026-11-04.
+Current progress and pending items only, as of 2026-12-26. *Outside this repository* was last checked on 2026-11-04, apart from the ahpw follow-ups listed under it.
 `node .agents/skills/do-spec/scripts/plans.mjs` lists the backlog, and each plan's Resume state is its detail. What merged is in `git log`, and what was released is in [docs/updates/](../../docs/updates/).
 
 ## The release
 
-- 0.17.0 is released, from the tag `v0.17.0` on 2026-12-16. npm serves the 13 packages at `0.17.0` under `latest`, and `@ahpd/web` at `0.11.0`. Its notes are [v0_17.md](../../docs/updates/v0_17.md), with the good stuff and *Upgrading* at the top.
-- Three rcs came before it: rc.1 on 2026-12-12, rc.2 on 2026-12-14 and rc.3 on 2026-12-15, each with an ahpw rc.
-- Softov tagged 0.17.0 after rc.3 without the working day, the ahpapp check or the part check's steps 2 and 3. The first 0.18 rc runs them.
-- Release runs: 49748625709 for `v0.17.0`, and 49755582654 for ahpw's `v0.11.0`. Softov approved both on npm on 2026-12-16.
-- 0.17.1 is released, from the tag `v0.17.1` on 2026-12-17 (run 50042264990). npm serves it at `latest`. #749 admitted ahp-desk's own origin, which 0.17.0's origin rule had refused. Whether ahp-desk 0.4.0 followed is not recorded here.
-- **0.18.0-rc.1 is on npm under `next`**, from the tag `v0.18.0-rc.1` on 2026-12-20 at `84a5a0d78` (run 50570987189, all jobs green). Softov approved the 13 packages. `latest` stays `0.17.1`. The bump was #775, with its dry run 50566016820. Its notes are [v0_18.md](../../docs/updates/v0_18.md): account plan usage, the ACP usage keys and Codex quota, DeepSeek and OpenRouter templates for Claude, a pull request for each session, `@` without ripgrep in git folders with `ripgrepPath` and a doctor check, and the Windows update's plugin root.
-- **ahpw `0.12.0-rc.1` is on npm under `next`**, from the tag `v0.12.0-rc.1` on 2026-12-20 (run 50582854713), built against `@ahpd/sdk 0.18.0-rc.1`. Its peer range is `>=0.16.0 <0.19.0-0`. The notes are in ahpw's `CHANGELOG.md` (#207), and the bump was #208.
-- **Next: the working day on the rc, then 0.18.0 and ahpw 0.12.0.** The rc is not installed on Softov's daemon yet (`npm i -g @ahpd/server@next`). The rc day also runs the two checks 0.17.0 skipped: ahpapp `b794b3d` against the GitHub MCP sign-in, and the part check's steps 2 and 3. The stable steps are in [pending/release.md](../pending/release.md): the bump to `0.18.0`, the compose default on `0.18`, the rc sections folded into one, a dry run, the tag on his word, his approval, and ahpw right after.
-- Softov moved the drop of `advancedTools` and `--advanced-tools` from 0.18 to 0.19 on 2026-12-20 (#776). Both still work in 0.18. The messages, docs, spec and the 0.18 notes say 0.19. The released 0.17 notes still say 0.18, as they were.
-- The fork `@ahpio/sandbox-runtime` took upstream v0.0.84 on 2026-12-19 and is `0.0.84` under `latest` (ahpio/sandbox-runtime pass 2, in its `UPSTREAM.md`). ahpd pins it in `packages/computer` (#765, #767). Upstream issue anthropics/sandbox-runtime#921 is a flaky proxy test seen once on macOS, not ours to fix.
-- The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says. Softov kept it for 0.17 to see its effect.
+- **0.18.0 is released**, from the tag `v0.18.0` on `1d02c099c` on 2026-12-23 (#793, release run 51284406886). npm serves the 16 packages at `latest: 0.18.0`. Softov chose to release it with no rc.2. #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, so no rc carried them. [pending/release.md](../pending/release.md) has the steps.
+- **ahpw 0.12.0 is released**, from `v0.12.0` on 2026-12-23 (run 51296708391). npm serves `@ahpd/web` at `latest: 0.12.0`.
+- 0.17.0 went out without the working day, the ahpapp check or the part check's steps 2 and 3. 0.18.0 went out with no rc day. Whether those checks ran since is not recorded here.
+- Everything merged after `v0.18.0`, #795 to #819, is on main only and in no rc. The next release needs its notes in `docs/updates/`.
+- The drop of `advancedTools` and `--advanced-tools` is set for 0.19 (#776). Both still work in 0.18.
+- The fork `@ahpio/sandbox-runtime` is `0.0.84` under `latest`, pinned in `packages/computer` (#765, #767). Upstream issue anthropics/sandbox-runtime#921 is a flaky proxy test seen once on macOS, not ours to fix.
+- The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says.
+
+## In progress: services and deploy
+
+A builder session builds the services and deploy briefs ([the-host-keeps-a-machines-services.md](../briefs/the-host-keeps-a-machines-services.md)), and a reviewer session reviews each PR and takes every choice to Softov.
+
+- The builder is the Agy (antigravity) session `ahp-session:/d5f5b1d7-5ad2-4df0-938f-c0bb4f78f729`, in the worktree `/github/ahpd.worktrees/d5f5b1d7`. It sends its plans, questions and PR reports to the reviewer session `ahp-session:/5197fb60-ff81-4051-835b-2a1db2094e21`. Its branches are kept after each merge, because its worktree uses them.
+- The flow, step by step:
+  1. The builder writes a plan and asks its open choices.
+  2. The reviewer asks Softov each choice, with options and the recommended one first. An access change lists what it opens: identity, grants, reach.
+  3. The builder records each answer as "Softov, <date>, chose X over Y", builds, and opens a PR.
+  4. The reviewer reads the diff and CI, and sends fixes. It merges only on Softov's word.
+- **Next: PR 3, systemd units that run as other OS users, and `LoadCredential=`.** On 2026-12-26 the builder was asked for its plan and its questions, with no code. Each question must say:
+  - which OS users ahpd may run units as, and who decides;
+  - whether ahpd needs root, sudo or polkit, and what that privilege could do beyond services;
+  - who can read the passed credentials, and where they sit on disk;
+  - how `remoteCommands`, `allowedUsers` and `service:command` apply;
+  - what changes for units that run as ahpd's own user.
+- **Then PR 4: more service kinds**, `process-compose` and `kubernetes`. Softov chose the order 1 → 2 → 3 → 4 on 2026-12-26, each planned and reviewed before code. The four are the deferred items of [the deploy plan](../plans/plugin/20261225-2347-deploy-plugin/deferred.md) and the services brief.
+- Each plan's *Answers* table under `.project/plans/` holds the choices behind its PR. The main lines:
+  - **Services** (#810, #812):
+    - `service:configure` runs no code, and a new env name needs `service:command`.
+    - The file-only `remoteCommands` blocks command changes for every caller, root included.
+    - Units run only as ahpd's own OS user, behind the file-only `allowedUsers` opt-in.
+    - `env` holds secrets only, and writes from agent tools are opt-in.
+  - **Deploy** (#813, #814, #818, #819):
+    - Releases and deployments are instance lists keyed `<service>/<release>`. Rollback never fetches.
+    - Service rows carry live `deployed` and `deploying` fields, without `whoAsked`. They come through the opt-in `host.registerListFields`, and the owning list sets `acceptsFields: true`.
+    - The `image` strategy is off by default. It pulls only from the root-only `image.allowedImages`.
+    - It logs in with that service's vault secret, in a temporary `DOCKER_CONFIG`. One daemon address is pinned for every call.
+    - It refuses a rootful daemon unless the file-only `allowRootfulDaemon` is set. It switches by retagging `ahpd-deploy/<service>:current`.
+  - **Config writes** (#815, #816):
+    - HTTP `/config/set` and WS `root/configChanged` share one writer and one read path.
+    - `CONFIG_KEY_CLASS` sorts every key as file-only, root-only, or `config:change`. File-only is the three token keys and `plugins`, and an unclassified key counts as file-only.
+    - Both reads mask `mcpServers` env and headers, `shellEnv` values, and URL userinfo in `pluginMarketplaces`, `mcpServers.<name>.url` and `issuer`.
+    - A write the next start would refuse is refused.
+  - **People** (#817):
+    - `"people": { "enabled": true, "file": "./users.json" }` is the switch, and it is root-only.
+    - A bare `users` path is read as people on, and writing `users` is refused. `--users` turns people on.
+    - `withoutConnectionToken` together with people is refused everywhere.
+    - People off means only the deployment token connects, not that every connection is root.
 
 ## Next: VS Code after 0.17
 
@@ -30,6 +66,34 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 - It writes one brief per change ahpd should follow, as `ab6a7eda9` did, and lists what it leaves out and why. Softov answers the briefs before any plan.
 - [briefs/vscode-methods-ahpd-does-not-serve.md](../briefs/vscode-methods-ahpd-does-not-serve.md) counts the `vscode/*` methods at `ddbdd50a9ed1`. The comparison counts them again at main.
 - [problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md](../problems/vscode-shows-a-line-before-a-turns-end-that-ahpw-and-ahpapp-do-not.md) waits for research after 0.17.0, and fits this comparison.
+
+## 2026-12-21 to 2026-12-26
+
+- #781 to #791 merged before 0.18.0:
+  - the messaging, WhatsApp and flow plugins (#781);
+  - a bot that reaches only its own sessions (#782), and a manager bot over its workers (#787);
+  - the weekly parts bump in its own PR (#783);
+  - pi's live `baseUrl` and `apiKey` (#786), and its MCP ids (#788);
+  - Allow All in a plugin's own agent (#789), and media in a bot's talk (#791);
+  - the toolsets, tool policy and services briefs (#790, #792).
+- #796 to #805 built the host prerequisites of the services brief:
+  - `OperationCaller` for list operations (#796), and plugin relay proofs with `dlg_` delegations (#797);
+  - runtime list kinds whose rows outlive the host (#798);
+  - vault bindings and the CLI-only `ahpd vault exec` (#799), and file-only `readOnly` plugin options (#800);
+  - per-row operations (#801), and row-narrowed grants `<subject>:<operation>:<pattern>` (#802, #803);
+  - the full row key in `ListProcess.origin.row` (#804).
+- #806 to #819 are the services and deploy work in *In progress* above:
+  - own-row secrets in `vault exec` (#806), list row secrets (#808), and `rowKey` on owned creates (#809);
+  - `@ahpd/services` with systemd (#810) and launchd (#812), and the `rootOnly` option marker (#811);
+  - `@ahpd/deploy` (#813, #814), live deploy fields on service rows (#818), and the `image` strategy (#819);
+  - the shared config writer (#815, #816), and the people switch (#817).
+- Holes found in review and fixed before merge:
+  - #810: a newline in a unit field injected `ExecStartPre=`.
+  - #815: the HTTP config route could unset `users` or change the token file with only `config:write`.
+  - #815: `shellEnv` values reached every `config:read` holder.
+  - #817: a host started with `--without-connection-token` accepted people on, and then could not start.
+  - #819: the rootless check and the pull could reach two different Docker daemons.
+- Another session runs an Instagram connector build in the `ig-*` worktrees, on the union branch `feat/instagram`. Its state is not in this handoff.
 
 ## 2026-12-17 to 2026-12-20
 
@@ -63,7 +127,8 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
 
 ## Waiting for Softov
 
-- Each tag and each npm approval is his. The 0.17 checks that were skipped wait for the rc day on 0.18.0-rc.1.
+- Each tag and each npm approval is his. The checks 0.17.0 and 0.18.0 skipped (the working day, ahpapp `b794b3d`, the part check's steps 2 and 3) are not recorded as run.
+- Every choice of the services and deploy PRs, starting with PR 3's questions, waits for his answer. The reviewer session does not answer them for him.
 - His two brief edits on `wip/briefs-from-working-tree`, above, wait for him.
 - His answers of 2026-12-11 on three problems (#726):
   - [The lost Claude turn](../problems/a-running-claude-turn-is-lost-while-the-cli-keeps-working.md) stays open and does not block 0.17.0.
@@ -119,6 +184,7 @@ The other 27 are minor. Some wait on a choice of his: the askpass caller check, 
 ## Merging
 
 - Code goes through a PR on `ahpio/ahpd`. Show a PR's text in chat before opening it. Merge with `gh pr merge <n> -R ahpio/ahpd --admin --merge`, only on Softov's word.
+- A builder's PR is merged with `gh pr merge <n> --merge --match-head-commit <sha> --delete-branch=false`, so the merge is the commit that was reviewed and the builder's worktree keeps its branch. Then `git pull --ff-only` in a clean checkout.
 - `check` and `check-windows` must both be green before a merge. No ruleset requires them.
 - `gh pr checks` has no `--json` here, and `gh pr edit` fails. Read a job's log with `gh api repos/ahpio/ahpd/actions/jobs/<id>/logs`, and set a PR body with `gh api repos/ahpio/ahpd/pulls/<n> -X PATCH -F body=@<file>`.
 
@@ -142,6 +208,12 @@ The other 27 are minor. Some wait on a choice of his: the askpass caller check, 
 - Two comments in `packages/sdk/src/host/tooling.ts` still name `heldAs`, which #191 removed.
 
 ## Outside this repository
+
+- ahpw follow-ups from 2026-12-26, not checked in ahpw:
+  - show Users and Teams from root `_meta['ahpd.people']`, which is `{ enabled, empty? }`;
+  - render root-only settings, which a non-root caller receives as `readOnly`;
+  - send `<set>` back unchanged for masked values: `shellEnv`, MCP env and headers, and URL userinfo;
+  - show the `deployed` and `deploying` fields on service rows.
 
 - ahpc's `cli/20261112-0821-create-session-waits-on-progress` is `planned` and can be built. A create that makes no machine sends no progress, so ahpc keeps its timeout for it.
 - ahp-review has no remote. Its tree has edits that are not committed, among them `briefs/ahpd-merge-notes.md`. What ahpc lacks against ahpd is in `ahp-review/briefs/ahpc-catch-up.md`.
