@@ -115,7 +115,7 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, ConnectorState, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -162,8 +162,27 @@ const MAX_ALERTS = 50;
 /** The least time between two refreshes that a call outcome sends. */
 const NOTE_REFRESH_MS = 1000;
 
-/** The states a connector row can be in. */
-export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
+export type { ConnectorState } from '../types/connectors.js';
+
+/**
+ * Whether a reader may read a connector of this owner: the connectors
+ * channel's rule, and the one a session's list of connectors is read by.
+ *
+ * `connector:all` reads every connector. `connector:list` reads the ones the
+ * caller owns, the ones their teams own and the host's. A reader holding
+ * neither reads nothing, its own connector included.
+ */
+export const readsConnector = (owner: ConnectorOwner | undefined, reader: Principal): boolean => {
+  if (reader.can('connector:all' as Grant)) return true;
+  if (!reader.can('connector:list' as Grant)) return false;
+  if (owner === undefined) return false;
+  if (owner === 'host') return true;
+  if (owner.startsWith('user:')) return reader.plugin === undefined && reader.id === owner.slice('user:'.length);
+  return onTeam(reader, owner.slice('team:'.length));
+};
+
+/** The one value besides on a record's `sessionDefault` may hold. */
+const sessionDefaultOf = (value: unknown): 'off' | undefined => (value === 'off' ? 'off' : undefined);
 
 /** How a connectors channel reads its store, and who it writes a secret for. */
 export interface ConnectorsChannelOptions {
@@ -278,6 +297,8 @@ interface Prepared {
   title: string | undefined;
   /** Its tags, each once, when the client sent some. */
   tags: string[] | undefined;
+  /** `off` where a session starts with it switched off; absent, on. */
+  sessionDefault: 'off' | undefined;
   /** The config as the client sent it. */
   config: Record<string, unknown>;
   /** The record the id held, when it held one. */
@@ -362,6 +383,10 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     owner: asOwner(record.owner),
     ...(typeof record.title === 'string' ? { title: record.title } : {}),
     ...(tagsOf(record.tags).length === 0 ? {} : { tags: tagsOf(record.tags) }),
+    // The state too, so a session's list of connectors says whether each one
+    // answers, and a change of state is a change of the refs.
+    state: stateOf(record),
+    ...(sessionDefaultOf(record.sessionDefault) === undefined ? {} : { sessionDefault: 'off' as const }),
   });
   /** The references as one string, so a change is said only when there is one. */
   const refsKey = (): string => JSON.stringify([...known.values()].sort((left, right) => left.id.localeCompare(right.id)));
@@ -591,15 +616,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * caller owns, the ones their teams own and the host's. A reader holding
    * neither sees nothing, its own connector included.
    */
-  const mayRead = (id: string, reader: Principal): boolean => {
-    if (reader.can('connector:all' as Grant)) return true;
-    if (!reader.can('connector:list' as Grant)) return false;
-    const owner = owners.get(id);
-    if (owner === undefined) return false;
-    if (owner === 'host') return true;
-    if (owner.startsWith('user:')) return reader.plugin === undefined && reader.id === owner.slice('user:'.length);
-    return onTeam(reader, owner.slice('team:'.length));
-  };
+  const mayRead = (id: string, reader: Principal): boolean => readsConnector(owners.get(id), reader);
 
   const channel = recordsChannel(SCHEME, source, {
     /*
@@ -906,6 +923,10 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const refused = params.tags === undefined ? undefined : tagsProblem(params.tags);
     if (refused !== undefined) throw new RpcError(INVALID_PARAMS, `${asked.command} takes ${refused}`);
     const tags = params.tags === undefined ? undefined : tagsOf(params.tags);
+    if (params.sessionDefault !== undefined && params.sessionDefault !== 'on' && params.sessionDefault !== 'off') {
+      throw new RpcError(INVALID_PARAMS, `${asked.command} takes sessionDefault as on or off`);
+    }
+    const sessionDefault = sessionDefaultOf(params.sessionDefault);
     const { before, was } = await ownerChecks(id, owner, reader);
     // Nothing of an old owner's is kept, so nothing of it is read either.
     const kept = before !== undefined && was === owner ? configOf(before) : {};
@@ -937,7 +958,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       throw new RpcError(INVALID_PARAMS, reason(error));
     }
     checkAutomationLinks(adapter, config, owner);
-    return { id, adapter, owner, title, tags, config, before, was, kept };
+    return { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept };
   };
 
   /**
@@ -952,7 +973,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     reader: Principal | undefined,
   ): Promise<Record<string, unknown>> => {
     const ready = await prepare(params, reader, { command: PUT });
-    const { id, adapter, owner, title, tags, config, before, was, kept } = ready;
+    const { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept } = ready;
     const moving = before !== undefined && was !== owner;
     const moved = await moveRecordSecrets({
       rules: CONNECTOR_SECRETS,
@@ -970,6 +991,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       owner,
       ...(title === undefined ? {} : { title }),
       ...(tags === undefined || tags.length === 0 ? {} : { tags }),
+      // Only off is written: a record that says nothing is on in a session.
+      ...(sessionDefault === undefined ? {} : { sessionDefault }),
       config: moved,
       // An edit keeps the switch where it was, as an agent's put does.
       ...(before?.enabled === undefined ? {} : { enabled: before.enabled }),

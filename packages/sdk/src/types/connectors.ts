@@ -214,7 +214,17 @@ export interface ConnectorRef {
   title?: string | undefined;
   /** The labels every usage record of work it served carries, when it has some. */
   tags?: readonly string[] | undefined;
+  /** The state its row says, as of the last read of the collection. */
+  state?: ConnectorState | undefined;
+  /**
+   * Whether a session has it switched on before anybody decides: `off` where
+   * its record says so, and on where it says nothing.
+   */
+  sessionDefault?: 'on' | 'off' | undefined;
 }
+
+/** The states a connector row can be in. */
+export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
 
 /** One connector, as an adapter's `open` is handed it. */
 export interface Connector {

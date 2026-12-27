@@ -290,6 +290,30 @@ it('makes two connectors of one adapter, and opens each with its own config', as
   await close();
 });
 
+it('keeps a connector\'s default for sessions on its record and its reference, and refuses one that is not on or off', async () => {
+  const { host, users, connectors, close } = await served();
+  const cy = await as(host, users, 'cy');
+
+  await cy.call('x-ahpd/connectors/put', {
+    id: 'ci', adapter: 'webhook', owner: 'user:cy', sessionDefault: 'off', config: { target: 'bot://motion' },
+  });
+  expect((await cy.rows())['ci']?.['sessionDefault']).toBe('off');
+  expect(connectors.refs()).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy', state: 'ready', sessionDefault: 'off' }]);
+
+  // On is what a record that says nothing is, so it is not written.
+  await cy.call('x-ahpd/connectors/put', {
+    id: 'ci', adapter: 'webhook', owner: 'user:cy', sessionDefault: 'on', config: { target: 'bot://motion' },
+  });
+  expect((await cy.rows())['ci']).not.toHaveProperty('sessionDefault');
+  expect(connectors.refs()[0]).not.toHaveProperty('sessionDefault');
+
+  const refused = await cy.call('x-ahpd/connectors/put', {
+    id: 'ci', adapter: 'webhook', owner: 'user:cy', sessionDefault: false, config: { target: 'bot://motion' },
+  });
+  expect(refused).toMatchObject({ message: 'x-ahpd/connectors/put takes sessionDefault as on or off' });
+  await close();
+});
+
 it('keeps a connector\'s tags once each, on its row, on what its adapter opens, and on its reference', async () => {
   const { host, users, connectors, opened, close } = await served();
   const cy = await as(host, users, 'cy');
@@ -299,7 +323,7 @@ it('keeps a connector\'s tags once each, on its row, on what its adapter opens, 
   });
   expect((await cy.rows())['ci']?.['tags']).toEqual(['softov', 'ci']);
   expect(opened).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy', tags: ['softov', 'ci'], config: { target: 'bot://motion' } }]);
-  expect(connectors.refs()).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy', tags: ['softov', 'ci'] }]);
+  expect(connectors.refs()).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy', tags: ['softov', 'ci'], state: 'ready' }]);
 
   const refused = await cy.call('x-ahpd/connectors/put', {
     id: 'ci', adapter: 'webhook', owner: 'user:cy', tags: [''], config: { target: 'bot://motion' },
@@ -1358,7 +1382,7 @@ it('turns a connector off, closes it, and answers a row with no alerts', async (
   expect(row).not.toHaveProperty('alerts');
 
   // A record that is off is still a connector, so a reference to it stays valid.
-  expect(connectors.refs()).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy' }]);
+  expect(connectors.refs()).toEqual([{ id: 'ci', adapter: 'webhook', owner: 'user:cy', state: 'disabled' }]);
   await close();
 });
 

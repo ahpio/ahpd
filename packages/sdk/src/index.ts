@@ -177,7 +177,7 @@ export { linkAt } from './agents/links.js';
 export { removeAnsiEscapeCodes } from './host/shellcommand.js';
 export { hostAgent, mayUseAgent, mayUseAgentFor, ownershipOf } from './agents/usable.js';
 export type { Acting, Ownership } from './agents/usable.js';
-export { connectorsChannel } from './connectors/channel.js';
+export { connectorsChannel, readsConnector } from './connectors/channel.js';
 export type { ConnectorsChannel, ConnectorsChannelOptions, ConnectorState } from './connectors/channel.js';
 export { tunnelsChannel } from './tunnels/channel.js';
 export type { TunnelsChannel, TunnelsChannelOptions } from './tunnels/channel.js';

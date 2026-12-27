@@ -101,3 +101,21 @@ it('drops the oldest decision, not the first one written down', () => {
   expect(store.global('k0')).toBe(false);
   expect(store.global('k1')).toBeUndefined();
 });
+
+it('keeps a decision of on against a default of off', () => {
+  const store = memoryEnablement();
+  // A connector off by default: on for every session is a decision.
+  store.setGlobal('connectors://mail/work', true, false);
+  expect(store.global('connectors://mail/work')).toBe(true);
+  // Off again is what the default already says, so nothing is kept.
+  store.setGlobal('connectors://mail/work', false, false);
+  expect(store.global('connectors://mail/work')).toBeUndefined();
+  // A folder compares with the default where every session says nothing.
+  store.setFolder('file:///repo', 'connectors://mail/work', true, false);
+  expect(store.folder('file:///repo', 'connectors://mail/work')).toBe(true);
+  store.setFolder('file:///repo', 'connectors://mail/work', false, false);
+  expect(store.folder('file:///repo', 'connectors://mail/work')).toBeUndefined();
+  // Without a base the store is as it was: on is no decision.
+  store.setGlobal('plain', true);
+  expect(store.global('plain')).toBeUndefined();
+});
