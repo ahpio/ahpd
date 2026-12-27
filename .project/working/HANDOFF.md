@@ -218,7 +218,7 @@ The other 27 are minor. Some wait on a choice of his: the askpass caller check, 
 ## Outside this repository
 
 - ahpw follow-ups from 2026-12-26, not checked in ahpw:
-  - show Users and Teams from root `_meta['ahpd.people']`, which is `{ enabled, empty? }`;
+  - Users and Teams need no ahpw work (Softov, 2026-12-27): Settings already draws the People switch, a restart shows through `ahpd.restartNeeded`, and the empty case waits as the idea [a host with people and nobody in it raises an alert](../ideas/a-host-with-people-and-nobody-in-it-raises-an-alert.md);
   - render root-only settings, which a non-root caller receives as `readOnly`;
   - send `<set>` back unchanged for masked values: `shellEnv`, MCP env and headers, and URL userinfo;
   - show the `deployed` and `deploying` fields on service rows.
