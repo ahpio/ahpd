@@ -377,6 +377,27 @@ describe('the account', () => {
     await host.close();
   });
 
+  it('names the account as @username on each login, from what the check already reads', async () => {
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/me') && url.host === 'graph.instagram.com') return { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' };
+      if (url.pathname.endsWith('/me/assigned_instagram_accounts')) return { data: [{ id: '222', username: 'unified_shop' }] };
+      // Once found, the account id is kept, and the next check reads the account itself.
+      if (url.pathname.endsWith('/222')) return { id: '222', username: 'unified_shop' };
+      if (url.pathname.endsWith('/page-1')) return { instagram_business_account: { id: '333', username: 'page_shop' } };
+      return undefined;
+    });
+    const { host, adapter, connector } = await daemon({
+      'ig-a': { appSecret: 's', verifyToken: 'vt', token: 'IGtok-a' },
+      'ig-u': { login: 'unified', appSecret: 's', verifyToken: 'vt', token: 'EAAtok-u' },
+      'ig-f': { login: 'facebook', pageId: 'page-1', appSecret: 's', verifyToken: 'vt', token: 'EAAtok-f' },
+    }, { fetch: graph.fetch });
+    expect(await adapter.check!(connector('ig-a'))).toMatchObject({ result: 'ok', account: '@shop' });
+    expect(await adapter.check!(connector('ig-u'))).toMatchObject({ result: 'ok', account: '@unified_shop' });
+    expect(await adapter.check!(connector('ig-f'))).toMatchObject({ result: 'ok', account: '@page_shop' });
+    await host.close();
+  });
+
   it('says a bad token is denied, without the token', async () => {
     const graph = fakeGraph(() => new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token', code: 190 } }), { status: 400 }));
     const { host, adapter, connector } = await daemon({ 'ig-a': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 'tok-secret' } }, { fetch: graph.fetch });

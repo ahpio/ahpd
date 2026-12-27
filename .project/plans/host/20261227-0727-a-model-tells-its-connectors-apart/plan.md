@@ -13,6 +13,7 @@ refs:
   - "[code://packages/sdk/src/types/connectors.ts](../../../../packages/sdk/src/types/connectors.ts) - `CheckResult` and `ConnectorRef`"
   - "[code://packages/sdk/src/host/connectorswitches.ts](../../../../packages/sdk/src/host/connectorswitches.ts) - the switch entry a client draws"
   - "[code://packages/whatsapp/src/adapter.ts](../../../../packages/whatsapp/src/adapter.ts) - the WhatsApp check"
+  - "[code://packages/instagram/src/plugin.ts](../../../../packages/instagram/src/plugin.ts) - the Instagram check"
 ---
 
 ## Goal
@@ -41,7 +42,7 @@ Softov hit it live: three WhatsApp connectors were switched on, and the agent co
 | The account is a row field `account` beside `state`, and `account` on `ConnectorRef` | (defaulted: the row already says the state there) | 02 |
 | The switch entry's `name` and `vscode.mcpServerDisplayName` are `title · account`, and `_meta` holds `ahpd.connectorAccount` | (defaulted: VS Code and ahpw draw only the name; an MCP server customization has no description) | 02 |
 | WhatsApp's check reads the number with one Graph call on the connector's token: `display_phone_number · verified_name` | (defaulted: the same call proves the token) | 02 |
-| Instagram's check returns `@username` once `feat/instagram` and this branch meet | (defaulted: that plugin is on another branch) | - |
+| Instagram's check returns `@username`, the username it already reads on each login | (defaulted: the same read finds the account) | 02 |
 | The tool is `list_connectors`, read-only, offered to a session that binds at least one connector | (defaulted: named as `list_agents` and `list_models`; nothing to list otherwise) | 03 |
 | It lives beside the action tools, not among the session tools | (defaulted: it reads the bindings, and the session tools' keys do not switch it) | 03 |
 | A state reads `ready`, `not open`, `could not be opened`, `switched off`, `its credential was refused`, `no plugin serves its adapter` or `not found` | (defaulted: the connector's states in plain words) | 01 |
@@ -51,7 +52,7 @@ Softov hit it live: three WhatsApp connectors were switched on, and the agent co
 ## Proposed architecture
 
 - **Data flow** - a check's `account` goes on the channel's row and ref; the action tools and `list_connectors` read the ref through `ActionHost.connector`.
-- **Layer responsibilities** - `packages/sdk`: the result, the channel, the tools · `packages/whatsapp`: the account.
+- **Layer responsibilities** - `packages/sdk`: the result, the channel, the tools · `packages/whatsapp` and `packages/instagram`: the account.
 - **Source-of-truth files** - [`code://packages/sdk/src/connectors/actions.ts`](../../../../packages/sdk/src/connectors/actions.ts)
 
 ## Tasks
