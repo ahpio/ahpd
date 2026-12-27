@@ -51,7 +51,7 @@ Capability.effect -> hintsOf -> tool annotations and effects -> toolReady -> ask
 | --- | --- | --- |
 | An action may say `effect: 'read' \| 'write' \| 'destructive'`, and a missing one behaves as today | Softov, 2026-12-26, the Instagram brief's *Changes to ahpd* | 01 |
 | A destructive action asks by default, as a tool `eligibleForAutoApproval` sets `false` does: Allow Once and Skip, which Allow All does not answer | (defaulted: the existing ask-every-time machinery, which a backend already honours) | 01 |
-| The operator lets a destructive action run as any tool with `eligibleForAutoApproval` naming it `true`, or `host/*` `true` | (defaulted: the operator's existing key, read the way `asksForTool` reads it) | 01 |
+| The operator lets a destructive action run as any tool with `eligibleForAutoApproval` naming it `true`, or `host/*` `true` | (defaulted: the operator's existing key, read the way `asksForTool` reads it); Softov, 2026-12-27, asked who may let a destructive action run without asking: "root for now, maybe admin in a future" | 01 |
 | Only action tools ask by effect; the shell tools keep what their own `effects` mean | (defaulted: the shell tools already say `destructive` and a change to them is out of scope) | 01 |
 | An effect on a capability that is not an action, or another word, is refused at registration | (defaulted: a typo should not pass as "write") | 01 |
 | The audit record carries the action's effect | the audit plan's record fields | 01 |

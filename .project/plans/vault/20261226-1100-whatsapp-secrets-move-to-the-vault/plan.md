@@ -53,7 +53,7 @@ subscribe -> connectorRow -> writeOnlyHeld + plainHeld -> { "$secret": name } or
 | The channel moves a plain value of any adapter's secret field when it opens the record, once, through `keepSecrets` | Softov, 2026-12-26, through the coordinator | 01 |
 | The log names the connector and the fields, never a value, and quotes only the host's own refusal | Softov, 2026-12-26, through the coordinator | 01 |
 | A vault that refuses leaves the value in the record, the connector opens, and a `plain-secret` warning asks for a save | Softov, 2026-12-26, through the coordinator | 01 |
-| A read answers a moved field as its `{ "$secret": name }` reference, and a plain value as `<set>` | Softov, 2026-12-26: show what the source holds; (defaulted: `<set>`, the marker a `writeOnly` value already reads as) | 01 |
+| A read answers a moved field as its `{ "$secret": name }` reference, and a plain value as `<set>` | Softov, 2026-12-26: show what the source holds; (defaulted: `<set>`, the marker a `writeOnly` value already reads as); Softov, 2026-12-27, told `<set>` marks a plain value not yet in the vault: "ok" | 01 |
 | A put that sends `<set>` or an empty field for a plain value keeps that value and moves it | `(defaulted: a client sends back what it was shown)` | 01 |
 | A record that is off moves its plain values too, and is not opened | `(defaulted: the move reads no secret, so the closed state gains nothing from waiting)` | 01 |
 | A connector whose adapter nobody registers answers every string of its config as `<set>` | `(defaulted: the most closed option, since no schema says which field is secret)` | 01 |
