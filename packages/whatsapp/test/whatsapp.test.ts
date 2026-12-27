@@ -730,3 +730,129 @@ it('keeps a plain secret working and asks for a save when the vault refuses it',
   expect(signed.status).toBe(200);
   await host.close();
 });
+
+/** A daemon with the WhatsApp plugin on a fake Graph API, and a reader of each connector's views. */
+const accountDaemon = async (answer: (url: URL, auth: string | null) => Response | Record<string, unknown> | undefined, options: Record<string, unknown> = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-account-'));
+  const records = memoryRecords();
+  const calls: { url: string; auth: string | null }[] = [];
+  const fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+    const auth = new Headers(init?.headers).get('authorization');
+    calls.push({ url: String(input), auth });
+    const out = answer(new URL(String(input)), auth) ?? {};
+    return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200 });
+  };
+  const ctx: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
+  const plugin = pluginHost('whatsapp', ctx, { records: async () => records });
+  applyWhatsApp(plugin.host, { fetch, ...options });
+  const { options: folded } = foldHostOptions({ path: dir, agents: [], sessions: memorySessions(), conversations: memoryConversations(), records }, [plugin.contribution]);
+  const vault = mapVault();
+  const connectors = connectorsChannel({
+    collection: await records.collection('connectors'),
+    adapters: () => folded.adapters ?? {},
+    vault: () => vault,
+    check: () => {},
+    onProblem: () => {},
+  });
+  const host = createHost({ ...folded, connectors, channels: { ...folded.channels, 'x-ahpd-connectors': { ...connectors.channel, by: 'host' } } });
+  const put = async (id: string, config: Record<string, unknown>) => {
+    await connectors.methods['x-ahpd/connectors/put']!.handle({ id, adapter: 'whatsapp', owner: 'host', config }, undefined, 'test');
+  };
+  const viewsOf = async (id: string): Promise<Record<string, { components: Record<string, unknown>; dataModel?: Record<string, unknown> }>> => {
+    const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+    await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+    const sub = await conn.handle({ method: 'subscribe', params: { channel: 'x-ahpd-connectors://' } }) as {
+      snapshot?: { state?: { records?: { id: string; record?: { views?: Record<string, { components: Record<string, unknown>; dataModel?: Record<string, unknown> }> } }[] } };
+    };
+    conn.close();
+    return sub.snapshot?.state?.records?.find((one) => one.id === id)?.record?.views ?? {};
+  };
+  const accountOf = async (id: string) => (await viewsOf(id))['account']?.dataModel ?? {};
+  const adapter = folded.adapters!['whatsapp']!;
+  const check = async (id: string, config: Record<string, unknown>) => await adapter.check!({ id, adapter: 'whatsapp', owner: 'host', config } as Connector);
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  return { host, calls, put, viewsOf, accountOf, check, settle };
+};
+
+const PICTURE_URL = 'https://pps.whatsapp.net/v/t61/pic.jpg?oe=1';
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const liveConfig = { phoneNumberId: '1001', wabaId: '9009', token: 'tok-live', appSecret: 's', verifyToken: 'vt' };
+
+it('shows the number and the business profile on the account view, as Meta sent them, with the picture inline', async () => {
+  const { host, calls, put, viewsOf, accountOf, settle } = await accountDaemon((url) => {
+    if (url.pathname === '/v25.0/1001') return { verified_name: 'Shop', display_phone_number: '+55 67 99999-0000', quality_rating: 'GREEN', id: '1001' };
+    if (url.pathname === '/v25.0/1001/whatsapp_business_profile') {
+      return { data: [{ about: 'Open 9-5', description: '', email: 'hi@shop.test', websites: ['https://shop.test', 'https://shop.test/en'], vertical: 'RETAIL', profile_picture_url: PICTURE_URL, messaging_product: 'whatsapp' }] };
+    }
+    if (url.href === PICTURE_URL) return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+    return undefined;
+  });
+  await put('wa-a', liveConfig);
+  await settle();
+  const views = await viewsOf('wa-a');
+  expect(Object.keys(views).sort()).toEqual(['account', 'main']);
+  expect(new URL(calls.find((one) => one.url.includes('/v25.0/1001?'))!.url).searchParams.get('fields')).toBe('verified_name,display_phone_number,quality_rating');
+  expect(new URL(calls.find((one) => one.url.includes('whatsapp_business_profile'))!.url).searchParams.get('fields')).toBe('about,address,description,email,profile_picture_url,websites,vertical');
+  expect(await accountOf('wa-a')).toEqual({
+    phoneNumberId: '1001',
+    wabaId: '9009',
+    status: 'Read from Meta',
+    phone: { verified_name: 'Shop', display_phone_number: '+55 67 99999-0000', quality_rating: 'GREEN', id: '1001' },
+    // No address was sent, so none is shown; the empty description is Meta's own.
+    profile: { about: 'Open 9-5', description: '', email: 'hi@shop.test', websites: ['https://shop.test', 'https://shop.test/en'], vertical: 'RETAIL', messaging_product: 'whatsapp' },
+    websites: [{ url: 'https://shop.test' }, { url: 'https://shop.test/en' }],
+    picture: `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`,
+    refreshedAt: expect.any(String),
+  });
+  expect(calls.find((one) => one.url === PICTURE_URL)!.auth).toBeNull();
+  expect(JSON.stringify(views)).not.toContain('tok-live');
+  await host.close();
+});
+
+it('shows a failed read as a line on the account view, keeps the connector, and reads again on its check and its schedule', async () => {
+  let state: 'ok' | 'down' | 'renamed' = 'down';
+  const { host, put, accountOf, check, settle } = await accountDaemon((url) => {
+    if (state === 'down') return new Response(JSON.stringify({ error: { message: 'Unsupported get request', code: 100 } }), { status: 400 });
+    if (url.pathname === '/v25.0/1001') return { verified_name: state === 'ok' ? 'Shop' : 'Shop Two' };
+    if (url.pathname === '/v25.0/1001/whatsapp_business_profile') return { data: [{ about: 'Open' }] };
+    return undefined;
+  }, { profileEveryMs: 20 });
+  await put('wa-a', liveConfig);
+  await settle();
+  expect(await accountOf('wa-a')).toEqual({ phoneNumberId: '1001', wabaId: '9009', status: 'Not read from Meta', error: 'Unsupported get request' });
+  state = 'ok';
+  expect((await check('wa-a', liveConfig)).result).toBe('ok');
+  await settle();
+  expect(await accountOf('wa-a')).toMatchObject({ status: 'Read from Meta', phone: { verified_name: 'Shop' }, profile: { about: 'Open' } });
+  state = 'down';
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await settle();
+  // What Meta sent before stays, beside the line that says the last read failed.
+  expect(await accountOf('wa-a')).toMatchObject({ status: 'Not read from Meta', phone: { verified_name: 'Shop' }, error: 'Unsupported get request' });
+  state = 'renamed';
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await settle();
+  const again = await accountOf('wa-a');
+  expect(again).toMatchObject({ status: 'Read from Meta', phone: { verified_name: 'Shop Two' } });
+  expect(again).not.toHaveProperty('error');
+  await host.close();
+});
+
+it('names a picture too large for the view, and makes no call for a connector with no token', async () => {
+  const { host, calls, put, accountOf, settle } = await accountDaemon((url) => {
+    if (url.pathname === '/v25.0/1001') return { verified_name: 'Shop' };
+    if (url.pathname === '/v25.0/1001/whatsapp_business_profile') return { data: [{ profile_picture_url: PICTURE_URL }] };
+    if (url.href === PICTURE_URL) return new Response(new Uint8Array(41 * 1024), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    return undefined;
+  });
+  await put('wa-a', liveConfig);
+  await settle();
+  expect(await accountOf('wa-a')).toMatchObject({ status: 'Read from Meta', pictureError: 'The profile picture is 41 KiB, more than the 40 KiB a view holds' });
+  expect(await accountOf('wa-a')).not.toHaveProperty('picture');
+  const before = calls.length;
+  await put('wa-b', { ...liveConfig, phoneNumberId: '2002', token: '' });
+  await settle();
+  expect(calls.slice(before).some((one) => one.url.includes('/2002'))).toBe(false);
+  expect(await accountOf('wa-b')).toEqual({ phoneNumberId: '2002', wabaId: '9009', status: 'Not read from Meta', error: 'Access token is missing' });
+  await host.close();
+});

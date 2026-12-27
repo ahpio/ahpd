@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { resolveInside, resolveInsideAny } from '@ahpd/sdk';
-import type { ActionCall, Adapter, Capability, Connector, ConnectorOwner } from '@ahpd/sdk';
+import type { ActionCall, Adapter, Capability, CheckResult, Connector, ConnectorOwner } from '@ahpd/sdk';
 import type { GraphClient, TemplateListFilter } from './graph.js';
 import type { ChoiceOption, InboundEvent, OutboundMessage, StoredWhatsAppMessage, WhatsAppConnectorConfig, WhatsAppFileAccess } from './types.js';
+import type { AccountViews } from './profile.js';
 import type { WebhookMonitor } from './views.js';
 
 export const WHATSAPP_ADAPTER = 'whatsapp';
@@ -184,6 +185,12 @@ export const WHATSAPP_CAPABILITIES: Capability[] = [
     name: 'main',
     title: 'Webhook activity',
     description: 'Last 10 webhook deliveries, auth failures (401/403), and phone_number_id alerts for this connector.',
+  },
+  {
+    type: 'view',
+    name: 'account',
+    title: 'Account',
+    description: 'The number and the business profile Meta serves: verified name, quality rating, about, description, address, email, websites and picture.',
   },
   {
     type: 'receive',
@@ -686,6 +693,8 @@ export interface WhatsAppAdapterDeps {
   readMessages(connectorId: string, chatId?: string, limit?: number): Promise<StoredWhatsAppMessage[]>;
   emitInbound(event: InboundEvent): Promise<void>;
   monitor?: WebhookMonitor;
+  /** The `account` view of each open connector. */
+  accountViews?: AccountViews;
 }
 
 const configFromConnector = (connector: Connector, defaultGraphVersion: string): WhatsAppConnectorConfig => {
@@ -743,6 +752,21 @@ export const localPathFor = async (cfg: WhatsAppConnectorConfig, call: ActionCal
 };
 
 export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
+  /** Whether the token reaches the number's business profile. */
+  const checkOf = async (connector: Connector): Promise<CheckResult> => {
+    const cfg = configFromConnector(connector, deps.defaultGraphVersion);
+    if (cfg.phoneNumberId === '') return { result: 'failed', message: 'phoneNumberId is required' };
+    if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
+    if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
+    try {
+      await deps.graph.getProfile(cfg);
+      return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
+    }
+    catch (error) {
+      return { result: 'failed', message: error instanceof Error ? error.message : String(error) };
+    }
+  };
+
   const recordOutbound = async (
     cfg: WhatsAppConnectorConfig,
     to: string,
@@ -805,24 +829,21 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       const parsed = configFromConnector(connector, deps.defaultGraphVersion);
       deps.connectors.set(connector.id, parsed);
       deps.monitor?.attach(connector.id, parsed.phoneNumberId, view);
+      deps.accountViews?.attach(parsed, view);
+      // The profile is read in the background, so the open does not wait for Meta.
+      void deps.accountViews?.refresh(connector.id);
       return () => {
         deps.connectors.delete(connector.id);
         deps.monitor?.detach(connector.id);
+        deps.accountViews?.detach(connector.id);
       };
     },
 
     check: async (connector) => {
-      const cfg = configFromConnector(connector, deps.defaultGraphVersion);
-      if (cfg.phoneNumberId === '') return { result: 'failed', message: 'phoneNumberId is required' };
-      if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
-      if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
-      try {
-        await deps.graph.getProfile(cfg);
-        return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
-      }
-      catch (error) {
-        return { result: 'failed', message: error instanceof Error ? error.message : String(error) };
-      }
+      const result = await checkOf(connector);
+      // A check reads the open connector's profile again, without holding the answer back.
+      if (deps.connectors.has(connector.id)) void deps.accountViews?.refresh(connector.id);
+      return result;
     },
 
     run: async (connector, action, input, call) => {

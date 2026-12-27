@@ -11,13 +11,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import {
   connectorsChannel, createHost, foldHostOptions, loggerOf, memoryConversations,
   memoryRecords, memorySessions, pluginHost, sdkVersion,
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  apply, buildMessageBody, canonicalMid, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  ACCOUNT_VIEW, apply, buildMessageBody, createAccountViews, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -947,5 +948,199 @@ describe('the echo of a message ahpd sent', () => {
       { kind: 'status', externalId: ECHO_MID, status: 'read' },
     ]);
     await made.host.close();
+  });
+});
+
+describe('the account view', () => {
+  /** A picture Meta's CDN serves: a few bytes of a JPEG. */
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const PICTURE_URL = 'https://scontent.cdninstagram.com/v/pic.jpg?oe=1';
+  const cdn = (call: Call, bytes: Uint8Array = JPEG, type = 'image/jpeg'): Response | undefined =>
+    call.url === PICTURE_URL ? new Response(bytes, { status: 200, headers: { 'content-type': type } }) : undefined;
+
+  /** The views each connector's row carries, as a client that reads every connector gets them. */
+  const viewsOf = async (host: Awaited<ReturnType<typeof daemon>>['host'], id: string): Promise<Record<string, { components: Record<string, unknown>; dataModel?: Record<string, unknown> }>> => {
+    const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+    await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+    const sub = await conn.handle({ method: 'subscribe', params: { channel: 'x-ahpd-connectors://' } }) as {
+      snapshot?: { state?: { records?: { id: string; record?: { views?: Record<string, { components: Record<string, unknown>; dataModel?: Record<string, unknown> }> } }[] } };
+    };
+    conn.close();
+    return sub.snapshot?.state?.records?.find((one) => one.id === id)?.record?.views ?? {};
+  };
+  const accountOf = async (host: Awaited<ReturnType<typeof daemon>>['host'], id: string): Promise<Record<string, unknown>> =>
+    (await viewsOf(host, id))['account']?.dataModel ?? {};
+
+  it('shows an Instagram Login account read from graph.instagram.com, with its picture inline and no token on the CDN', async () => {
+    const graph = fakeGraph((call) => {
+      if (call.url.includes('/v27.0/me?')) {
+        return { user_id: '1784', username: 'shop', name: 'The Shop', profile_picture_url: PICTURE_URL, followers_count: 12, follows_count: 3, media_count: 7, biography: 'We sell.', id: 'app-1' };
+      }
+      return cdn(call);
+    });
+    const { host, settle } = await daemon({ 'ig-a': { accountId: '1784', appId: '900', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch });
+    await settle();
+    const views = await viewsOf(host, 'ig-a');
+    expect(Object.keys(views).sort()).toEqual(['account', 'main']);
+    expect(views['account']?.components).toEqual(ACCOUNT_VIEW.components);
+    const read = graph.calls.find((one) => one.url.includes('/me?'))!;
+    expect(new URL(read.url).origin).toBe('https://graph.instagram.com');
+    expect(new URL(read.url).searchParams.get('fields')).toBe('user_id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website');
+    const data = await accountOf(host, 'ig-a');
+    expect(data).toEqual({
+      setup: 'Instagram Login',
+      accountId: '1784',
+      appId: '900',
+      status: 'Read from Meta',
+      // Meta's answer as it came, less the picture's URL: no `website` was sent, so none is shown.
+      profile: { user_id: '1784', username: 'shop', name: 'The Shop', followers_count: 12, follows_count: 3, media_count: 7, biography: 'We sell.', id: 'app-1' },
+      picture: `data:image/jpeg;base64,${Buffer.from(JPEG).toString('base64')}`,
+      refreshedAt: expect.any(String),
+    });
+    expect(graph.calls.find((one) => one.url === PICTURE_URL)!.auth).toBeNull();
+    expect(JSON.stringify(data)).not.toContain('IGtok');
+    await host.close();
+  });
+
+  it('reads a Facebook Login account by its id on graph.facebook.com', async () => {
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname === '/v27.0/1784') return { id: '1784', username: 'shop', name: 'The Shop', biography: '', website: 'https://shop.test', followers_count: 5, follows_count: 1, media_count: 2 };
+      return undefined;
+    });
+    const { host, settle } = await daemon({ 'ig-f': { login: 'facebook', pageId: 'p1', accountId: '1784', appSecret: 's', verifyToken: 'vt', token: 'EAAtok' } }, { fetch: graph.fetch });
+    await settle();
+    const read = graph.calls.find((one) => new URL(one.url).pathname === '/v27.0/1784')!;
+    expect(new URL(read.url).origin).toBe('https://graph.facebook.com');
+    expect(new URL(read.url).searchParams.get('fields')).toBe('id,username,name,profile_picture_url,followers_count,follows_count,media_count,biography,website');
+    // An empty biography is what Meta sent, and no picture URL means no picture and no line about one.
+    expect(await accountOf(host, 'ig-f')).toMatchObject({
+      setup: 'Facebook Login', status: 'Read from Meta',
+      profile: { id: '1784', username: 'shop', biography: '', website: 'https://shop.test' },
+    });
+    expect(await accountOf(host, 'ig-f')).not.toHaveProperty('picture');
+    expect(await accountOf(host, 'ig-f')).not.toHaveProperty('pictureError');
+    await host.close();
+  });
+
+  it('on Unified Login, says the account is not found yet, and reads it once the check finds it', async () => {
+    let assigned: Record<string, unknown>[] = [];
+    const graph = fakeGraph((call) => {
+      const url = new URL(call.url);
+      if (url.pathname.endsWith('/me/assigned_instagram_accounts')) return { data: assigned };
+      if (url.pathname.endsWith('/me/permissions')) return { data: [] };
+      if (url.pathname.endsWith('/1784') && url.searchParams.get('fields') === 'id,username') return { id: '1784', username: 'shop' };
+      if (url.pathname.endsWith('/1784')) return { id: '1784', username: 'shop', followers_count: 3, media_count: 1, profile_picture_url: PICTURE_URL };
+      if (url.pathname.endsWith('/1784/subscribed_apps')) return { data: [] };
+      return cdn(call);
+    });
+    const { host, adapter, connector, settle } = await daemon({ 'ig-u': { login: 'unified', appId: '900', appSecret: 's', verifyToken: 'vt', token: 'EAAunified' } }, { fetch: graph.fetch });
+    await settle();
+    expect(await accountOf(host, 'ig-u')).toEqual({
+      setup: 'Unified Login', appId: '900', status: 'Not read from Meta',
+      error: expect.stringContaining('the check has not found the Instagram account yet'),
+    });
+    assigned = [{ id: '1784', username: 'shop' }];
+    expect((await adapter.check!(connector('ig-u'))).result).toBe('ok');
+    await settle();
+    expect(await accountOf(host, 'ig-u')).toEqual({
+      setup: 'Unified Login', accountId: '1784', appId: '900', status: 'Read from Meta',
+      profile: { id: '1784', username: 'shop', followers_count: 3, media_count: 1 },
+      picture: expect.stringMatching(/^data:image\/jpeg;base64,/),
+      refreshedAt: expect.any(String),
+    });
+    await host.close();
+  });
+
+  it('asks again without biography and website when Meta refuses them', async () => {
+    const graph = fakeGraph((call) => {
+      const fields = new URL(call.url).searchParams.get('fields') ?? '';
+      if (fields.includes('biography')) return new Response(JSON.stringify({ error: { message: '(#100) Tried accessing nonexisting field (biography)', code: 100 } }), { status: 400 });
+      if (call.url.includes('/me?')) return { user_id: '1784', username: 'shop' };
+      return undefined;
+    });
+    const { host, settle } = await daemon({ 'ig-a': { accountId: '1784', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch });
+    await settle();
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ status: 'Read from Meta', profile: { user_id: '1784', username: 'shop' } });
+    expect(await accountOf(host, 'ig-a')).not.toHaveProperty('error');
+    await host.close();
+  });
+
+  it('shows a failed read as a line, keeps what Meta sent before, and reads again on schedule', async () => {
+    let answer: 'ok' | 'down' | 'renamed' = 'ok';
+    const graph = fakeGraph((call) => {
+      if (!call.url.includes('/me?')) return undefined;
+      if (answer === 'down') return new Response(JSON.stringify({ error: { message: 'Service temporarily unavailable', code: 2 } }), { status: 503 });
+      return { user_id: '1784', username: answer === 'ok' ? 'shop' : 'shop2' };
+    });
+    const { host, adapter, connector, settle } = await daemon({ 'ig-a': { accountId: '1784', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch, profileEveryMs: 20 });
+    await settle();
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ status: 'Read from Meta', profile: { username: 'shop' } });
+    answer = 'down';
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
+    const failed = await accountOf(host, 'ig-a');
+    expect(failed).toMatchObject({ status: 'Not read from Meta', profile: { username: 'shop' }, error: expect.stringContaining('Service temporarily unavailable') });
+    // The connector still works: a read failing is the view's line, not the connector's state.
+    expect((await viewsOf(host, 'ig-a'))['main']).toBeDefined();
+    answer = 'renamed';
+    expect((await adapter.check!(connector('ig-a'))).result).toBe('ok');
+    await settle();
+    const again = await accountOf(host, 'ig-a');
+    expect(again).toMatchObject({ status: 'Read from Meta', profile: { username: 'shop2' } });
+    expect(again).not.toHaveProperty('error');
+    await host.close();
+  });
+
+  it('names a picture too large or not an image, and shows none', async () => {
+    let bytes = new Uint8Array(PICTURE_MAX_BYTES + 1);
+    let type = 'image/jpeg';
+    const graph = fakeGraph((call) => (call.url.includes('/me?') ? { user_id: '1784', profile_picture_url: PICTURE_URL } : cdn(call, bytes, type)));
+    const { host, adapter, connector, settle } = await daemon({ 'ig-a': { accountId: '1784', appSecret: 's', verifyToken: 'vt', token: 'IGtok' } }, { fetch: graph.fetch });
+    await settle();
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ pictureError: expect.stringContaining('more than the 40 KiB a view holds') });
+    expect(await accountOf(host, 'ig-a')).not.toHaveProperty('picture');
+    bytes = new Uint8Array([60, 115, 118, 103]);
+    type = 'image/svg+xml';
+    await adapter.check!(connector('ig-a'));
+    await settle();
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ pictureError: expect.stringContaining('image/svg+xml, which is not a PNG, JPEG, GIF or WebP') });
+    expect(await accountOf(host, 'ig-a')).not.toHaveProperty('picture');
+    await host.close();
+  });
+
+  it('reads once more after a running read, when a check asks while it runs', async () => {
+    const paths: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const graph = createGraphClient({
+      sleep: async () => {},
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        paths.push(url.pathname);
+        if (paths.length === 1) await held;
+        return new Response(JSON.stringify({ id: url.pathname.split('/').pop(), username: 'shop' }), { status: 200 });
+      },
+    });
+    const cfg = cfgOf({ login: 'unified', accountId: '1', token: 'EAAtok' });
+    const views = createAccountViews({ graph, configOf: () => cfg, now: () => 0, warn: () => {} });
+    views.attach(cfg, undefined);
+    const first = views.refresh(cfg.id);
+    // The check learned another account while the first read waited on Meta.
+    cfg.accountId = '2';
+    const second = views.refresh(cfg.id);
+    release();
+    await Promise.all([first, second]);
+    expect(paths).toEqual(['/v27.0/1', '/v27.0/2']);
+    expect(views.dataOf(cfg.id)).toMatchObject({ accountId: '2', profile: { id: '2' } });
+  });
+
+  it('makes no call for a token of the wrong side, and says why on the view', async () => {
+    const graph = fakeGraph(() => undefined);
+    const { host, settle } = await daemon({ 'ig-a': { login: 'instagram', accountId: '1784', token: 'EAAsecret', appSecret: 's', verifyToken: 'vt' } }, { fetch: graph.fetch });
+    await settle();
+    expect(graph.calls.some((one) => one.url.includes('fields=user_id'))).toBe(false);
+    expect(await accountOf(host, 'ig-a')).toMatchObject({ status: 'Not read from Meta', error: expect.stringContaining('Facebook-side token (EAA...)') });
+    await host.close();
   });
 });

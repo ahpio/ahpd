@@ -25,7 +25,7 @@ import { SUBJECTS, isUnscopedGrant, isOperationWord } from '../access/users.js';
 import { isSecret, secretFields } from '../channels/owners.js';
 import { RECORD_SLUG, isRecordSlug } from '../resources/records.js';
 import { schemaGaps, type SchemaGap } from './schemagaps.js';
-import { VIEW_SURFACES } from './view.js';
+import { RECORD_SURFACES } from './view.js';
 import { ACTION_EFFECTS } from '../types/connectors.js';
 
 /**
@@ -1038,8 +1038,8 @@ const checkCapabilities = (
         throw new Error(miss(by, method, 'effect', `one of ${ACTION_EFFECTS.join(', ')}`));
       }
     }
-    if (capability.type === 'view' && !(VIEW_SURFACES as readonly string[]).includes(capability.name as string)) {
-      throw new Error(miss(by, method, 'name', `a view capability named for a surface, one of ${VIEW_SURFACES.join(', ')}, and ${String(capability.name)} is not one`));
+    if (capability.type === 'view' && !(RECORD_SURFACES as readonly string[]).includes(capability.name as string)) {
+      throw new Error(miss(by, method, 'name', `a view capability named for a surface, one of ${RECORD_SURFACES.join(', ')}, and ${String(capability.name)} is not one`));
     }
   }
 };

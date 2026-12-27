@@ -24,6 +24,7 @@ import type { FetchLike, InboundEvent, InstagramConnectorConfig, MessagingRuntim
 import { extrasPart } from './extras.js';
 import { publishingPart } from './publisher.js';
 import { createWebhookMonitor } from './views.js';
+import { createAccountViews, PROFILE_EVERY_MS } from './profile.js';
 import { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
 import type { WebhookItem } from './webhook.js';
 
@@ -117,6 +118,8 @@ interface Seams {
   now?: () => number;
   /** How often open tokens are looked at for a refresh. */
   refreshEveryMs?: number;
+  /** How often open connectors' profiles are read again. */
+  profileEveryMs?: number;
   /** How long an echo waits for a send in flight to the same chat. */
   echoWaitMs?: number;
   /** The host calls the plugin makes, for a test with no daemon. */
@@ -211,6 +214,13 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   const through = seams.through ?? throughHost(host);
   const monitor = createWebhookMonitor();
   const connectors = new Map<string, InstagramConnectorConfig>();
+  const accountViews = createAccountViews({
+    graph,
+    configOf: (id) => connectors.get(id),
+    now,
+    warn: (line) => { host.log.warn(`${INSTAGRAM} ${line}`); },
+    unreadable: (cfg) => (cfg.simulate ? undefined : cfg.token === '' ? 'The access token is missing' : wrongTokenFor(cfg.login, cfg.token)),
+  });
   /** Connectors whose account another open connector serves, by id, with that one's id. */
   const duplicates = new Map<string, string>();
   const accounts = new Map<string, AccountRecord>();
@@ -619,9 +629,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       const other = otherServing(cfg);
       if (other !== undefined) duplicates.set(cfg.id, other.id);
       monitor.attach(cfg.id, cfg.accountId, view);
+      accountViews.attach(cfg, view);
       void (async () => {
         await accountsReady;
         await maybeRefresh(cfg);
+        // The profile is read with the token the refresh may have just swapped, and the open does not wait for it.
+        void accountViews.refresh(cfg.id);
         await subscribe(cfg);
       })().catch((error: unknown) => { host.log.warn(`${INSTAGRAM} ${cfg.id}: open work failed: ${reason(error)}`); });
       for (const part of built) part.opened?.(cfg);
@@ -629,9 +642,15 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         if (connectors.get(cfg.id) === cfg) connectors.delete(cfg.id);
         duplicates.delete(cfg.id);
         monitor.detach(cfg.id);
+        accountViews.detach(cfg.id);
       };
     },
-    check,
+    // A check reads the profile again, once the account it found is on the open connector.
+    check: async (cfg) => {
+      const result = await check(cfg);
+      if (connectors.has(cfg.id)) void accountViews.refresh(cfg.id);
+      return result;
+    },
     send,
     readMessages,
     emitInbound: async (event) => { await ingestMessage(openOrConfig(event.connectorId), event, undefined); },
@@ -932,8 +951,11 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     }
   }, seams.refreshEveryMs ?? 6 * HOUR);
   timer.unref?.();
+  const profileTimer = setInterval(() => { accountViews.refreshAll(); }, seams.profileEveryMs ?? PROFILE_EVERY_MS);
+  profileTimer.unref?.();
   host.registerClose(async () => {
     clearInterval(timer);
+    clearInterval(profileTimer);
     await Promise.allSettled(built.map(async (part) => { await part.close?.(); }));
     await work;
   });

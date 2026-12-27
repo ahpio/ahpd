@@ -10,6 +10,7 @@ import type {
 } from './types.js';
 import { handleVerifyChallenge, parseMetaWebhook, safeEqual, verifyMetaSignature } from './webhook.js';
 import { createWebhookMonitor } from './views.js';
+import { createAccountViews, PROFILE_EVERY_MS } from './profile.js';
 
 /** Safely peek `metadata.phone_number_id` values from raw webhook bytes for 401/diagnostic logging only. */
 const peekWebhookPhoneIds = (rawBytes: Buffer): { phoneNumberId: string; displayPhone?: string }[] => {
@@ -75,6 +76,16 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   const graph = createGraphClient(fetchImpl);
   const connectors = new Map<string, WhatsAppConnectorConfig>();
   const monitor = createWebhookMonitor();
+  const accountViews = createAccountViews({
+    graph,
+    configOf: (id) => connectors.get(id),
+    now: Date.now,
+    warn: (line) => { host.log.warn(`whatsapp ${line}`); },
+  });
+  const profileEveryMs = typeof rawOptions['profileEveryMs'] === 'number' ? rawOptions['profileEveryMs'] : PROFILE_EVERY_MS;
+  const profileTimer = setInterval(() => { accountViews.refreshAll(); }, profileEveryMs);
+  profileTimer.unref?.();
+  host.registerClose(async () => { clearInterval(profileTimer); });
   const messagesCollection = host.records('whatsapp-messages');
   let messagingRuntime: MessagingRuntime | undefined;
 
@@ -135,6 +146,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     readMessages,
     emitInbound,
     monitor,
+    accountViews,
   }));
 
   // 2. Register the Meta Cloud API webhook route at `/plugins/whatsapp`

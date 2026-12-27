@@ -26,6 +26,7 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 | Option | Default | What it does |
 | --- | --- | --- |
 | `graphVersion` | `v25.0` | The Graph API version, for a connector that sets none |
+| `profileEveryMs` | `21600000` (6 hours) | How often each open connector's Account view is read again |
 
 ## A connector
 
@@ -67,6 +68,23 @@ A save moves `token`, `appSecret` and `verifyToken` to the vault, under `connect
 
 In the Meta app, set the webhook URL to `https://<host>/plugins/whatsapp`, the verify token to the connector's `verifyToken`, and subscribe to `messages`. One URL serves every number: a call goes to the connector whose `phoneNumberId` it names.
 Each change of a call is taken only when the `appSecret` of the connector it names signed the call. A call that no named connector signed is refused with `401`, and the changes for a connector that did not sign it are dropped. The connector's Webhook activity view shows the last calls and the ones refused.
+
+## The account view
+
+The connector's Account view shows what Meta serves for its number, from two reads:
+
+| Read | Fields |
+| --- | --- |
+| `{phone-number-id}?fields=verified_name,display_phone_number,quality_rating` | The verified name, the phone number and the quality rating |
+| `{phone-number-id}/whatsapp_business_profile` | About, description, address, email, websites, vertical and picture |
+
+It also shows the connector's `phoneNumberId` and `wabaId`, and when the profile was last read.
+
+The plugin reads the profile when the connector opens, after each check, and every 6 hours (`profileEveryMs`). The open does not wait for it. A read that fails is a line on the view, and the view keeps what Meta sent before.
+
+Each value is shown as Meta sent it. A field Meta did not send is left out of the view, so it shows as missing rather than as empty text.
+
+The picture is read once per read of the profile, with no token, and put in the view as a `data:` URL. So it shows wherever the view shows, to whoever may read the connector, after Meta's link expires. A picture larger than 40 KiB, or one that is not a PNG, JPEG, GIF or WebP, is not shown, and the view says why.
 
 ## Messages
 

@@ -11,3 +11,5 @@ export type {
   OutboundMessage, PlatformAddress, StoredWhatsAppMessage,
   WhatsAppConnectorConfig, WhatsAppPluginOptions,
 } from './types.js';
+export { ACCOUNT_VIEW, createAccountViews, PHONE_FIELDS, PICTURE_MAX_BYTES, pictureOf, PROFILE_EVERY_MS } from './profile.js';
+export type { AccountViews, AccountViewData, AccountViewsOptions } from './profile.js';

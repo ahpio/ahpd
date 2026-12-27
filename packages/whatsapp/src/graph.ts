@@ -177,7 +177,9 @@ export interface GraphClient {
   editTemplate(config: WhatsAppConnectorConfig, templateId: string, body: Record<string, unknown>): Promise<Record<string, unknown>>;
   deleteTemplate(config: WhatsAppConnectorConfig, name: string, hsmId?: string): Promise<Record<string, unknown>>;
   listPhoneNumbers(config: WhatsAppConnectorConfig, wabaId?: string): Promise<Record<string, unknown>[]>;
-  getPhoneNumber(config: WhatsAppConnectorConfig, phoneNumberId?: string): Promise<Record<string, unknown>>;
+  getPhoneNumber(config: WhatsAppConnectorConfig, phoneNumberId?: string, fields?: string): Promise<Record<string, unknown>>;
+  /** Read a picture at an `https:` URL Meta gave, such as the business profile's, with no token. */
+  fetchPicture(url: string): Promise<{ bytes: Uint8Array; mime: string }>;
   createGroup(config: WhatsAppConnectorConfig, subject: string, description?: string): Promise<Record<string, unknown>>;
   getGroupInviteLink(config: WhatsAppConnectorConfig, groupId: string): Promise<{ inviteLink: string }>;
 }
@@ -393,7 +395,7 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
       return Array.isArray(res['data']) ? res['data'] as Record<string, unknown>[] : [];
     },
 
-    getPhoneNumber: async (config, phoneNumberId) => {
+    getPhoneNumber: async (config, phoneNumberId, fields) => {
       const targetPhoneId = phoneNumberId && phoneNumberId.trim() !== '' ? phoneNumberId.trim() : config.phoneNumberId;
       if (config.simulate) {
         return {
@@ -405,8 +407,16 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
           simulated: true,
         };
       }
-      const fields = 'id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status,messaging_limit_tier,status';
-      return await requestJson(config, `${targetPhoneId}?fields=${fields}`, { method: 'GET' });
+      const asked = fields ?? 'id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status,messaging_limit_tier,status';
+      return await requestJson(config, `${targetPhoneId}?fields=${asked}`, { method: 'GET' });
+    },
+
+    fetchPicture: async (url) => {
+      // The CDN takes no token, so none is sent to it.
+      if (!/^https:\/\//i.test(url)) throw new Error('only an https: URL Meta gave can be read');
+      const res = await fetchImpl(url, { method: 'GET' });
+      if (!res.ok) throw new Error(`the picture answered HTTP ${String(res.status)}`);
+      return { bytes: new Uint8Array(await res.arrayBuffer()), mime: res.headers.get('content-type') ?? 'application/octet-stream' };
     },
 
     createGroup: async (config, subject, description) => {

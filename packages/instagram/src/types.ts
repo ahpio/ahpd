@@ -166,4 +166,6 @@ export interface InstagramPluginOptions {
   graphVersion?: string;
   /** A custom fetch, for tests. */
   fetch?: FetchLike;
+  /** How often each open connector's profile is read again, in milliseconds (default 6 hours). */
+  profileEveryMs?: number;
 }

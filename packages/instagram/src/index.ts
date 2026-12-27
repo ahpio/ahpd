@@ -18,3 +18,5 @@ export type {
   ChoiceOption, DeliveryStatus, FetchLike, InboundEvent, InstagramConnectorConfig, InstagramLogin,
   InstagramPluginOptions, MessagingRuntime, OutboundMessage, PlatformAddress, StoredInstagramMessage,
 } from './types.js';
+export { ACCOUNT_VIEW, createAccountViews, PICTURE_MAX_BYTES, pictureOf, PROFILE_EVERY_MS, readProfile } from './profile.js';
+export type { AccountViews, AccountViewData, AccountViewsOptions } from './profile.js';
