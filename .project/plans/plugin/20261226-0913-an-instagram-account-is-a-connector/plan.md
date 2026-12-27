@@ -78,6 +78,9 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | The Facebook Login extras are not offered on Unified Login until a live check shows Meta serves them there | (defaulted: Meta documents none of them for Unified Login) | 05 |
 | `delete_media` and `delete_comment` are `destructive`, on the host's action effects merged from `feat/instagram-host` | (defaulted: lane A built action effects first) | 04 |
 | The `HUMAN_AGENT` tag is refused for a call from an automation, a bot or a plugin | (defaulted: Meta allows it only for a person's reply) | 04 |
+| `simulate_inbound` is offered and runs only on a connector in simulate mode, on Instagram and WhatsApp | Softov, 2026-12-27: "fix 1 and 4" | 06 |
+| Only a webhook entry an App Secret signed sets the media origin; an unsigned entry of a simulate connector does not | Softov, 2026-12-27: "2 does not have the simulate problem anymore", once fix 1 is in | 06 |
+| The media route answers `HEAD` from the file's size and streams `GET` from disk | Softov, 2026-12-27: "fix 1 and 4" | 06 |
 
 ## Proposed architecture
 
@@ -99,6 +102,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | [03 - An Instagram connector publishes](task-03-an-instagram-connector-publishes.md) | done | 02 |
 | [04 - Facebook Login extras](task-04-facebook-login-extras.md) | done | 03 |
 | [05 - Unified Login](task-05-unified-login.md) | done | 04 |
+| [06 - Simulation stays on simulate connectors, and served media is not read whole](task-06-review-fixes.md) | done | 05 |
 
 ## Risks and tradeoffs
 
@@ -108,7 +112,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 05, 2026-12-26. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
+- **Done so far:** tasks 01 to 05, 2026-12-26; task 06, 2026-12-27. See [implemented.md](implemented.md) and [deferred.md](deferred.md).
 - **Next action:** the live checks in [the pending checks](../../../pending/instagram-connector-checks.md).
 - **Open questions:**
   1. The default of WhatsApp's `files` - proposed: `session`, which the Instagram plugin uses; kept `any` until Softov answers.
