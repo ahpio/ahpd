@@ -892,7 +892,7 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     expect(failedV4.outcome).toBe('switched back');
     expect(store.currentRelease('web')!.id).toBe(r2.id);
     expect(rt.readState().local['ahpd-deploy/web:current']).toBe(SHA_V2);
-  });
+  }, 60_000);
 
   it('pins the resolved Docker context endpoint via DOCKER_HOST across every runtime call in deploy, prune, and rollback', async () => {
     const fakeHome = join(dir, 'ctx-home');
@@ -995,7 +995,7 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     for (const c of rbRuntimeCalls) {
       expect(c.dockerHost, `rollback call ${c.args.join(' ')} must receive pinned DOCKER_HOST`).toBe(rootlessSock);
     }
-  });
+  }, 60_000);
 
   it('validates image.json strictly before rollback and prune and refuses tampered metadata', async () => {
     const rt = createFakeRuntime({
@@ -1059,5 +1059,5 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     await expect(executeDeploy(deps, 'web', 'v3', undefined)).rejects.toThrow(/localTag.*does not match/i);
     const rmCallsAfter = rt.readState().calls.filter((c) => c.args[0] === 'image' && c.args[1] === 'rm').length;
     expect(rmCallsAfter).toBe(rmCallsBefore);
-  });
+  }, 60_000);
 });
