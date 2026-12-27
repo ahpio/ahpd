@@ -1,7 +1,7 @@
 ---
 title: A connector is switched on or off in a session
 domain: host
-status: active
+status: built
 priority: medium
 created: 2026-12-27
 revalidated: 2026-12-27
@@ -49,7 +49,8 @@ client switch -> session/customizationToggled -> tooling: store and session deci
 ### Gaps
 
 - A running session cannot gain or lose a connector.
-- The enablement store drops a decision that equals on, so a connector whose default is off cannot be kept on for a folder or for every session.
+- The enablement store drops a decision that equals on.
+  So a connector whose default is off cannot be kept on for a folder or for every session.
 - A connector reference carries no state and no default for sessions.
 
 ## Answers
@@ -99,20 +100,22 @@ client switch -> session/customizationToggled -> tooling: store and session deci
 
 ## Risks and tradeoffs
 
-- Default on gives every person's session the tools of every connector they may read - a connector record can say `sessionDefault: "off"`, and a person can switch one off everywhere.
+- Default on gives each session the tools of every connector its owner reads.
+  A record can say `sessionDefault: "off"`, and a person can switch one off everywhere.
 - The session's own decision is lost at a daemon restart - the folder and global ones are kept, which is what a person usually sets.
-- A change to a person's grants or teams reaches an open session at its next refresh, not at once - a toggle, a connector change or a new subscription each read it again.
+- A change to a person's grants or teams reaches an open session at its next refresh.
+  A toggle, a connector change or a new subscription reads it again.
 - `state` in the refs makes `onRefs` fire when a connector's state moves - the tunnels and engines lists send their choices again, which is cheap.
 
 ## Resume state
 
 - **Done so far:** every task, 2026-12-27.
-- **Next action:** the full test run, then [implemented.md](implemented.md) and Softov's VS Code check.
+- **Next action:** Softov's VS Code check. See [implemented.md](implemented.md).
 - **Open questions:** none.
 - **Watch out for:** `memoryEnablement` drops a decision equal to on, and the daemon's file store seeds itself through the setters.
 
 ## Final verification checklist
 
-- [ ] `pnpm build`, `pnpm typecheck` and the related tests pass.
-- [ ] The full `pnpm test` passes.
+- [x] `pnpm build`, `pnpm typecheck` and the related tests pass.
+- [x] The full `pnpm test` passes.
 - [ ] Softov's VS Code check in [connector-switch-checks.md](../../../pending/connector-switch-checks.md).

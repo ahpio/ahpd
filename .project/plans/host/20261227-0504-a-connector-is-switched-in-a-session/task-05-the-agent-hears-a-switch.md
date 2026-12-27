@@ -28,7 +28,7 @@ Off, the default, the agent is told nothing.
 
 ## Steps
 
-1. Declare the key in the server, as `steerReadBack` is declared.
+1. Declare the key in the server beside `steerReadBack`, with the same parts.
 2. Hand it to the host, and take a change live.
 3. Keep a note for each connector whose binding moved, when the key is on.
 4. Say the notes once, on the next turn.

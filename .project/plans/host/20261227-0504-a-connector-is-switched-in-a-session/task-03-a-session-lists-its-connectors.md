@@ -40,6 +40,7 @@ The session's bindings hold each one that is on, under an alias.
 ## Resume
 
 - Built `connectorSwitches` in `packages/sdk/src/host/connectorswitches.ts`, wired into `sessionBindings`, `laid` and `publishSessionCustomizations`. A state that holds no list is given one where the session lists a connector.
-- Found: a ref's state was stale where no client held the list, so the channel keeps the last records, reads the state when asked, and compares the refs after every refresh.
+- Found: a ref's state was stale where no client held the list.
+  The channel now keeps the last records, reads the state when asked, and compares the refs after every refresh.
 - `connector-actions.test.ts`: the case of a session that binds nothing now puts its connector with `sessionDefault: off`.
 - Tests: `packages/sdk/test/host-connector-switches.test.ts`.
