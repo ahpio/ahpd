@@ -194,7 +194,7 @@ export { tunnelsChannel } from './tunnels/channel.js';
 export type { TunnelsChannel, TunnelsChannelOptions } from './tunnels/channel.js';
 export { clientsChannel, countFrame } from './clients/channel.js';
 export type { ClientCounts, ClientsChannel, ClientsChannelOptions } from './clients/channel.js';
-export { invokeOperation, kindOffers, kindOperations, OPERATION_COMMAND, OPERATION_GRANT, pluginOperationChannels } from './kinds/operations.js';
+export { invokeOperation, kindOffers, kindOperations, OPERATION_COMMAND, OPERATION_FORM_COMMAND, OPERATION_GRANT, operationForm, pluginOperationChannels } from './kinds/operations.js';
 export type { InvokeOperationOptions, KindOperationsOptions, KindShape, OperationChannel, OperationRelayContext } from './kinds/operations.js';
 export { listChannel, servedList } from './lists/channel.js';
 export { PROCESS_STOP, PROCESSES, PROCESSES_SCHEME, processesChannel, processUri, servedProcesses } from './lists/processes.js';

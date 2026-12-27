@@ -219,6 +219,9 @@ export const kindOffers = (kind: KindShape, row: Record<string, unknown>, update
 export const OPERATION_COMMAND = 'x-ahpd/invokeOperation';
 export const OPERATION_GRANT = 'operation:invoke' as Grant;
 
+/** The command that answers one operation's form as the caller would fill it. */
+export const OPERATION_FORM_COMMAND = 'x-ahpd/operationForm';
+
 /** Relay provenance and per-call proof minting passed into `OperationChannel.run`. */
 export interface OperationRelayContext {
   /** The plugin relaying this operation on `owner`'s behalf, when verified. */
@@ -269,6 +272,20 @@ export interface OperationChannel {
    * directory. Absent, a channel takes every operation it lists on any target.
    */
   offers?(target: string, operationId: string, reader?: Principal): boolean | Promise<boolean>;
+  /**
+   * One operation's form as `reader` fills it: the operation, with an input
+   * whose choices are the ones this reader may make, such as the owners a
+   * connector of theirs may name. A list's rows are the same for every
+   * reader, so a choice that depends on who asks is answered here.
+   *
+   * Asked by `x-ahpd/operationForm` once the caller passed the checks a run
+   * passes. Absent, the operation is answered as the list lists it.
+   */
+  form?(
+    operation: ChannelOperation,
+    target: string | undefined,
+    reader: Principal | undefined,
+  ): ChannelOperation | Promise<ChannelOperation>;
   /**
    * Whether the channel holds a record by this id.
    *
@@ -682,4 +699,61 @@ export const pluginOperationChannels = (
     };
   }
   return served;
+};
+
+/**
+ * The `x-ahpd/operationForm` command: one operation's form as the caller would
+ * fill it, `{ operation }`, its input's choices filled for them through the
+ * channel's `form`.
+ *
+ * Who may ask is who may run it: the same grant, the same record, the same
+ * offer, as `x-ahpd/invokeOperation` asks before it runs. A relayed call is not
+ * taken, since a form is drawn for the person who reads it.
+ */
+export const operationForm = (options: Pick<InvokeOperationOptions, 'channels'>): PluginMethod => {
+  /** The channel and the operation a call names, or undefined when there is none. */
+  const resolve = async (params: Record<string, unknown>, reader: Principal | undefined) => {
+    const uri = typeof params.channel === 'string' ? params.channel : '';
+    const channel = options.channels()[uri];
+    if (channel === undefined) return { uri, channel, operation: undefined };
+    const operationId = typeof params.operationId === 'string' ? params.operationId : '';
+    const operation = await resolveOperation(channel, operationId, targetIdOf(params.target), reader);
+    return { uri, channel, operation, operationId };
+  };
+  const mayRun = (operation: ChannelOperation, params: Record<string, unknown>, reader: Principal | undefined): boolean =>
+    reader === undefined || canForRow(reader, operation.grant as Grant, rowTargetOf(operation, targetIdOf(params.target)));
+
+  return {
+    grant: OPERATION_GRANT,
+    authorize: async (params, reader) => {
+      try {
+        const { operation } = await resolve(params, reader);
+        return operation !== undefined && mayRun(operation, params, reader);
+      } catch {
+        return false;
+      }
+    },
+    describe: () => ({
+      title: 'Read an operation form',
+      description: 'Answers one operation a channel offers, with the choices its input takes filled for the caller.',
+    }),
+    handle: async (params, reader) => {
+      const { uri, channel, operation, operationId } = await resolve(params, reader);
+      if (channel === undefined) throw new RpcError(-32001, `No channel with operations at ${uri}`);
+      if (operation === undefined) {
+        throw new RpcError(INVALID_PARAMS, `No operation called ${operationId ?? ''} on ${uri}; one the list offers now can be read`);
+      }
+      if (!mayRun(operation, params, reader)) {
+        throw new RpcError(-32009, refusalReason(reader!.id, scopedGrantOf(operation.grant as Grant, rowTargetOf(operation, targetIdOf(params.target)))), {});
+      }
+      const target = targetOf(operation, params.target);
+      if (target !== undefined && channel.holds !== undefined && !(await channel.holds(target, reader))) {
+        throw new RpcError(-32001, `No ${target} on ${uri}`);
+      }
+      if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operation.id, reader))) {
+        throw new RpcError(INVALID_PARAMS, `${operation.id} is not offered on ${target} now`);
+      }
+      return { operation: channel.form === undefined ? operation : await channel.form(operation, target, reader) };
+    },
+  };
 };

@@ -8,7 +8,8 @@ title: Connectors get commands from their operations - implemented
 - `ServedFacts.invoke` and `ServedFacts.records` come from `servedOperations` in [`code://packages/server/src/commands/served.ts`](../../../../packages/server/src/commands/served.ts).
 - [`code://packages/server/src/commands/kinds.ts`](../../../../packages/server/src/commands/kinds.ts) declares `ahpd connector list` and one command for each operation, at the terminal and under `/api/connector/`.
 - `connector/signin` and `connector signin` start a sign-in from the record, and `connector signin-finish` finishes it. Each row carries `rowOperations` with its own Edit and Sign in.
-- ahpw has branch `feat/connector-row-operations`. There a row's own operation wins in `rowOperations()`, Sign in opens the sign-in step in a dialog, and Edit opens the Settings form in a dialog over the whole window.
+- ahpw has branch `feat/connector-row-operations`. There a row's own operation wins in `rowOperations()`. Sign in opens the sign-in step in a dialog. Edit opens the Settings form in a dialog over the whole window.
+- `x-ahpd/operationForm` answers one operation's form for the caller. The connectors channel gives `form`, which makes `owner` on `connector/create` and `connector/update` an `enum` of the owners the caller may name. On 2026-12-27 Softov chose to ask the host per form. The form is refused to anyone who could not run the operation. The root connection is offered every user and team. ahpw's operation dialog asks for the form before it draws.
 - Softov tried Edit, its form and the dialogs in ahpw on 2026-12-27. A real Claude or Dev Tunnel sign-in through to the end was not tried.
 
 ## What was verified

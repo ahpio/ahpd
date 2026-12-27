@@ -31,6 +31,8 @@ import {
   COMPLETIONS_COMMAND,
   invokeOperation,
   OPERATION_COMMAND,
+  OPERATION_FORM_COMMAND,
+  operationForm,
   tunnelsChannel,
   createHost,
   createMinuteMeter,
@@ -1153,6 +1155,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   });
   const connectorLists = connectorsChannel({
     collection: connectorRecords,
+    // The owners the root connection may name on a create or an edit.
+    ...(users === undefined ? {} : {
+      people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
+    }),
     adapters: () => adapters,
     // Where each action call is recorded: the daemon's files, or the store a
     // plugin brought once the fold has run.
@@ -1380,7 +1386,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const lists = servedRecords(
     'ahpd',
     [...(peopleLists?.channels ?? []), ...policyLists.channels, pluginLists.channel, adapterLists.channel, engineLists.channel, connectorLists.channel, agentLists.channel, tunnels.channel, clients.channel, summary],
-    { ...peopleLists?.methods, ...policyLists.methods, ...pluginLists.methods, ...connectorLists.methods, ...agentLists.methods, [OPERATION_COMMAND]: operationCommand, [COMPLETIONS_COMMAND]: completionsCommand({ connectors: () => connectorLists.refs() }) },
+    { ...peopleLists?.methods, ...policyLists.methods, ...pluginLists.methods, ...connectorLists.methods, ...agentLists.methods, [OPERATION_COMMAND]: operationCommand, [OPERATION_FORM_COMMAND]: operationForm({ channels: () => ({ ...pluginOperations.channels(), ...daemonOperations() }) }), [COMPLETIONS_COMMAND]: completionsCommand({ connectors: () => connectorLists.refs() }) },
   );
 
   /*

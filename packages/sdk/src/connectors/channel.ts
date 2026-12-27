@@ -128,7 +128,8 @@ import { hostOperationText, withOperations, type OperationChannel } from '../kin
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
 import type { RecordCollection, StoredRecord } from '../types/records.js';
 import type { Grant, Principal } from '../types/users.js';
-import type { Operation } from '../types/kinds.js';
+import type { ChannelOperation, Operation } from '../types/kinds.js';
+import { membership } from '../usage/scopes.js';
 import type { Owner } from '../types/usage.js';
 import type { Vault } from '../types/vault.js';
 import type { Audit } from '../types/audit.js';
@@ -432,6 +433,13 @@ const everyValueHeld = (config: Record<string, unknown>): Record<string, unknown
 export interface ConnectorsChannelOptions {
   /** The `connectors` collection: one JSON record for each connector. */
   collection: RecordCollection;
+  /**
+   * Every user and team on the host, by id: the owners the root connection
+   * may name, which `x-ahpd/operationForm` lists on a create or an edit.
+   * Absent, as on a host with no users directory, the root connection is
+   * offered the host and the owner the record holds.
+   */
+  people?(): Promise<{ users: string[]; teams: string[] }>;
   /**
    * The adapters the plugins registered, read at each call.
    *
@@ -2595,6 +2603,42 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     return own ?? operationsOf().find((one) => one.id === operationId);
   };
 
+  /**
+   * The owners `reader` may make a connector of, each as `ownerAllows` says
+   * for a put: the host, themselves and their teams for a person, and the
+   * host, every user and every team for the root connection. `held` is the
+   * owner an edited record holds, listed first so an edit starts on it.
+   */
+  const ownersFor = async (reader: Principal | undefined, held: ConnectorOwner | undefined): Promise<ConnectorOwner[]> => {
+    const named: ConnectorOwner[] = ['host'];
+    if (reader === undefined) {
+      const people = await options.people?.() ?? { users: [], teams: [] };
+      named.push(...people.users.map((id) => `user:${id}` as ConnectorOwner), ...people.teams.map((id) => `team:${id}` as ConnectorOwner));
+    } else {
+      if (reader.plugin === undefined) named.push(`user:${reader.id}` as ConnectorOwner);
+      for (const one of reader.memberships ?? []) {
+        const team = membership(one)?.team;
+        if (team !== undefined) named.push(`team:${team}` as ConnectorOwner);
+      }
+    }
+    const allowed = named.filter((owner) => ownerAllows('connector', owner, reader, 'put'));
+    const listed = held === undefined ? allowed : [held, ...allowed.filter((one) => one !== held)];
+    return [...new Set(listed)];
+  };
+
+  /** A create's or an edit's form with its owner as a choice of the owners `reader` may name. */
+  const form = async (operation: ChannelOperation, target: string | undefined, reader: Principal | undefined): Promise<ChannelOperation> => {
+    if (operation.id !== CREATE_OP && operation.id !== UPDATE_OP) return operation;
+    const record = target === undefined ? undefined : await options.collection.get(target);
+    const held = record === undefined ? undefined : asOwner(record.owner);
+    const owners = await ownersFor(reader, held);
+    const input = operation.input ?? { type: 'object' };
+    const properties = (input.properties ?? {}) as Record<string, Record<string, unknown>>;
+    if (owners.length === 0 || properties.owner === undefined) return operation;
+    const owner = { ...properties.owner, enum: owners, ...(held === undefined ? { default: owners[0] } : { default: held }) };
+    return { ...operation, input: { ...input, properties: { ...properties, owner } } };
+  };
+
   /** Whether a value sent for a secret field keeps what the record holds: empty, `<set>`, or a reference. */
   const keepsSecret = (value: unknown): boolean =>
     value === '' || value === HELD || secretRef(value) !== undefined;
@@ -2701,6 +2745,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     settle: () => {},
     offers,
     holds,
+    form,
     checkedInput,
     run: runOperation,
   };

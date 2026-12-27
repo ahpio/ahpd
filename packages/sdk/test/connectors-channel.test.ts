@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { createHost } from '../src/host.js';
-import { invokeOperation } from '../src/kinds/operations.js';
+import { invokeOperation, operationForm } from '../src/kinds/operations.js';
 import { fileUsers } from '../src/access/users.js';
 import { fileResources } from '../src/resources/resources.js';
 import { memoryRecords } from '../src/resources/records.js';
@@ -181,11 +181,13 @@ async function served(register = true) {
         },
       }
     : {};
+  const users = fileUsers({ path: usersFile });
   const connectors = connectorsChannel({
     collection,
     adapters: () => adapters,
     vault: () => vault,
     check,
+    people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
     onProblem: (line) => { problems.push(line); },
   });
   const wire = servedRecords('ahpd', [connectors.channel], {
@@ -195,8 +197,8 @@ async function served(register = true) {
       check,
       onProblem: (line) => { problems.push(line); },
     }),
+    'x-ahpd/operationForm': operationForm({ channels: () => ({ [URI]: connectors.operations }) }),
   });
-  const users = fileUsers({ path: usersFile });
   const host = createHost({
     path: home,
     agents: [{ ...echo({ path: home, pace: 0 }), provider: 'base', displayName: 'Base' }],
@@ -1495,6 +1497,40 @@ it('removes a connector through x-ahpd/invokeOperation, as the fixed command doe
     channel: URI, operationId: 'connector/remove', target: { id: 'ci' },
   })).toEqual({ result: {} });
   expect(await collection.get('ci')).toBeUndefined();
+  await close();
+});
+
+it('answers a create\'s and an edit\'s form with the owners the caller may name', async () => {
+  const { host, users, connectors, close } = await served();
+  const ownersOf = (answer: unknown): unknown => ((answer as Bag)['result'] as Bag | undefined)?.['operation'] === undefined
+    ? answer
+    : (((((answer as Bag)['result'] as Bag)['operation'] as Bag)['input'] as Bag)['properties'] as Bag)['owner'];
+
+  // A person names themselves; one on a team names it too; one with connector:host names the host.
+  const cy = await as(host, users, 'cy');
+  expect(ownersOf(await cy.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['user:cy'], default: 'user:cy' });
+  const di = await as(host, users, 'di');
+  expect(ownersOf(await di.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['user:di', 'team:backend'] });
+  const ha = await as(host, users, 'ha');
+  expect(ownersOf(await ha.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['host', 'user:ha'] });
+
+  // An edit starts on the owner the record holds, and its form is the record's own.
+  await di.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'team:backend', config: { target: 'a' } });
+  const edit = await di.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/update', target: { id: 'ci' } });
+  expect(ownersOf(edit)).toMatchObject({ enum: ['team:backend', 'user:di'], default: 'team:backend' });
+  expect((((((edit as Bag)['result'] as Bag)['operation'] as Bag)['input'] as Bag)['properties'] as Bag)['config']).toMatchObject({ properties: { target: {} } });
+
+  // Who may ask is who may run it: no grant, no form.
+  expect(await (await as(host, users, 'ana')).call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' })).toMatchObject({ code: -32009 });
+  expect(await cy.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/update', target: { id: 'nope' } })).toMatchObject({ code: -32001, message: `No nope on ${URI}` });
+
+  // The root connection names the host, every user and every team.
+  const create = connectors.operations.operations().find((one) => one.id === 'connector/create')!;
+  const root = await connectors.operations.form!(create, undefined, undefined);
+  expect(((root.input as Bag)['properties'] as Bag)['owner']).toMatchObject({
+    enum: ['host', 'user:ana', 'user:bo', 'user:cy', 'user:di', 'user:el', 'user:fa', 'user:gi', 'user:ha', 'user:iv', 'team:backend'],
+    default: 'host',
+  });
   await close();
 });
 
