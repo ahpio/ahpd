@@ -26,7 +26,8 @@ import type { Bag } from '../../sdk/src/types/common.js';
 import type { HostOptions } from '../../sdk/src/types/host.js';
 import type { LoaderContext } from '../../sdk/src/types/plugin.js';
 import type { Peer } from '../../sdk/src/types/rpc.js';
-import type { Grant, Principal, Users } from '../../sdk/src/types/users.js';
+import type { Delegation, Grant, Principal, Users } from '../../sdk/src/types/users.js';
+import type { RelayAsk } from '../../sdk/src/access/relay.js';
 import { CONTRACTS } from './manifest.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -96,6 +97,24 @@ const directory = (tokens: Record<string, Grant[]>, members: Record<string, stri
   mint: async () => '',
 });
 
+/** A directory that keeps standing delegations in memory, as `users.delegations.json` keeps them. */
+const withDelegations = (users: Users): Users => {
+  const kept = new Map<string, Delegation>();
+  return {
+    ...users,
+    delegationOf: (id) => kept.get(id),
+    delegations: async (filter) => [...kept.values()].filter((one) => (filter?.owner === undefined || one.owner === filter.owner)
+      && (filter?.plugin === undefined || one.plugin === filter.plugin) && (filter?.subject === undefined || one.subject === filter.subject)),
+    addDelegation: async (input) => {
+      const { agents, ...rest } = input;
+      const made: Delegation = { ...rest, grants: [...input.grants], ...(agents === undefined ? {} : { agents: [...agents] }), id: `dlg_${kept.size + 1}`, created: Date.now() };
+      kept.set(made.id, made);
+      return made;
+    },
+    removeDelegation: async (id) => kept.delete(id),
+  };
+};
+
 const peer = (): Peer => ({
   send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {},
 });
@@ -160,8 +179,12 @@ function made(
    * is answered `unavailable`, and that is a question about this list.
    */
   const agents: Agent[] = [{ ...echo({ path: root, pace: 0 }), provider: 'base', displayName: 'Base' }, ...extra];
+  const directoryOf = people ? withDelegations(directory(tokens, members)) : undefined;
+  let built: ReturnType<typeof createHost> | undefined;
   const { host: plugin, contribution } = pluginHost('bot', context, {
     contracts: CONTRACTS,
+    // As the loader wires them: a save by the owner leaves the bot's delegation.
+    ...(directoryOf === undefined ? {} : { resolveRelay: (ask: RelayAsk) => built!.resolveRelay(ask), delegations: directoryOf }),
     sessions: () => sessions,
     records: () => records,
     agents: () => agents,
@@ -183,11 +206,12 @@ function made(
     resources: fileResources(),
     sessions,
     records,
-    ...(people ? { users: directory(tokens, members) } : {}),
+    ...(directoryOf === undefined ? {} : { users: directoryOf }),
     ...over,
   };
   const { options, problems } = foldHostOptions(base, [contribution]);
   const host = createHost(options);
+  built = host;
   // The plugin's own connection, which the daemon binds once the host is
   // built: a wake sends a person's message over it.
   contribution.connects.host = host;

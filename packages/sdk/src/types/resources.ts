@@ -203,8 +203,14 @@ export interface ResourceStore {
    * connection. It is not here to excuse a write, which nothing opens: it is
    * what a scheme checks a write against, and a `bot:` made for a team needs it
    * to know whether the writer belongs to that team.
+   *
+   * `proof` is the short-lived relay proof the host minted for the plugin that
+   * serves the scheme and the person writing, as a served method's is: what a
+   * plugin hands `PluginHost.delegate` to leave a standing delegation behind
+   * while that person is here. Absent for the `file:` store, a scheme the
+   * daemon serves, and a writer who is not a person.
    */
-  write?(uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal): Promise<void>;
+  write?(uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal, proof?: string): Promise<void>;
   /**
    * Delete a file, or a directory when `recursive`: the protocol's
    * `resourceDelete`.

@@ -80,6 +80,14 @@ export interface ProviderOptions {
    * is refused.
    */
   secret: PluginHost['secret'];
+  /**
+   * Make sure a machine its owner just made or started can read its secrets
+   * later: the owner's `vault:read` delegation for it, made with the proof the
+   * host minted for the person asking. The plugin decides whether the asker is
+   * the owner and whether the machine reads a secret that needs one. Absent
+   * where nothing delegates.
+   */
+  delegate?(id: string, owner: Owner | undefined, proof: string | undefined): Promise<void>;
 }
 
 /**
@@ -93,7 +101,7 @@ export interface ComputerProvider extends ResourceProvider {
   list(uri: string, reader?: Principal): Promise<Entry[]>;
   resolve(uri: string, followSymlinks?: boolean): Promise<Metadata>;
   read(uri: string, wanted?: string): Promise<Read>;
-  write(uri: string, content: Write, owner?: Owner): Promise<void>;
+  write(uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal, proof?: string): Promise<void>;
   /**
    * Destroy a machine, as the connection that asked for it.
    *
@@ -102,10 +110,17 @@ export interface ComputerProvider extends ResourceProvider {
    */
   delete(uri: string, recursive?: boolean, owner?: Owner): Promise<void>;
   describe(): SchemeDescription;
-  /** Make a machine under this name from a manifest body, owned by `owner`. */
-  create(name: string, manifest: Write, owner?: Owner): Promise<void>;
-  /** Put a machine in `running`, `stopped` or `restarted`. */
-  setState(name: string, state: string): Promise<void>;
+  /**
+   * Make a machine under this name from a manifest body, owned by `owner`.
+   * `proof` is the one the host minted for the person asking, which reads the
+   * machine's secrets now and leaves the delegation that reads them later.
+   */
+  create(name: string, manifest: Write, owner?: Owner, proof?: string): Promise<void>;
+  /**
+   * Put a machine in `running`, `stopped` or `restarted`. A start by its owner
+   * with a `proof` leaves the delegation that reads its secrets.
+   */
+  setState(name: string, state: string, owner?: Owner, proof?: string): Promise<void>;
   /** Destroy a machine, as `owner` asked. */
   destroy(name: string, owner?: Owner): Promise<void>;
 }
@@ -301,8 +316,10 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
    * is charged to them, so the record of who made it has to outlive the
    * request.
    */
-  const create = async (name: string, manifest: Write, owner?: Owner): Promise<void> => {
-    const work: SecretWork = owner === undefined ? {} : { owner };
+  const create = async (name: string, manifest: Write, owner?: Owner, proof?: string): Promise<void> => {
+    // The proof reads the secrets now, while the person is here; the
+    // delegation made below reads them for every command afterwards.
+    const work: SecretWork = { ...(owner === undefined ? {} : { owner }), ...(proof === undefined ? {} : { proof }) };
     /*
      * The profile this body picked, and so the agents whose needs it is
      * resolved with: a need none of them declares is not this machine's, and
@@ -368,6 +385,7 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
         ? `${name} was made and is gone, and ${runtime.kind} has nothing on it`
         : `${name} was made and is gone: ${runtime.kind} says ${said.join(', ')}`);
     }
+    await options.delegate?.(made.id, owner, proof);
   };
 
   /**
@@ -375,7 +393,7 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
    * `suspended` where its runtime can hold it. `running` lets a suspended
    * machine go on from where it was held.
    */
-  const setState = async (name: string, said: string): Promise<void> => {
+  const setState = async (name: string, said: string, owner?: Owner, proof?: string): Promise<void> => {
     if (await runtime.inspect(name) === undefined) throw absentResource('computer', `computer://${name}/state`);
     const state = said.trim().toLowerCase();
     if (state === 'suspended') {
@@ -394,6 +412,13 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
     else if (state === 'running') await runtime.start(name);
     else if (state === 'stopped') await runtime.stop(name);
     else await runtime.restart(name);
+    /*
+     * A start is the owner's other moment to be present, after the make: a
+     * machine made before there were delegations gets its own here. A stop
+     * takes nothing from it, since the machine and its secrets are still the
+     * owner's.
+     */
+    if (state !== 'stopped') await options.delegate?.(name, owner, proof);
   };
 
   /** A machine destroyed, by name, as the principal whose delete it is. */
@@ -499,7 +524,7 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
      * The body is the manifest and the URI is the name; a write to
      * `computer://<name>/state` puts the machine in the state its body names.
      */
-    write: async (uri, content, owner) => {
+    write: async (uri, content, owner, _client, _reader, proof) => {
       const held = at(uri);
       /*
        * A write to `state` acts on the machine rather than making one.
@@ -508,12 +533,12 @@ export function computerProvider(runtime: ComputerRuntime, options: ProviderOpti
        * a leaf and not a name for a new machine: without this it would be
        * refused as a bad name, which says nothing about what was asked.
        */
-      if (held.leaf === 'state') return setState(held.id, bodyText(content));
+      if (held.leaf === 'state') return setState(held.id, bodyText(content), owner, proof);
       if (held.leaf !== '') throw new RpcError(-32602, `${uri} is not something to write; write to computer://<name> or computer://<name>/state`);
       if (held.id === '' || !isDirectory(held)) {
         throw new RpcError(-32602, `${uri} is not a name for a new computer; write to computer://<name>`);
       }
-      return create(held.id, content, owner);
+      return create(held.id, content, owner, proof);
     },
 
     /**
@@ -562,8 +587,8 @@ export const computerMethods = (provider: ComputerProvider, refresh: () => Promi
   const to = (verb: string, state: string, title: string): PluginMethod => ({
     grant: 'computer:put',
     describe: () => ({ title, description: `Puts one computer in ${state}.` }),
-    handle: async (params) => {
-      await provider.setState(nameParam(`x-ahpd/computers/${verb}`, params), state);
+    handle: async (params, _reader, _client, owner, proof) => {
+      await provider.setState(nameParam(`x-ahpd/computers/${verb}`, params), state, owner, proof);
       await refresh();
       return {};
     },
@@ -572,7 +597,7 @@ export const computerMethods = (provider: ComputerProvider, refresh: () => Promi
     'x-ahpd/computers/create': {
       grant: 'computer:put',
       describe: () => ({ title: 'Create a computer', description: 'Makes one computer from a manifest.' }),
-      handle: async (params, _reader, _client, owner) => {
+      handle: async (params, _reader, _client, owner, proof) => {
         const name = nameParam('x-ahpd/computers/create', params);
         const manifest = params.manifest;
         // The manifest as the body a resource write carries, so it is refused
@@ -581,6 +606,7 @@ export const computerMethods = (provider: ComputerProvider, refresh: () => Promi
           name,
           { data: manifest === undefined ? '' : JSON.stringify(manifest), encoding: 'utf-8' },
           owner,
+          proof,
         );
         await refresh();
         return {};

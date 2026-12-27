@@ -609,6 +609,10 @@ After the daemon restarts, it is read again the first time the machine is reache
 The secrets it reads are the ones the machine was made with, which the daemon records by need, variable and secret name in `computers.json` beside its configuration; the values are never written there.
 A machine made before that record existed is read again from the needs its agents declare now.
 
+On a host with users, a read of a `user:` or `team:` secret needs the person present or a standing delegation - [PLUGINS.md](PLUGINS.md#acting-for-a-person-later). The make itself is read with the proof the host minted for the person making the machine: a write to `computer://<name>`, `x-ahpd/computers/create`, the `create_computer` tool, or a session that person is creating with a `disposable:` or `devcontainer://` source. Every later read - a command, a terminal, a relay, the first read after a restart - names the subject `computer:<id>` and is read through the owner's delegation for plugin `computer`, which grants only `vault:read`. The plugin makes it itself, while the owner is present: when they make the machine, and when they start or restart it with `x-ahpd/computers/start`, `restart`, a write to `computer://<name>/state` or `start_computer`. Only for the machine's owner, since the proof is the person's who asked, and only for a machine that reads a `user:` or `team:` secret. A start that finds one already there keeps it. It is removed with the machine, however the machine goes.
+
+While the machine exists, the delegation lets the plugin read any of the owner's `user:` secrets, not only the ones the machine names: the host does not narrow it by name. A machine made before 0.19 has none until its owner starts it once, and until then a command into it is refused with `no active delegation for user:<id> (subject computer:<id>, grant vault:read)`. A session nobody is present for - an automation's, or one restored after a restart - carries no proof, so a machine made for it cannot read a `user:` or `team:` secret.
+
 `secretUnreadable` in a profile says what happens when that read fails:
 
 | Value | What a command into the machine does |

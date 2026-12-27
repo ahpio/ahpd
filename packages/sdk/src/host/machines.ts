@@ -42,6 +42,7 @@ export interface Machines {
     owner?: Owner,
     progress?: (message: string) => void,
     keep?: MachineKeeper,
+    present?: boolean,
   ): Promise<void>;
 }
 
@@ -561,6 +562,11 @@ export function createMachines(ctx: HostContext): Machines {
    * placed it in one: the port finds the record's machine rather than making
    * one for this session, its owner is the record's, and it is not marked to
    * go with this session, because the record's other sessions run in it.
+   *
+   * `present` says `owner` is the person creating the session now. Only then
+   * does the port's plugin get a relay proof for them, as a served method
+   * does, and only for a machine that is theirs: an automation's session, a
+   * restored one or a record's machine owned by somebody else carries none.
    */
   const placedIn = async (
     uri: string,
@@ -570,6 +576,7 @@ export function createMachines(ctx: HostContext): Machines {
     owner?: Owner,
     progress?: (message: string) => void,
     keep?: MachineKeeper,
+    present?: boolean,
   ): Promise<void> => {
     const said = computerSource(config.computer);
     if (said === undefined) return;
@@ -595,6 +602,9 @@ export function createMachines(ctx: HostContext): Machines {
       undefined,
     ).enabled === 'on';
     const payer = keep?.owner ?? owner;
+    const proof = present === true && payer !== undefined && payer === owner && options.computersBy !== undefined
+      ? ctx.mintRelayProof(options.computersBy, payer)
+      : undefined;
     const machine = await openComputer(options.computers, said, {
       session: uri,
       provider,
@@ -607,6 +617,7 @@ export function createMachines(ctx: HostContext): Machines {
       ...(agent?.machine === undefined ? {} : { needs: agent.machine() }),
       ...(sandbox ? { sandbox } : {}),
       ...(progress === undefined ? {} : { progress }),
+      ...(proof === undefined ? {} : { proof }),
     });
     sessionMachines.set(uri, { source: said, machine });
     // The machine's own label, kept here because the port cannot be asked for

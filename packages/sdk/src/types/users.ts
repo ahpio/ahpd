@@ -536,6 +536,25 @@ export interface Delegation {
   expiresAt?: number;
 }
 
+/**
+ * The grants a plugin may give itself through `PluginHost.delegate`: making a
+ * session and reading a secret for the person. Anything wider is the
+ * person's own to add through `x-ahpd/delegations/add`.
+ */
+export type DelegableGrant = 'session:create' | 'vault:read';
+
+/** What a plugin hands `PluginHost.delegate`. */
+export interface DelegateAsk {
+  /** The person the plugin will act for, `user:<id>`. */
+  owner: Owner;
+  /** The per-call proof the host minted for this plugin and `owner` on the call being answered. */
+  proof: string | undefined;
+  /** The plugin's own actor, `<plugin>:<id>`, such as `bot:nightly-review`. */
+  subject: string;
+  /** What the delegation lets the actor do, at least one. */
+  grants: DelegableGrant[];
+}
+
 /** What the file holds: the roles this install defines, and the people. */
 export interface UserFile {
   /** The roles, each overriding a built-in of the same id. */

@@ -348,7 +348,8 @@ export function manageTools(runtime: ComputerRuntime, manage: Manage, mine: (id:
       const held = await reach(input, at);
       if ('said' in held) return held.said;
       return tried(async () => {
-        await manage.provider.setState(held.name, put);
+        // The call's proof, so a start by the machine's owner leaves its delegation.
+        await manage.provider.setState(held.name, put, ownerOf(at), at.proof);
         await manage.refresh();
         return `computer://${held.name} is ${put}.`;
       });
@@ -384,6 +385,7 @@ export function manageTools(runtime: ComputerRuntime, manage: Manage, mine: (id:
             asked.name,
             { data: manifest === undefined ? '' : JSON.stringify(manifest), encoding: 'utf-8' },
             owner,
+            at.proof,
           );
           await manage.refresh();
           return `computer://${asked.name} is running. Read it with get_computer, or run something in it with run_in_computer.`;
