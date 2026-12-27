@@ -23,6 +23,8 @@ Each folder in `packages/` is published to npm.
 - `packages/instagram` - [`@ahpd/instagram`](https://www.npmjs.com/package/@ahpd/instagram), Instagram professional accounts: direct messages, comments, mentions, media and insights.
 - `packages/flow` - [`@ahpd/flow`](https://www.npmjs.com/package/@ahpd/flow), flows that answer conversations with no model: menus, questions, tools and handoffs.
 - `packages/activepieces` - [`@ahpd/activepieces`](https://www.npmjs.com/package/@ahpd/activepieces), Activepieces pieces as connectors and their actions as tools.
+- `packages/services` - [`@ahpd/services`](https://www.npmjs.com/package/@ahpd/services), the services of the machine: systemd, launchd and process-compose units in one list.
+- `packages/deploy` - [`@ahpd/deploy`](https://www.npmjs.com/package/@ahpd/deploy), deploys, releases and rollback for those services.
 
 ## Other folders
 
