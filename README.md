@@ -271,6 +271,13 @@ ahpd plugin install @ahpd/messaging @ahpd/whatsapp @ahpd/flow
 ahpd plugin install @ahpd/messaging @ahpd/instagram
 ```
 
+[![@ahpd/services](https://img.shields.io/npm/v/%40ahpd%2Fservices?label=%40ahpd%2Fservices)](https://www.npmjs.com/package/@ahpd/services)
+
+**[`@ahpd/services`](packages/services/)** and **[`@ahpd/deploy`](packages/deploy/)**: Run the services of your machine from one list, and deploy, roll back and keep their releases. [docs](https://ahpio.github.io/ahpd/plugins/services)
+```bash
+ahpd plugin install @ahpd/services @ahpd/deploy
+```
+
 ---
 
 ## One host. Many clients.

@@ -171,7 +171,8 @@ function createHarness(opts: HarnessOptions = {}) {
 
   const waitForProcess = async (processUri: string): Promise<void> => {
     const procChan = folded.options.channels!['x-ahpd-processes'] as ServedChannel;
-    for (let i = 0; i < 200; i += 1) {
+    // By the clock rather than a count of polls, with room for a busy Windows runner.
+    for (const until = Date.now() + 15_000; Date.now() < until;) {
       const snap = await procChan.channel.snapshot(processUri, undefined, 'waiter') as {
         process?: { lifecycle?: string };
       };
