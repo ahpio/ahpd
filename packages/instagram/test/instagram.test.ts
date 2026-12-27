@@ -7,7 +7,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -161,6 +161,41 @@ describe('the webhook route', () => {
     expect((await post(forSim, null)).status).toBe(200);
     const forLive = JSON.stringify({ entry: [messageEntry('222', 'mid.l1')] });
     expect((await post(forLive, null)).status).toBe(401);
+    await host.close();
+  });
+
+  it('learns the media origin from the Host of an entry an App Secret signed, never from X-Forwarded-Host, a loopback Host or an unsigned simulate entry', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'menu.pdf'), '%PDF-1.4');
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.o1' } : undefined));
+    const { host, adapter, connector, post } = await daemon({
+      'ig-sim': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-live': { accountId: '222', appSecret: 's-b', verifyToken: 'vt', token: 't' },
+    }, { fetch: graph.fetch });
+    const served = async (): Promise<string> => {
+      await adapter.run!(connector('ig-live'), 'send_media', { to: 'u1', media: 'document', paths: ['menu.pdf'] }, { files });
+      return (JSON.parse(graph.calls.filter((one) => one.url.includes('/messages')).at(-1)!.body!) as { message: { attachment: { payload: { url: string } } } }).message.attachment.payload.url;
+    };
+    let n = 0;
+    const live = (headers: Record<string, string>) => {
+      const body = JSON.stringify({ entry: [messageEntry('222', `mid.o-live-${String(++n)}`)] });
+      return post(body, sign(body, 's-b'), headers);
+    };
+    const simulated = (headers: Record<string, string>) => post(JSON.stringify({ entry: [messageEntry('111', `mid.o-sim-${String(++n)}`)] }), null, headers);
+
+    // An unsigned simulate entry with a public Host, and a signed one to loopback or with a forged X-Forwarded-Host, set nothing.
+    expect((await simulated({ host: 'evil.example' })).status).toBe(200);
+    expect((await live({ host: '127.0.0.1:8080', 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    expect((await live({ host: 'localhost' })).status).toBe(200);
+    expect((await live({ host: '[::1]:8080' })).status).toBe(200);
+    await expect(served()).rejects.toThrow(/^unsupported: .*public https: address/);
+
+    expect((await live({ host: 'ahpd.example', 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    expect(await served()).toMatch(/^https:\/\/ahpd\.example\/plugins\/instagram\/media\//);
+
+    expect((await simulated({ host: 'evil.example' })).status).toBe(200);
+    expect((await live({ host: 'localhost:8080' })).status).toBe(200);
+    expect(await served()).toMatch(/^https:\/\/ahpd\.example\//);
     await host.close();
   });
 
@@ -382,6 +417,23 @@ describe('sending', () => {
   });
 });
 
+describe('simulate_inbound', () => {
+  it('is offered and runs only on a connector in simulate mode', async () => {
+    const { host, adapter, connector, settle, ingested } = await daemon({
+      'ig-sim': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-live': { accountId: '222', appSecret: 's', verifyToken: 'vt', token: 't' },
+    }, { fetch: fakeGraph(() => undefined).fetch });
+    expect(adapter.actions!(connector('ig-live'))).not.toContain('simulate_inbound');
+    expect(adapter.actions!(connector('ig-live'))).toContain('send_message');
+    expect(adapter.actions!(connector('ig-sim'))).toContain('simulate_inbound');
+    await expect(adapter.run!(connector('ig-live'), 'simulate_inbound', { from: 'u1', text: 'yes', choiceKey: 'approve:x' })).rejects.toThrow(/^unsupported: simulate_inbound runs only on a connector in simulate mode/);
+    expect(await adapter.run!(connector('ig-sim'), 'simulate_inbound', { from: 'u1', text: 'hi' })).toMatchObject({ ok: true, connectorId: 'ig-sim' });
+    await settle();
+    expect(ingested.map((one) => (one.kind === 'message' ? `${one.connectorId}:${one.senderId}:${one.text ?? ''}` : one.kind))).toEqual(['ig-sim:u1:hi']);
+    await host.close();
+  });
+});
+
 describe('publishing', () => {
   /** A fake Graph API for a publish: the limit, the container, its status and the post. */
   const publishGraph = (over: { used?: number; statuses?: string[]; latest?: Record<string, unknown>[] } = {}) => {
@@ -476,6 +528,35 @@ describe('publishing', () => {
     expect((await route(new Request(url))).status).toBe(200);
     clock += 2 * 3_600_000;
     expect((await route(new Request(url))).status).toBe(404);
+    await host.close();
+  });
+
+  it('answers HEAD on a served file from its size, and streams GET from disk', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    const bytes = new Uint8Array(300 * 1024).map((_, i) => i % 251);
+    writeFileSync(join(files, 'clip.mp4'), bytes);
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.h1' } : undefined));
+    const { host, adapter, connector, route } = await daemon(live, { fetch: graph.fetch });
+    await adapter.run!(connector('ig-a'), 'send_media', { to: 'u1', media: 'video', paths: ['clip.mp4'] }, { files });
+    const url = (JSON.parse(graph.calls.find((one) => one.url.includes('/messages'))!.body!) as { message: { attachment: { payload: { url: string } } } }).message.attachment.payload.url;
+
+    const got = await route(new Request(url));
+    expect(got.headers.get('content-length')).toBe(String(bytes.byteLength));
+    expect(got.headers.get('content-type')).toBe('video/mp4');
+    const chunks: Uint8Array[] = [];
+    const reader = got.body!.getReader();
+    for (let next = await reader.read(); !next.done; next = await reader.read()) chunks.push(next.value);
+    // A stream from disk comes in chunks of 64 KiB, where a file read whole would come as one.
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(Buffer.concat(chunks)).toEqual(Buffer.from(bytes));
+
+    // HEAD reads only the size: a file nobody may read still answers it.
+    chmodSync(join(files, 'clip.mp4'), 0o000);
+    const head = await route(new Request(url, { method: 'HEAD' }));
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-length')).toBe(String(bytes.byteLength));
+    expect(head.body).toBeNull();
+    chmodSync(join(files, 'clip.mp4'), 0o600);
     await host.close();
   });
 

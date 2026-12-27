@@ -824,6 +824,10 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       required: ['phoneNumberId'],
     },
     capabilities: WHATSAPP_CAPABILITIES,
+    // simulate_inbound is offered only on a connector in simulate mode: on a live one it could put in a message from a person linked to any sender id.
+    actions: (connector) => WHATSAPP_CAPABILITIES
+      .filter((one) => one.type === 'action' && (one.name !== 'simulate_inbound' || connector.config['simulate'] === true))
+      .map((one) => one.name),
 
     open: (connector, view) => {
       const parsed = configFromConnector(connector, deps.defaultGraphVersion);
@@ -1251,6 +1255,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       }
 
       if (action === 'simulate_inbound') {
+        if (!cfg.simulate) throw new Error('simulate_inbound runs only on a connector in simulate mode');
         const from = String(input['from'] ?? '').trim();
         const text = String(input['text'] ?? '');
         if (from === '') throw new Error('from is required');

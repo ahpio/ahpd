@@ -37,6 +37,7 @@ export const ACTION_SPECS: Record<string, ActionSpec> = {
   list_conversations: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
   read_conversation: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
   get_user_profile: { setups: ALL_SETUPS, permission: 'instagram_business_manage_messages / instagram_manage_messages', effect: 'read' },
+  // A simulate connector's only: on a live one it could put in a message from a person linked to any sender id.
   simulate_inbound: { setups: ALL_SETUPS, permission: 'none', effect: 'write' },
   list_media: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
   get_media: { setups: ALL_SETUPS, permission: 'instagram_business_basic / instagram_basic', effect: 'read' },
@@ -218,7 +219,7 @@ export const INSTAGRAM_SCHEMA: Record<string, unknown> = {
     allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host persons link their Instagram account (default true).' },
     echoTakeover: { type: 'boolean', title: 'Reply From App Takes Over', description: 'A reply sent from the Instagram app pauses the flow or the bot (default true).' },
     graphVersion: { type: 'string', title: 'Graph API Version', description: `The Graph API version (default ${DEFAULT_GRAPH_VERSION}).` },
-    publicUrl: { type: 'string', title: 'Public URL', description: 'This daemon\'s public https: address, which Meta fetches post media from. Learned from the webhook when empty.' },
+    publicUrl: { type: 'string', title: 'Public URL', description: 'This daemon\'s public https: address, which Meta fetches post media from. When empty, the public Host a signed webhook came to; set it behind a proxy that rewrites Host to localhost.' },
     simulate: { type: 'boolean', title: 'Simulate Mode', description: 'Send nothing to Meta, and keep what would be sent.' },
   },
   required: ['token'],
@@ -420,6 +421,7 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
         return await deps.graph.request(cfg, need(input, 'userId'), { query: { fields: PROFILE_FIELDS } });
 
       case 'simulate_inbound': {
+        if (!cfg.simulate) throw new InstagramError('unsupported', 'simulate_inbound runs only on a connector in simulate mode');
         const from = need(input, 'from');
         const text = String(input['text'] ?? '');
         const choiceKey = str(input['choiceKey']);
@@ -532,9 +534,13 @@ export function createInstagramAdapter(deps: AdapterDeps): Adapter {
       return effect === undefined ? one : { ...one, effect };
     }),
     // A connector runs only the actions its setup serves, so a Facebook Login action is not offered on Instagram Login or Unified Login.
+    // simulate_inbound is offered only on a connector in simulate mode.
     actions: (connector) => {
       const login = loginOf(connector.config);
-      return Object.entries(specs).filter(([, spec]) => spec.setups.includes(login)).map(([name]) => name);
+      const simulate = connector.config['simulate'] === true;
+      return Object.entries(specs)
+        .filter(([name, spec]) => spec.setups.includes(login) && (name !== 'simulate_inbound' || simulate))
+        .map(([name]) => name);
     },
     open: (connector, view) => deps.open(deps.configOf(connector), view),
     check: async (connector) => await deps.check(deps.configOf(connector)),

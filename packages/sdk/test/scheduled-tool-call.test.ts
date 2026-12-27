@@ -27,6 +27,7 @@ import type { ScheduledCallEvent } from '../src/types/events.js';
 import type { HostTool } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
 import type { Session } from '../src/types/session.js';
+import type { Grant } from '../src/types/users.js';
 import { directory, RECORD } from './users-gate-helpers.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
@@ -37,7 +38,18 @@ afterEach(() => {
   made = [];
 });
 
-const peer = (): Peer => ({ send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {} });
+/** A peer that keeps the reasons the host refused its actions with. */
+const peer = (): Peer & { refused: string[] } => {
+  const refused: string[] = [];
+  return {
+    refused,
+    send: () => {}, request: async () => ({}), answered: () => {}, close: () => {},
+    notify: (method: string, params: unknown) => {
+      const said = params as { rejectionReason?: unknown };
+      if (method === 'action' && typeof said.rejectionReason === 'string') refused.push(said.rejectionReason);
+    },
+  };
+};
 
 const settle = async (times = 8): Promise<void> => {
   for (let i = 0; i < times; i++) await new Promise((r) => { setTimeout(r, 0); });
@@ -53,7 +65,7 @@ const until = async (ready: () => boolean | Promise<boolean>, what: string, ms =
 };
 
 /** A host with one sessionless tool, `note_it`, that keeps what it was called with. */
-const serving = async (options: { eligible?: Record<string, boolean>; sessionOnly?: boolean; connector?: boolean; people?: boolean } = {}) => {
+const serving = async (options: { eligible?: Record<string, boolean>; sessionOnly?: boolean; connector?: boolean; people?: boolean; bob?: Grant[] } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-call-'));
   made.push(dir);
   const calls: Bag[] = [];
@@ -107,22 +119,33 @@ const serving = async (options: { eligible?: Record<string, boolean>; sessionOnl
     automations,
     tools: [...scheduledCallTools(), note],
     ...(options.eligible === undefined ? {} : { eligibleForAutoApproval: options.eligible }),
-    ...(options.people === true ? { users: directory({ alice: ['*:*'], bob: ['*:*'] }), personPermissionsDir: join(dir, 'people') } : {}),
+    ...(options.people === true ? { users: directory({ alice: ['*:*'], bob: options.bob ?? ['*:*'] }), personPermissionsDir: join(dir, 'people') } : {}),
     events: { scheduled_call: [{ by: 'test', context: {} as never, handle: (event) => { events.push(event); } }] },
   });
-  const client = host.accept(peer());
+  const seen = peer();
+  const client = host.accept(seen);
   const signedIn = async (who: ReturnType<typeof host.accept>, token: string, id: string): Promise<void> => {
     await who.handle({ method: 'initialize', params: { clientId: id, protocolVersions: ['0.9.0'] } });
     await who.handle({ method: 'authenticate', params: { channel: 'ahp-root://', resource: RECORD.resource, token } });
   };
   if (options.people === true) await signedIn(client, 'alice', 'window');
   await client.handle({ method: 'initialize', params: { clientId: 'window', protocolVersions: ['0.9.0'], initialSubscriptions: ['ahp-root://', AUTOMATIONS] } }).catch(() => undefined);
-  const other = host.accept(peer());
+  const otherSeen = peer();
+  const other = host.accept(otherSeen);
   if (options.people === true) await signedIn(other, 'bob', 'other');
   let seq = 0;
   const dispatch = async (channel: string, action: Bag): Promise<void> => {
     seq += 1;
     await client.handle({ method: 'dispatchAction', params: { channel, clientSeq: seq, action } });
+  };
+  /** Write an automation as one connection, and answer the reason it was refused with, or nothing. */
+  const write = async (action: Bag, by: 'client' | 'other' = 'client'): Promise<string | undefined> => {
+    const [who, said] = by === 'client' ? [client, seen] : [other, otherSeen];
+    const before = said.refused.length;
+    seq += 1;
+    await who.handle({ method: 'dispatchAction', params: { channel: AUTOMATIONS, clientSeq: seq, action } }).catch((error: { message: string }) => { said.refused.push(error.message); });
+    await settle();
+    return said.refused[before];
   };
   const read = async (channel: string): Promise<Bag> =>
     ((await client.handle({ method: 'subscribe', params: { channel } })) as { snapshot: { state: Bag } }).snapshot.state;
@@ -154,7 +177,7 @@ const serving = async (options: { eligible?: Record<string, boolean>; sessionOnl
   const approve = async (params: Bag): Promise<unknown> =>
     await client.handle({ method: 'x-ahpd/approvals/answer', params }).then((result) => result, (error: { message: string }) => ({ error: error.message }));
 
-  return { host, client, other, automations, calls, ran, events, open, press, runOf, status, answer, permissions, list, approve, dir };
+  return { host, client, other, automations, calls, ran, events, open, press, runOf, status, answer, permissions, list, approve, dir, write };
 };
 
 const scheduled = async (world: Awaited<ReturnType<typeof serving>>, extra: Bag = {}): Promise<string> => {
@@ -368,4 +391,56 @@ it('offers no Always where the operator says the tool asks every time', async ()
   const [item] = await world.list();
   expect((item?.options as Bag[]).map((one) => one.id)).toEqual(['allow', 'deny']);
   expect(await world.approve({ id: item?.id, approved: true, option: 'always' })).toEqual({ error: `always is not an option of ${String(item?.id)}` });
+});
+
+/** A definition that carries one tool call, as a client writes it with no session. */
+const carrying = (call: Bag, title = 'written'): Bag => ({
+  title, enabled: true, message: { text: 'x' }, triggers: [{ id: 'call', kind: 'oneTime', runAt: '2099-01-01T09:00:00Z' }], _meta: { ahpd: { call } },
+});
+
+it('checks a call a client writes into a definition as schedule_tool_call checks one', async () => {
+  const world = await serving({ connector: true });
+  const create = async (resource: string, call: Bag): Promise<string | undefined> =>
+    await world.write({ type: 'automation/createRequested', resource, definition: carrying(call) });
+  expect(await create('ahp-automation:/w1', { tool: 'schedule_tool_call', input: {} })).toBe('schedule_tool_call cannot be scheduled');
+  expect(await create('ahp-automation:/w2', { tool: 'nothing_here', input: {} })).toBe('nothing_here is not a tool its owner may run with no session, so it cannot be scheduled');
+  expect(await create('ahp-automation:/w3', { tool: 'mail_send', input: { to: 'a@b.c' } })).toBe('A scheduled mail_send names connector, the id of one of: acct-1');
+  expect(await create('ahp-automation:/w4', { tool: 'mail_send', input: { to: 'a@b.c', connector: 'other' } })).toBe('other is not a mail connector its owner may run mail_send on');
+  expect(['/w1', '/w2', '/w3', '/w4'].map((one) => world.automations.get(`ahp-automation:${one}`))).toEqual([undefined, undefined, undefined, undefined]);
+
+  expect(await create('ahp-automation:/ok', { tool: 'mail_send', input: { to: 'a@b.c', connector: 'acct-1' } })).toBeUndefined();
+  expect(world.automations.get('ahp-automation:/ok')).toBeDefined();
+  // An update that changes the call is checked again, and a refused one leaves the call as it was.
+  const changes = { _meta: { ahpd: { call: { tool: 'list_scheduled_tool_calls', input: {} } } } };
+  expect(await world.write({ type: 'automation/updateRequested', resource: 'ahp-automation:/ok', changes })).toBe('list_scheduled_tool_calls cannot be scheduled');
+  expect(world.automations.get('ahp-automation:/ok')?.definition).toMatchObject({ _meta: { ahpd: { call: { tool: 'mail_send' } } } });
+
+  const sessionOnly = await serving({ sessionOnly: true });
+  expect(await sessionOnly.write({ type: 'automation/createRequested', resource: 'ahp-automation:/s', definition: carrying({ tool: 'note_it', input: {} }) }))
+    .toBe('note_it is not a tool its owner may run with no session, so it cannot be scheduled');
+});
+
+it('refuses a written call from a person who may not mcp:call, who may still write an automation with none', async () => {
+  const world = await serving({ people: true, bob: ['automation:read', 'automation:create', 'automation:update'] });
+  expect(await world.write({ type: 'automation/createRequested', resource: 'ahp-automation:/bob', definition: carrying({ tool: 'note_it', input: {} }) }, 'other'))
+    .toBe('bob may not mcp:call, so an automation they write cannot carry a tool call');
+  expect(world.automations.get('ahp-automation:/bob')).toBeUndefined();
+  const plain = { title: 'plain', enabled: true, message: { text: 'x' }, triggers: [{ id: 'call', kind: 'oneTime', runAt: '2099-01-01T09:00:00Z' }] };
+  expect(await world.write({ type: 'automation/createRequested', resource: 'ahp-automation:/bob-plain', definition: plain }, 'other')).toBeUndefined();
+  expect(world.automations.get('ahp-automation:/bob-plain')).toBeDefined();
+});
+
+it('lets only the owner set the call of an automation on an update, and anyone who may edit it change the rest', async () => {
+  const world = await serving({ people: true });
+  expect(await world.write({ type: 'automation/createRequested', resource: 'ahp-automation:/alice', definition: carrying({ tool: 'note_it', input: { text: 'hi' } }) })).toBeUndefined();
+  expect(world.automations.get('ahp-automation:/alice')?._meta?.['ahpd.owner']).toBe('user:alice');
+  const planted = { _meta: { ahpd: { call: { tool: 'note_it', input: { text: 'planted' } } } } };
+  expect(await world.write({ type: 'automation/updateRequested', resource: 'ahp-automation:/alice', changes: planted }, 'other'))
+    .toBe('Only the automation\'s owner may set the tool call it runs: ahp-automation:/alice');
+  expect(world.automations.get('ahp-automation:/alice')?.definition).toMatchObject({ _meta: { ahpd: { call: { input: { text: 'hi' } } } } });
+  // A patch that leaves the call as it was is not about the call.
+  expect(await world.write({ type: 'automation/updateRequested', resource: 'ahp-automation:/alice', changes: { title: 'Renamed' } }, 'other')).toBeUndefined();
+  expect(world.automations.get('ahp-automation:/alice')?.definition.title).toBe('Renamed');
+  expect(await world.write({ type: 'automation/updateRequested', resource: 'ahp-automation:/alice', changes: { _meta: { ahpd: { call: { tool: 'note_it', input: { text: 'again' } } } } } })).toBeUndefined();
+  expect(world.automations.get('ahp-automation:/alice')?.definition).toMatchObject({ _meta: { ahpd: { call: { input: { text: 'again' } } } } });
 });

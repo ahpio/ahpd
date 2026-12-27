@@ -289,6 +289,20 @@ const callerCanReadRef = (ref: ConnectorRef, caller: ToolCaller): boolean => {
 };
 
 /**
+ * The ids of the connectors a call with no session may run one action on: the
+ * ones of `adapter` the caller reads, that run `action`, as their adapter's
+ * `actions` says.
+ */
+export const sessionlessConnectorIds = (
+  connectors: Pick<ConnectorsChannel, 'refs'> & Partial<Pick<ConnectorsChannel, 'supports'>>,
+  caller: ToolCaller,
+  adapter: string,
+  action: string,
+): string[] => connectors.refs()
+  .filter((one) => one.adapter === adapter && callerCanReadRef(one, caller) && connectors.supports?.(one.id, action) !== false)
+  .map((one) => one.id);
+
+/**
  * Who a call with no session is, as an action call carries it: the path it
  * came in through, the owner and the person.
  */
@@ -355,9 +369,7 @@ export const sessionlessActionTools = (
         ...(effects === undefined ? {} : { effects }),
         run: async (input: Record<string, unknown>): Promise<string> => {
           const asked = typeof input['connector'] === 'string' ? input['connector'] : undefined;
-          const liveIds = connectors.refs()
-            .filter((one) => one.adapter === adapter.name && callerCanReadRef(one, caller) && runs(one.id))
-            .map((one) => one.id);
+          const liveIds = sessionlessConnectorIds(connectors, caller, adapter.name, action);
           if (asked === undefined && liveIds.length !== 1) {
             throw new Error(liveIds.length === 0
               ? `No ${adapter.name} connector is available, so ${name} cannot run.`

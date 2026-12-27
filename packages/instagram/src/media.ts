@@ -8,8 +8,10 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { Readable } from 'node:stream';
 import { resolveInside } from '@ahpd/sdk';
 import { InstagramError } from './graph.js';
 import type { InstagramConnectorConfig } from './types.js';
@@ -55,7 +57,7 @@ interface Served {
 /** What the media server needs from the plugin. */
 export interface MediaDeps {
   now: () => number;
-  /** The daemon's public origin, as the last signed webhook named it. */
+  /** The daemon's public origin: the Host of the last webhook an App Secret signed. */
   learnedOrigin(): string | undefined;
 }
 
@@ -78,7 +80,7 @@ export interface MediaServer {
 export const publicBaseOf = (cfg: InstagramConnectorConfig, learned: string | undefined): string => {
   const base = cfg.publicUrl ?? learned;
   if (base === undefined || !/^https:\/\//i.test(base)) {
-    throw new InstagramError('unsupported', 'Meta fetches a local file from this daemon\'s public https: address, which is not known yet: set publicUrl on the connector, or wait for a signed webhook');
+    throw new InstagramError('unsupported', 'Meta fetches a local file from this daemon\'s public https: address, which is not known yet: set publicUrl on the connector, or wait for a signed webhook to a public Host');
   }
   return base.replace(/\/+$/, '');
 };
@@ -145,10 +147,15 @@ export function createMediaServer(deps: MediaDeps): MediaServer {
         served.delete(token);
         return new Response('Not Found', { status: 404 });
       }
-      const body = one.bytes ?? await readFile(one.path!).catch(() => undefined);
-      if (body === undefined) return new Response('Not Found', { status: 404 });
-      const headers = { 'content-type': one.mime, 'content-length': String(body.byteLength), 'cache-control': 'no-store' };
-      return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers });
+      const head = request.method === 'HEAD';
+      const of = (size: number) => ({ 'content-type': one.mime, 'content-length': String(size), 'cache-control': 'no-store' });
+      if (one.bytes !== undefined) return new Response(head ? null : one.bytes, { status: 200, headers: of(one.bytes.byteLength) });
+      // A file is never read whole: HEAD answers from its size, and GET streams it from disk, up to that size.
+      const info = await stat(one.path!).catch(() => undefined);
+      if (info === undefined || !info.isFile() || info.size > MOST_BYTES) return new Response('Not Found', { status: 404 });
+      if (head || info.size === 0) return new Response(head ? null : new Uint8Array(0), { status: 200, headers: of(info.size) });
+      const stream = Readable.toWeb(createReadStream(one.path!, { start: 0, end: info.size - 1 })) as unknown as ReadableStream<Uint8Array>;
+      return new Response(stream, { status: 200, headers: of(info.size) });
     },
   };
 }

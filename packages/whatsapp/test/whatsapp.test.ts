@@ -272,6 +272,27 @@ it('exposes WhatsApp connector actions as sessionless /mcp tools and stores mess
   await host.close();
 });
 
+it('offers and runs simulate_inbound only on a connector in simulate mode', async () => {
+  const emitted: InboundEvent[] = [];
+  const adapter = createWhatsAppAdapter({
+    defaultGraphVersion: 'v25.0',
+    graph: createGraphClient(async () => new Response('{}', { status: 200 })),
+    connectors: new Map(),
+    storeMessage: async () => {},
+    readMessages: async () => [],
+    emitInbound: async (event) => { emitted.push(event); },
+  });
+  const live: Connector = { id: 'live-1', adapter: 'whatsapp', owner: 'host', config: { phoneNumberId: '777', token: 'tok', simulate: false } };
+  const sim: Connector = { id: 'sim-1', adapter: 'whatsapp', owner: 'host', config: { phoneNumberId: '778', simulate: true } };
+  expect(adapter.actions!(live)).not.toContain('simulate_inbound');
+  expect(adapter.actions!(live)).toContain('send_message');
+  expect(adapter.actions!(sim)).toContain('simulate_inbound');
+  await expect(adapter.run!(live, 'simulate_inbound', { from: 'BR.1', text: 'approve', choiceKey: 'approve:x' })).rejects.toThrow('simulate_inbound runs only on a connector in simulate mode');
+  expect(emitted).toEqual([]);
+  expect(await adapter.run!(sim, 'simulate_inbound', { from: 'BR.1', text: 'hi' })).toMatchObject({ ok: true, connectorId: 'sim-1' });
+  expect(emitted).toMatchObject([{ kind: 'message', connectorId: 'sim-1', senderId: 'BR.1', text: 'hi' }]);
+});
+
 it('runs adapter actions cleanly with injectable Graph API fetch', async () => {
   const calls: { url: string; method?: string; body?: string }[] = [];
   const fakeFetch: typeof fetch = async (url, init) => {

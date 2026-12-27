@@ -72,6 +72,11 @@ allow -> sessionlessTools(owner).run(input) -> store.settle completed | failed -
 | Only the call's owner answers it, with `x-ahpd/answerScheduledCall`, under `automation:run` | (defaulted: the answer is the owner's own run going ahead) | 01 |
 | The notice names the tool and never its input, answer or error | (defaulted: a notice sits on a lock screen, as the push plugin's README says) | 01 |
 | The agent tools ask `automation:create`, `automation:list` and `automation:remove` | (defaulted: the grants a client's automation commands ask) | 01 |
+| A call a client writes into a definition is allowed, and gets the checks `schedule_tool_call` gets, for the automation's owner | Softov, 2026-12-27: "3 - ok", to the review finding that a raw create or update skipped them | 02 |
+| A write that adds or changes a call needs `mcp:call`, the grant a call with no session needs at `/mcp` | (defaulted: `schedule_tool_call` reaches a call with no session through a session; a written call has none, so it asks what `/mcp` asks) | 02 |
+| An update that adds or changes a call is refused when the writer is not the automation's owner, root included; the rest of the automation stays editable | (defaulted: the call runs as the owner, and a check as the owner would still let another person pick what runs as them) | 02 |
+| A written connector action names `connector` by its id, and one the owner may run the action on now; a missing `connector` is refused, not filled in | (defaulted: a written call has no session to read an alias from, and the id keeps the call on one connector) | 02 |
+| An update that leaves the call as it was is not checked again | (defaulted: a rename by a colleague is not a new call) | 02 |
 
 ## Proposed architecture
 
@@ -86,6 +91,7 @@ allow -> sessionlessTools(owner).run(input) -> store.settle completed | failed -
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a scheduled call runs as its owner](task-01-a-scheduled-call-runs-as-its-owner.md) | done | - |
+| [02 - a call a client writes gets the checks of a schedule](task-02-a-written-call-gets-the-checks.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -97,14 +103,13 @@ allow -> sessionlessTools(owner).run(input) -> store.settle completed | failed -
 
 ## Resume state
 
-- **Done so far:** task 01, 2026-12-26.
+- **Done so far:** task 01, 2026-12-26; task 02, 2026-12-27.
 - **Next action:** none; the open points wait for Softov.
 - **Open questions:**
   1. A call that no rule names: ask the owner at run time, or run it because the person approved the schedule? - proposed: ask, as built.
   2. Who may answer an ask: the owner alone, or also a person who holds `automation:run` on the owner's team? - proposed: the owner alone, as built.
   3. Should a wait survive a restart, kept in the run's notes and taken up again? - proposed: no for now, as built.
   4. A one-time call that the daemon missed: run it late on start, or skip it? - proposed: run it late, the store's default.
-  5. Should a client that writes `_meta.ahpd.call` itself, with `automation:create` and no session, be allowed? - proposed: yes, as built; its run asks under the same rules.
 - **Watch out for:** `sessionlessActionTools` are added after the ask-every-time check in `sessionlessTools`, so this plan's own `decide` reads that rule for every tool.
 
 ## Final verification checklist

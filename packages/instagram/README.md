@@ -71,7 +71,7 @@ On Unified Login, generate the token in the App Dashboard: Instagram, then API s
 | `allowPersons` | Whether host persons can link their Instagram account on this connector. Default `true` |
 | `echoTakeover` | Whether a reply sent from the Instagram app pauses the flow or the bot on that conversation. Default `true` |
 | `graphVersion` | The Graph API version for this account |
-| `publicUrl` | This daemon's public `https:` address, which Meta fetches served media from. Learned from the webhook when empty |
+| `publicUrl` | This daemon's public `https:` address, which Meta fetches served media from. When empty, it is `https://` and the `Host` the last webhook an App Secret signed came to; `X-Forwarded-Host` and an unsigned simulate delivery never set it, and a loopback `Host` gives none. Set it behind a reverse proxy that rewrites `Host` to localhost |
 | `simulate` | Send nothing to Meta, and keep what would be sent. To try flows and the inbox with no Meta account |
 
 The account must be a Business or Creator account. One account has one connector: the check of a second connector for the same account fails, and webhooks go to the first.
@@ -142,7 +142,7 @@ The `instagram` trigger fires for one account, which an automation names in `con
 The connector's actions are tools named `instagram_<action>`. A list answers `{ items, next }`, and a call passes `next` back for the next page.
 
 - **Account:** `get_account`, which also says the setup and the actions it serves.
-- **Messages:** `send_message` (with up to 13 quick replies), `send_media`, `send_private_reply`, `react_to_message`, `mark_seen`, `list_conversations`, `read_conversation`, `get_user_profile` and `simulate_inbound`.
+- **Messages:** `send_message` (with up to 13 quick replies), `send_media`, `send_private_reply`, `react_to_message`, `mark_seen`, `list_conversations`, `read_conversation`, `get_user_profile` and, on a connector with `simulate` on only, `simulate_inbound`.
 - **Publishing:** `publish_media`, `list_publications` and `get_publishing_limit`.
 - **Media:** `list_media`, `get_media`, `list_stories` and `set_comments_enabled`.
 - **Comments:** `list_comments`, `reply_to_comment`, `create_comment`, `hide_comment`, `delete_comment`, `list_mentions` and `reply_to_mention`.

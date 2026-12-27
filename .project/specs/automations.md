@@ -188,6 +188,15 @@ THEN a run of it starts no session, and the host calls the tool as the automatio
 AND the run settles `completed` when the tool answers and `failed` when it throws.
 A `call` with no `tool`, an `input` that is not an object, or a `wait` outside 0 to 86400 seconds is refused at write.
 
+### A call a client writes gets the checks of a schedule
+
+WHEN a client's create or update adds or changes `_meta.ahpd.call`
+THEN the host refuses it unless the writer holds `mcp:call`
+AND on an update, unless the writer is the automation's owner
+AND unless the owner is offered the tool with no session, and the tool is not one of the three scheduling tools
+AND unless a connector action names, by id, a connector the owner may run it on.
+An update that leaves the call as it was is not checked again.
+
 ### A scheduled call reads the rules when it runs
 
 WHEN a scheduled call runs

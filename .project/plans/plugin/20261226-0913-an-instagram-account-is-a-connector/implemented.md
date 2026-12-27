@@ -21,6 +21,7 @@ refs:
 - [`code://packages/instagram/src/publisher.ts`](../../../../packages/instagram/src/publisher.ts) - `publish_media`, `list_publications` and `get_publishing_limit`, and the recovery of a publish job.
 - [`code://packages/instagram/src/extras.ts`](../../../../packages/instagram/src/extras.ts) - `delete_media`, `like`, `search_hashtag`, `discover_business`, `list_live_media` and `set_ice_breakers`.
 - Task 05 added Unified Login. The check finds the account the system user reaches, and names a token, an app or a Page that does not fit.
+- Task 06 keeps `simulate_inbound` to simulate connectors, learns the media origin only from a signed entry, and streams served media.
 - [`code://packages/whatsapp/src/plugin.ts`](../../../../packages/whatsapp/src/plugin.ts) and [`code://packages/whatsapp/src/adapter.ts`](../../../../packages/whatsapp/src/adapter.ts) - the per-connector secret and the `files` setting.
 
 ## Verified
