@@ -109,7 +109,15 @@ A provider is a connector, made from one of the four adapters the host ships. It
 | `openai` | `key`, required; `endpoint`, which defaults to `https://api.openai.com/v1` | `openai-chat`, `openai-input-tokens`, `openai-embeddings`, `openai-responses`, `openai-images`, `openai-speech`, `openai-transcriptions` |
 | `openai-compatible` | `endpoint`, required; `key`, optional; `accepts`, which defaults to `["openai-chat"]` | `accepts` |
 
-A client makes one with `x-ahpd/connectors/put`. This is the host's OpenRouter account, whose key goes to the vault:
+At a terminal, `ahpd connector create` makes one. This is the host's OpenRouter account, whose key goes to the vault. `--secret key` reads the key from standard input, so no shell history holds it:
+
+```bash
+printf %s "$OPENROUTER_KEY" | ahpd connector create openrouter-main --adapter openrouter --secret key
+```
+
+The command sends the request to the running daemon's HTTP API, so `httpApi` has to be on, as [HTTP API](REMOTE.md#http-api) says. `--owner` names whose it is, and is `host` when not given. `--set KEY=VALUE` sets one config field and `--config` takes the config as JSON. `--from-file` takes the whole record as a JSON or YAML file, or standard input with `-`, and a flag beside it wins: a `--config` changes the config fields it names and keeps the file's others. `ahpd connector list` shows each connector with its state, and `update`, `check`, `disable`, `enable` and `remove` take its id. An update keeps every value it is not sent, the key as well, and keeps the adapter: a connector of another adapter is removed and made again. A connector whose adapter signs in, such as OpenRouter, signs in again with `ahpd connector signin <id>`: it prints the page or the device code, and waits for the approval or asks for the pasted code.
+
+A client makes one with `x-ahpd/connectors/put`, or with the operation `connector/create` through `x-ahpd/invokeOperation`. The same connector:
 
 ```json
 { "id": "openrouter-main", "adapter": "openrouter", "owner": "host", "config": { "key": "sk-or-..." } }
@@ -119,11 +127,19 @@ An OpenRouter connector may also be made by signing in, and then no key is typed
 
 An `openai-compatible` server, such as a model on this machine, needs no key unless it asks for one:
 
+```bash
+ahpd connector create local --adapter openai-compatible --set endpoint=http://127.0.0.1:1234/v1
+```
+
 ```json
 { "id": "local", "adapter": "openai-compatible", "owner": "host", "config": { "endpoint": "http://127.0.0.1:1234/v1" } }
 ```
 
 A host connector may name a daemon variable instead of a value for the vault, which is the way to keep a key where it already is:
+
+```bash
+ahpd connector create openrouter-main --adapter openrouter --config '{"key":{"fromEnv":"OPENROUTER_API_KEY"}}'
+```
 
 ```json
 { "id": "openrouter-main", "adapter": "openrouter", "owner": "host", "config": { "key": { "fromEnv": "OPENROUTER_API_KEY" } } }

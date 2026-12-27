@@ -1189,6 +1189,8 @@ export function listChannel(
         const own = await readRowOperations(found.kind, found.row);
         return own.find((one) => one.id === operationId);
       },
+      // A row this reader may not read is not held for them, as `offers` says too.
+      holds: async (target, reader) => (await find(target, reader)) !== undefined,
       offers: async (target, operationId, reader) => {
         const found = await find(target, reader);
         if (found === undefined) return false;

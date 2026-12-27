@@ -103,6 +103,22 @@
       }
     },
     "connector": {
+      "create": {
+        "label": "Adicionar",
+        "description": "Cria um conector a partir de um adaptador, e o abre e o verifica."
+      },
+      "update": {
+        "label": "Editar",
+        "description": "Altera o conector. Um campo que não é enviado mantém seu valor, um segredo também."
+      },
+      "check": {
+        "label": "Verificar",
+        "description": "Executa de novo a verificação do próprio conector."
+      },
+      "signin": {
+        "label": "Entrar",
+        "description": "Entra de novo na conta do conector, e guarda a chave que a entrada devolve."
+      },
       "enable": {
         "label": "Ativar",
         "description": "Ativa o conector e o verifica."

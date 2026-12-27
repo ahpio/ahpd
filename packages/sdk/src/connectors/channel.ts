@@ -128,7 +128,8 @@ import { hostOperationText, withOperations, type OperationChannel } from '../kin
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
 import type { RecordCollection, StoredRecord } from '../types/records.js';
 import type { Grant, Principal } from '../types/users.js';
-import type { Operation } from '../types/kinds.js';
+import type { ChannelOperation, Operation } from '../types/kinds.js';
+import { membership } from '../usage/scopes.js';
 import type { Owner } from '../types/usage.js';
 import type { Vault } from '../types/vault.js';
 import type { Audit } from '../types/audit.js';
@@ -149,6 +150,121 @@ const SIGNIN_FINISH = `${DOMAIN}/signin-finish`;
 const MODELS = `${DOMAIN}/models`;
 const NOTE = `${DOMAIN}/note`;
 const SECRET = `${DOMAIN}/secret`;
+
+/** The kind every connector operation is named under: `connector/<verb>`. */
+const KIND = 'connector';
+/** One operation's id, `connector/<verb>`. */
+const opId = (verb: string): string => `${KIND}/${verb}`;
+const CREATE_OP = opId('create');
+const UPDATE_OP = opId('update');
+const CHECK_OP = opId('check');
+const SIGNIN_OP = opId('signin');
+const ENABLE_OP = opId('enable');
+const DISABLE_OP = opId('disable');
+const REMOVE_OP = opId('remove');
+
+/**
+ * The fields a connector is made of, as `connector/create` and
+ * `connector/update` take them. `config` is the adapter's own form, which the
+ * channel checks against that adapter's schema once it knows which one.
+ */
+const connectorFields = (): Record<string, Record<string, unknown>> => ({
+  adapter: { type: 'string', minLength: 1, title: 'Adapter', description: 'The adapter it is made from, such as openrouter.' },
+  owner: { type: 'string', minLength: 1, title: 'Owner', description: 'Whose it is: host, team:<team> or user:<id>.' },
+  title: { type: 'string', title: 'Title', description: 'What a client shows for it.' },
+  tags: { type: 'array', items: { type: 'string' }, title: 'Tags', description: 'Words to find it by.' },
+  sessionDefault: { type: 'string', enum: ['on', 'off'], title: 'In a new session', description: 'Whether a new session has it on.' },
+  config: { type: 'object', title: 'Config', description: "The adapter's own settings. A secret goes to the vault." },
+});
+
+/**
+ * The fields `connector/update` takes: every one but the adapter. A connector
+ * of another adapter is another connector, so it is removed and made again.
+ */
+const editFields = (): Record<string, Record<string, unknown>> => {
+  const { adapter: _adapter, ...rest } = connectorFields();
+  return rest;
+};
+
+/**
+ * Every operation a connector offers, with no channel behind it.
+ *
+ * The channel lists these, and the daemon declares a command for each from
+ * this same list, so a shell and a client offer the same verbs. Sign in stays
+ * `x-ahpd/connectors/signin`, with the form its adapter fills.
+ */
+export const connectorOperations = (): Operation[] => [
+  {
+    id: CREATE_OP,
+    kind: KIND,
+    label: 'Add',
+    description: 'Makes a connector from an adapter, and opens and checks it.',
+    input: {
+      type: 'object',
+      properties: { id: { type: 'string', minLength: 1, title: 'Id', description: 'The id it is named by.' }, ...connectorFields() },
+      required: ['id', 'adapter', 'owner'],
+    },
+    scopes: ['list'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: UPDATE_OP,
+    kind: KIND,
+    label: 'Edit',
+    description: 'Changes the connector. A field that is not sent keeps its value, a secret as well.',
+    input: { type: 'object', properties: editFields() },
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: CHECK_OP,
+    kind: KIND,
+    label: 'Check',
+    description: 'Runs the connector\'s own check again.',
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: SIGNIN_OP,
+    kind: KIND,
+    label: 'Sign in',
+    description: 'Signs in to the connector\'s account again, and keeps the key the sign-in answers.',
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: ENABLE_OP,
+    kind: KIND,
+    label: 'Enable',
+    description: 'Turns the connector on and checks it.',
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: DISABLE_OP,
+    kind: KIND,
+    label: 'Disable',
+    description: 'Turns the connector off. Registers and calls through it stop.',
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: REMOVE_OP,
+    kind: KIND,
+    label: 'Remove',
+    description: 'Deletes the connector and its saved credentials.',
+    confirmation: 'Remove this connector? Its saved credentials are deleted too.',
+    scopes: ['connector'],
+    grant: 'connector:remove',
+    status: 'idle',
+  },
+];
 
 /** The name the host serves the redirect sign-in's callback under, as a plugin's route is served. */
 export const CONNECTORS_CALLBACK_ROUTE = 'connectors';
@@ -317,6 +433,13 @@ const everyValueHeld = (config: Record<string, unknown>): Record<string, unknown
 export interface ConnectorsChannelOptions {
   /** The `connectors` collection: one JSON record for each connector. */
   collection: RecordCollection;
+  /**
+   * Every user and team on the host, by id: the owners the root connection
+   * may name, which `x-ahpd/operationForm` lists on a create or an edit.
+   * Absent, as on a host with no users directory, the root connection is
+   * offered the host and the owner the record holds.
+   */
+  people?(): Promise<{ users: string[]; teams: string[] }>;
   /**
    * The adapters the plugins registered, read at each call.
    *
@@ -749,8 +872,47 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const ownPlugin = (record: StoredRecord, reader: Principal | undefined): boolean =>
     reader?.plugin !== undefined && options.adapters()[String(record.adapter)]?.by === reader.plugin;
 
-  /** The ids one record offers now: the toggle its state calls for, and Remove. */
-  const offersOn = (state: ConnectorState): string[] => [state === 'disabled' ? 'enable' : 'disable', 'remove'];
+  /** The adapter a record is made from, when this host serves it. */
+  const adapterOf = (record: StoredRecord): ServedAdapter | undefined => options.adapters()[String(record.adapter)];
+
+  /**
+   * The ids one record offers now: Edit, Check while it is open, Sign in where
+   * its adapter signs in, the toggle its state calls for, and Remove.
+   *
+   * Sign in is for an adapter with a sign-in of its own, a code, a device code
+   * or a redirect. A key a person types is not a sign-in: Edit takes it.
+   */
+  const offersOn = (record: StoredRecord, state: ConnectorState): string[] => [
+    UPDATE_OP,
+    ...(open.has(record.id) ? [CHECK_OP] : []),
+    ...(adapterOf(record)?.signIn === undefined ? [] : [SIGNIN_OP]),
+    state === 'disabled' ? ENABLE_OP : DISABLE_OP,
+    REMOVE_OP,
+  ];
+
+  /**
+   * The operations whose form or words are one record's own: Edit, with its
+   * adapter's fields under `config`, and Sign in, named as its adapter names it.
+   *
+   * The list's Edit cannot know the fields, because each adapter has its own.
+   * None is required here, because a field an edit does not send keeps its
+   * value. A record whose adapter this host does not serve has none.
+   */
+  const ownOperations = (record: StoredRecord): Operation[] => {
+    const adapter = adapterOf(record);
+    if (adapter === undefined) return [];
+    const listed = connectorOperations();
+    const edit = listed.find((one) => one.id === UPDATE_OP)!;
+    const { required: _required, ...form } = adapter.schema;
+    const config = { ...form, title: 'Config', description: `${adapter.title}'s own settings. A secret goes to the vault, and one left empty keeps what it holds.` };
+    const out: Operation[] = [{ ...edit, input: { type: 'object', properties: { ...editFields(), config } } }];
+    const signIn = adapter.signIn;
+    if (signIn !== undefined) {
+      const start = listed.find((one) => one.id === SIGNIN_OP)!;
+      out.push({ ...start, label: signIn.title });
+    }
+    return out;
+  };
 
   /**
    * One stored connector as a client is shown it: its record, its state, and
@@ -777,7 +939,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       ...shown,
       state,
       ...(account === undefined ? {} : { account }),
-      operations: offersOn(state),
+      operations: offersOn(record, state),
+      rowOperations: ownOperations(record).map(({ status: _status, ...one }) => one),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
     };
@@ -1992,6 +2155,23 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     handle: (params, reader) => removeOne(params, reader),
   };
 
+  /** Run one open connector's check again, as its owner or its adapter's plugin, and answer the row. */
+  const checkRow = async (id: string, reader: Principal | undefined): Promise<Record<string, unknown>> => {
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const owner = asOwner(before.owner);
+    if (owner !== undefined && !ownPlugin(before, reader)) refuseOwner('connector', 'check', owner, reader, 'put');
+    const entry = open.get(id);
+    if (entry === undefined) throw new RpcError(INVALID_PARAMS, `${id} is not an open connector`);
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (adapter === undefined || typeof adapter.check !== 'function') {
+      throw new RpcError(INVALID_PARAMS, `${entry.connector.adapter} has no check`);
+    }
+    await checkOne(id);
+    await channel.refresh();
+    return connectorRow(before);
+  };
+
   /*
    * The check command takes what a put takes: who may change a connector may
    * test it. The owner's rule is asked here, as a put asks it, because a grant
@@ -2007,22 +2187,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const before = await options.collection.get(id);
       return before !== undefined && (ownPlugin(before, reader) || ownerAllows('connector', asOwner(before.owner), reader, 'put'));
     },
-    handle: async (params, reader) => {
-      const id = idParam(CHECK, params);
-      const before = await options.collection.get(id);
-      if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
-      const owner = asOwner(before.owner);
-      if (owner !== undefined && !ownPlugin(before, reader)) refuseOwner('connector', 'check', owner, reader, 'put');
-      const entry = open.get(id);
-      if (entry === undefined) throw new RpcError(INVALID_PARAMS, `${id} is not an open connector`);
-      const adapter = options.adapters()[entry.connector.adapter];
-      if (adapter === undefined || typeof adapter.check !== 'function') {
-        throw new RpcError(INVALID_PARAMS, `${entry.connector.adapter} has no check`);
-      }
-      await checkOne(id);
-      await channel.refresh();
-      return connectorRow(before);
-    },
+    handle: async (params, reader) => checkRow(idParam(CHECK, params), reader),
   };
 
   /*
@@ -2409,69 +2574,179 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /*
-   * The operations a connector record offers, beside the fixed commands above.
-   * Enable and Disable run `toggleOne` as their commands do, and Remove runs
-   * `removeOne`. Sign in stays `x-ahpd/connectors/signin`, with the form its
-   * adapter fills, so no record lists it.
+   * The operations a connector offers, beside the fixed commands above. Each
+   * runs through the code its fixed command runs: create and update through
+   * `putOne`, check through `checkRow`, sign in through the `signin` start, the
+   * toggles through `toggleOne` and remove through `removeOne`.
    */
-  const operationsOf = (): Operation[] => [
-    {
-      id: 'enable',
-      kind: 'host',
-      label: 'Enable',
-      description: 'Turns the connector on and checks it.',
-      scopes: ['connector'],
-      grant: 'connector:put',
-      status: 'idle',
-    },
-    {
-      id: 'disable',
-      kind: 'host',
-      label: 'Disable',
-      description: 'Turns the connector off. Registers and calls through it stop.',
-      scopes: ['connector'],
-      grant: 'connector:put',
-      status: 'idle',
-    },
-    {
-      id: 'remove',
-      kind: 'host',
-      label: 'Remove',
-      description: 'Deletes the connector and its saved credentials.',
-      confirmation: 'Remove this connector? Its saved credentials are deleted too.',
-      scopes: ['connector'],
-      grant: 'connector:remove',
-      status: 'idle',
-    },
-  ];
+  const operationsOf = (): Operation[] => connectorOperations();
 
   /** Whether one record offers an operation now. */
   const offers = async (target: string, operationId: string): Promise<boolean> => {
     const record = await options.collection.get(target);
-    return record !== undefined && offersOn(stateOf(record)).includes(operationId);
+    return record !== undefined && offersOn(record, stateOf(record)).includes(operationId);
+  };
+
+  /**
+   * Whether the store holds `target`. Who may read it is asked where it was
+   * before, so a record that is not the caller's is refused as it always was.
+   */
+  const holds = async (target: string): Promise<boolean> => (await options.collection.get(target)) !== undefined;
+
+  /**
+   * One operation as a call on `target` is checked against: the record's own
+   * Edit and Sign in where it has them, and the list's otherwise.
+   */
+  const operationFor = async (operationId: string, target: string | undefined): Promise<Operation | undefined> => {
+    const record = target === undefined ? undefined : await options.collection.get(target);
+    const own = record === undefined ? undefined : ownOperations(record).find((one) => one.id === operationId);
+    return own ?? operationsOf().find((one) => one.id === operationId);
+  };
+
+  /**
+   * The owners `reader` may make a connector of, each as `ownerAllows` says
+   * for a put: the host, themselves and their teams for a person, and the
+   * host, every user and every team for the root connection. `held` is the
+   * owner an edited record holds, listed first so an edit starts on it.
+   */
+  const ownersFor = async (reader: Principal | undefined, held: ConnectorOwner | undefined): Promise<ConnectorOwner[]> => {
+    const named: ConnectorOwner[] = ['host'];
+    if (reader === undefined) {
+      const people = await options.people?.() ?? { users: [], teams: [] };
+      named.push(...people.users.map((id) => `user:${id}` as ConnectorOwner), ...people.teams.map((id) => `team:${id}` as ConnectorOwner));
+    } else {
+      if (reader.plugin === undefined) named.push(`user:${reader.id}` as ConnectorOwner);
+      for (const one of reader.memberships ?? []) {
+        const team = membership(one)?.team;
+        if (team !== undefined) named.push(`team:${team}` as ConnectorOwner);
+      }
+    }
+    const allowed = named.filter((owner) => ownerAllows('connector', owner, reader, 'put'));
+    const listed = held === undefined ? allowed : [held, ...allowed.filter((one) => one !== held)];
+    return [...new Set(listed)];
+  };
+
+  /** A create's or an edit's form with its owner as a choice of the owners `reader` may name. */
+  const form = async (operation: ChannelOperation, target: string | undefined, reader: Principal | undefined): Promise<ChannelOperation> => {
+    if (operation.id !== CREATE_OP && operation.id !== UPDATE_OP) return operation;
+    const record = target === undefined ? undefined : await options.collection.get(target);
+    const held = record === undefined ? undefined : asOwner(record.owner);
+    const owners = await ownersFor(reader, held);
+    const input = operation.input ?? { type: 'object' };
+    const properties = (input.properties ?? {}) as Record<string, Record<string, unknown>>;
+    if (owners.length === 0 || properties.owner === undefined) return operation;
+    const owner = { ...properties.owner, enum: owners, ...(held === undefined ? { default: owners[0] } : { default: held }) };
+    return { ...operation, input: { ...input, properties: { ...properties, owner } } };
+  };
+
+  /** Whether a value sent for a secret field keeps what the record holds: empty, `<set>`, or a reference. */
+  const keepsSecret = (value: unknown): boolean =>
+    value === '' || value === HELD || secretRef(value) !== undefined;
+
+  /**
+   * An edit's input as its schema is asked about it: a secret field that keeps
+   * what the record holds reads `<set>`, because a form sends back the
+   * reference or the empty value it was shown, and neither is the text the
+   * adapter's schema asks for.
+   */
+  const checkedInput = async (operation: Operation, target: string | undefined, input: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    if (operation.id !== UPDATE_OP || target === undefined || !isRecord(input.config)) return input;
+    const record = await options.collection.get(target);
+    const adapter = record === undefined ? undefined : adapterOf(record);
+    if (adapter === undefined) return input;
+    const config = { ...input.config };
+    for (const field of secretFields(adapter.schema)) {
+      if (keepsSecret(config[field]) || fromEnvRef(config[field]) !== undefined) config[field] = HELD;
+    }
+    return { ...input, config };
+  };
+
+  /**
+   * What `connector/update` and `connector/signin` hand on: the record's own
+   * values under the ones sent. Each secret the record keeps is sent as `""`,
+   * which keeps it, so an edit of one value never asks for a key again, and a
+   * secret sent back as its reference or as `<set>` keeps it too.
+   *
+   * The adapter is not changed: a connector of another adapter is another
+   * connector, removed and made again.
+   */
+  const updated = (before: StoredRecord, input: Record<string, unknown>): Record<string, unknown> => {
+    const adapterName = String(before.adapter);
+    if (input.adapter !== undefined && input.adapter !== adapterName) {
+      throw new RpcError(INVALID_PARAMS, `${before.id} is made from ${adapterName}, and an edit keeps it; remove it and create one from ${String(input.adapter)}`);
+    }
+    const adapter = options.adapters()[adapterName];
+    const secrets = adapter === undefined ? [] : secretFields(adapter.schema);
+    const kept: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(configOf(before))) {
+      kept[field] = secrets.includes(field) && fromEnvRef(value) === undefined ? '' : value;
+    }
+    const sent: Record<string, unknown> = { ...(isRecord(input.config) ? input.config : {}) };
+    for (const field of secrets) {
+      if (keepsSecret(sent[field])) delete sent[field];
+    }
+    return {
+      id: before.id,
+      adapter: adapterName,
+      owner: input.owner ?? before.owner,
+      ...(input.title !== undefined ? { title: input.title } : before.title === undefined ? {} : { title: before.title }),
+      ...(input.tags !== undefined ? { tags: input.tags } : before.tags === undefined ? {} : { tags: before.tags }),
+      ...(input.sessionDefault !== undefined
+        ? { sessionDefault: input.sessionDefault }
+        : before.sessionDefault === undefined ? {} : { sessionDefault: before.sessionDefault }),
+      config: { ...kept, ...sent },
+    };
   };
 
   /** Do what one operation says, through the code its fixed command runs. */
   const runOperation = async (
     operation: Operation,
     target: string | undefined,
-    _input: Record<string, unknown> | undefined,
+    input: Record<string, unknown> | undefined,
     reader: Principal | undefined,
+    client?: string,
+    owner?: Owner,
   ): Promise<unknown> => {
+    if (operation.id === CREATE_OP) {
+      const params = input ?? {};
+      const id = idParam(CREATE_OP, params);
+      if (await options.collection.get(id) !== undefined) {
+        throw new RpcError(INVALID_PARAMS, `${SCHEME} already holds ${id}; ${UPDATE_OP} changes it`);
+      }
+      return await putOne(params, reader);
+    }
     if (target === undefined) throw new RpcError(INVALID_PARAMS, `${operation.id} runs on one connector, so it needs a target`);
     const params = { id: target };
-    if (operation.id === 'enable') return await toggleOne(ENABLE, true, params, reader);
-    if (operation.id === 'disable') return await toggleOne(DISABLE, false, params, reader);
-    if (operation.id === 'remove') return await removeOne(params, reader);
+    if (operation.id === UPDATE_OP || operation.id === SIGNIN_OP) {
+      const before = await options.collection.get(target);
+      if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${target}`);
+      if (operation.id === UPDATE_OP) return await putOne(updated(before, input ?? {}), reader);
+      /*
+       * The start a client's sign-in makes, over the record's own values. Its
+       * answer is the start's, `{ url, state }` or a device's `{ state, code,
+       * url, expires }`, with the flow, and `x-ahpd/connectors/signin-finish`
+       * finishes it as the same caller.
+       */
+      const started = bag(await signin.handle(updated(before, {}), reader, client ?? '', owner));
+      return { ...started, flow: adapterOf(before)?.signIn?.flow ?? 'code' };
+    }
+    if (operation.id === CHECK_OP) return await checkRow(target, reader);
+    if (operation.id === ENABLE_OP) return await toggleOne(ENABLE, true, params, reader);
+    if (operation.id === DISABLE_OP) return await toggleOne(DISABLE, false, params, reader);
+    if (operation.id === REMOVE_OP) return await removeOne(params, reader);
     throw new RpcError(INVALID_PARAMS, `${operation.id} is not an operation of ${URI}`);
   };
 
   const operations: OperationChannel = {
     uri: URI,
     operations: operationsOf,
+    operation: (operationId, target) => operationFor(operationId, target),
     begin: () => {},
     settle: () => {},
     offers,
+    holds,
+    form,
+    checkedInput,
     run: runOperation,
   };
 

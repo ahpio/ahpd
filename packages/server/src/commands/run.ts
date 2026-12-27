@@ -31,6 +31,8 @@ import {
   COMPLETIONS_COMMAND,
   invokeOperation,
   OPERATION_COMMAND,
+  OPERATION_FORM_COMMAND,
+  operationForm,
   tunnelsChannel,
   createHost,
   createMinuteMeter,
@@ -90,7 +92,7 @@ import { agentPluginsDir, childEnvWarnings, automationsDir, automationsPath, aut
 import { API_PREFIX, PROXY_PREFIX, apiHandler, isUnder, json, listenApi, plainRequests, pluginRoutes, withoutApi, type ApiListener, type ApiOrigins } from '../http.js';
 import { isRootPath } from '../proxy/dialects.js';
 import { mcpHandler } from '../mcp.js';
-import { servedRegistry, type ServedFacts } from './served.js';
+import { servedOperations, servedRegistry, type ServedFacts } from './served.js';
 import { updateMethod, versionMethod } from './update.js';
 import { writeRefusalsTo } from './scopes.js';
 import { browserSessionOver } from './authorize.js';
@@ -701,6 +703,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   // record a local one reads. Read per request; the load that fills the rows it
   // reads runs after the listener is bound, so it is replaced there.
   let skippedNow = (): string[] => [];
+  /** What a served command runs an operation and reads a list through. */
+  const operationsServed = () => servedOperations(operationCommand, {
+    [connectorLists.operations.uri]: connectorLists.channel.channel,
+  }, connectorLists.methods);
   const facts: ServedFacts = {
     options,
     configFile: options.configFile ?? configPath(),
@@ -742,6 +748,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
       const answer = await appliedAfterWrite(reload);
       return { restart: answer.restart, changed: answer.changed };
     },
+    // The one operation command and the daemon's lists, as a served command's caller.
+    // Read at the call: both are built after the facts are.
+    invoke: (params, actor) => operationsServed().invoke(params, actor),
+    records: (uri, actor) => operationsServed().records(uri, actor),
+    call: (method, params, actor) => operationsServed().call(method, params, actor),
     valuesMoved: () => valuesMoved(),
     rootConfig: () => sharedRootConfig,
     markRestart: () => markRestart(),
@@ -1144,6 +1155,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   });
   const connectorLists = connectorsChannel({
     collection: connectorRecords,
+    // The owners the root connection may name on a create or an edit.
+    ...(users === undefined ? {} : {
+      people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
+    }),
     adapters: () => adapters,
     // Where each action call is recorded: the daemon's files, or the store a
     // plugin brought once the fold has run.
@@ -1371,7 +1386,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   const lists = servedRecords(
     'ahpd',
     [...(peopleLists?.channels ?? []), ...policyLists.channels, pluginLists.channel, adapterLists.channel, engineLists.channel, connectorLists.channel, agentLists.channel, tunnels.channel, clients.channel, summary],
-    { ...peopleLists?.methods, ...policyLists.methods, ...pluginLists.methods, ...connectorLists.methods, ...agentLists.methods, [OPERATION_COMMAND]: operationCommand, [COMPLETIONS_COMMAND]: completionsCommand({ connectors: () => connectorLists.refs() }) },
+    { ...peopleLists?.methods, ...policyLists.methods, ...pluginLists.methods, ...connectorLists.methods, ...agentLists.methods, [OPERATION_COMMAND]: operationCommand, [OPERATION_FORM_COMMAND]: operationForm({ channels: () => ({ ...pluginOperations.channels(), ...daemonOperations() }) }), [COMPLETIONS_COMMAND]: completionsCommand({ connectors: () => connectorLists.refs() }) },
   );
 
   /*

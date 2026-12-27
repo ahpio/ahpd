@@ -46,6 +46,28 @@ Update, remove and one-run flags such as `--plugin` are in [Plugins](https://git
 }
 ```
 
+From a shell, the same connector is a file and one command. The file is YAML or JSON, with the fields of the record, and the daemon needs `httpApi` on:
+
+```yaml
+# support-br.yaml
+adapter: whatsapp
+owner: team:support
+config:
+  phoneNumberId: "1001001"
+  wabaId: "9009009"
+  token: the system user token
+  appSecret: the app secret
+  verifyToken: a word you choose
+  responder: flow://welcome
+```
+
+```bash
+ahpd connector create support-br --from-file support-br.yaml
+ahpd connector check support-br
+```
+
+A flag beside the file wins, such as `--title` or `--set responder=bot://sales`. `ahpd connector update support-br --from-file support-br.yaml` saves the file again, and keeps each secret the file leaves out.
+
 | Field | What it is |
 | --- | --- |
 | `phoneNumberId` | The phone number's id in Meta's WhatsApp Manager |

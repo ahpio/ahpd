@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { createHost } from '../src/host.js';
-import { invokeOperation } from '../src/kinds/operations.js';
+import { invokeOperation, operationForm } from '../src/kinds/operations.js';
 import { fileUsers } from '../src/access/users.js';
 import { fileResources } from '../src/resources/resources.js';
 import { memoryRecords } from '../src/resources/records.js';
@@ -181,11 +181,13 @@ async function served(register = true) {
         },
       }
     : {};
+  const users = fileUsers({ path: usersFile });
   const connectors = connectorsChannel({
     collection,
     adapters: () => adapters,
     vault: () => vault,
     check,
+    people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
     onProblem: (line) => { problems.push(line); },
   });
   const wire = servedRecords('ahpd', [connectors.channel], {
@@ -195,8 +197,8 @@ async function served(register = true) {
       check,
       onProblem: (line) => { problems.push(line); },
     }),
+    'x-ahpd/operationForm': operationForm({ channels: () => ({ [URI]: connectors.operations }) }),
   });
-  const users = fileUsers({ path: usersFile });
   const host = createHost({
     path: home,
     agents: [{ ...echo({ path: home, pace: 0 }), provider: 'base', displayName: 'Base' }],
@@ -1448,16 +1450,16 @@ it('turns a connector on again, opens and checks it, and answers a ready row', a
   await close();
 });
 
-it('lists on a connector record the toggle its state calls for, and Remove', async () => {
+it('lists on a connector record Edit, Check while it is open, the toggle its state calls for, and Remove', async () => {
   const { host, users, close } = await served();
   const cy = await as(host, users, 'cy');
   await cy.call('x-ahpd/connectors/put', {
     id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a' },
   });
 
-  expect((await cy.rows())['ci']).toMatchObject({ operations: ['disable', 'remove'] });
+  expect((await cy.rows())['ci']).toMatchObject({ operations: ['connector/update', 'connector/check', 'connector/disable', 'connector/remove'] });
   await cy.call('x-ahpd/connectors/disable', { id: 'ci' });
-  expect((await cy.rows())['ci']).toMatchObject({ operations: ['enable', 'remove'] });
+  expect((await cy.rows())['ci']).toMatchObject({ operations: ['connector/update', 'connector/enable', 'connector/remove'] });
   await close();
 });
 
@@ -1469,9 +1471,9 @@ it('turns a connector off through x-ahpd/invokeOperation, as the fixed command d
   });
 
   expect(await cy.call('x-ahpd/invokeOperation', {
-    channel: URI, operationId: 'disable', target: { id: 'ci' },
+    channel: URI, operationId: 'connector/disable', target: { id: 'ci' },
   })).toMatchObject({
-    result: { id: 'ci', state: 'disabled', enabled: false, operations: ['enable', 'remove'] },
+    result: { id: 'ci', state: 'disabled', enabled: false, operations: ['connector/update', 'connector/enable', 'connector/remove'] },
   });
   // The adapter heard the stop, and the store holds the record off.
   expect(closed).toEqual(['ci']);
@@ -1479,8 +1481,8 @@ it('turns a connector off through x-ahpd/invokeOperation, as the fixed command d
 
   // A record that is off does not offer the toggle that turned it off.
   expect(await cy.call('x-ahpd/invokeOperation', {
-    channel: URI, operationId: 'disable', target: { id: 'ci' },
-  })).toMatchObject({ code: -32602, message: 'disable is not offered on ci now' });
+    channel: URI, operationId: 'connector/disable', target: { id: 'ci' },
+  })).toMatchObject({ code: -32602, message: 'connector/disable is not offered on ci now' });
   await close();
 });
 
@@ -1492,9 +1494,135 @@ it('removes a connector through x-ahpd/invokeOperation, as the fixed command doe
   });
 
   expect(await cy.call('x-ahpd/invokeOperation', {
-    channel: URI, operationId: 'remove', target: { id: 'ci' },
+    channel: URI, operationId: 'connector/remove', target: { id: 'ci' },
   })).toEqual({ result: {} });
   expect(await collection.get('ci')).toBeUndefined();
+  await close();
+});
+
+it('answers a create\'s and an edit\'s form with the owners the caller may name', async () => {
+  const { host, users, connectors, close } = await served();
+  const ownersOf = (answer: unknown): unknown => ((answer as Bag)['result'] as Bag | undefined)?.['operation'] === undefined
+    ? answer
+    : (((((answer as Bag)['result'] as Bag)['operation'] as Bag)['input'] as Bag)['properties'] as Bag)['owner'];
+
+  // A person names themselves; one on a team names it too; one with connector:host names the host.
+  const cy = await as(host, users, 'cy');
+  expect(ownersOf(await cy.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['user:cy'], default: 'user:cy' });
+  const di = await as(host, users, 'di');
+  expect(ownersOf(await di.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['user:di', 'team:backend'] });
+  const ha = await as(host, users, 'ha');
+  expect(ownersOf(await ha.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' }))).toMatchObject({ enum: ['host', 'user:ha'] });
+
+  // An edit starts on the owner the record holds, and its form is the record's own.
+  await di.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'team:backend', config: { target: 'a' } });
+  const edit = await di.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/update', target: { id: 'ci' } });
+  expect(ownersOf(edit)).toMatchObject({ enum: ['team:backend', 'user:di'], default: 'team:backend' });
+  expect((((((edit as Bag)['result'] as Bag)['operation'] as Bag)['input'] as Bag)['properties'] as Bag)['config']).toMatchObject({ properties: { target: {} } });
+
+  // Who may ask is who may run it: no grant, no form.
+  expect(await (await as(host, users, 'ana')).call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/create' })).toMatchObject({ code: -32009 });
+  expect(await cy.call('x-ahpd/operationForm', { channel: URI, operationId: 'connector/update', target: { id: 'nope' } })).toMatchObject({ code: -32001, message: `No nope on ${URI}` });
+
+  // The root connection names the host, every user and every team.
+  const create = connectors.operations.operations().find((one) => one.id === 'connector/create')!;
+  const root = await connectors.operations.form!(create, undefined, undefined);
+  expect(((root.input as Bag)['properties'] as Bag)['owner']).toMatchObject({
+    enum: ['host', 'user:ana', 'user:bo', 'user:cy', 'user:di', 'user:el', 'user:fa', 'user:gi', 'user:ha', 'user:iv', 'team:backend'],
+    default: 'host',
+  });
+  await close();
+});
+
+it('refuses an operation on an id it does not hold as not found, not as not offered', async () => {
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'nope' }, input: { title: 'x' },
+  })).toMatchObject({ code: -32001, message: `No nope on ${URI}` });
+  await close();
+});
+
+it('makes a connector through connector/create, and refuses an id that is taken', async () => {
+  const { host, users, collection, opened, close } = await served();
+  const cy = await as(host, users, 'cy');
+
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/create',
+    input: { id: 'ci', adapter: 'webhook', owner: 'user:cy', title: 'CI', config: { target: 'a', secret: 'sk-1' } },
+  })).toMatchObject({ result: { id: 'ci', title: 'CI', state: 'ready' } });
+  // The secret went to the vault, as a put moves it, and the adapter was opened with it.
+  expect((await collection.get('ci'))?.['config']).toEqual({ target: 'a', secret: { $secret: 'user:cy/connector/ci/secret' } });
+  expect(opened[0]?.config).toEqual({ target: 'a', secret: 'sk-1' });
+
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/create',
+    input: { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'b' } },
+  })).toMatchObject({ code: -32602, message: 'x-ahpd-connectors already holds ci; connector/update changes it' });
+  expect((await collection.get('ci'))?.['config']).toMatchObject({ target: 'a' });
+  await close();
+});
+
+it('changes one value through connector/update, and keeps every other one and the secret', async () => {
+  const { host, users, collection, opened, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', {
+    id: 'ci', adapter: 'webhook', owner: 'user:cy', title: 'CI', tags: ['ops'], config: { target: 'a', secret: 'sk-1' },
+  });
+
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'ci' }, input: { config: { target: 'b' } },
+  })).toMatchObject({ result: { id: 'ci', title: 'CI', tags: ['ops'], state: 'ready' } });
+  expect(await collection.get('ci')).toMatchObject({
+    owner: 'user:cy', title: 'CI', tags: ['ops'], config: { target: 'b', secret: { $secret: 'user:cy/connector/ci/secret' } },
+  });
+  // Opened again with the kept secret read back.
+  expect(opened.at(-1)?.config).toEqual({ target: 'b', secret: 'sk-1' });
+  await close();
+});
+
+it('lists on each row an Edit with its adapter\'s fields, none required, and keeps a secret sent back as its reference', async () => {
+  const { host, users, collection, opened, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a', secret: 'sk-1' } });
+
+  const row = (await cy.rows())['ci'] as Bag;
+  const edit = (row['rowOperations'] as Bag[]).find((one) => one['id'] === 'connector/update') as Bag;
+  const config = ((edit['input'] as Bag)['properties'] as Bag)['config'] as Bag;
+  expect(Object.keys(config['properties'] as Bag)).toEqual(['target', 'secret', 'reply']);
+  expect(config).not.toHaveProperty('required');
+  expect((edit['input'] as Bag)['properties']).not.toHaveProperty('adapter');
+
+  // A form sends back what it was shown: the reference for the secret.
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'ci' },
+    input: { config: { target: 'b', secret: { $secret: 'user:cy/connector/ci/secret' } } },
+  })).toMatchObject({ result: { id: 'ci', state: 'ready' } });
+  expect((await collection.get('ci'))?.['config']).toEqual({ target: 'b', secret: { $secret: 'user:cy/connector/ci/secret' } });
+  expect(opened.at(-1)?.config).toEqual({ target: 'b', secret: 'sk-1' });
+  await close();
+});
+
+it('refuses an edit that changes the adapter', async () => {
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a' } });
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'ci' }, input: { adapter: 'other' },
+  })).toMatchObject({ message: expect.stringMatching(/adapter/u) });
+  await close();
+});
+
+it('checks an open connector through connector/check, and answers its row', async () => {
+  const { host, users, probe, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'ci', adapter: 'webhook', owner: 'user:cy', config: { target: 'a' } });
+  const asked = probe.asked.length;
+
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/check', target: { id: 'ci' },
+  })).toMatchObject({ result: { id: 'ci', state: 'ready' } });
+  expect(probe.asked.length).toBe(asked + 1);
   await close();
 });
 
@@ -1884,13 +2012,13 @@ it('lists its operations in the locale the client sent, and in English for one t
 
   // One client id has one locale, so the English client comes after the Spanish one is read.
   const inEs = await operationsOf(await as(host, users, 'cy', 'es'));
-  expect(Object.keys(inEs)).toEqual(['enable', 'disable', 'remove']);
-  expect(inEs['remove']).toMatchObject({
+  expect(Object.keys(inEs)).toEqual(['connector/create', 'connector/update', 'connector/check', 'connector/signin', 'connector/enable', 'connector/disable', 'connector/remove']);
+  expect(inEs['connector/remove']).toMatchObject({
     label: 'Eliminar',
     description: 'Elimina el conector y sus credenciales guardadas.',
     confirmation: '¿Eliminar este conector? Sus credenciales guardadas también se eliminan.',
   });
-  expect((await operationsOf(await as(host, users, 'cy')))['enable']).toMatchObject({ label: 'Enable', description: 'Turns the connector on and checks it.' });
+  expect((await operationsOf(await as(host, users, 'cy')))['connector/enable']).toMatchObject({ label: 'Enable', description: 'Turns the connector on and checks it.' });
   await close();
 });
 
