@@ -1,0 +1,99 @@
+---
+title: Draft notes for ahpd 0.19
+---
+
+# Draft notes for ahpd 0.19
+
+The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, with `title: ahpd 0.19` and the date in its front matter, and dates the section. Drafted on 2026-12-27 from #795 to #823 against `v0.18.0`. [release.md](release.md#0-19-0) has what the rc needs first.
+
+## The notes
+
+> ## The good stuff
+>
+> ahpd manages the services of the machine it runs on and deploys them, and configuration over HTTP and WebSocket follows one set of rules.
+>
+> - [Services](#services): `@ahpd/services`, with systemd, launchd, systemd-system and process-compose kinds.
+> - [Deploy](#deploy): `@ahpd/deploy`, with git, artifact and image strategies, releases and rollback.
+> - [Config](#config): one writer and one read view for HTTP and WebSocket, three key classes, masked URL credentials, and the `people` switch.
+> - [Vault](#vault): `ahpd vault exec` starts a program with its secrets while the daemon is stopped.
+> - [Plugins and SDK](#plugins-and-sdk): verified relays and `dlg_` delegations, runtime kinds that outlive the host, operations for each row, grants narrowed to rows, secrets on list rows, `readOnly` and `rootOnly` options, and `registerListFields`.
+
+### 0.19.0 - unreleased
+
+#### Upgrading
+
+- On a host with people, a plugin that acts for a person must prove it. Each bot gets a standing delegation, `bot:<slug>` with only `session:create`, when it is created, and each existing bot gets one at start, so it can open its private session as its owner. Deleting a bot deletes it. See [A bot's private session](../plugins/BOTS.md#a-bot-s-private-session).
+- A plugin author whose plugin names `ahpd.actsFor` when it creates a session or relays `x-ahpd/invokeOperation` on a host with people: pass the short-lived proof the host handed you under `ahpd.actsForProof`, or a `dlg_` id under `ahpd.delegation`. A bare `ahpd.actsFor` is refused with `-32009`. `host.secret` for a `user:` or `team:` secret needs `proof` or `delegationId` in its work too. See [A plugin is a client of its own host](../plugins/PLUGINS.md#a-plugin-is-a-client-of-its-own-host).
+- `"users": "<path>"` in `config.json` is deprecated. Write `"people": { "enabled": true, "file": "<path>" }` instead; `ahpd configure` and `ahpd doctor` rewrite it for you. The old key still works, but a file with both `users` and `people` does not load. `ahpd config set users` is refused and names `people`. `--users <file>` still works. See [Users](../server/USERS.md#turn-it-on).
+- `withoutConnectionToken: true` with people on is now refused at start, in `ahpd config set`, and over HTTP and WebSocket. If your file has both, remove `withoutConnectionToken` and use `connectionTokenFile`, or add a person first.
+- Remote config writes follow three key classes:
+  - `connectionToken`, `connectionTokenFile` and `withoutConnectionToken` are refused over HTTP and WebSocket for everyone, root included. Remote reads leave them out.
+  - `people`, `mcpServers`, `paths`, `wire`, `host`, `port`, `httpApi`, `modelApi`, `routes`, `rootOwner`, `shellEnv`, the policy and guardrail keys, and the other root-only keys change only with the deployment token, the local CLI or the file. A person who held `config:write` or `config:change` and changed these over HTTP or WebSocket is now refused. Use the deployment token or `ahpd config set` on the machine.
+
+  See [Set a key from the terminal](../server/CONFIGURE.md#set-a-key-from-the-terminal).
+- `GET /config` needs `config:read` where it needed `config:write`, and returns the same view as WebSocket root state. It masks `mcpServers` env and headers and `shellEnv` values as `<set>`. It replaces the user and password in the URLs of `pluginMarketplaces`, `mcpServers.<name>.url` and `issuer` with `<set>`, root included. A client that writes such a value back as it read it keeps the stored credentials. A `<set>@` URL on another host, port or scheme is refused. Local `ahpd config` still prints everything.
+- A plugin author with a `class: 'runtime'` kind: `start(row, process)` and `stop(row)` are gone. Give `state(row)`, and `states(rows, instance)` if you can read many rows at once. Handle `start` and `stop` in `invoke`, and return when the command finishes. The host no longer stops running rows when it closes; set `stopOnClose: true` to keep that.
+- A plugin author with an instance list whose kind has any instance owned by a person or a team: a `create` from a caller other than root now needs `rowKey(input)` on the kind. Without it the create is refused.
+- A plugin author whose kind marks schema fields `secret: true` on a list: the host now moves those values into the vault before `invoke` runs, and the kind gets `{ "$secret": "<name>" }`. A `{ "$secret" }` or `{ "fromEnv" }` reference in a field that is not a secret is refused.
+- A plugin author whose kind reports `origin.row` on a process: give the full row key, `<instance>/<id>` on a list with instances and `<id>` otherwise. A malformed key logs a warning, and only an unnarrowed `<list>:get` grant sees the process.
+- `users_changed` also fires when something outside the daemon edits `users.tokens.json` or `users.delegations.json`.
+- `advancedTools` and `--advanced-tools` still turn the computer tools on in 0.19. The 0.18 notes said 0.19 would drop them; that moved to 0.20. Write the plugin option `tools` of `@ahpd/computer` instead.
+
+#### Services
+
+- `@ahpd/services` is new. It keeps the services of the machine in one list, `x-ahpd-services://`, with the same record for every supervisor. Each row shows its live status, health and drift. The plugin writes every change to a `changes.jsonl` change log with mode `0600`.
+- Grants are split by risk: `service:get`, `service:logs`, `service:control`, `service:configure`, `service:command` and `service:action`. `service:command` changes what runs, so it is apart from the rest.
+- `remoteCommands` is `false` by default and is set only in `config.json`. While it is `false`, nobody changes a command remotely, root included. You edit the unit file on disk, and an `accept` under `service:command` adopts the change.
+- `allowedUsers` is set only in `config.json`. Until it names ahpd's own OS user, the plugin does not create, start or adopt services or run their actions. Stopping a service still works.
+- A service's `env` holds secrets that go to the vault. `plainEnv` lists the names that may hold plain values. A program gets its secrets through `ahpd vault exec service:<name>`, so unit files hold no secret values.
+- `systemd` runs `systemd --user` units and is the default on Linux. `launchd` runs LaunchAgents and is the default on macOS. A launchd edit sets `pendingApply` on a loaded service, and `apply` or `restart` loads it.
+- `systemd-system` runs units as dedicated non-root OS users and is opt-in. It needs systemd 247 or later, a root-owned helper, `/etc/ahpd/systemd-helper.conf` and one `sudoers` line. Secrets reach the app as `LoadCredential=` files, read from `$CREDENTIALS_DIRECTORY`.
+- `process-compose` is opt-in. It needs process-compose 1.124.0 or later and talks to it over a Unix socket only. An older version, or a running project whose files differ from `baseFiles` and `file`, puts the kind in watch-only mode. Start each new service before you create the next.
+- Agent tools: `service_list`, `service_get`, `service_logs`, `service_control`, `service_actions` and `service_action` are on by default. `service_configure`, `service_set_command`, `service_create` and `service_remove` are opt-in. The `tools` option changes this and only root may set it.
+
+#### Deploy
+
+- `@ahpd/deploy` is new. It adds `<kind>/deploy` to the service kinds and keeps the history in two lists, `x-ahpd-deployments://` and `x-ahpd-releases://`, with one instance per service. It does rollback, pinning and pruning, and keeps `current`, `previous`, pinned releases and the `keep` newest.
+- What a deploy runs comes from the service's `deploy` declaration, never from the call. The steps run without a shell and in their own process group. Their output goes to a `deploy.log` with mode `0600`. `allowedUsers` must name ahpd's OS user, as in `@ahpd/services`.
+- The `git` and `artifact` strategies are on by default. `git.allowedRepos` and `artifact.allowedSources` refuse everything while they are empty. A repository path with `..`, `.` or encoded separators is refused. Artifacts are HTTPS only and need a SHA-256.
+- The `image` strategy is opt-in: add `"image"` to `strategies` and list full `registry/path` prefixes in `image.allowedImages`. It tags each release locally as `ahpd-deploy/<service>:<releaseId>`, points `:current` at it and restarts the service, with no edit to the unit. It refuses a rootful Docker or Podman daemon unless `image.allowRootfulDaemon` is set in `config.json`. Every pull uses a fresh credentials folder. A rollback does not contact the registry.
+- A service row shows `deployed` and `deploying`, read only and updated live while a deploy runs.
+- Agent tools: `deploy_list` and `deploy_releases` are on by default. `deploy_run`, `deploy_rollback` and `deploy_pin` are opt-in.
+
+#### Config
+
+- `GET /config`, `POST /config/set`, `POST /config/unset` and WebSocket `root/configChanged` share one writer and one read view. A setting that applies live now applies live over HTTP too. Every key is `config:change`, `root-only` or `file-only`, and a key with no class is treated as `file-only`. See [Set a key from the terminal](../server/CONFIGURE.md#set-a-key-from-the-terminal).
+- A client that is not root sees root-only keys and `rootOnly` plugin options as read only.
+- WebSocket now refuses a `file-only` key. It used to send the key back as accepted and not save it.
+- `people` turns the people directory on and off. `file` defaults to `users.json` beside `config.json`. With people on and nobody added, only the deployment token connects, and the start and `ahpd status` say so. Turning people off remotely returns a warning that everyone loses access at the next restart.
+- `ahpd configure` asks "Manage people on this host?" before "Add a person now?".
+- Root state carries `ahpd.people` with `enabled`, and with `empty` for root or a holder of `user:read`.
+- The `mcpServers` description warns never to put a secret in `args`.
+
+#### Vault
+
+- `ahpd vault exec <label> [--env KEY=<secret> ...] [--clear-env] -- <program> [args...]` starts a program with secrets in its environment, never in its arguments. It needs no running daemon and no shell, and passes on the program's exit code. It is CLI only.
+- `ahpd vault bind`, `unbind` and `bindings` say which secrets a label may read. They are kept in `vault.bindings.json` with mode `0600`, and work from the CLI and over HTTP.
+- A label `<list>:<row>` may read its own `host:<list>/<row>/<VAR>` secrets with no binding. `ahpd vault bindings` lists them as implied. Connector, agent and tunnel secrets, and shared secrets, still need a binding.
+- With a vault plugin enabled, `vault exec` loads only that plugin, and the plugin's manifest must set `offlineVault: true`. See [Running a program with vault secrets](../server/VAULT.md#running-a-program-with-vault-secrets).
+
+#### Plugins and SDK
+
+- `invoke`, `start` and `stop` of a list kind, and an operation added with `registerOperation`, get a `caller` as their last argument. It is a frozen `OperationCaller` with the owner, roles, memberships and `can`, and with the actor, subject, delegation and proof of a relay. A process records `startedBy`.
+- Standing delegations live in `users.delegations.json` with mode `0600`. They have `dlg_` ids and are managed with `x-ahpd/delegations/list`, `add` and `remove`. What one allows is the intersection of its grants and the owner's current grants. See [A plugin is a client of its own host](../plugins/PLUGINS.md#a-plugin-is-a-client-of-its-own-host).
+- A list kind is `data` or `runtime`. A runtime row shows a live `status`, the host offers `start` and `stop` under `controlGrant`, which is `<list>:put` by default, and a change of status raises `runtime_state_changed`. The host never starts a row by itself.
+- `rowOperations(row)` gives a row operations of its own. Each needs its own `<list>:<operation>` grant.
+- A grant on a plugin's list may be narrowed to rows, `<subject>:<operation>:<pattern>`, such as `service:control:web*`. The host enforces it on snapshots, live updates, reads, operations and processes. A token, role or delegation cannot widen it. See [Narrowing a grant to rows](../sdk/USERS.md#narrowing-a-grant-to-rows).
+- A list kind's secrets are kept by the host: fields marked `secret: true`, or paths from `secretPaths(record)`. `mayReference` lets a row name a shared secret, and `host.vaultBindingAllows` reads the bindings of the plugin's own lists.
+- An option marked `readOnly: true` in `optionsSchema` changes only in `config.json`. One marked `rootOnly: true` changes only with the deployment token or the local CLI. Both are checked on every write path, also for a disabled plugin. See [Marking a read-only option](../plugins/PLUGINS.md#marking-a-read-only-option) and [Marking a root-only option](../plugins/PLUGINS.md#marking-a-root-only-option).
+- `registerListFields` adds read-only live fields to another plugin's list when that list sets `acceptsFields: true`. The contract key is `listFields`.
+- Live list updates now filter each reader's rows the way snapshots do.
+
+## Claims to check before the rc
+
+- The rc commit raises each heading here by one level: `### 0.19.0` becomes `## 0.19.0`, and each `####` becomes `###`.
+- #815: that non-root WebSocket writes to `paths`, `port`, `host`, `httpApi`, `modelApi`, `routes`, `rootOwner`, `wire` and `mcpServers` worked in 0.18 comes from `DAEMON_KEYS` under `config:change` at `v0.18.0`. That `GET /config` needed `config:write` comes from the plan's Gaps. Neither was run on 0.18.
+- #798: `validate.ts` at `v0.18.0` says `class: 'runtime'` is refused until its start and stop hooks were built, while the 0.18 docs describe `start` and `stop`. If 0.18 refused runtime kinds, the runtime item in Upgrading is new behaviour, not a change.
+- #808: whether 0.18 list kinds used `secret: true` at all. If not, that Upgrading item is new behaviour.
+- The services and deploy items are only as true as `@ahpd/services` and `@ahpd/deploy` shipping in 0.19, which [release.md](release.md#0-19-0) leaves open.
+- The bot item in Upgrading and the `@ahpd/computer` secret reads depend on the fixes [release.md](release.md#0-19-0) lists. The notes change with them.
