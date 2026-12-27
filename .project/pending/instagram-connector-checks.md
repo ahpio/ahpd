@@ -9,6 +9,11 @@ plans:
 The unit tests run against a fake Graph API. These checks need Softov's Business-type Meta app, a professional Instagram account with a role on it, and a daemon that Meta can reach over HTTPS.
 Install the plugins with `ahpd plugin install @ahpd/messaging @ahpd/instagram`, and give the app the callback URL `https://<host>/plugins/instagram`.
 
+Status on 2026-12-27, which Softov chose to leave pending past the merge:
+
+- Unified Login: checks 4 to 7 are not run: `instagram_send_message`, a private reply, ice breakers, and a reel from a local `.mp4`.
+- Instagram Login and Facebook Login: no check is run. Neither setup has been tested against Meta.
+
 ## WhatsApp
 
 1. Make two WhatsApp connectors with two Meta apps, A and B. Send a message to A's number.

@@ -8,7 +8,7 @@
 
 [ahpio.com](https://ahpio.com) · [Docs](https://ahpio.github.io/ahpd/)
 
-Messaging for the [`@ahpd/server`](https://www.npmjs.com/package/@ahpd/server) daemon. Contacts write on WhatsApp and other platforms, and a flow, a bot or a person answers them from one inbox. This plugin keeps the contacts, the conversations and their messages. A platform plugin, such as [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp), connects a platform to it.
+Messaging for the [`@ahpd/server`](https://www.npmjs.com/package/@ahpd/server) daemon. Contacts write on WhatsApp, Instagram and other platforms, and a flow, a bot or a person answers them from one inbox. This plugin keeps the contacts, the conversations and their messages. A platform plugin, such as [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp) or [`@ahpd/instagram`](https://www.npmjs.com/package/@ahpd/instagram), connects a platform to it.
 
 Part of [ahpd](https://github.com/ahpio/ahpd). The source is in [`packages/messaging`](https://github.com/ahpio/ahpd/tree/main/packages/messaging).
 
@@ -25,6 +25,12 @@ The plugin has no options. Install a platform plugin, and [`@ahpd/flow`](https:/
 
 ```json
 { "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/flow" }] }
+```
+
+Each platform is one more plugin, and its contacts land in the same inbox:
+
+```json
+{ "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/instagram" }, { "name": "@ahpd/flow" }] }
 ```
 
 ## Conversations
