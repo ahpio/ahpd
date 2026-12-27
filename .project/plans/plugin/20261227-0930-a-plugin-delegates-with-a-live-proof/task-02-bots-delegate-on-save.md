@@ -1,6 +1,6 @@
 ---
 title: Bots delegate on save
-status: todo
+status: done
 depends:
   - task-01-the-host-call.md
 layer: "packages/bot"

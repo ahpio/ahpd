@@ -157,6 +157,16 @@ export interface BotOptions {
    */
   readMachineFile?(value: string, keeper: string, path: string): Promise<MachineFileRead>;
   writeMachineFile?(value: string, keeper: string, path: string, text: string): Promise<boolean>;
+  /**
+   * Make sure a bot just kept can wake on its own: its owner's standing
+   * delegation, made with the proof the host minted for the person writing.
+   * Told after every make and edit that carried a proof, and the plugin decides
+   * whether the writer is the one it can delegate for. Absent where nothing
+   * delegates.
+   */
+  delegate?(bot: BotRecord, writer: Owner | undefined, proof: string): Promise<void>;
+  /** Remove the delegation of a bot that is gone; absent where nothing delegates. */
+  undelegate?(bot: BotRecord): Promise<void>;
 }
 
 /** Whether a value has the shape of a bot's machine: a disposable profile, or a machine by its id. */
@@ -174,7 +184,7 @@ export interface BotProvider extends ResourceProvider {
   list(uri: string, reader?: Principal): Promise<Entry[]>;
   resolve(uri: string, followSymlinks?: boolean): Promise<Metadata>;
   read(uri: string, wanted?: string, reader?: Principal): Promise<Read>;
-  write(uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal): Promise<void>;
+  write(uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal, proof?: string): Promise<void>;
   delete(uri: string, recursive?: boolean, owner?: Owner, reader?: Principal): Promise<void>;
   /**
    * One bot as every reader is answered it: the record with its `AGENTS.md`
@@ -785,7 +795,7 @@ export function botProvider(options: BotOptions): BotProvider {
      * else is said about the bot, so a write that may not touch one is told
      * that rather than what is in it.
      */
-    write: async (uri, content, owner, _client, reader) => {
+    write: async (uri, content, owner, _client, reader, proof) => {
       await store.ready();
       const held = at(uri);
       if (held.path !== '') {
@@ -965,6 +975,13 @@ export function botProvider(options: BotOptions): BotProvider {
       await store.put(record);
       told(existing === undefined ? 'added' : 'updated', record);
       options.catalogue?.put(record, existing);
+      /*
+       * After the record is kept, so a delegation that cannot be made leaves
+       * the save as it is: the bot is the person's either way, and its wake
+       * says what is missing. A save with no proof - a bot's own edit, a
+       * write with nobody present - delegates nothing.
+       */
+      if (proof !== undefined) await options.delegate?.(record, owner, proof);
     },
 
     /**
@@ -1011,6 +1028,8 @@ export function botProvider(options: BotOptions): BotProvider {
       // And the machine kept for it, which lives as long as the bot and goes
       // with it. A machine it shares is no bot's, and stays.
       if (bot.computer !== undefined) await options.releaseMachine?.(`bot:${bot.id}`);
+      // And the delegation it woke with, which is the bot's and nobody else's.
+      await options.undelegate?.(bot);
       told('deleted', bot);
       options.catalogue?.remove(bot);
     },

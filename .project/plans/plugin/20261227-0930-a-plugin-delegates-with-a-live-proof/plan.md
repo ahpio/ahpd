@@ -83,7 +83,7 @@ later: bot wake / machine secret read -> resolveRelay by (owner, plugin, subject
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - The host call](task-01-the-host-call.md) | done | - |
-| [02 - Bots delegate on save](task-02-bots-delegate-on-save.md) | todo | 01 |
+| [02 - Bots delegate on save](task-02-bots-delegate-on-save.md) | done | 01 |
 | [03 - Machines delegate on create and start](task-03-machines-delegate-on-create-and-start.md) | todo | 01 |
 
 ## Risks and tradeoffs
@@ -94,8 +94,8 @@ later: bot wake / machine secret read -> resolveRelay by (owner, plugin, subject
 
 ## Resume state
 
-- **Done so far:** task 01 - `PluginHost.delegate` and `undelegate`, proofs on a plugin scheme's write and a session's machine.
-- **Next action:** [task-02-bots-delegate-on-save.md](task-02-bots-delegate-on-save.md).
+- **Done so far:** task 01 - `PluginHost.delegate` and `undelegate`, proofs on a plugin scheme's write and a session's machine. Task 02 - a bot's delegation on its owner's save and bot tool call, removed with the bot, and the wake's problem line.
+- **Next action:** [task-03-machines-delegate-on-create-and-start.md](task-03-machines-delegate-on-create-and-start.md).
 - **Open questions:** none.
 - **Watch out for:** `x-ahpd/delegations/*` must still refuse plugin connections; the new call is the only way in, and only with a proof.
 
