@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +31,7 @@ const helperPathInRepo = join(import.meta.dirname, '..', 'bin', 'ahpd-systemd-he
 const helperMod = require(helperPathInRepo) as {
   DEFAULT_POLICY_PATH: string;
   MIN_SYSTEMD_VERSION: number;
+  FIXED_CHILD_PATH: string;
   checkEnv: (env: Record<string, string | undefined>) => string[];
   verifyRootOnlyChain: (target: string, label: string, fsOps: unknown) => string[];
   loadPolicy: (policyPath: string, fsOps: unknown) => {
@@ -44,6 +45,11 @@ const helperMod = require(helperPathInRepo) as {
     unitText: string,
     policy: { unitDir: string; credentialsDir: string; prefix: string; allowedUsers: string[] },
     resolveUid: (u: string) => number | undefined,
+  ) => void;
+  validateTimerText: (
+    name: string,
+    timerText: string,
+    policy: { unitDir: string; credentialsDir: string; prefix: string; allowedUsers: string[] },
   ) => void;
   runHelper: (
     argv: string[],
@@ -79,24 +85,72 @@ const user = (id: string, grants: string[]): Principal => {
   return { id, roles: [], can: (grant: Grant) => holds(held, grant) };
 };
 
-/** Create a fake `fsOps` wrapper whose `lstatSync` reports root-owned safe modes unless overridden. */
+/**
+ * Create a fake `fsOps` wrapper that reports root-owned (`uid: 0`) safe modes for
+ * test paths while preserving real `ENOENT`, `isDirectory`, `isFile`, and
+ * `isSymbolicLink` behaviour for paths inside the test temp directory `dir`.
+ */
 function makeRootFsOps(
-  overrides: Record<string, { uid?: number; mode?: number; isSymlink?: boolean }> = {},
+  overrides: Record<string, { uid?: number; mode?: number; isSymlink?: boolean; isDirectory?: boolean; isFile?: boolean }> = {},
   realFs = require('node:fs') as typeof import('node:fs'),
 ) {
+  const normDir = dir.replace(/\\/gu, '/');
   return {
     ...realFs,
     lstatSync(p: string) {
       const norm = p.replace(/\\/gu, '/');
       const ov = overrides[norm];
-      const base = {
-        uid: ov?.uid ?? 0,
-        mode: ov?.mode ?? (ov?.isSymlink ? 0o120777 : 0o100755),
-        isSymbolicLink: () => ov?.isSymlink === true,
+      if (ov !== undefined) {
+        const isSym = ov.isSymlink === true;
+        const mode = ov.mode ?? (isSym ? 0o120777 : ov.isDirectory ? 0o40755 : 0o100755);
+        const isDir = ov.isDirectory ?? (!isSym && (mode & 0o170000) === 0o040000);
+        const isF = ov.isFile ?? (!isSym && !isDir);
+        return {
+          uid: ov.uid ?? 0,
+          mode,
+          isSymbolicLink: () => isSym,
+          isDirectory: () => isDir,
+          isFile: () => isF,
+        };
+      }
+      if (norm === normDir || norm.startsWith(`${normDir}/`)) {
+        const real = realFs.lstatSync(p);
+        const isSym = real.isSymbolicLink();
+        const isDir = real.isDirectory();
+        const isF = real.isFile();
+        // Normalize group/other write bits on test fixture dirs (and Windows fake modes) while keeping 0700 on cred subdirs.
+        let mode = real.mode;
+        if (process.platform === 'win32') {
+          if (isSym) mode = 0o120777;
+          else if (isDir) mode = /\/(?:var-lib-creds|sys-creds|creds)\/[^/]+$/u.test(norm) ? 0o40700 : 0o40755;
+          else mode = 0o100600;
+        } else if (isDir && !/\/(?:var-lib-creds|sys-creds|creds)\/[^/]+$/u.test(norm)) {
+          mode = (mode & ~0o022) | 0o040000;
+        } else if (isF && norm.endsWith('/systemd-helper.conf')) {
+          mode = (mode & ~0o022) | 0o100000;
+        }
+        return {
+          uid: 0,
+          mode,
+          isSymbolicLink: () => isSym,
+          isDirectory: () => isDir,
+          isFile: () => isF,
+        };
+      }
+      // Virtual paths outside `dir` (e.g. `/usr/local/libexec/ahpd-systemd-helper`, `/etc/ahpd/...`, `/tmp`).
+      return {
+        uid: 0,
+        mode: 0o40755,
+        isSymbolicLink: () => false,
+        isDirectory: () => true,
+        isFile: () => false,
       };
-      return base;
     },
     realpathSync(p: string) {
+      const norm = p.replace(/\\/gu, '/');
+      if (norm === normDir || norm.startsWith(`${normDir}/`)) {
+        return realFs.realpathSync(p);
+      }
       return p;
     },
   };
@@ -264,7 +318,7 @@ describe('ahpd-systemd-helper self-contained security invariants', () => {
     expect(oldSystemd.stderr).toMatch(/below minimum 247/i);
   });
 
-  it('enforces unit User= allowlist, UID != 0, anti-escalation directives, and LoadCredential= path confinement', () => {
+  it('enforces strict allowlist on .service and .timer directives, pins unit references, refuses Group= and unknown keys', () => {
     const policy = {
       unitDir: '/etc/systemd/system',
       credentialsDir: '/var/lib/ahpd/credentials',
@@ -276,6 +330,8 @@ describe('ahpd-systemd-helper self-contained security invariants', () => {
 
     const validUnit = `[Unit]
 Description=ahpd service web
+After=network.target network-online.target ahpd-sys-db.service
+Wants=ahpd-sys-db.service
 
 [Service]
 Type=simple
@@ -301,6 +357,23 @@ WantedBy=multi-user.target
       ['AmbientCapabilities', validUnit.replace('Type=simple', 'Type=simple\nAmbientCapabilities=CAP_NET_BIND_SERVICE')],
       ['SupplementaryGroups', validUnit.replace('Type=simple', 'Type=simple\nSupplementaryGroups=sudo')],
       ['Group=root', validUnit.replace('Type=simple', 'Type=simple\nGroup=root')],
+      ['Group=docker', validUnit.replace('Type=simple', 'Type=simple\nGroup=docker')],
+      ['Group=shadow', validUnit.replace('Type=simple', 'Type=simple\nGroup=shadow')],
+      ['Conflicts=ssh.service', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nConflicts=ssh.service')],
+      ['OnFailure=other.service', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nOnFailure=other.service')],
+      ['OnSuccess=other.service', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nOnSuccess=other.service')],
+      ['PropagatesStopTo=other.service', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nPropagatesStopTo=other.service')],
+      ['Upholds=other.service', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nUpholds=other.service')],
+      ['After=ssh.service (unpinned)', validUnit.replace('After=network.target network-online.target ahpd-sys-db.service', 'After=ssh.service')],
+      ['BindsTo=ssh.service (unpinned)', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nBindsTo=ssh.service')],
+      ['Alias=ssh.service', validUnit.replace('WantedBy=multi-user.target', 'WantedBy=multi-user.target\nAlias=ssh.service')],
+      ['Also=other.service', validUnit.replace('WantedBy=multi-user.target', 'WantedBy=multi-user.target\nAlso=other.service')],
+      ['RequiredBy=sshd.service', validUnit.replace('WantedBy=multi-user.target', 'WantedBy=multi-user.target\nRequiredBy=sshd.service')],
+      ['WantedBy=default.target (wrong target)', validUnit.replace('WantedBy=multi-user.target', 'WantedBy=default.target')],
+      ['unknown key in [Unit]', validUnit.replace('Description=ahpd service web', 'Description=ahpd service web\nUnknownUnitKey=1')],
+      ['unknown key in [Service]', validUnit.replace('Type=simple', 'Type=simple\nNice=5')],
+      ['unknown key in [Install]', validUnit.replace('WantedBy=multi-user.target', 'WantedBy=multi-user.target\nDefaultInstance=foo')],
+      ['unknown section [X-Custom]', `${validUnit}\n[X-Custom]\nFoo=bar\n`],
       ['LoadCredential path escape', validUnit.replace('/var/lib/ahpd/credentials/web/DB_URL', '/etc/shadow')],
       ['LoadCredential cross-service', validUnit.replace('/var/lib/ahpd/credentials/web/DB_URL', '/var/lib/ahpd/credentials/other/DB_URL')],
       ['LoadCredentialEncrypted forbidden', validUnit.replace('LoadCredential=', 'LoadCredentialEncrypted=')],
@@ -310,6 +383,263 @@ WantedBy=multi-user.target
         ? { ...policy, allowedUsers: ['svc-web', 'zero-alias'] }
         : policy;
       expect(() => helperMod.validateSystemUnitText('web', text, testPolicy, resolveUid), label).toThrow();
+    }
+
+    const validTimer = `[Unit]
+Description=Timer for ahpd service web
+
+[Timer]
+Unit=ahpd-sys-web.service
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`;
+    expect(() => helperMod.validateTimerText('web', validTimer, policy)).not.toThrow();
+
+    const badTimers: [string, string][] = [
+      ['timer [Unit] Conflicts=ssh.service', validTimer.replace('Description=Timer for ahpd service web', 'Description=Timer for ahpd service web\nConflicts=ssh.service')],
+      ['timer [Unit] After=ssh.service', validTimer.replace('Description=Timer for ahpd service web', 'Description=Timer for ahpd service web\nAfter=ssh.service')],
+      ['timer [Unit] unknown key', validTimer.replace('Description=Timer for ahpd service web', 'Description=Timer for ahpd service web\nOnFailure=evil.service')],
+      ['timer [Timer] wrong Unit=', validTimer.replace('Unit=ahpd-sys-web.service', 'Unit=ssh.service')],
+      ['timer [Timer] unknown key', validTimer.replace('Persistent=true', 'Persistent=true\nWakeSystem=true')],
+      ['timer [Install] Alias=', validTimer.replace('WantedBy=timers.target', 'WantedBy=timers.target\nAlias=foo.timer')],
+      ['timer [Install] wrong WantedBy=', validTimer.replace('WantedBy=timers.target', 'WantedBy=multi-user.target')],
+      ['timer unknown section', `${validTimer}\n[Service]\nExecStart=/bin/sh\n`],
+    ];
+    for (const [label, text] of badTimers) {
+      expect(() => helperMod.validateTimerText('web', text, policy), label).toThrow();
+    }
+  });
+
+  it('refuses symlinks, non-root credentialsDir/unitDir, and wrong cred-dir modes without writing outside credentialsDir', () => {
+    const unitDir = join(dir, 'units');
+    const credDir = join(dir, 'creds');
+    const outsideDir = join(dir, 'outside');
+    const policyFile = join(dir, 'systemd-helper.conf');
+    mkdirSync(unitDir, { recursive: true });
+    mkdirSync(credDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    const outsideSecret = join(outsideDir, 'target.txt');
+    writeFileSync(outsideSecret, 'original-outside-data');
+
+    const normUnitDir = unitDir.replace(/\\/gu, '/');
+    const normCredDir = credDir.replace(/\\/gu, '/');
+    writeFileSync(policyFile, JSON.stringify({
+      unitDir: normUnitDir,
+      credentialsDir: normCredDir,
+      prefix: 'ahpd-sys-',
+      allowedUsers: ['svc-web'],
+    }));
+
+    const scriptPath = '/usr/local/libexec/ahpd-systemd-helper';
+    const execPath = '/usr/bin/node';
+    const policyPath = '/etc/ahpd/systemd-helper.conf';
+    const realFs = require('node:fs') as typeof import('node:fs');
+    const policyText = readFileSync(policyFile, 'utf8');
+    const mkFs = (overrides: Record<string, { uid?: number; mode?: number; isSymlink?: boolean; isDirectory?: boolean; isFile?: boolean }> = {}) => ({
+      ...makeRootFsOps(overrides, realFs),
+      readFileSync: (p: string, enc: BufferEncoding) => (p === policyPath ? policyText : realFs.readFileSync(p, enc)),
+    });
+    const okExec = () => ({ code: 0, stdout: '', stderr: '' });
+
+    // 1. credentialsDir owned by a non-root user -> refused on write-cred, nothing written.
+    const nonRootCredDir = helperMod.runHelper(['write-cred', 'web', 'API_KEY'], {
+      env: {},
+      fsOps: mkFs({ [normCredDir]: { uid: 1000, mode: 0o40700, isDirectory: true } }),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from('secret-value'),
+    });
+    expect(nonRootCredDir.code).toBe(1);
+    expect(nonRootCredDir.stderr).toMatch(/owned by uid 1000/i);
+    expect(existsSync(join(credDir, 'web', 'API_KEY'))).toBe(false);
+
+    // 2. unitDir owned by non-root user -> refused on write-unit and remove-unit.
+    const validUnit = `[Unit]
+Description=ahpd service web
+
+[Service]
+Type=simple
+User=svc-web
+ExecStart=/usr/bin/node /srv/web/server.js
+
+[Install]
+WantedBy=multi-user.target
+`;
+    const nonRootUnitDir = helperMod.runHelper(['write-unit', 'web'], {
+      env: {},
+      fsOps: mkFs({ [normUnitDir]: { uid: 1000, mode: 0o40755, isDirectory: true } }),
+      execFn: okExec,
+      resolveUid: () => 1001,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from(validUnit),
+    });
+    expect(nonRootUnitDir.code).toBe(1);
+    expect(nonRootUnitDir.stderr).toMatch(/owned by uid 1000/i);
+    expect(existsSync(join(unitDir, 'ahpd-sys-web.service'))).toBe(false);
+
+    // 3. <credentialsDir>/<name> as a symlink to an outside directory -> refused, nothing written outside!
+    const symSvcDir = join(credDir, 'symapp');
+    const normSymSvcDir = symSvcDir.replace(/\\/gu, '/');
+    let usedRealSymlink = false;
+    if (process.platform !== 'win32') {
+      symlinkSync(outsideDir, symSvcDir);
+      usedRealSymlink = true;
+    }
+    const symDirOverrides = usedRealSymlink ? {} : { [normSymSvcDir]: { uid: 0, mode: 0o120777, isSymlink: true } };
+    const symDirWrite = helperMod.runHelper(['write-cred', 'symapp', 'ESCAPED'], {
+      env: {},
+      fsOps: mkFs(symDirOverrides),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from('pwned'),
+    });
+    expect(symDirWrite.code).toBe(1);
+    expect(symDirWrite.stderr).toMatch(/must not be a symlink/i);
+    expect(existsSync(join(outsideDir, 'ESCAPED'))).toBe(false);
+
+    const symDirPrune = helperMod.runHelper(['prune-creds', 'symapp'], {
+      env: {},
+      fsOps: mkFs(symDirOverrides),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+    });
+    expect(symDirPrune.code).toBe(1);
+    expect(symDirPrune.stderr).toMatch(/must not be a symlink/i);
+    expect(readFileSync(outsideSecret, 'utf8')).toBe('original-outside-data');
+
+    // 4. <credentialsDir>/<name> with wrong mode (0755 instead of 0700) -> refused.
+    const badModeDir = join(credDir, 'badmode');
+    mkdirSync(badModeDir, { mode: 0o755 });
+    const badModeRes = helperMod.runHelper(['write-cred', 'badmode', 'K'], {
+      env: {},
+      fsOps: mkFs({ [badModeDir.replace(/\\/gu, '/')]: { uid: 0, mode: 0o40755, isDirectory: true } }),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from('v'),
+    });
+    expect(badModeRes.code).toBe(1);
+    expect(badModeRes.stderr).toMatch(/must be 0700/i);
+
+    // 5. A credential file that is a symlink -> write-cred, remove-cred, and prune-creds ALL refuse and leave target untouched!
+    const realSvcDir = join(credDir, 'web');
+    mkdirSync(realSvcDir, { mode: 0o700 });
+    const symCredFile = join(realSvcDir, 'API_KEY');
+    const normSymCredFile = symCredFile.replace(/\\/gu, '/');
+    let usedRealFileSymlink = false;
+    if (process.platform !== 'win32') {
+      symlinkSync(outsideSecret, symCredFile);
+      usedRealFileSymlink = true;
+    } else {
+      writeFileSync(symCredFile, 'placeholder');
+    }
+    const symFileOverrides = usedRealFileSymlink ? {} : { [normSymCredFile]: { uid: 0, mode: 0o120777, isSymlink: true } };
+
+    const symFileWrite = helperMod.runHelper(['write-cred', 'web', 'API_KEY'], {
+      env: {},
+      fsOps: mkFs(symFileOverrides),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from('overwritten'),
+    });
+    expect(symFileWrite.code).toBe(1);
+    expect(symFileWrite.stderr).toMatch(/refusing to write through symlink/i);
+    expect(readFileSync(outsideSecret, 'utf8')).toBe('original-outside-data');
+
+    const symFileRemove = helperMod.runHelper(['remove-cred', 'web', 'API_KEY'], {
+      env: {},
+      fsOps: mkFs(symFileOverrides),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+    });
+    expect(symFileRemove.code).toBe(1);
+    expect(symFileRemove.stderr).toMatch(/refusing to delete symlink/i);
+    expect(readFileSync(outsideSecret, 'utf8')).toBe('original-outside-data');
+
+    const symFilePrune = helperMod.runHelper(['prune-creds', 'web'], {
+      env: {},
+      fsOps: mkFs(symFileOverrides),
+      execFn: okExec,
+      scriptPath,
+      execPath,
+      policyPath,
+    });
+    expect(symFilePrune.code).toBe(1);
+    expect(symFilePrune.stderr).toMatch(/refusing to delete symlink/i);
+    expect(readFileSync(outsideSecret, 'utf8')).toBe('original-outside-data');
+  });
+
+  it('sets a fixed PATH (/usr/sbin:/usr/bin:/sbin:/bin) for every child process regardless of caller PATH', () => {
+    const unitDir = join(dir, 'units');
+    const credDir = join(dir, 'creds');
+    const policyFile = join(dir, 'systemd-helper.conf');
+    mkdirSync(unitDir, { recursive: true });
+    mkdirSync(credDir, { recursive: true });
+    writeFileSync(policyFile, JSON.stringify({
+      unitDir: unitDir.replace(/\\/gu, '/'),
+      credentialsDir: credDir.replace(/\\/gu, '/'),
+      prefix: 'ahpd-sys-',
+      allowedUsers: ['svc-web'],
+    }));
+
+    const scriptPath = '/usr/local/libexec/ahpd-systemd-helper';
+    const execPath = '/usr/bin/node';
+    const policyPath = '/etc/ahpd/systemd-helper.conf';
+    const realFs = require('node:fs') as typeof import('node:fs');
+    const policyText = readFileSync(policyFile, 'utf8');
+    const fsOps = {
+      ...makeRootFsOps({}, realFs),
+      readFileSync: (p: string, enc: BufferEncoding) => (p === policyPath ? policyText : realFs.readFileSync(p, enc)),
+    };
+
+    const seenCalls: { cmd: string; path: string | undefined }[] = [];
+    const execFn = (cmd: string, args: string[], env: Record<string, string | undefined>): CommandResult => {
+      seenCalls.push({ cmd, path: env.PATH });
+      if (cmd === 'id') return { code: 0, stdout: '1001\n', stderr: '' };
+      if (cmd === 'systemctl' && args[0] === '--version') return { code: 0, stdout: 'systemd 249\n', stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    };
+
+    const validUnit = `[Unit]
+Description=ahpd service web
+
+[Service]
+Type=simple
+User=svc-web
+ExecStart=/usr/bin/node /srv/web/server.js
+
+[Install]
+WantedBy=multi-user.target
+`;
+    const res = helperMod.runHelper(['write-unit', 'web'], {
+      env: { PATH: '/tmp/evil:/home/ahpd/bin' },
+      fsOps,
+      execFn,
+      scriptPath,
+      execPath,
+      policyPath,
+      stdinBuffer: Buffer.from(validUnit),
+    });
+    expect(res.code).toBe(0);
+    expect(seenCalls.map((c) => c.cmd)).toEqual(['id', 'systemctl']);
+    for (const c of seenCalls) {
+      expect(c.path).toBe('/usr/sbin:/usr/bin:/sbin:/bin');
     }
   });
 });

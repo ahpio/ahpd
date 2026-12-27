@@ -24,7 +24,7 @@ The existing `systemd` (`--user`) kind remains the Linux default and stays untou
 - [`code://packages/services/src/core/policy.ts`](../../../../packages/services/src/core/policy.ts) - enforces strict lowercase POSIX usernames, always refuses `root`, and requires `allowedUsers` for every OS user across all kinds.
 - [`code://packages/services/src/systemd/units.ts`](../../../../packages/services/src/systemd/units.ts) - adds system-scope rendering (`User=`, `WantedBy=multi-user.target`, direct `ExecStart=`, `LoadCredential=`) and parsing while leaving user units unchanged.
 - [`code://packages/services/src/systemd/sidecar.ts`](../../../../packages/services/src/systemd/sidecar.ts) - classifies `User=` and `LoadCredential=` edits as drift requiring `service:command`.
-- [`code://packages/services/bin/ahpd-systemd-helper.cjs`](../../../../packages/services/bin/ahpd-systemd-helper.cjs) - standalone root helper (`#!/usr/bin/node`, `node:` built-ins only) enforcing root-only paths, clean env, unit validation, and `stdin` credential writes.
+- [`code://packages/services/bin/ahpd-systemd-helper.cjs`](../../../../packages/services/bin/ahpd-systemd-helper.cjs) - standalone root helper (`#!/usr/bin/node`, `node:` built-ins only) enforcing root-only paths, directive allowlists, symlink checks, fixed child `PATH`, and `stdin` credential writes.
 - [`code://packages/services/src/systemd/system.ts`](../../../../packages/services/src/systemd/system.ts) - `systemd-system` adapter requiring `user`, refusing `exec` actions, `health.exec`, and `settings.deliver.file`, and syncing credentials via `host.secret` and helper `stdin`.
 - [`code://packages/services/src/systemd/systemctl.ts`](../../../../packages/services/src/systemd/systemctl.ts) - adds `stdin` support to `RunCommand`, direct `systemctl show`, and `journalctl -u` with clear `systemd-journal`/`adm` permission errors.
 - [`code://packages/services/src/plugin.ts`](../../../../packages/services/src/plugin.ts) and [`code://packages/services/package.json`](../../../../packages/services/package.json) - registers `systemd-system` only when listed in `kinds` and marks all `systemdSystem` path/prefix options `readOnly: true`.
@@ -34,7 +34,7 @@ The existing `systemd` (`--user`) kind remains the Linux default and stays untou
 
 - `pnpm build` and `./node_modules/.bin/tsc -p tsconfig.json --noEmit` pass with zero errors.
 - `node scripts/boundary.mjs`, `node scripts/sdk-range.mjs`, and `node tools/i18n-check.mjs` pass.
-- `packages/services/test` (4 files, 31 tests), `packages/deploy/test` (4 files, 25 tests), and `packages/sdk/test/teardown-check.test.ts` (1 test) all pass.
+- `packages/services/test` (4 files, 33 tests), `packages/deploy/test` (4 files, 25 tests), and `packages/sdk/test/teardown-check.test.ts` (1 test) all pass.
 
 ## Departures from the plan
 

@@ -60,7 +60,12 @@ sudo chown root:root /etc/ahpd/systemd-helper.conf
 sudo chmod 0644 /etc/ahpd/systemd-helper.conf
 ```
 
-The helper enforces `User=` against `allowedUsers` (strict lowercase POSIX names, never `root` or UID `0`), rejects root-escalation directives (`PermissionsStartOnly`, `Exec*=` `+`/`!`/`!!` prefixes, `AmbientCapabilities`, `CapabilityBoundingSet`, `Group=root`/`0`, `SupplementaryGroups`), and confines `LoadCredential=` paths to `<credentialsDir>/<service>/<VAR>`.
+The helper enforces strict allowlist validation on every `.service` and `.timer` unit before writing:
+
+- **Sections and directives:** Only the sections and keys `@ahpd/services` itself renders are allowed (`[Unit]`: `Description`, `After`, `Wants`, `Requires`, `BindsTo`, and `StartLimitBurst` on services; `[Service]`: `Type`, `User`, `WorkingDirectory`, `Environment`, `LoadCredential`, `ExecStart`, `ExecReload`, `Restart`, `RestartSec`, `KillSignal`, `TimeoutStopSec`, `MemoryHigh`, `MemoryMax`; `[Timer]`: `Unit`, `OnCalendar`, `OnUnitActiveSec`, `Persistent`; `[Install]`: `WantedBy`). Any unlisted section or key (including `Group=`, `Alias=`, `Also=`, `RequiredBy=`, `Conflicts=`, `OnFailure=`, `OnSuccess=`, `PropagatesStopTo=`, `Upholds=`, `PermissionsStartOnly=`, `AmbientCapabilities=`, `SupplementaryGroups=`, etc.) is refused.
+- **Pinned values:** `User=` must be a strict lowercase POSIX username in `allowedUsers` with UID != `0` (systemd uses the user's primary group because `Group=` is refused); `ExecStart=`/`ExecReload=` refuse `+`/`!` privileged prefixes; `[Unit]` `After`/`Wants`/`Requires`/`BindsTo` may only reference `<prefix>*.service`, `network.target`, or `network-online.target`; `[Install] WantedBy=` is pinned to `multi-user.target` (services) or `timers.target` (timers); `[Timer] Unit=` is pinned to `<prefix><name>.service`; `LoadCredential=` paths are confined to `<credentialsDir>/<service>/<VAR>`.
+- **Filesystem and symlink safety:** Before writing or deleting, the helper verifies that `unitDir`, `credentialsDir`, and every parent folder above them are root-owned and not group/other writable. `<credentialsDir>/<name>` is checked with `lstat` and must be a real root-owned directory with mode `0700`. Temp files are created exclusively (`wx`), and the helper never writes or deletes through a symlink (including each entry removed by `prune-creds` and `remove-unit`).
+- **Fixed child `PATH`:** Every child process (`systemctl`, `id`) runs with `PATH=/usr/sbin:/usr/bin:/sbin:/bin`, ignoring any caller-supplied `PATH`.
 
 #### 3. Add the single `sudoers` line
 
