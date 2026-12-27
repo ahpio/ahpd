@@ -100,6 +100,8 @@ const adapter: ServedAdapter = {
     input: { type: 'object', properties: { to: { type: 'string' } }, required: ['to'] },
   }],
   open: () => undefined,
+  // A config with `runs: false` runs none of the adapter's actions, as an adapter's `actions` says.
+  actions: (connector) => (connector.config.runs === false ? [] : ['send']),
   // The account a test names in the config, as a real adapter reads it from its service.
   check: async (connector) => ({
     result: 'ok',
@@ -158,7 +160,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
     agents: [agent],
     users: directory(),
     adapters: { mail: adapter, login },
-    connectors: { refs: () => connectors.refs(), run: connectors.run },
+    connectors: { refs: () => connectors.refs(), run: connectors.run, supports: connectors.supports },
     enablement: memoryEnablement(),
     ...over,
   };
@@ -250,6 +252,15 @@ describe('a session lists its connectors', () => {
     const { put, as } = await world();
     await put('mine', 'user:ana');
     await put('signin', 'user:ana', { adapter: 'login' });
+    const ana = await as('ana');
+    await ana.start('ahp-session:/ana');
+    expect((await ana.listed('ahp-session:/ana')).map((one) => one.id)).toEqual(['connectors://mail/mine']);
+  });
+
+  it('lists no connector whose adapter\'s actions say it runs none', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    await put('mute', 'user:ana', { config: { runs: false } });
     const ana = await as('ana');
     await ana.start('ahp-session:/ana');
     expect((await ana.listed('ahp-session:/ana')).map((one) => one.id)).toEqual(['connectors://mail/mine']);

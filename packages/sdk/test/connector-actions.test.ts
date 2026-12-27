@@ -76,6 +76,8 @@ const adapterOf = (ran: Ran[]): ServedAdapter => ({
     },
   ],
   open: () => undefined,
+  // A config with `runs: false` runs none of the adapter's actions, as an adapter's `actions` says.
+  actions: (connector: Connector) => (connector.config.runs === false ? [] : ['send_email']),
   // The account a test names in the config, as a real adapter reads it from its service.
   check: async (connector: Connector) => ({
     result: 'ok' as const,
@@ -119,7 +121,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
     agents: [claude({ paths: [HERE] })],
     ...machine(),
     adapters: { [adapter.name]: adapter },
-    connectors: { refs: () => connectors.refs(), run: connectors.run },
+    connectors: { refs: () => connectors.refs(), run: connectors.run, supports: connectors.supports },
     ...over,
   };
   const host = createHost(contribution === undefined ? base : foldHostOptions(base, [contribution]).options);
@@ -444,6 +446,19 @@ describe('telling the model which connector is which', () => {
       { alias: 'home', title: 'Home', adapter: 'ap-resend', state: 'switched off', boundBy: 'switch', tools: ['ap_resend_send_email'] },
     ]);
     expect(JSON.stringify(answer)).not.toContain('account-');
+  });
+
+  it('lists no tool for a connector that runs no action, and does not offer it for one', async () => {
+    const { put, start } = await world();
+    await put('account-123', 'host', { title: 'Work', config: { apiKey: 'k' } });
+    await put('account-456', 'host', { title: 'Mute', sessionDefault: 'off', config: { apiKey: 'k', runs: false } });
+    const tools = await start('ahp-session:/runs', { work: 'connectors://ap-resend/account-123', mute: 'connectors://ap-resend/account-456' });
+    // The one connector that runs it is all the tool has, so it takes no connector.
+    const tool = tools.find((one) => one.name === 'ap_resend_send_email');
+    expect(tool?.inputSchema.properties?.connector).toBeUndefined();
+    expect(tool?.description).toBe('Sends one email from the bound account.\n\nRuns on work: "Work" (ap-resend)');
+    const answer = JSON.parse(said(await call('list_connectors', {}))) as { connectors: Record<string, unknown>[] };
+    expect(answer.connectors.map((one) => [one.alias, one.tools])).toEqual([['work', ['ap_resend_send_email']], ['mute', []]]);
   });
 
   it('offers list_connectors to no session that binds nothing', async () => {
