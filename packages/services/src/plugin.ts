@@ -24,6 +24,7 @@ import type {
 } from './core/types.js';
 import { createLaunchdKind } from './launchd/index.js';
 import { DEFAULT_LAUNCHD_LABEL_PREFIX } from './launchd/plist.js';
+import { createProcessComposeKind } from './process-compose/index.js';
 import { createSystemdKind, defaultSystemdUnitDir } from './systemd/index.js';
 import {
   createSystemdSystemKind,
@@ -128,6 +129,7 @@ export function apply(
   const systemdRaw = isRecord(rawOptions['systemd']) ? rawOptions['systemd'] : {};
   const systemdSystemRaw = isRecord(rawOptions['systemdSystem']) ? rawOptions['systemdSystem'] : {};
   const launchdRaw = isRecord(rawOptions['launchd']) ? rawOptions['launchd'] : {};
+  const processComposeRaw = isRecord(rawOptions['processCompose']) ? rawOptions['processCompose'] : {};
   const systemdPrefix = systemdRaw['prefix'] !== undefined
     ? validateSafePrefix(systemdRaw['prefix'], 'systemd.prefix')
     : DEFAULT_SYSTEMD_PREFIX;
@@ -268,6 +270,40 @@ export function apply(
       labelPrefix: launchdLabelPrefix,
       ...(logDir === undefined ? {} : { logDir }),
       ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
+      ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
+    }));
+  }
+
+  if (enabledKinds.includes('process-compose')) {
+    const pcFile = typeof processComposeRaw['file'] === 'string' && processComposeRaw['file'] !== ''
+      ? processComposeRaw['file']
+      : undefined;
+    const pcBaseFiles = stringList(processComposeRaw['baseFiles']);
+    const pcSocket = typeof processComposeRaw['socket'] === 'string' && processComposeRaw['socket'] !== ''
+      ? processComposeRaw['socket']
+      : undefined;
+    const pcTokenFile = typeof processComposeRaw['tokenFile'] === 'string' && processComposeRaw['tokenFile'] !== ''
+      ? processComposeRaw['tokenFile']
+      : undefined;
+    const pcBinary = typeof processComposeRaw['binary'] === 'string' && processComposeRaw['binary'] !== ''
+      ? processComposeRaw['binary']
+      : undefined;
+    const siblingUnitDir = typeof systemdRaw['unitDir'] === 'string' && systemdRaw['unitDir'] !== ''
+      ? systemdRaw['unitDir']
+      : defaultSystemdUnitDir();
+    adaptersToRegister.push(createProcessComposeKind({
+      configDir: host.configDir,
+      options,
+      currentOsUser,
+      ...(pcFile === undefined ? {} : { file: pcFile }),
+      ...(pcBaseFiles.length === 0 ? {} : { baseFiles: pcBaseFiles }),
+      ...(pcSocket === undefined ? {} : { socket: pcSocket }),
+      ...(pcTokenFile === undefined ? {} : { tokenFile: pcTokenFile }),
+      ...(pcBinary === undefined ? {} : { binary: pcBinary }),
+      ...(overrides.vaultExecBin === undefined ? {} : { vaultExecBin: overrides.vaultExecBin }),
+      ...(systemdUserAdapter === undefined ? {} : {
+        hasSiblingRow: (rowName) => existsSync(join(siblingUnitDir, unitFileName(systemdPrefix, rowName))),
+      }),
       ...(overrides.runCommand === undefined ? {} : { runCommand: overrides.runCommand }),
     }));
   }

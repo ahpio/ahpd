@@ -144,3 +144,49 @@ export {
   validateLaunchdRecord,
 } from './launchd/plist.js';
 export type { ParsedPlist, PlistValue } from './launchd/plist.js';
+export {
+  createProcessComposeKind,
+  defaultProcessComposeFile,
+  PROCESS_COMPOSE_CAPABILITIES,
+} from './process-compose/index.js';
+export type { ProcessComposeKindOptions } from './process-compose/index.js';
+export {
+  compareSemver,
+  createProcessComposeClient,
+  MIN_PROCESS_COMPOSE_VERSION,
+  MIN_TOKEN_LENGTH,
+  parseSemver,
+  projectFileNamesMatch,
+  resolveCanonicalPath,
+  validateComposePath,
+  validateComposeSocket,
+} from './process-compose/client.js';
+export type {
+  ProcessComposeClient,
+  ProcessComposeClientOptions,
+  ProcessComposeProcessState,
+  ProcessComposeProjectState,
+} from './process-compose/client.js';
+export {
+  classifyComposeDrift,
+  composeSidecarPath,
+  readComposeSidecar,
+  removeComposeSidecar,
+  writeComposeSidecar,
+} from './process-compose/sidecar.js';
+export type { ProcessComposeSidecar } from './process-compose/sidecar.js';
+export {
+  buildComposeProcessFields,
+  buildProcessConfigPayload,
+  composeEntryRevision,
+  composeSha256,
+  MANAGED_COMPOSE_KEYS,
+  parseComposeProcess,
+  parsePosixShellWords,
+  quotePosixArg,
+  readComposeYaml,
+  removeProcessFromYaml,
+  upsertProcessInYaml,
+  validateProcessComposeRecord,
+} from './process-compose/yaml.js';
+export type { ComposeFileEntry, ParsedComposeProcess } from './process-compose/yaml.js';

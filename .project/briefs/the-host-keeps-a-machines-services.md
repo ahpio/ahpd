@@ -134,8 +134,7 @@ The review's INTENT holds for every plugin. Where a plugin sketch differs, INTEN
 
 | Plugin | What it is | Where it lives |
 | --- | --- | --- |
-| `@ahpd/services` | The `service` list, the neutral record, grants, change log, alerts, and the `systemd` and `launchd` kinds | `ahpio/ahpd` |
-| `@ahpd/services-process-compose` | The `process-compose` kind, from beorn's driver | `ahpio/plugins`, kept by beorn if they want |
+| `@ahpd/services` | The `service` list, the neutral record, grants, change log, alerts, and the `systemd`, `systemd-system`, `launchd`, and opt-in `process-compose` kinds (Softov, 2026-12-27, chose `@ahpd/services` over a separate `@ahpd/services-process-compose` package) | `ahpio/ahpd` |
 | `@ahpd/deploy` | `deploy` on every row with a deploy declaration, as `<kind>/deploy`, `rollback` on a release row, and the `deployments` and `releases` lists | `ahpio/ahpd` |
 
 - No code in `@ahpd/services` names a kind. A test checks that.
@@ -266,17 +265,14 @@ A row may declare actions of its own, such as `migrate`, `backup`, `clear-cache`
 
 ### The process-compose kind
 
-- It reads every `-f` file and writes only the last one, the machine's own. A row from an earlier file is `inherited`, and says which file to edit.
-- An edit splices the entry's lines. A layout the splice cannot handle is refused as `UNSUPPORTED_LAYOUT`.
-- After a write it asks process-compose to reload over the socket, and checks the entry reads back as the record. A failed reload is `RELOAD_FAILED`.
-- An `env` with a `$secret` is written as an `ahpd vault exec` command, and read back as `exec` and `env`. A wrapper in any other form makes the row read only.
-- Extra fields ride on `x-ahpd-*` keys: `x-ahpd-deploy`, `x-ahpd-source`, `x-ahpd-memory`, `x-ahpd-owner`. A deploy with no process is a top-level `x-ahpd-deploys:` entry.
-- At start it checks each key it uses with `process-compose --dry-run`. A refusal makes the kind watch only.
-- It adds `dependsOn` on `ready` and `completed`, and catches up a missed cron run once.
-  It also reads replicas as rows `<name>-0` and on, polls memory, and raises a gave-up alert.
-- A kernel memory cap with `ahpd cgroup exec` waits for that host command.
+- It lives in `@ahpd/services` and stays off unless listed in `kinds` (Softov, 2026-12-27, chose `@ahpd/services` over a separate package).
+- It connects strictly over a Unix domain socket (never TCP) with an optional `tokenFile` (`--token-file`, `X-PC-Token-Key`), both file-only (`readOnly: true`), requiring `process-compose` >= `1.124.0` (`--token-file` arrived in `v1.94.0`, cron in `v1.87.0`, and `v1.124.0` fixed first `project update` restarting every process).
+- It reads every `-f` file (`baseFiles` plus `file`) and writes only `file` (mode `0600`), the machine's own file. A row from an earlier file is `inherited` and names which file to edit.
+- Saving writes `file` (`0600`) and marks running rows `pendingApply: true` without interrupting them; `apply` and `restart` update only their own row via `POST /process`, while adding a brand-new row uses `project update` after verifying `GET /project/state` `fileNames` matches `baseFiles + file` and refusing while sibling rows have `pendingApply` or unaccepted drift (Softov, 2026-12-27, chose `pendingApply` + per-row `POST /process` over reloading on every write).
+- Like `systemd --user` and `launchd`, it runs processes as `ahpd`'s own OS user, requires file-only `allowedUsers` to name `ahpd`'s OS user before mutating or starting rows, refuses explicit `user` fields, and wraps `$secret` env entries with `ahpd vault exec`.
+- At start it checks the `process-compose` version (>= `1.124.0`), socket reachability, `GET /project/state` `fileNames`, and `--dry-run` validation. A version below `1.124.0`, a `fileNames` mismatch, or a dry-run refusal makes the kind watch-only.
+- Core fields ship first (`exec`, `cwd`, `plainEnv`, `env`, `restart`, `dependsOn` on `started`/`ready`/`completed`, `health` readiness/liveness, `stop`, `schedule.cron`, `actions`, `deploy`, and bounded `logs`). Replicas, memory polling, missed-cron catch-up, `ahpd cgroup exec`, and `extensionPrefix` (`x-hh-*`) stay deferred.
 - It works whether process-compose starts ahpd or runs beside it, and it starts neither.
-- beorn's `compose.ts` is 2000 lines in one file. A port splits read, write, memory and schedules.
 
 ### Deploy
 
@@ -373,4 +369,4 @@ Each is its own change, and each comes before the plugin that needs it.
 11. **One machine or many.** A list across machines needs the hub to read a joined node's lists, which `ahpd join` does not give.
 12. **kubernetes rows** are Deployments only at first. StatefulSets, CronJobs and Jobs come after.
 13. **The grants of `apply` and `accept`.** The review names none for `apply`, and only the sketch's `service:edit` for `accept`.
-14. **Who ports it.** beorn offered their plugins through `ahpio/plugins`. They can port to lists and kinds, or ahpd writes the plugins from their code.
+14. **Who ports it.** Decided (Softov, 2026-12-27, chose `@ahpd/services` over a separate package): the `process-compose` kind lives in `@ahpd/services` next to `systemd` and `launchd`, off unless listed in `kinds`.
