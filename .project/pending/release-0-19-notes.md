@@ -127,4 +127,3 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - #798 and #808 are checked (2026-12-27). 0.18's `checkListKind` took `class: 'runtime'` with `start` and `stop`, so the runtime item is a change. `secret: true` was a schema keyword in 0.18, so the list secret item stands.
 - The services and deploy items hold only once the two packages' placeholders and trusted publishers exist, as [release.md](release.md#0-19-0) says.
 - The bot and computer delegations are built (#825), and the notes say them.
-- #826, the Instagram connector with approvals, action effects, audit, scheduled tool calls and redirect sign-in, merged after this draft and is not in it yet.
