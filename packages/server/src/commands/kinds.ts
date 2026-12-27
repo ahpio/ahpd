@@ -20,7 +20,9 @@
 import { output } from '@cofold/commands';
 import type { Command, CommandContext, Field, Registry } from '@cofold/commands';
 import { HttpError, httpTransport } from '@cofold/remote';
-import { bag, connectorOperations } from '@ahpd/sdk';
+import { readFileSync } from 'node:fs';
+import { parseYaml } from '@cofold/yaml';
+import { bag, connectorOperations, isRecord } from '@ahpd/sdk';
 import type { Operation, Principal } from '@ahpd/sdk';
 import { running } from '../daemon.js';
 import { API_PREFIX } from '../http.js';
@@ -80,10 +82,13 @@ const schemaFields = (kind: Kind, operation: Operation): Record<string, Field> =
     const { title: _title, minLength: _min, ...schema } = bag(raw);
     const cli = kind.flags?.[name];
     const fallback = defaults[name];
+    // The default is applied after `--from-file` is read, so a file's value
+    // wins over it; help still says it.
+    const said = typeof schema.description === 'string' ? schema.description : '';
     fields[name] = {
       ...schema,
+      ...(fallback === undefined ? {} : { description: `${said} ${String(fallback)} when not given.`.trim() }),
       ...(cli === undefined ? {} : { cli }),
-      ...(fallback === undefined ? {} : { default: fallback }),
     } as Field;
   }
   return fields;
@@ -92,6 +97,61 @@ const schemaFields = (kind: Kind, operation: Operation): Record<string, Field> =
 /** The defaults an operation's fields take: the kind's, for `create` alone. */
 const defaultsOf = (kind: Kind, operation: Operation): Record<string, unknown> =>
   (verbOf(operation) === 'create' ? kind.defaults ?? {} : {});
+
+/** The terminal's `--from-file`: the record as a JSON or YAML file, or `-` for standard input. */
+const FROM_FILE: Field = {
+  type: 'string',
+  description: 'The record as a JSON or YAML file, with the same fields as the flags and config as an object. A flag given beside it wins. - reads standard input.',
+  cli: { value: 'PATH' },
+};
+
+/** The flag a field is typed as at the terminal, without its dashes. */
+const flagName = (kind: Kind, field: string): string => {
+  const named = kind.flags?.[field]?.flag;
+  return named === undefined ? field.replace(/[A-Z]/gu, (one) => `-${one.toLowerCase()}`) : named.replace(/^--/u, '');
+};
+
+/**
+ * What `--from-file` holds: one object whose keys are the operation's fields.
+ *
+ * Read here at the terminal, so the daemon is sent values and never a path. A
+ * key the operation does not take is refused by name, because a misspelled
+ * `configs` would otherwise send nothing and say nothing.
+ */
+const readFromFile = async (
+  context: CommandContext,
+  path: string,
+  takes: readonly string[],
+  command: string,
+): Promise<Record<string, unknown>> => {
+  let text: string;
+  if (path === '-') {
+    text = await context.stdin();
+  } else {
+    try { text = readFileSync(path, 'utf8'); }
+    catch (error) { stop(`${command} could not read ${path}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+  let parsed: unknown;
+  try { parsed = parseYaml(text); }
+  catch (error) { stop(`${path} is not JSON or YAML: ${error instanceof Error ? error.message : String(error)}`); }
+  if (!isRecord(parsed)) stop(`${path} holds no object; it takes the fields ${takes.join(', ')}`);
+  const unknown = Object.keys(parsed).filter((key) => !takes.includes(key));
+  if (unknown.length > 0) stop(`${path} names ${unknown.join(', ')}, which ${command} does not take; it takes ${takes.join(', ')}`);
+  return parsed;
+};
+
+/**
+ * The file's values with the flags over them. An object both give, such as
+ * `config`, is merged one level, so `--config` changes the fields it names and
+ * keeps the file's others.
+ */
+export const overlaid = (file: Record<string, unknown>, flags: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = { ...file };
+  for (const [name, value] of Object.entries(flags)) {
+    out[name] = isRecord(out[name]) && isRecord(value) ? { ...out[name], ...value } : value;
+  }
+  return out;
+};
 
 /** The JSON-RPC code a channel refused with, as an HTTP error a caller reads. */
 const refusal = (error: unknown): never => {
@@ -173,11 +233,14 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
     const own = extra?.fields(served !== undefined) ?? {};
     const takesId = target || 'id' in fields;
     const required = bag(operation.input).required;
+    const fromFile = served === undefined && operation.input !== undefined;
     const declared: Record<string, Field> = {
       ...fields,
       ...(takesId ? { id: { type: 'string', description: `The ${kind.name}'s id.` } } : {}),
       ...own,
+      ...(fromFile ? { fromFile: FROM_FILE } : {}),
     };
+    const needed = (Array.isArray(required) ? required : []).filter((one): one is string => typeof one === 'string' && one !== 'id');
     return registry.action({
       id: `${kind.name}.${verb}`,
       summary: operation.label === undefined ? `${verb} a ${kind.name}` : `${operation.label}: ${operation.description ?? ''}`.trim(),
@@ -186,16 +249,35 @@ export const declareKind = (registry: Registry<object>, kind: Kind, served?: Ser
       effect: effectOf(operation),
       resource: target ? { kind: kind.name, key: 'id' } : { kind: kind.name },
       input: declared,
-      required: (Array.isArray(required) ? required.filter((one): one is string => typeof one === 'string' && one !== 'id' && defaultsOf(kind, operation)[one] === undefined) : []) as readonly string[],
+      // A required field may come from `--from-file` at the terminal, so it is
+      // asked after the file is read, in `missingOf`, on both surfaces.
+      required: [] as readonly string[],
       scopes: [operation.grant],
       run: async (context) => {
         const id = takesId ? context.value<string>('id') : undefined;
-        const input: Record<string, unknown> = {};
+        const flags: Record<string, unknown> = {};
         for (const name of Object.keys(fields)) {
           const value = name === 'id' ? id : context.optional<unknown>(name);
-          if (value !== undefined) input[name] = value;
+          if (value !== undefined) flags[name] = value;
         }
+        const filePath = fromFile ? context.optional<string>('fromFile') : undefined;
+        if (filePath === '-' && context.optional<string>('secret') !== undefined) {
+          stop('--from-file - and --secret both read standard input; put the secret in the file, or read the file from a path');
+        }
+        // A file may name the id, so one file serves a create and its updates;
+        // the id on the line is the one used.
+        const file = filePath === undefined ? {} : await readFromFile(context, filePath, [...new Set(['id', ...Object.keys(fields)])], `${kind.name} ${verb}`);
+        const input = overlaid(file, flags);
+        delete input.id;
+        if (fields.id !== undefined && id !== undefined) input.id = id;
         await extra?.fold(context, input, served !== undefined);
+        for (const [name, value] of Object.entries(defaultsOf(kind, operation))) {
+          if (input[name] === undefined) input[name] = value;
+        }
+        const missing = needed.filter((name) => input[name] === undefined);
+        if (missing.length > 0) {
+          stop(`${kind.name} ${verb} needs ${missing.map((one) => `--${flagName(kind, one)}`).join(', ')}${fromFile ? ', on the line or in --from-file' : ''}`);
+        }
         if (served === undefined) {
           const sent = { ...input, ...(target ? { id } : {}) };
           return answered(kind, id, await throughApi('POST', path, sent));

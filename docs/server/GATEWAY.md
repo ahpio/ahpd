@@ -115,7 +115,7 @@ At a terminal, `ahpd connector create` makes one. This is the host's OpenRouter 
 printf %s "$OPENROUTER_KEY" | ahpd connector create openrouter-main --adapter openrouter --secret key
 ```
 
-The command sends the request to the running daemon's HTTP API, so `httpApi` has to be on, as [HTTP API](REMOTE.md#http-api) says. `--owner` names whose it is, and is `host` when not given. `--set KEY=VALUE` sets one config field and `--config` takes the whole config as JSON. `ahpd connector list` shows each connector with its state, and `update`, `check`, `disable`, `enable` and `remove` take its id. An update keeps every value it is not sent, the key as well.
+The command sends the request to the running daemon's HTTP API, so `httpApi` has to be on, as [HTTP API](REMOTE.md#http-api) says. `--owner` names whose it is, and is `host` when not given. `--set KEY=VALUE` sets one config field and `--config` takes the config as JSON. `--from-file` takes the whole record as a JSON or YAML file, or standard input with `-`, and a flag beside it wins: a `--config` changes the config fields it names and keeps the file's others. `ahpd connector list` shows each connector with its state, and `update`, `check`, `disable`, `enable` and `remove` take its id. An update keeps every value it is not sent, the key as well.
 
 A client makes one with `x-ahpd/connectors/put`, or with the operation `connector/create` through `x-ahpd/invokeOperation`. The same connector:
 

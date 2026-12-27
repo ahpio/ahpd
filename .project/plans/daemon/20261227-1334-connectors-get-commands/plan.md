@@ -61,6 +61,9 @@ ahpd connector create -> /api/connector/create on the recorded daemon -> ServedF
 | A terminal command sends its input to the recorded daemon's `/api`, and says to turn on `httpApi` when the record has none | (defaulted: as `plugin apply`) | 03 |
 | A secret value comes on standard input at the terminal, with `--secret <field>` naming its field | (defaulted: as `vault set`) | 03 |
 | `create` takes `--owner`, and `host` when none is given | (defaulted: the terminal's caller is the host's owner) | 03 |
+| `--from-file` takes the whole record as JSON or YAML, or `-` for standard input, read at the terminal | Softov, 2026-12-27: "maybe --from-file?", and the whole record over the config alone | 03 |
+| A flag beside `--from-file` wins, and an object such as `config` is merged one level | Softov, 2026-12-27: "--flag override the --from-file" | 03 |
+| A key `--from-file` does not take is refused by name, and an `id` in it is ignored for the one on the line | (defaulted: a misspelled key would send nothing and say nothing) | 03 |
 
 ## Proposed architecture
 

@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { optionsFrom } from '../src/commands/options.js';
 import { cliRegistry } from '../src/commands/registry.js';
 import { apiOrigins } from '../src/commands/run.js';
+import { overlaid } from '../src/commands/kinds.js';
 import { servedOperations, servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { apiHandler } from '../src/http.js';
 import { clearFolder } from '../../../tools/holders.ts';
@@ -180,5 +181,22 @@ describe('connector commands at the terminal', () => {
     const found = registry.find('connector.list');
     if (found === undefined) throw new Error('no connector.list');
     await expect(registry.execute(found, { surface: 'cli', input: {} })).rejects.toThrow('No daemon is running. Start one with ahpd start.');
+  });
+});
+
+describe('--from-file under the flags', () => {
+  it('keeps the file\'s values, lets a flag win, and merges config one level', () => {
+    const file = { adapter: 'whatsapp', title: 'From the file', owner: 'team:ops', config: { phoneNumberId: '1', simulate: true, token: 'sk-file' } };
+    const flags = { title: 'From the flag', config: { token: 'sk-flag' } };
+    expect(overlaid(file, flags)).toEqual({
+      adapter: 'whatsapp',
+      title: 'From the flag',
+      owner: 'team:ops',
+      config: { phoneNumberId: '1', simulate: true, token: 'sk-flag' },
+    });
+  });
+
+  it('replaces a list a flag gives, rather than adding to it', () => {
+    expect(overlaid({ tags: ['a', 'b'] }, { tags: ['c'] })).toEqual({ tags: ['c'] });
   });
 });

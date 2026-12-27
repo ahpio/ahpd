@@ -38,3 +38,4 @@ refs:
 ## Resume
 
 Done 2026-12-27. The removal asks for a confirmation through `@cofold/commands`, so a script passes `--yes`. Checked by hand against a running daemon: create, list, update, check, disable, enable, remove, a secret on standard input, and `--remote`.
+`--from-file` was added after, on 2026-12-27: the record as JSON or YAML, read at the terminal, with the flags over it. A required field is asked after the file is read, and the default owner is applied after it too, so a file's owner wins.
