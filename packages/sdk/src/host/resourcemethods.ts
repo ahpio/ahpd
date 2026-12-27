@@ -289,6 +289,15 @@ const CONFLICT = -32011;
        */
       const owner = ownerFor(connection);
       const writer = connection.clientId;
+      /*
+       * A proof for the plugin that serves the scheme and the person writing,
+       * as a served method is handed one: a person saving a bot or making a
+       * machine is present, and this is how the plugin can show it when it
+       * leaves a standing delegation behind. None for a scheme the daemon
+       * serves, and none for an owner who is not a person.
+       */
+      const by = options.resourceProviderBy?.[schemeOf(uri)];
+      const proof = by === undefined || owner === undefined ? undefined : ctx.mintRelayProof(by, owner);
       await served(need(storeFor(uri), 'resourceWrite').write, 'write', uri)(uri, {
         data: String(params.data ?? ''),
         encoding,
@@ -307,7 +316,7 @@ const CONFLICT = -32011;
         ...(typeof params.position === 'number' ? { position: params.position } : {}),
         ...(params.createOnly === true ? { createOnly: true } : {}),
         ...(typeof params.ifMatch === 'string' ? { ifMatch: params.ifMatch } : {}),
-      }, owner, writer === '' ? undefined : writer, connection.principal);
+      }, owner, writer === '' ? undefined : writer, connection.principal, proof);
       void fire({ type: 'resource_write', uri });
       log.debug(`${connection.clientId} wrote ${uri}`);
       wroteThrough(uri);

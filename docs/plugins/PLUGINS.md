@@ -1460,6 +1460,19 @@ A name is `host:<name>`, `team:<team>/<name>` or `user:<id>/<name>`; anything el
 
 On a host with a users directory, reading a `user:` or `team:` secret also verifies that this plugin is authorized to act for the owner: pass the short-lived `proof` from an incoming user call (`{ owner, proof }`) or a standing `delegationId` (`dlg_...`) whose grants include `vault:read` (intersected live with the owner's current grants). `host:` secrets need no proof. On a host with no users directory, scope alone is checked.
 
+### Acting for a person later
+
+A proof lives 60 seconds, so work that runs after the person has gone - a bot waking on a schedule, a machine reading a secret after a restart - needs a standing delegation the relay check finds by subject. A plugin makes one for itself with `host.delegate`, and only while the person is present:
+
+```ts
+await host.delegate?.({ owner: 'user:ana', proof, subject: 'bot:nightly', grants: ['session:create'] });
+await host.undelegate?.('bot:nightly');
+```
+
+`proof` is the one the host minted for your plugin and that person on the call you are answering: a served method's fifth argument, `ToolCall.proof`, `OperationCaller.proof`, the sixth argument of your resource provider's `write`, or `proof` on the `MachineSource` of a machine made while a person creates their session. The host refuses, with a sentence saying why, an owner who is not `user:<id>`, a missing or expired proof or one minted for another plugin or person, a subject that is not your own `<plugin>:<id>`, and an empty grant list or a grant other than `session:create` and `vault:read`. The delegation is always your plugin's own, and the users directory refuses a grant the owner does not hold. A delegation already there for the same owner, plugin and subject that covers the grants is answered rather than made again, so calling it on every save is safe. The relay check then finds it when the plugin names the same subject: `ahpd.participant` on `createSession`, `subject` on `host.secret`.
+
+`undelegate(subject)` removes every delegation of your plugin with that subject, for every owner, and answers how many went. It needs no proof, because removing only takes authority away, and it never reaches another plugin's. On a host with no users directory `delegate` answers `undefined` and `undelegate` answers `0`, since no relay check runs there. Both are optional on `PluginHost`, absent on a host built before them. A plugin connection still cannot reach `x-ahpd/delegations/*`: those are the person's own to manage.
+
 Nobody but your own plugin ever sees the value: it comes from the vault at the call, it is not written to the configuration, and no answer this host serves carries it. A host built with no vault - a client running the contract in a test - refuses with `<name> cannot be read: this host has no vault`.
 
 `registerVault(vault, 'replace')` takes the port over, for a store of your own: a keychain, a secrets manager, an encrypted file. The host's own is `vault.json` in the config folder, plain JSON at mode 0600, and `ahpd vault set|delete|list` is how a person fills it. A plugin listed first can take it over with `'replace'`; one that does not is refused, and one listed after the plugins that already named a secret never gets to be the vault they resolved against, so list a vault plugin first. Its own options cannot name a secret: a vault that had to read itself to build is a vault nothing can check.

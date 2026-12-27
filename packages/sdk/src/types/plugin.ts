@@ -32,7 +32,7 @@ import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
 import type { ListDeclaration, ListFields, ListFieldsHandle, ListKind, ListKindHandle, ListOperation, ListOperationHandle, ServedListDeclaration, ServedListFields, ServedListKind, ServedListOperation } from './lists.js';
 import type { Owner, UsageEntry } from './usage.js';
-import type { Grant, Principal } from './users.js';
+import type { DelegateAsk, Delegation, Grant, Principal } from './users.js';
 import type { SecretWork } from './vault.js';
 import type { Catalogs } from '../i18n.js';
 
@@ -1371,6 +1371,35 @@ export interface PluginHost extends PluginContext {
    * than fall back to somebody else.
    */
   personKey(person: string): Promise<string | undefined>;
+  /**
+   * Make a standing delegation for this plugin to act for `owner` later, while
+   * that person is present.
+   *
+   * The plugin hands the per-call `proof` the host minted for it and the
+   * person on the call it is answering - a served method's fifth argument,
+   * `ToolCall.proof`, `OperationCaller.proof`, a resource write's `proof` or a
+   * machine ask's `proof` - so only a person acting now leaves standing
+   * authority behind. The delegation is always this plugin's own, `subject`
+   * must be one of its own actors (`<plugin>:<id>`), and `grants` are taken
+   * only from `session:create` and `vault:read`.
+   *
+   * A delegation already there for the same owner, plugin and subject that
+   * covers the grants is answered rather than made twice. A host with no users
+   * directory answers `undefined` and makes nothing, since no relay check runs
+   * there. Every refusal throws with the reason.
+   *
+   * Absent on a host built before it.
+   */
+  delegate?(ask: DelegateAsk): Promise<Delegation | undefined>;
+  /**
+   * Remove this plugin's standing delegations for one subject, for every
+   * owner, and answer how many went.
+   *
+   * No proof is asked: removing only takes authority away, and a plugin
+   * reaches no other plugin's delegations. A host with no users directory
+   * answers `0`. Absent on a host built before it.
+   */
+  undelegate?(subject: string): Promise<number>;
   /**
    * Whether this daemon accepts a token: its own connection token, or one that
    * names a person, a key from `personKey` among them.
