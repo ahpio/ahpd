@@ -1,5 +1,5 @@
 /**
- * The connector's `account` view: the number and the business profile Meta serves.
+ * The connector's account view, on its `main` surface: the number and the business profile Meta serves.
  *
  * Both are read when the connector opens, after each check and every six
  * hours, and kept in memory with the picture. A read never holds the open
@@ -11,29 +11,42 @@
  * rather than as empty text.
  *
  * The picture is read once per read of the profile, because Meta's CDN URL
- * expires and may not load in another origin. It is put in the data as a
- * `data:` URL, so whoever may read the connector's row sees it and nobody
- * else: no route serves it and no URL names a token.
+ * expires and may not load in another origin. It is kept in memory and served
+ * at `whatsapp-picture://<connector id>/<hash>.<ext>`, which the data names: a
+ * view holds 64 KiB, and a profile picture is often more. Anyone signed in to
+ * the host may read it, as anyone may see it on Meta. The hash changes with
+ * the picture, so a client that keeps what it read sees a new one.
  */
 
+import { createHash } from 'node:crypto';
 import { reason } from '@ahpd/sdk';
-import type { PluginView, ViewHandle } from '@ahpd/sdk';
+import type { PluginView, ResourceProvider, ViewHandle } from '@ahpd/sdk';
 import type { GraphClient } from './graph.js';
 import type { WhatsAppConnectorConfig } from './types.js';
 
 /** How often an open connector's profile is read again. */
 export const PROFILE_EVERY_MS = 6 * 3_600_000;
 
-/** The largest picture kept, in bytes: as a `data:` URL it fits in a view's 64 KiB with the rest. */
-export const PICTURE_MAX_BYTES = 40 * 1024;
+/** The largest picture kept and served, in bytes. */
+export const PICTURE_MAX_BYTES = 256 * 1024;
 
-/** The picture types an `Image` draws from a `data:` URL. */
-const PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+/** The scheme each open connector's picture is served at. */
+export const PICTURE_SCHEME = 'whatsapp-picture';
+
+/** The picture types a client draws, by the extension the URI ends with. */
+const PICTURE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
+
+/** A picture read from Meta, and the URI the view names it by. */
+export interface Picture {
+  uri: string;
+  bytes: Uint8Array;
+  mime: string;
+}
 
 /** The number's own fields the view asks for. */
 export const PHONE_FIELDS = 'verified_name,display_phone_number,quality_rating';
 
-/** What the `account` view's data model holds. */
+/** What the account view's data model holds. */
 export interface AccountViewData {
   /** The phone number id the connector serves. */
   phoneNumberId: string;
@@ -47,7 +60,7 @@ export interface AccountViewData {
   profile?: Record<string, unknown>;
   /** The profile's `websites`, one `{ url }` each, for the list the view draws. */
   websites?: { url: unknown }[];
-  /** The picture, as a `data:` URL. */
+  /** The picture's URI, at `PICTURE_SCHEME`. */
   picture?: string;
   /** Why the picture is not shown, when Meta named one. */
   pictureError?: string;
@@ -57,7 +70,7 @@ export interface AccountViewData {
   error?: string;
 }
 
-/** The `account` view: the picture, the number, the business profile, the ids and the last read. */
+/** The account view: the picture, the number, the business profile, the ids and the last read. */
 export const ACCOUNT_VIEW: PluginView = {
   root: 'root',
   components: {
@@ -94,14 +107,16 @@ export const ACCOUNT_VIEW: PluginView = {
   },
 };
 
-/** A picture's bytes as a `data:` URL, or why it is not shown. */
-export const pictureOf = (bytes: Uint8Array, mime: string): { picture: string } | { pictureError: string } => {
+/** A connector's picture with the URI it is served at, or why it is not shown. */
+export const pictureOf = (connectorId: string, bytes: Uint8Array, mime: string): { picture: Picture } | { pictureError: string } => {
   const type = mime.split(';')[0]!.trim().toLowerCase();
-  if (!PICTURE_TYPES.has(type)) return { pictureError: `The profile picture is ${type || 'of no type'}, which is not a PNG, JPEG, GIF or WebP` };
+  const extension = PICTURE_TYPES[type];
+  if (extension === undefined) return { pictureError: `The profile picture is ${type || 'of no type'}, which is not a PNG, JPEG, GIF or WebP` };
   if (bytes.byteLength > PICTURE_MAX_BYTES) {
-    return { pictureError: `The profile picture is ${String(Math.ceil(bytes.byteLength / 1024))} KiB, more than the ${String(PICTURE_MAX_BYTES / 1024)} KiB a view holds` };
+    return { pictureError: `The profile picture is ${String(Math.ceil(bytes.byteLength / 1024))} KiB, more than the ${String(PICTURE_MAX_BYTES / 1024)} KiB the host serves` };
   }
-  return { picture: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` };
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  return { picture: { uri: `${PICTURE_SCHEME}://${encodeURIComponent(connectorId)}/${hash}.${extension}`, bytes, mime: type } };
 };
 
 /** The open connectors' profiles, and the views that show them. */
@@ -116,6 +131,8 @@ export interface AccountViews {
   refreshAll(): void;
   /** What one connector's view shows, for a test. */
   dataOf(connectorId: string): AccountViewData | undefined;
+  /** Serves each open connector's picture at `PICTURE_SCHEME`. */
+  provider: ResourceProvider;
 }
 
 export interface AccountViewsOptions {
@@ -145,6 +162,23 @@ const idsOf = (cfg: WhatsAppConnectorConfig): Pick<AccountViewData, 'phoneNumber
 
 export function createAccountViews(options: AccountViewsOptions): AccountViews {
   const held = new Map<string, Entry>();
+  /** Each open connector's picture, by connector id. */
+  const pictures = new Map<string, Picture>();
+
+  /** The picture a URI names, while it is the one its connector shows. */
+  const pictureAt = (uri: string): Picture | undefined => {
+    const at = /^[^:]+:\/\/([^/]+)\/[^/]+$/.exec(uri);
+    if (at === null || !uri.startsWith(`${PICTURE_SCHEME}://`)) return undefined;
+    let connectorId: string;
+    try {
+      connectorId = decodeURIComponent(at[1]!);
+    }
+    catch {
+      return undefined;
+    }
+    const picture = pictures.get(connectorId);
+    return picture?.uri === uri ? picture : undefined;
+  };
 
   /** Show `data`, unless the connector closed or opened again since the read began. */
   const show = (connectorId: string, entry: Entry, data: AccountViewData): void => {
@@ -177,14 +211,25 @@ export function createAccountViews(options: AccountViewsOptions): AccountViews {
       ]);
       const { profile_picture_url: pictureUrl, ...answer } = business;
       let shown: Pick<AccountViewData, 'picture' | 'pictureError'> = {};
+      let served: Picture | undefined;
       if (typeof pictureUrl === 'string' && pictureUrl !== '') {
         try {
           const fetched = await options.graph.fetchPicture(pictureUrl);
-          shown = pictureOf(fetched.bytes, fetched.mime);
+          const got = pictureOf(connectorId, fetched.bytes, fetched.mime);
+          if ('picture' in got) {
+            served = got.picture;
+            shown = { picture: got.picture.uri };
+          }
+          else shown = got;
         }
         catch (error) {
           shown = { pictureError: `The profile picture did not load: ${reason(error)}` };
         }
+      }
+      // The picture served is the one the view names, and none once the view names none.
+      if (held.get(connectorId) === entry) {
+        if (served === undefined) pictures.delete(connectorId);
+        else pictures.set(connectorId, served);
       }
       const sites = Array.isArray(answer['websites']) ? (answer['websites'] as unknown[]).map((url) => ({ url })) : undefined;
       show(connectorId, entry, {
@@ -231,11 +276,29 @@ export function createAccountViews(options: AccountViewsOptions): AccountViews {
       held.set(cfg.id, { cfg, view, data, reading: undefined, again: false });
       view?.showView({ ...ACCOUNT_VIEW, dataModel: data as unknown as Record<string, unknown> }, 'main');
     },
-    detach: (connectorId) => { held.delete(connectorId); },
+    detach: (connectorId) => {
+      held.delete(connectorId);
+      pictures.delete(connectorId);
+    },
     refresh,
     refreshAll: () => {
       for (const connectorId of held.keys()) void refresh(connectorId);
     },
     dataOf: (connectorId) => held.get(connectorId)?.data,
+    provider: {
+      describe: () => ({ title: 'WhatsApp account pictures', description: 'The profile picture each open WhatsApp connector shows on its Account view.' }),
+      // Anyone signed in may read a picture a view names, as anyone may see it on Meta.
+      authorize: async (uri) => pictureAt(uri) !== undefined,
+      read: async (uri) => {
+        const picture = pictureAt(uri);
+        if (picture === undefined) throw new Error(`No picture is served at ${uri}`);
+        return { data: Buffer.from(picture.bytes).toString('base64'), encoding: 'base64', contentType: picture.mime };
+      },
+      resolve: async (uri) => {
+        const picture = pictureAt(uri);
+        if (picture === undefined) throw new Error(`No picture is served at ${uri}`);
+        return { uri, type: 'file', size: picture.bytes.byteLength };
+      },
+    },
   };
 }

@@ -768,18 +768,29 @@ const accountDaemon = async (answer: (url: URL, auth: string | null) => Response
     return sub.snapshot?.state?.records?.find((one) => one.id === id)?.record?.views ?? {};
   };
   const accountOf = async (id: string) => (await viewsOf(id))['main']?.dataModel ?? {};
+  /** What a client reading `uri` through the host gets. */
+  const readOf = async (uri: string): Promise<{ data: string; encoding: string; contentType?: string }> => {
+    const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
+    await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
+    try {
+      return await conn.handle({ method: 'resourceRead', params: { channel: 'ahp-root://', uri, encoding: 'base64' } }) as { data: string; encoding: string; contentType?: string };
+    }
+    finally {
+      conn.close();
+    }
+  };
   const adapter = folded.adapters!['whatsapp']!;
   const check = async (id: string, config: Record<string, unknown>) => await adapter.check!({ id, adapter: 'whatsapp', owner: 'host', config } as Connector);
   const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
-  return { host, calls, put, viewsOf, accountOf, check, settle };
+  return { host, calls, put, viewsOf, accountOf, readOf, check, settle };
 };
 
 const PICTURE_URL = 'https://pps.whatsapp.net/v/t61/pic.jpg?oe=1';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 const liveConfig = { phoneNumberId: '1001', wabaId: '9009', token: 'tok-live', appSecret: 's', verifyToken: 'vt' };
 
-it('shows the number and the business profile on the account view, as Meta sent them, with the picture inline', async () => {
-  const { host, calls, put, viewsOf, accountOf, settle } = await accountDaemon((url) => {
+it('shows the number and the business profile on the account view, as Meta sent them, with the picture served by the host', async () => {
+  const { host, calls, put, viewsOf, accountOf, readOf, settle } = await accountDaemon((url) => {
     if (url.pathname === '/v25.0/1001') return { verified_name: 'Shop', display_phone_number: '+55 67 99999-0000', quality_rating: 'GREEN', id: '1001' };
     if (url.pathname === '/v25.0/1001/whatsapp_business_profile') {
       return { data: [{ about: 'Open 9-5', description: '', email: 'hi@shop.test', websites: ['https://shop.test', 'https://shop.test/en'], vertical: 'RETAIL', profile_picture_url: PICTURE_URL, messaging_product: 'whatsapp' }] };
@@ -801,9 +812,12 @@ it('shows the number and the business profile on the account view, as Meta sent 
     // No address was sent, so none is shown; the empty description is Meta's own.
     profile: { about: 'Open 9-5', description: '', email: 'hi@shop.test', websites: ['https://shop.test', 'https://shop.test/en'], vertical: 'RETAIL', messaging_product: 'whatsapp' },
     websites: [{ url: 'https://shop.test' }, { url: 'https://shop.test/en' }],
-    picture: `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`,
+    picture: expect.stringMatching(/^whatsapp-picture:\/\/wa-a\/[0-9a-f]{16}\.png$/),
     refreshedAt: expect.any(String),
   });
+  const picture = (await accountOf('wa-a'))['picture'] as string;
+  expect(await readOf(picture)).toEqual({ data: Buffer.from(PNG).toString('base64'), encoding: 'base64', contentType: 'image/png' });
+  await expect(readOf('whatsapp-picture://wa-a/0000000000000000.png')).rejects.toThrow();
   expect(calls.find((one) => one.url === PICTURE_URL)!.auth).toBeNull();
   expect(JSON.stringify(views)).not.toContain('tok-live');
   await host.close();
@@ -838,16 +852,16 @@ it('shows a failed read as a line on the account view, keeps the connector, and 
   await host.close();
 });
 
-it('names a picture too large for the view, and makes no call for a connector with no token', async () => {
+it('names a picture too large to serve, and makes no call for a connector with no token', async () => {
   const { host, calls, put, accountOf, settle } = await accountDaemon((url) => {
     if (url.pathname === '/v25.0/1001') return { verified_name: 'Shop' };
     if (url.pathname === '/v25.0/1001/whatsapp_business_profile') return { data: [{ profile_picture_url: PICTURE_URL }] };
-    if (url.href === PICTURE_URL) return new Response(new Uint8Array(41 * 1024), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    if (url.href === PICTURE_URL) return new Response(new Uint8Array(257 * 1024), { status: 200, headers: { 'content-type': 'image/jpeg' } });
     return undefined;
   });
   await put('wa-a', liveConfig);
   await settle();
-  expect(await accountOf('wa-a')).toMatchObject({ status: 'Read from Meta', pictureError: 'The profile picture is 41 KiB, more than the 40 KiB a view holds' });
+  expect(await accountOf('wa-a')).toMatchObject({ status: 'Read from Meta', pictureError: 'The profile picture is 257 KiB, more than the 256 KiB the host serves' });
   expect(await accountOf('wa-a')).not.toHaveProperty('picture');
   const before = calls.length;
   await put('wa-b', { ...liveConfig, phoneNumberId: '2002', token: '' });

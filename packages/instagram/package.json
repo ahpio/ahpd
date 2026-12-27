@@ -78,6 +78,9 @@
       "adapters": [
         "instagram"
       ],
+      "resourceProviders": [
+        "instagram-picture"
+      ],
       "routes": [
         "get /plugins/instagram",
         "post /plugins/instagram",

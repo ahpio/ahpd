@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 import { handleVerifyChallenge, parseMetaWebhook, safeEqual, verifyMetaSignature } from './webhook.js';
 import { createWebhookMonitor } from './views.js';
-import { createAccountViews, PROFILE_EVERY_MS } from './profile.js';
+import { createAccountViews, PICTURE_SCHEME, PROFILE_EVERY_MS } from './profile.js';
 
 /** Safely peek `metadata.phone_number_id` values from raw webhook bytes for 401/diagnostic logging only. */
 const peekWebhookPhoneIds = (rawBytes: Buffer): { phoneNumberId: string; displayPhone?: string }[] => {
@@ -82,6 +82,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     now: Date.now,
     warn: (line) => { host.log.warn(`whatsapp ${line}`); },
   });
+  host.registerResourceProvider(PICTURE_SCHEME, accountViews.provider);
   const profileEveryMs = typeof rawOptions['profileEveryMs'] === 'number' ? rawOptions['profileEveryMs'] : PROFILE_EVERY_MS;
   const profileTimer = setInterval(() => { accountViews.refreshAll(); }, profileEveryMs);
   profileTimer.unref?.();

@@ -24,7 +24,7 @@ import type { FetchLike, InboundEvent, InstagramConnectorConfig, MessagingRuntim
 import { extrasPart } from './extras.js';
 import { publishingPart } from './publisher.js';
 import { createWebhookMonitor } from './views.js';
-import { createAccountViews, PROFILE_EVERY_MS } from './profile.js';
+import { createAccountViews, PICTURE_SCHEME, PROFILE_EVERY_MS } from './profile.js';
 import { accountIdsOf, handleVerifyChallenge, parseEntry, verifyMetaSignature } from './webhook.js';
 import type { WebhookItem } from './webhook.js';
 
@@ -221,6 +221,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     warn: (line) => { host.log.warn(`${INSTAGRAM} ${line}`); },
     unreadable: (cfg) => (cfg.simulate ? undefined : cfg.token === '' ? 'The access token is missing' : wrongTokenFor(cfg.login, cfg.token)),
   });
+  host.registerResourceProvider(PICTURE_SCHEME, accountViews.provider);
   /** Connectors whose account another open connector serves, by id, with that one's id. */
   const duplicates = new Map<string, string>();
   const accounts = new Map<string, AccountRecord>();
