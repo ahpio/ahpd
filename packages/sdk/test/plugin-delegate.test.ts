@@ -234,6 +234,26 @@ it('hands a plugin scheme\'s write and a session\'s machine a proof for the pers
   expect((await host.resolveRelay({ plugin: 'computer', owner: 'user:ana', proof: asked[0]?.proof })).ok).toBe(true);
 });
 
+it('hands no proof to a write to another plugin\'s scheme', async () => {
+  const DIR = '/tmp/ahpd-plugin-delegate-other';
+  const proofs: (string | undefined)[] = [];
+  const notes: ResourceProvider = {
+    read: async (uri): Promise<Read> => ({ data: uri, encoding: 'utf-8' }),
+    write: async (_uri, _content, _owner, _client, _reader, proof) => { proofs.push(proof); },
+  };
+  const computers: ComputerPort = { how: async () => undefined, create: async () => 'box' };
+  const host = createHost({
+    path: DIR, agents: [echo({ path: DIR, pace: 0 })], users: directory(),
+    computers, computersBy: 'computer',
+    resourceProviders: { notes }, resourceProviderBy: { notes: 'notes' },
+  });
+  const client = host.accept(peer());
+  await client.handle({ method: 'initialize', params: { clientId: 'probe', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  await client.handle({ method: 'authenticate', params: { channel: ROOT, resource: RECORD.resource, token: 'ana' } });
+  await client.handle({ method: 'resourceWrite', params: { channel: ROOT, uri: 'notes://one', data: '{}', encoding: 'utf-8' } });
+  expect(proofs).toEqual([undefined]);
+});
+
 it('hands no proof to a scheme or machine the daemon serves, nor to a connection that is not a person', async () => {
   const DIR = '/tmp/ahpd-plugin-delegate-daemon';
   const proofs: (string | undefined)[] = [];

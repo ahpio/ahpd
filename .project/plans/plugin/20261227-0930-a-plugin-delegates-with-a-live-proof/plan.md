@@ -68,7 +68,8 @@ later: bot wake / machine secret read -> resolveRelay by (owner, plugin, subject
 | A subject must start with the calling plugin's own name and a colon | (defaulted: a plugin speaks only for its own actors, as the relay check already binds) | 01 |
 | A plugin may remove only its own delegations, by subject | (defaulted: removing only shrinks access) | 01 |
 | The call makes nothing on a host without people, where no relay check runs | (defaulted: nothing would read it) | 01 |
-| A `bot://` and `computer://` resource write, and a machine made for a session, carry a proof minted for the person, as served methods do | (defaulted: the same proof the other entry points already get) | 01 |
+| A resource write carries a proof only to the plugin that serves the host's machines, `computer://`, and a machine made for a session carries one | Softov, 2026-12-27, chose "only computer://" over plugins opting in per scheme or every scheme | 01 |
+| Machines made with no person present, and bots owned by a team or a project, are left for later and said in the 0.19 notes | Softov, 2026-12-27, chose "deferred and Upgrading lines" over problem files | - |
 
 ## Proposed architecture
 

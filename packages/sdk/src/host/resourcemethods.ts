@@ -290,14 +290,14 @@ const CONFLICT = -32011;
       const owner = ownerFor(connection);
       const writer = connection.clientId;
       /*
-       * A proof for the plugin that serves the scheme and the person writing,
-       * as a served method is handed one: a person saving a bot or making a
-       * machine is present, and this is how the plugin can show it when it
-       * leaves a standing delegation behind. None for a scheme the daemon
-       * serves, and none for an owner who is not a person.
+       * A proof for the person writing, handed only to the plugin that serves
+       * this host's machines: a person making or starting a machine is present,
+       * and this is how that plugin shows it when it leaves the delegation the
+       * machine reads its secrets with. Every other plugin's scheme gets none,
+       * so a write to it lends that plugin nothing of the writer's.
        */
       const by = options.resourceProviderBy?.[schemeOf(uri)];
-      const proof = by === undefined || owner === undefined ? undefined : ctx.mintRelayProof(by, owner);
+      const proof = by === undefined || owner === undefined || by !== options.computersBy ? undefined : ctx.mintRelayProof(by, owner);
       await served(need(storeFor(uri), 'resourceWrite').write, 'write', uri)(uri, {
         data: String(params.data ?? ''),
         encoding,
