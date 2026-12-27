@@ -56,6 +56,9 @@
     "prepack": "tsc -p .",
     "test": "cd ../.. && node tools/test-run.mjs packages/services/test"
   },
+  "dependencies": {
+    "yaml": "2.9.0"
+  },
   "peerDependencies": {
     "@ahpd/sdk": ">=0.18.0 <0.19.0-0"
   },
@@ -84,7 +87,7 @@
     "contracts": {
       "grants": ["service"],
       "lists": ["service"],
-      "kinds": ["systemd", "launchd", "systemd-system"],
+      "kinds": ["systemd", "launchd", "systemd-system", "process-compose"],
       "triggerTypes": ["services"],
       "tools": [
         "service_list",
@@ -229,6 +232,38 @@
               "type": "string",
               "rootOnly": true,
               "description": "Directory for combined launchd service log files (<name>.log). Defaults to <configDir>/services/logs. Root-only."
+            }
+          }
+        },
+        "processCompose": {
+          "type": "object",
+          "description": "Settings for the opt-in process-compose kind (Unix socket only, minimum process-compose v1.124.0). All paths are file-only.",
+          "properties": {
+            "file": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Managed process-compose YAML file that ahpd writes (mode 0600). Defaults to <configDir>/services/process-compose.yaml. File-only."
+            },
+            "baseFiles": {
+              "type": "array",
+              "items": { "type": "string" },
+              "readOnly": true,
+              "description": "Optional read-only earlier -f YAML files whose processes appear as provenance \"inherited\". File-only."
+            },
+            "socket": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Absolute Unix domain socket path for process-compose (-U / --unix-socket). TCP URLs are refused. File-only."
+            },
+            "tokenFile": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Optional absolute path to the process-compose --token-file secret (min 20 chars, sent via X-PC-Token-Key). File-only."
+            },
+            "binary": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Optional absolute path to the process-compose executable. Defaults to \"process-compose\" on PATH. File-only."
             }
           }
         }

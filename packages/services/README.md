@@ -121,6 +121,39 @@ All `systemdSystem.*` paths/prefix and `allowedUsers` are `readOnly: true` (file
 }
 ```
 
+### Opt-in `process-compose` kind (Unix socket only)
+
+To manage processes supervised by `process-compose` on a VPS or local machine, opt into the `process-compose` kind (off by default unless `"process-compose"` is listed in `kinds`). Requires **`process-compose` >= `1.124.0`** (`--token-file` arrived in `v1.94.0`, cron in `v1.87.0`, and `v1.124.0` fixed the first `project update` restarting every process). Older versions are refused by name and put the kind into watch-only mode.
+
+```json
+{
+  "plugins": [
+    {
+      "name": "@ahpd/services",
+      "options": {
+        "kinds": ["process-compose"],
+        "allowedUsers": ["your-os-user"],
+        "remoteCommands": false,
+        "processCompose": {
+          "file": "/home/ahpd/.config/ahpd/services/process-compose.yaml",
+          "baseFiles": ["/srv/ops/base-compose.yaml"],
+          "socket": "/run/user/1000/process-compose.sock",
+          "tokenFile": "/home/ahpd/.config/ahpd/services/pc-token",
+          "binary": "/usr/local/bin/process-compose"
+        }
+      }
+    }
+  ]
+}
+```
+
+- **Unix socket only (never TCP):** `ahpd` talks to `process-compose` strictly over a Unix domain socket (`--use-uds --unix-socket <path>`); TCP/HTTP URLs are refused. Set the socket permissions to `0600` and optionally pass `--token-file` (mode `0600`, at least 20 characters; sent via `X-PC-Token-Key`).
+- **Start `process-compose` with absolute `-f` paths:** `ahpd` checks `GET /project/state` `fileNames` against the resolved `baseFiles + file` list. Start `process-compose` with absolute `-f` paths (for example `process-compose --use-uds --unix-socket /run/user/1000/process-compose.sock --token-file /home/ahpd/.config/ahpd/services/pc-token -f /srv/ops/base-compose.yaml -f /home/ahpd/.config/ahpd/services/process-compose.yaml`), or the `fileNames` check will mismatch and put the kind into watch-only mode.
+- **All five options are `readOnly: true` (file-only):** `file`, `baseFiles`, `socket`, `tokenFile`, and `binary` can only be changed in `config.json`.
+- **Single writable file (`0600`) + read-only `baseFiles`:** Processes declared only in `baseFiles` appear as `provenance: "inherited"` (read-only, naming which base file to edit). `ahpd` only writes `file` (mode `0600`, comment-preserving YAML). Note that any edits made to `baseFiles` since `process-compose` started are picked up — and those processes restarted — when a brand-new row is registered via `project update`.
+- **Safe `pendingApply` and per-row `POST /process`:** Saving writes `file` (`0600`) and marks running rows `pendingApply: true` without interrupting them. `apply` and `restart` update **only their own row** via `POST /process` (with `restart` skipping `/process/restart` when `POST /process` already restarted the row). Starting a brand-new row uses `project update` only after verifying `GET /project/state` `fileNames` matches `baseFiles + file` (a mismatch refuses and makes the kind watch-only) and refusing while any sibling row in `file` has `pendingApply`, unaccepted drift, or has never been started. **Start each new service before creating the next:** if two or more new rows are saved before either is started, each blocks the other from starting until one is removed.
+- **Same trust boundary as `launchd` and `systemd --user`:** Processes run as `ahpd`'s own OS user, so file-only `allowedUsers` must name `ahpd`'s OS user before creating, starting, adopting, applying, or running actions (explicit `user` fields are refused by name). Secrets use `ahpd vault exec service:<name>`. Unsupported fields (`user`, `boot`, `memory`, `reload`, `type: "notify"`, `health.startup`, `schedule.interval`, `schedule.runOnStart`) are refused by name. `@ahpd/deploy` already includes `"process-compose"` in its default `kinds`.
+
 ### Saving vs applying on `launchd` (`pendingApply`)
 
 Editing a service never restarts a running program implicitly:

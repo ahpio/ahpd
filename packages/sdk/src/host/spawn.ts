@@ -18,6 +18,7 @@ import { idOf, uriFor, Status } from '../sessions/catalog.js';
 import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { meter } from '../usage/meter.js';
 import { rootServersFor } from './rootservers.js';
+import { mcpServerCustomization } from '../tools/mcpserver.js';
 import { GITHUB_MCP_SERVER_NAME, githubMcpServerOf, withGitHubMcpServer, withoutSecondGitHubMcpServer } from './githubmcp.js';
 import { linkIn } from '../automations/calllinks.js';
 import { DEFAULT_CLIENT_TOOL_TIMEOUT_MS } from '../tools/clientcalls.js';
@@ -43,7 +44,7 @@ import { isWorktreeUnderRepository } from '../repo/worktrees.js';
 import { approvalSetting, filePersonRules, personOf } from '../access/personrules.js';
 import { BASELINE_TURN } from '../types/changes.js';
 import type { Bag } from '../types/common.js';
-import type { Agent, BoundTool, SchemaPolicy, Start } from '../types/agent.js';
+import type { Agent, BoundTool, ConfiguredMcpServer, McpServer, SchemaPolicy, Start } from '../types/agent.js';
 import type { TurnEndEvent, TurnEndReason } from '../types/events.js';
 import type { RunEnding } from '../types/automations.js';
 import type { Owner } from '../types/usage.js';
@@ -103,6 +104,12 @@ export interface Spawn {
    * a spawned chat's owner from the spawning call's records alone.
    */
   workerOf(chat: string): { session: string; toolCallId: string } | undefined;
+  /**
+   * The MCP servers a session would be handed, as `stopped` customizations,
+   * while its backend has not reported: none once it runs, for a bare
+   * session, or for a backend that names no `mcpServerUri`.
+   */
+  unstartedMcpServers(uri: string, reported: readonly Bag[]): Bag[];
   /**
    * The backend that runs a worker chat: the backend of the session's chat
    * whose call started it, through any workers between, or the session's lead
@@ -271,6 +278,68 @@ export function createSpawn(ctx: HostContext): Spawn {
   ctx.connectorSwitchNotes = options.connectorSwitchNotes ?? false;
   ctx.backendBackgroundWork = options.backendBackgroundWork ?? 'drop';
 
+  /*
+   * The host's own MCP servers one session is offered, before any secret they
+   * name is read: the map, the names its agent's record narrows it to, and
+   * GitHub's server where this host added it.
+   *
+   * GitHub's MCP server is one of the host's own while root config's
+   * `githubMcpServerEnabled` is not `false` and no configured server is
+   * GitHub's (`githubmcp.ts`). It joins before the record narrows the map,
+   * so a record that lists its servers names it to have it; a record that
+   * names it while the host holds none of that name is not refused for it,
+   * because a person who turned the key off has not broken their records.
+   */
+  const hostServersOf = (uri: string, provider: string): {
+    servers: Record<string, ConfiguredMcpServer> | undefined;
+    named: readonly string[] | undefined;
+    added: McpServer | undefined;
+  } => {
+    const github = ctx.bareSessions.has(uri) ? undefined : githubMcpServerOf(ctx.rootConfig);
+    const servers = withGitHubMcpServer(options.mcpServers, github);
+    const named = options.agentMcpServers?.(provider)
+      ?.filter((name) => name !== GITHUB_MCP_SERVER_NAME || servers?.[GITHUB_MCP_SERVER_NAME] !== undefined);
+    return { servers, named, added: servers === options.mcpServers ? undefined : github };
+  };
+  /*
+   * The MCP servers a session would be handed, listed as `stopped` while its
+   * backend has not reported: a session restored after a restart, or one not
+   * started yet. The same servers a start hands over, GitHub's and the host's
+   * own narrowed by the agent's record, and its client plugins' with the ones
+   * a client switched off left out; none for a bare session. Read without the
+   * vault, since a name is all a row needs.
+   *
+   * Each row is the one the backend will report, by the URI it names
+   * (`Agent.mcpServerUri`), so a decision made on it before the run is the
+   * same decision after it. A server the backend already reports by name is
+   * the backend's row. A session that runs nested in a machine is handed none.
+   * As VS Code's host asks its agent for a restored session's customizations,
+   * and its agents list a server nothing started as `stopped`.
+   * https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/src/vs/platform/agentHost/node/agentService.ts#L16443-L16478
+   * https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/src/vs/platform/agentHost/node/copilot/sessionCustomizationDiscovery.ts#L1230-L1238
+   */
+  const unstartedMcpServers = (uri: string, reported: readonly Bag[]): Bag[] => {
+    const held = sessions.get(uri);
+    const agent = held?.agent ?? owners.get(uri);
+    const uriOfServer = agent?.mcpServerUri;
+    if (agent === undefined || uriOfServer === undefined || ctx.bareSessions.has(uri)) return [];
+    if (held !== undefined && ctx.leadOf(held) !== undefined) return [];
+    // A session `spawn` would run nested in a machine, where none of this host's servers go.
+    const machine = computerId(held === undefined ? kept.config(idOf(uri))?.computer : held.config.computer);
+    if (machine !== undefined && (agent.runsNested === true || options.computers?.remote?.(machine) === true)) return [];
+    const offered = hostServersOf(uri, agent.provider);
+    const root: Record<string, McpServer> = {};
+    for (const name of offered.named ?? Object.keys(offered.servers ?? {})) {
+      const one = offered.servers?.[name];
+      if (one !== undefined) root[name] = one as McpServer;
+    }
+    const handed = withoutSecondGitHubMcpServer(ctx.mcpFor(uri, root), offered.added);
+    const listed = new Set(reported.flatMap((one) => (one.type === 'mcpServer' ? [String(one.name ?? '')] : [])));
+    return Object.keys(handed).flatMap((name) => {
+      const at = listed.has(name) ? undefined : uriOfServer(name);
+      return at === undefined ? [] : [mcpServerCustomization(at, name, { kind: 'stopped' })];
+    });
+  };
   /*
    * A turn's end, raised where it ends, on every chat a worker's among them,
    * with its sender read from the turn while the host holds it and from the
@@ -1492,22 +1561,12 @@ export function createSpawn(ctx: HostContext): Spawn {
      */
     const whose = ctx.actingOwner(uri);
     const team = charged.get(uri)?.scope?.team;
-    /*
-     * GitHub's MCP server, one of the host's own while root config's
-     * `githubMcpServerEnabled` is not `false` and no configured server is
-     * GitHub's (`githubmcp.ts`). It joins before the record narrows the map,
-     * so a record that lists its servers names it to have it; a record that
-     * names it while the host holds none of that name is not refused for it,
-     * because a person who turned the key off has not broken their records.
-     */
-    const github = bare ? undefined : githubMcpServerOf(ctx.rootConfig);
-    const hostServers = withGitHubMcpServer(options.mcpServers, github);
-    const addedGitHub = hostServers === options.mcpServers ? undefined : github;
-    const named = options.agentMcpServers?.(agent.provider);
+    // The host's servers and the record's names, as `hostServersOf` reads them.
+    const offered = hostServersOf(uri, agent.provider);
     const rootServers = bare ? {} : await rootServersFor({
-      servers: hostServers,
+      servers: offered.servers,
       agent: agent.provider,
-      named: named?.filter((name) => name !== GITHUB_MCP_SERVER_NAME || hostServers?.[GITHUB_MCP_SERVER_NAME] !== undefined),
+      named: offered.named,
       vault: options.vault,
       work: {
         ...(whose === undefined ? {} : { owner: whose }),
@@ -1566,7 +1625,7 @@ export function createSpawn(ctx: HostContext): Spawn {
      * reach every backend through here, including the ones that cannot load a
      * plugin at all.
      */
-    const servers = bare ? {} : withoutSecondGitHubMcpServer(ctx.mcpFor(uri, rootServers), addedGitHub);
+    const servers = bare ? {} : withoutSecondGitHubMcpServer(ctx.mcpFor(uri, rootServers), offered.added);
     /*
      * The client plugin copies this chat's agent is handed, and a note of
      * which they were.
@@ -2729,6 +2788,6 @@ export function createSpawn(ctx: HostContext): Spawn {
     unstamped, withWorkerUri, stampedCalls, withSender, withSenderSaid, asSentChat,
     sendSubagent, endedWorkers, raiseTurnEnd,
     openSubagent, mintSubagentChatUri, workerOf, workerLead, legacyChatUri, titleOf, persistChatTitle, persistSessionTitle, recordSessionProvider,
-    spawn, wirePlan, completePlan,
+    spawn, wirePlan, completePlan, unstartedMcpServers,
   };
 }
