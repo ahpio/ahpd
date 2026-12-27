@@ -14,11 +14,11 @@ import { describe, expect, it } from 'vitest';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import {
   connectorsChannel, createHost, foldHostOptions, loggerOf, memoryConversations,
-  memoryRecords, memorySessions, pluginHost, sdkVersion,
+  memoryRecords, memorySessions, pluginHost, schemaGaps, sdkVersion,
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginContracts, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  ACCOUNT_VIEW, apply, buildMessageBody, createAccountViews, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  ACCOUNT_VIEW, apply, buildMessageBody, createAccountViews, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, EXTRA_CAPABILITIES, INSTAGRAM_CAPABILITIES, INSTAGRAM_SCHEMA, PUBLISHING_CAPABILITIES, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -1152,4 +1152,10 @@ it('registers only what its manifest\'s contracts declare', () => {
   const context: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
   const held = pluginHost('instagram', context, { records: async () => memoryRecords(), contracts: manifest.ahpd.contracts });
   expect(() => { apply(held.host, {}); }).not.toThrow();
+});
+
+it('declares every action input so the host finds no gap in it', () => {
+  for (const one of [...INSTAGRAM_CAPABILITIES, ...PUBLISHING_CAPABILITIES, ...EXTRA_CAPABILITIES]) {
+    if (one.type === 'action') expect({ action: one.name, gaps: schemaGaps(one.input) }).toEqual({ action: one.name, gaps: [] });
+  }
 });

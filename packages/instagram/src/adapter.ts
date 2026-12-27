@@ -96,7 +96,8 @@ const action = (name: string, title: string, description: string, properties: Re
   name,
   title,
   description,
-  input: { type: 'object', properties, ...(required.length === 0 ? {} : { required }) },
+  // A tool that takes nothing says so, so its input is not taken for an object left unnamed.
+  input: { type: 'object', properties, ...(Object.keys(properties).length === 0 ? { additionalProperties: false } : {}), ...(required.length === 0 ? {} : { required }) },
 });
 
 export const INSTAGRAM_CAPABILITIES: Capability[] = [

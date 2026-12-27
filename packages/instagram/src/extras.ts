@@ -32,7 +32,8 @@ const action = (name: string, title: string, description: string, properties: Re
   name,
   title,
   description,
-  input: { type: 'object', properties, ...(required.length === 0 ? {} : { required }) },
+  // A tool that takes nothing says so, so its input is not taken for an object left unnamed.
+  input: { type: 'object', properties, ...(Object.keys(properties).length === 0 ? { additionalProperties: false } : {}), ...(required.length === 0 ? {} : { required }) },
 });
 
 const MEDIA_FIELDS = 'id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count';
