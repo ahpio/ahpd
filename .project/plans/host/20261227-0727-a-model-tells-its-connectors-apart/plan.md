@@ -1,7 +1,7 @@
 ---
 title: A model tells its connectors apart
 domain: host
-status: active
+status: built
 priority: medium
 created: 2026-12-27
 revalidated: 2026-12-27
@@ -71,12 +71,12 @@ Softov hit it live: three WhatsApp connectors were switched on, and the agent co
 ## Resume state
 
 - **Done so far:** every task, 2026-12-27.
-- **Next action:** the full test run, then [implemented.md](implemented.md).
+- **Next action:** Softov's live check. See [implemented.md](implemented.md).
 - **Open questions:** none.
 - **Watch out for:** the refs' state is read live, and a change of account moves the refs, so `onRefs` runs.
 
 ## Final verification checklist
 
-- [ ] `pnpm build`, `pnpm typecheck` and the related tests pass.
-- [ ] The full `pnpm test` passes.
+- [x] `pnpm build`, `pnpm typecheck` and the related tests pass.
+- [x] The full `pnpm test` passes.
 - [ ] Softov's live check in [connector-switch-checks.md](../../../pending/connector-switch-checks.md), *Three numbers*.
