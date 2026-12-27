@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import {
   connectorsChannel, createHost, foldHostOptions, memoryConversations,
   memoryRecords, memorySessions, pluginHost, loggerOf, sdkVersion,
 } from '@ahpd/sdk';
-import type { Connector, LoaderContext } from '@ahpd/sdk';
+import type { Connector, LoaderContext, PluginContracts } from '@ahpd/sdk';
 import {
   apply as applyWhatsApp, buildMetaMessagePayload, createGraphClient,
   createWhatsAppAdapter, handleVerifyChallenge, parseMetaWebhook, verifyMetaSignature,
@@ -855,4 +855,13 @@ it('names a picture too large for the view, and makes no call for a connector wi
   expect(calls.slice(before).some((one) => one.url.includes('/2002'))).toBe(false);
   expect(await accountOf('wa-b')).toEqual({ phoneNumberId: '2002', wabaId: '9009', status: 'Not read from Meta', error: 'Access token is missing' });
   await host.close();
+});
+
+it('registers only what its manifest\'s contracts declare', () => {
+  // The daemon holds a plugin to the contracts in its package.json; a timer's close it did not declare failed the load.
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { ahpd: { contracts: PluginContracts } };
+  const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-contracts-'));
+  const context: LoaderContext = { path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {} };
+  const held = pluginHost('whatsapp', context, { records: async () => memoryRecords(), contracts: manifest.ahpd.contracts });
+  expect(() => { applyWhatsApp(held.host, {}); }).not.toThrow();
 });
