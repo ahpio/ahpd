@@ -2580,6 +2580,12 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /**
+   * Whether the store holds `target`. Who may read it is asked where it was
+   * before, so a record that is not the caller's is refused as it always was.
+   */
+  const holds = async (target: string): Promise<boolean> => (await options.collection.get(target)) !== undefined;
+
+  /**
    * One operation as a call on `target` is checked against: the record's own
    * Edit and Sign in where it has them, and the list's otherwise.
    */
@@ -2694,6 +2700,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     begin: () => {},
     settle: () => {},
     offers,
+    holds,
     checkedInput,
     run: runOperation,
   };

@@ -1498,6 +1498,15 @@ it('removes a connector through x-ahpd/invokeOperation, as the fixed command doe
   await close();
 });
 
+it('refuses an operation on an id it does not hold as not found, not as not offered', async () => {
+  const { host, users, close } = await served();
+  const cy = await as(host, users, 'cy');
+  expect(await cy.call('x-ahpd/invokeOperation', {
+    channel: URI, operationId: 'connector/update', target: { id: 'nope' }, input: { title: 'x' },
+  })).toMatchObject({ code: -32001, message: `No nope on ${URI}` });
+  await close();
+});
+
 it('makes a connector through connector/create, and refuses an id that is taken', async () => {
   const { host, users, collection, opened, close } = await served();
   const cy = await as(host, users, 'cy');

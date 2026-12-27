@@ -186,6 +186,13 @@ describe('connector commands, served', () => {
     expect(refused.body['message']).toBe('connector/signin is not offered on hook now');
   });
 
+  it('answers 404 for a connector the daemon does not hold', async () => {
+    const { api } = await daemon();
+    const missing = await api('POST', '/connector/check/nope');
+    expect(missing.status).toBe(404);
+    expect(missing.body['message']).toBe('No nope on x-ahpd-connectors://');
+  });
+
   it('lets a person make their own connector, and not the host\'s', async () => {
     const { as, collection } = await daemon();
     const cy = person('cy', ['connector:list', 'connector:put', 'connector:remove']);

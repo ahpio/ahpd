@@ -8,7 +8,8 @@ title: Connectors get commands from their operations - implemented
 - `ServedFacts.invoke` and `ServedFacts.records` come from `servedOperations` in [`code://packages/server/src/commands/served.ts`](../../../../packages/server/src/commands/served.ts).
 - [`code://packages/server/src/commands/kinds.ts`](../../../../packages/server/src/commands/kinds.ts) declares `ahpd connector list` and one command for each operation, at the terminal and under `/api/connector/`.
 - `connector/signin` and `connector signin` start a sign-in from the record, and `connector signin-finish` finishes it. Each row carries `rowOperations` with its own Edit and Sign in.
-- ahpw has branch `feat/connector-row-operations`. There a row's own operation wins in `rowOperations()`, and Sign in opens the sign-in step in a dialog.
+- ahpw has branch `feat/connector-row-operations`. There a row's own operation wins in `rowOperations()`, Sign in opens the sign-in step in a dialog, and Edit opens the Settings form in a dialog over the whole window.
+- Softov tried Edit, its form and the dialogs in ahpw on 2026-12-27. A real Claude or Dev Tunnel sign-in through to the end was not tried.
 
 ## What was verified
 
@@ -19,4 +20,4 @@ title: Connectors get commands from their operations - implemented
 ## Where it departed from the plan
 
 - A removal asks for a confirmation, as every `remove` command of `@cofold/commands` does. A script passes `--yes`.
-- A removal of an id the list does not hold says `connector/remove is not offered on <id> now`, the refusal of `x-ahpd/invokeOperation`.
+- An operation on an id the list does not hold is refused as not found: `No <id> on x-ahpd-connectors://`, code -32001, which `/api` answers as 404. A channel says so through the new optional `holds` of an operation channel, which connectors and the lists channel give. Before, it read `<operation> is not offered on <id> now`.

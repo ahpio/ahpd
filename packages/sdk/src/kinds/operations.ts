@@ -270,6 +270,15 @@ export interface OperationChannel {
    */
   offers?(target: string, operationId: string, reader?: Principal): boolean | Promise<boolean>;
   /**
+   * Whether the channel holds a record by this id.
+   *
+   * Asked before `offers`, so a call on an id that is not there is refused as
+   * not found rather than as not offered. A channel that hides a record from a
+   * reader answers false for them too, as `offers` would. Absent, every target
+   * is taken as held.
+   */
+  holds?(target: string, reader?: Principal): boolean | Promise<boolean>;
+  /**
    * Optional view of `input` to validate against `operation.input`'s JSON
    * Schema (for example, substituting `<set>` at secret paths for valid
    * `$secret` / `fromEnv` references and kept `""` values) while still handing
@@ -582,6 +591,9 @@ export const invokeOperation = (options: InvokeOperationOptions): PluginMethod =
         throw new RpcError(-32009, refusalReason(effectiveReader.id, effectiveGrant), {});
       }
       const target = targetOf(operation, params.target);
+      if (target !== undefined && channel.holds !== undefined && !(await channel.holds(target, effectiveReader))) {
+        throw new RpcError(-32001, `No ${target} on ${uri}`);
+      }
       if (target !== undefined && channel.offers !== undefined && !(await channel.offers(target, operationId, effectiveReader))) {
         throw new RpcError(INVALID_PARAMS, `${operationId} is not offered on ${target} now`);
       }
