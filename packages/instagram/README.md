@@ -142,7 +142,7 @@ The `instagram` trigger fires for one account, which an automation names in `con
 The connector's actions are tools named `instagram_<action>`. A list answers `{ items, next }`, and a call passes `next` back for the next page.
 
 - **Account:** `get_account`, which also says the setup and the actions it serves.
-- **Messages:** `send_message` (with up to 13 quick replies), `send_media`, `send_private_reply`, `react_to_message`, `mark_seen`, `list_conversations`, `read_conversation`, `get_user_profile` and `simulate_inbound`.
+- **Messages:** `send_message` (with up to 13 quick replies), `send_media`, `send_private_reply`, `react_to_message`, `mark_seen`, `list_conversations`, `read_conversation`, `get_user_profile` and, on a connector with `simulate` on only, `simulate_inbound`.
 - **Publishing:** `publish_media`, `list_publications` and `get_publishing_limit`.
 - **Media:** `list_media`, `get_media`, `list_stories` and `set_comments_enabled`.
 - **Comments:** `list_comments`, `reply_to_comment`, `create_comment`, `hide_comment`, `delete_comment`, `list_mentions` and `reply_to_mention`.

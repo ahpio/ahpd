@@ -92,7 +92,7 @@ Text, media, locations, contacts, reactions, button and list replies, and delive
 
 ## Actions
 
-The connector's actions are tools: send a message, a file, a template, buttons, a list, a link button, a location, a contact or a reaction; mark a message read; read stored messages; upload, find and download media; list, create, edit and delete templates; read phone numbers and the business profile, and update it; create a group and get its invite link. `simulate_inbound` puts a message in as if a contact sent it.
+The connector's actions are tools: send a message, a file, a template, buttons, a list, a link button, a location, a contact or a reaction; mark a message read; read stored messages; upload, find and download media; list, create, edit and delete templates; read phone numbers and the business profile, and update it; create a group and get its invite link. On a connector with `simulate` on, `simulate_inbound` puts a message in as if a contact sent it; a live connector does not offer it.
 
 A file action with a local path follows the connector's `files`. With `session`, the default, or `folders`, a path outside the allowed folders is refused with `files_refused`. A relative path is read from the session's attachments. A link that leads out of a folder is refused too. With `any`, it reads or writes any path the daemon may reach, as before this setting.
 

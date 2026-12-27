@@ -382,6 +382,23 @@ describe('sending', () => {
   });
 });
 
+describe('simulate_inbound', () => {
+  it('is offered and runs only on a connector in simulate mode', async () => {
+    const { host, adapter, connector, settle, ingested } = await daemon({
+      'ig-sim': { accountId: '111', appSecret: 's', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-live': { accountId: '222', appSecret: 's', verifyToken: 'vt', token: 't' },
+    }, { fetch: fakeGraph(() => undefined).fetch });
+    expect(adapter.actions!(connector('ig-live'))).not.toContain('simulate_inbound');
+    expect(adapter.actions!(connector('ig-live'))).toContain('send_message');
+    expect(adapter.actions!(connector('ig-sim'))).toContain('simulate_inbound');
+    await expect(adapter.run!(connector('ig-live'), 'simulate_inbound', { from: 'u1', text: 'yes', choiceKey: 'approve:x' })).rejects.toThrow(/^unsupported: simulate_inbound runs only on a connector in simulate mode/);
+    expect(await adapter.run!(connector('ig-sim'), 'simulate_inbound', { from: 'u1', text: 'hi' })).toMatchObject({ ok: true, connectorId: 'ig-sim' });
+    await settle();
+    expect(ingested.map((one) => (one.kind === 'message' ? `${one.connectorId}:${one.senderId}:${one.text ?? ''}` : one.kind))).toEqual(['ig-sim:u1:hi']);
+    await host.close();
+  });
+});
+
 describe('publishing', () => {
   /** A fake Graph API for a publish: the limit, the container, its status and the post. */
   const publishGraph = (over: { used?: number; statuses?: string[]; latest?: Record<string, unknown>[] } = {}) => {
