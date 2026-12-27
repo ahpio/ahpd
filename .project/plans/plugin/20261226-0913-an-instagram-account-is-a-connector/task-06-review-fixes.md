@@ -14,13 +14,14 @@ refs:
 ## Objective
 
 `simulate_inbound` is offered and runs only on a connector in simulate mode, on Instagram and on WhatsApp.
-Only an entry an App Secret signed sets the media origin, and the media route never reads a file whole.
+Only an entry an App Secret signed sets the media origin, from the `Host` it came to.
+The media route never reads a file whole.
 
 ## Files
 
 - `UPDATE: packages/instagram/src/adapter.ts` - `actions` leaves `simulate_inbound` out on a live connector, and `run` refuses it there.
 - `UPDATE: packages/whatsapp/src/adapter.ts` - the same, with a new `actions`.
-- `UPDATE: packages/instagram/src/plugin.ts` - an accepted entry says whether a secret verified it, and only such an entry sets `origin`.
+- `UPDATE: packages/instagram/src/plugin.ts` - an accepted entry says whether a secret verified it, and only such an entry sets `origin`; `originOf` reads `Host`, not `X-Forwarded-Host`.
 - `UPDATE: packages/instagram/src/media.ts` - `HEAD` answers from a `stat`, and `GET` streams the file up to that size.
 - `UPDATE: packages/instagram/test/instagram.test.ts` - cases for the three changes.
 - `UPDATE: packages/whatsapp/test/whatsapp.test.ts` - a case for `simulate_inbound`.
@@ -31,7 +32,8 @@ Only an entry an App Secret signed sets the media origin, and the media route ne
 
 1. Refuse `simulate_inbound` in `run` unless the connector's `simulate` is on, and leave it out of `actions`.
 2. Keep `verified` on each webhook entry the route takes, and set `origin` only from an entry a secret verified.
-3. Answer `HEAD` from the file's size, and stream `GET` with `createReadStream`.
+3. Read the origin from `Host` in `originOf`, and give none for a loopback `Host`.
+4. Answer `HEAD` from the file's size, and stream `GET` with `createReadStream`.
 
 ## Validation
 

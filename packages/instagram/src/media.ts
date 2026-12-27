@@ -57,7 +57,7 @@ interface Served {
 /** What the media server needs from the plugin. */
 export interface MediaDeps {
   now: () => number;
-  /** The daemon's public origin, as the last webhook an App Secret signed named it. */
+  /** The daemon's public origin: the Host of the last webhook an App Secret signed. */
   learnedOrigin(): string | undefined;
 }
 
@@ -80,7 +80,7 @@ export interface MediaServer {
 export const publicBaseOf = (cfg: InstagramConnectorConfig, learned: string | undefined): string => {
   const base = cfg.publicUrl ?? learned;
   if (base === undefined || !/^https:\/\//i.test(base)) {
-    throw new InstagramError('unsupported', 'Meta fetches a local file from this daemon\'s public https: address, which is not known yet: set publicUrl on the connector, or wait for a signed webhook');
+    throw new InstagramError('unsupported', 'Meta fetches a local file from this daemon\'s public https: address, which is not known yet: set publicUrl on the connector, or wait for a signed webhook to a public Host');
   }
   return base.replace(/\/+$/, '');
 };

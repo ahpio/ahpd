@@ -219,7 +219,7 @@ export const INSTAGRAM_SCHEMA: Record<string, unknown> = {
     allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host persons link their Instagram account (default true).' },
     echoTakeover: { type: 'boolean', title: 'Reply From App Takes Over', description: 'A reply sent from the Instagram app pauses the flow or the bot (default true).' },
     graphVersion: { type: 'string', title: 'Graph API Version', description: `The Graph API version (default ${DEFAULT_GRAPH_VERSION}).` },
-    publicUrl: { type: 'string', title: 'Public URL', description: 'This daemon\'s public https: address, which Meta fetches post media from. Learned from the webhook when empty.' },
+    publicUrl: { type: 'string', title: 'Public URL', description: 'This daemon\'s public https: address, which Meta fetches post media from. When empty, the public Host a signed webhook came to; set it behind a proxy that rewrites Host to localhost.' },
     simulate: { type: 'boolean', title: 'Simulate Mode', description: 'Send nothing to Meta, and keep what would be sent.' },
   },
   required: ['token'],

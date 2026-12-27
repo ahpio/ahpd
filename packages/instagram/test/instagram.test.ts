@@ -164,7 +164,7 @@ describe('the webhook route', () => {
     await host.close();
   });
 
-  it('learns the media origin only from an entry an App Secret signed, never from a simulate connector\'s unsigned one', async () => {
+  it('learns the media origin from the Host of an entry an App Secret signed, never from X-Forwarded-Host, a loopback Host or an unsigned simulate entry', async () => {
     const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
     writeFileSync(join(files, 'menu.pdf'), '%PDF-1.4');
     const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.o1' } : undefined));
@@ -176,17 +176,25 @@ describe('the webhook route', () => {
       await adapter.run!(connector('ig-live'), 'send_media', { to: 'u1', media: 'document', paths: ['menu.pdf'] }, { files });
       return (JSON.parse(graph.calls.filter((one) => one.url.includes('/messages')).at(-1)!.body!) as { message: { attachment: { payload: { url: string } } } }).message.attachment.payload.url;
     };
+    let n = 0;
+    const live = (headers: Record<string, string>) => {
+      const body = JSON.stringify({ entry: [messageEntry('222', `mid.o-live-${String(++n)}`)] });
+      return post(body, sign(body, 's-b'), headers);
+    };
+    const simulated = (headers: Record<string, string>) => post(JSON.stringify({ entry: [messageEntry('111', `mid.o-sim-${String(++n)}`)] }), null, headers);
 
-    const forged = JSON.stringify({ entry: [messageEntry('111', 'mid.o-forged')] });
-    expect((await post(forged, null, { 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    // An unsigned simulate entry with a public Host, and a signed one to loopback or with a forged X-Forwarded-Host, set nothing.
+    expect((await simulated({ host: 'evil.example' })).status).toBe(200);
+    expect((await live({ host: '127.0.0.1:8080', 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    expect((await live({ host: 'localhost' })).status).toBe(200);
+    expect((await live({ host: '[::1]:8080' })).status).toBe(200);
     await expect(served()).rejects.toThrow(/^unsupported: .*public https: address/);
 
-    const signed = JSON.stringify({ entry: [messageEntry('222', 'mid.o-signed')] });
-    expect((await post(signed, sign(signed, 's-b'), { 'x-forwarded-host': 'ahpd.example' })).status).toBe(200);
+    expect((await live({ host: 'ahpd.example', 'x-forwarded-host': 'evil.example' })).status).toBe(200);
     expect(await served()).toMatch(/^https:\/\/ahpd\.example\/plugins\/instagram\/media\//);
 
-    const again = JSON.stringify({ entry: [messageEntry('111', 'mid.o-forged-2')] });
-    expect((await post(again, null, { 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    expect((await simulated({ host: 'evil.example' })).status).toBe(200);
+    expect((await live({ host: 'localhost:8080' })).status).toBe(200);
     expect(await served()).toMatch(/^https:\/\/ahpd\.example\//);
     await host.close();
   });

@@ -71,7 +71,7 @@ On Unified Login, generate the token in the App Dashboard: Instagram, then API s
 | `allowPersons` | Whether host persons can link their Instagram account on this connector. Default `true` |
 | `echoTakeover` | Whether a reply sent from the Instagram app pauses the flow or the bot on that conversation. Default `true` |
 | `graphVersion` | The Graph API version for this account |
-| `publicUrl` | This daemon's public `https:` address, which Meta fetches served media from. Learned from a webhook an App Secret signed when empty; an unsigned simulate delivery never sets it |
+| `publicUrl` | This daemon's public `https:` address, which Meta fetches served media from. When empty, it is `https://` and the `Host` the last webhook an App Secret signed came to; `X-Forwarded-Host` and an unsigned simulate delivery never set it, and a loopback `Host` gives none. Set it behind a reverse proxy that rewrites `Host` to localhost |
 | `simulate` | Send nothing to Meta, and keep what would be sent. To try flows and the inbox with no Meta account |
 
 The account must be a Business or Creator account. One account has one connector: the check of a second connector for the same account fails, and webhooks go to the first.

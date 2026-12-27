@@ -80,6 +80,7 @@ agent -> instagram_publish_media -> publish job record -> container -> poll ever
 | The `HUMAN_AGENT` tag is refused for a call from an automation, a bot or a plugin | (defaulted: Meta allows it only for a person's reply) | 04 |
 | `simulate_inbound` is offered and runs only on a connector in simulate mode, on Instagram and WhatsApp | Softov, 2026-12-27: "fix 1 and 4" | 06 |
 | Only a webhook entry an App Secret signed sets the media origin; an unsigned entry of a simulate connector does not | Softov, 2026-12-27: "2 does not have the simulate problem anymore", once fix 1 is in | 06 |
+| The media origin is `https://` and the request's `Host`, which the daemon checks against its own names; `X-Forwarded-Host` is never read, and a loopback `Host` gives no origin, so a connector behind a proxy that rewrites `Host` to localhost sets `publicUrl` | Softov, 2026-12-27: "yes" | 06 |
 | The media route answers `HEAD` from the file's size and streams `GET` from disk | Softov, 2026-12-27: "fix 1 and 4" | 06 |
 
 ## Proposed architecture

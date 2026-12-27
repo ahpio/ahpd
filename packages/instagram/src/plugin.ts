@@ -68,14 +68,21 @@ export const wrongTokenFor = (login: InstagramConnectorConfig['login'], token: s
 };
 
 /**
- * The public origin a webhook came to. Meta calls only `https:` URLs, so a
- * forwarded host is taken as `https:`, and a plain host only when the request
- * itself came over `https:`.
+ * The public origin a webhook came to: `https://` and the request's `Host`.
+ *
+ * The daemon refuses a route request whose `Host` is not one of its own names,
+ * so the `Host` is checked, and `X-Forwarded-Host` is checked by nothing and
+ * never read. A public name is reached through a tunnel or a proxy that ends
+ * `https:`, so it is taken as `https:`. A loopback `Host` names no public
+ * address and gives no origin: behind a proxy that rewrites `Host` to
+ * localhost, the connector's `publicUrl` says where Meta fetches media.
  */
-export const originOf = (request: Request, url: URL): string | undefined => {
-  const forwarded = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
-  if (forwarded !== undefined && forwarded !== '') return `https://${forwarded}`;
-  return url.protocol === 'https:' ? `https://${url.host}` : undefined;
+export const originOf = (request: Request): string | undefined => {
+  const host = request.headers.get('host')?.trim();
+  if (host === undefined || host === '') return undefined;
+  const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d+$/, '');
+  if (['localhost', '127.0.0.1', '[::1]'].includes(name.toLowerCase())) return undefined;
+  return `https://${host}`;
 };
 
 /** The trigger's form: the account it watches. */
@@ -171,7 +178,7 @@ export interface PluginState {
   connectors: Map<string, InstagramConnectorConfig>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
-  /** The daemon's public origin, as the last webhook an App Secret signed named it. */
+  /** The daemon's public origin: the Host of the last webhook an App Secret signed. */
   learnedOrigin(): string | undefined;
   fire(cfg: InstagramConnectorConfig, event: string, data: Record<string, unknown>): void;
 }
@@ -880,9 +887,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     for (const id of refused) {
       monitor.record({ status: '401 · Auth failed', detail: 'A delivery named this account, and this connector\'s App Secret did not sign it, so its events were dropped.' }, [id]);
     }
-    // Only an entry an App Secret signed says where the daemon is reached, so a forged header cannot move served media.
+    // Only an entry an App Secret signed says where the daemon is reached, by the Host it came to, so a forged request cannot move served media.
     // An entry taken unsigned because its connector is in simulate mode leaves the origin as it was.
-    if (accepted.some((one) => one.verified)) origin = originOf(request, url) ?? origin;
+    if (accepted.some((one) => one.verified)) origin = originOf(request) ?? origin;
     for (const id of unknown) host.log.warn(`${INSTAGRAM} webhook: no connector serves account ${id}`);
 
     // The events are kept by id before the answer, and worked on after it, so Meta's retries stay rare.
