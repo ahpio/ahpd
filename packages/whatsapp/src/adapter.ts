@@ -728,6 +728,17 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
 };
 
 /**
+ * The account a phone number is, as a person reads it: the display number and
+ * the verified business name, such as `+55 67 99999-6777 · Shop`.
+ */
+export const accountOf = (number: Record<string, unknown>): string | undefined => {
+  const parts = [number['display_phone_number'], number['verified_name']]
+    .filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    .map((one) => one.trim());
+  return parts.length === 0 ? undefined : parts.join(' · ');
+};
+
+/**
  * The local path an action may read or write, as the connector's `files` allows.
  *
  * `any` keeps the path as the model named it. `session` takes a path only inside the calling
@@ -752,15 +763,18 @@ export const localPathFor = async (cfg: WhatsAppConnectorConfig, call: ActionCal
 };
 
 export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
-  /** Whether the token reaches the number's business profile. */
+  /** Whether the token reaches the connector's own number, and which account the number is. */
   const checkOf = async (connector: Connector): Promise<CheckResult> => {
     const cfg = configFromConnector(connector, deps.defaultGraphVersion);
     if (cfg.phoneNumberId === '') return { result: 'failed', message: 'phoneNumberId is required' };
     if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
     if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
     try {
-      await deps.graph.getProfile(cfg);
-      return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
+      // The number's own fields: one call that proves the token and names
+      // the account, which a model reads to tell two numbers apart.
+      const number = await deps.graph.getPhoneNumber(cfg);
+      const account = accountOf(number);
+      return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})`, ...(account === undefined ? {} : { account }) };
     }
     catch (error) {
       return { result: 'failed', message: error instanceof Error ? error.message : String(error) };

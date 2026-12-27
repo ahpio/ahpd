@@ -1354,12 +1354,18 @@ export function createHost(options: HostOptions): Host {
    * The backend's half goes through `withEntries`, because the entries a
    * decision about every session or about a folder is read from are this
    * host's, and a customization the backend reported carries none of them.
+   * Until the backend reports, its half ends with the MCP servers the
+   * session would be handed, as `stopped` (`unstartedMcpServers`).
    */
   const laid = (channel: string, reported: unknown): Bag[] => {
-    const backend = (Array.isArray(reported) ? reported : []).map((one) => ctx.withEntries(channel, bag(one)));
+    const said = (Array.isArray(reported) ? reported : []).map(bag);
+    const backend = [...said, ...ctx.unstartedMcpServers(channel, said)].map((one) => ctx.withEntries(channel, one));
     const clients = ctx.clientPluginsOf(channel);
     const agent = sessions.get(channel)?.agent ?? owners.get(channel);
-    return agent?.sessionCustomizations?.(backend, clients) ?? [...backend, ...clients];
+    // The session's connectors last: they are this host's own, and no backend
+    // orders them.
+    const connectors = ctx.connectorCustomizationsOf(channel);
+    return [...agent?.sessionCustomizations?.(backend, clients) ?? [...backend, ...clients], ...connectors];
   };
   /**
    * Tell a plugin channel a client stopped watching it.
@@ -2504,6 +2510,7 @@ export function createHost(options: HostOptions): Host {
       // session woken for them.
       await ctx.runQueues(provider);
     },
+    connectorsMoved: () => { ctx.connectorsMoved(); },
     probeAgain: (provider) => {
       const agent = agents.get(provider);
       if (agent !== undefined && !ctx.closed) probeAgent(agent);

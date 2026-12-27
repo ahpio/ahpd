@@ -584,6 +584,8 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       return {
         result: 'ok',
         message: `Connected to ${username === undefined ? `account ${accountId}` : `@${username}`} on ${LOGIN_TITLES[cfg.login]} (${cfg.graphVersion})${subscribed}`,
+        // Which account this is, as a model reads it to tell two apart: the username the check already read.
+        ...(username === undefined ? {} : { account: `@${username}` }),
       };
     }
     catch (error) {

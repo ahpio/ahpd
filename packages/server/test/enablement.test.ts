@@ -57,6 +57,17 @@ it('reads a decision an earlier store made', () => {
   expect(problems).toEqual([]);
 });
 
+it('reads back a decision of on that a default of off made a decision', () => {
+  const before = open();
+  before.setGlobal('connectors://mail/work', true, false);
+  before.setFolder(FOLDER, 'connectors://mail/home', true, false);
+
+  const after = open();
+  expect(after.global('connectors://mail/work')).toBe(true);
+  expect(after.folder(FOLDER, 'connectors://mail/home')).toBe(true);
+  expect(problems).toEqual([]);
+});
+
 it('writes the decisions whole, under the version this store understands', () => {
   const store = open();
   store.setGlobal(KEY, false);

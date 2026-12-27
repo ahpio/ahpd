@@ -199,6 +199,9 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     },
     schema,
     defaults,
+    // Each server the host hands the ACP server, under the URI `publishServers`
+    // lists it at, and none this agent starts on its own (`create`).
+    mcpServerUri: (name) => (options.leavesOutServers?.includes(name) === true ? undefined : `acp-internal:/mcp/${encodeURIComponent(name)}`),
 
     /**
      * What the server offers before a session exists.

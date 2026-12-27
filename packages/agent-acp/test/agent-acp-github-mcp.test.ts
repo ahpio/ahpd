@@ -241,3 +241,10 @@ it('hands a copilot record GitHub\'s server when its own mcpServers names it', a
   expect(await handedBy('copilot', {}, ['desk', GITHUB_MCP_SERVER_NAME])).toEqual(['desk', GITHUB_MCP_SERVER_NAME]);
   expect(await handedBy('copilot', {}, ['desk'])).toEqual(['desk']);
 });
+
+it('names the URI its row of a server carries, and none for a server the agent starts on its own', () => {
+  const agent = acpAgent({ command: process.execPath, args: [FIXTURE], provider: 'acp' });
+  expect(agent.mcpServerUri?.(GITHUB_MCP_SERVER_NAME)).toBe(ROW.slice(0, ROW.indexOf('#')));
+  const copilot = acpAgent({ command: process.execPath, args: [FIXTURE], provider: 'copilot', leavesOutServers: [GITHUB_MCP_SERVER_NAME] });
+  expect(copilot.mcpServerUri?.(GITHUB_MCP_SERVER_NAME)).toBeUndefined();
+});

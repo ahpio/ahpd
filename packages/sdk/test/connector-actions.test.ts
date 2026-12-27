@@ -76,6 +76,13 @@ const adapterOf = (ran: Ran[]): ServedAdapter => ({
     },
   ],
   open: () => undefined,
+  // A config with `runs: false` runs none of the adapter's actions, as an adapter's `actions` says.
+  actions: (connector: Connector) => (connector.config.runs === false ? [] : ['send_email']),
+  // The account a test names in the config, as a real adapter reads it from its service.
+  check: async (connector: Connector) => ({
+    result: 'ok' as const,
+    ...(typeof connector.config.account === 'string' ? { account: connector.config.account } : {}),
+  }),
   run: async (connector: Connector, action: string, input: Record<string, unknown>, call?: { files?: string }) => {
     ran.push({
       id: connector.id,
@@ -114,7 +121,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
     agents: [claude({ paths: [HERE] })],
     ...machine(),
     adapters: { [adapter.name]: adapter },
-    connectors: { refs: () => connectors.refs(), run: connectors.run },
+    connectors: { refs: () => connectors.refs(), run: connectors.run, supports: connectors.supports },
     ...over,
   };
   const host = createHost(contribution === undefined ? base : foldHostOptions(base, [contribution]).options);
@@ -128,10 +135,11 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
   };
   // The daemon's own reader: a connector is made and removed here as the
   // daemon makes one on start, not as a client would through the gate.
-  const put = async (id: string, owner = 'host') => await method('x-ahpd/connectors/put').handle({
-    id, adapter: adapter.name, owner, config: { apiKey: 'sk-very-secret' },
+  const put = async (id: string, owner = 'host', extra: Record<string, unknown> = {}) => await method('x-ahpd/connectors/put').handle({
+    id, adapter: adapter.name, owner, config: { apiKey: 'sk-very-secret' }, ...extra,
   }, undefined, 'daemon');
   const remove = async (id: string) => await method('x-ahpd/connectors/remove').handle({ id }, undefined, 'daemon');
+  const disable = async (id: string) => await method('x-ahpd/connectors/disable').handle({ id }, undefined, 'daemon');
 
   /** A session started with a binding map, and the tools it was offered. */
   const start = async (uri: string, map?: Record<string, string>): Promise<Tool[]> => {
@@ -146,7 +154,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
     return state.serverTools ?? [];
   };
 
-  return { host, client, put, remove, start, ran, adapter };
+  return { host, client, put, remove, disable, start, ran, adapter };
 }
 
 /** The tools the last session made was handed, by name. */
@@ -174,7 +182,7 @@ describe('an action offered as a tool', () => {
     // capability's own with no way to name a connector: this session has one.
     expect(tool?.inputSchema.properties).toEqual({ to: { type: 'string' } });
     expect(tool?.inputSchema.required).toEqual(['to']);
-    expect(tool?.description).toBe('Sends one email from the bound account.');
+    expect(tool?.description).toBe('Sends one email from the bound account.\n\nRuns on work: (ap-resend)');
 
     const answer = await call('ap_resend_send_email', { to: 'ana@example.com' });
     expect(answer.isError).toBeUndefined();
@@ -232,7 +240,8 @@ describe('an action offered as a tool', () => {
 
   it('offers nothing to a session that binds no connector of the adapter', async () => {
     const { put, start } = await world();
-    await put('account-123');
+    // Off by default, so the session's switch does not bind it either.
+    await put('account-123', 'host', { sessionDefault: 'off' });
     const tools = await start('ahp-session:/unbound');
     expect(tools.map((one) => one.name)).not.toContain('ap_resend_send_email');
     expect(toolsOf()['ap_resend_send_email']).toBeUndefined();
@@ -386,5 +395,76 @@ describe('building the action tools', () => {
       onProblem: () => undefined,
     });
     expect(tools).toEqual([]);
+  });
+});
+
+describe('telling the model which connector is which', () => {
+  it('lists each alias in the connector argument, with its title, account and a state that is not ready', async () => {
+    const { put, disable, start } = await world();
+    await put('account-123', 'host', { title: 'Work', config: { apiKey: 'k', account: '+55 67 99999-6777 · Shop' } });
+    await put('account-456', 'host', { config: { apiKey: 'k' } });
+    await disable('account-456');
+    const tools = await start('ahp-session:/two', {
+      work: 'connectors://ap-resend/account-123',
+      personal: 'connectors://ap-resend/account-456',
+    });
+    const tool = tools.find((one) => one.name === 'ap_resend_send_email');
+    expect(tool?.inputSchema.properties?.connector?.description).toBe([
+      'The connector to run on, by the name this session gave it:',
+      'work: "Work" (ap-resend), +55 67 99999-6777 · Shop',
+      'personal: (ap-resend), switched off',
+    ].join('\n'));
+    // The ids never reach the model.
+    expect(JSON.stringify(tool)).not.toContain('account-123');
+    expect(tool?.description).toBe('Sends one email from the bound account.');
+  });
+
+  it('says which connector the tool runs on where the session binds one', async () => {
+    const { put, start } = await world();
+    await put('account-123', 'host', { title: 'Work', config: { apiKey: 'k', account: '+55 67 99999-6777 · Shop' } });
+    const tools = await start('ahp-session:/one', { work: 'connectors://ap-resend/account-123' });
+    const tool = tools.find((one) => one.name === 'ap_resend_send_email');
+    expect(tool?.inputSchema.properties?.connector).toBeUndefined();
+    expect(tool?.description).toBe('Sends one email from the bound account.\n\nRuns on work: "Work" (ap-resend), +55 67 99999-6777 · Shop');
+  });
+
+  it('lists the session\'s connectors with list_connectors, and only what it binds', async () => {
+    const { put, disable, start } = await world();
+    await put('account-123', 'host', { title: 'Work', config: { apiKey: 'k', account: '+55 67 99999-6777 · Shop' } });
+    await put('account-456', 'host', { title: 'Home', config: { apiKey: 'k' } });
+    await put('account-789', 'host', { title: 'Old', sessionDefault: 'off', config: { apiKey: 'k' } });
+    await disable('account-456');
+    const tools = await start('ahp-session:/one', { work: 'connectors://ap-resend/account-123' });
+    const listing = tools.find((one) => one.name === 'list_connectors') as unknown as { annotations?: { readOnlyHint?: boolean } } | undefined;
+    expect(listing?.annotations?.readOnlyHint).toBe(true);
+
+    const answer = JSON.parse(said(await call('list_connectors', {}))) as { connectors: Record<string, unknown>[] };
+    // The start map's alias, and the one the switch bound by default; the one
+    // that is off by default is not the session's, and is not named.
+    expect(answer.connectors).toEqual([
+      { alias: 'work', title: 'Work', adapter: 'ap-resend', account: '+55 67 99999-6777 · Shop', state: 'ready', boundBy: 'start', tools: ['ap_resend_send_email'] },
+      { alias: 'home', title: 'Home', adapter: 'ap-resend', state: 'switched off', boundBy: 'switch', tools: ['ap_resend_send_email'] },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('account-');
+  });
+
+  it('lists no tool for a connector that runs no action, and does not offer it for one', async () => {
+    const { put, start } = await world();
+    await put('account-123', 'host', { title: 'Work', config: { apiKey: 'k' } });
+    await put('account-456', 'host', { title: 'Mute', sessionDefault: 'off', config: { apiKey: 'k', runs: false } });
+    const tools = await start('ahp-session:/runs', { work: 'connectors://ap-resend/account-123', mute: 'connectors://ap-resend/account-456' });
+    // The one connector that runs it is all the tool has, so it takes no connector.
+    const tool = tools.find((one) => one.name === 'ap_resend_send_email');
+    expect(tool?.inputSchema.properties?.connector).toBeUndefined();
+    expect(tool?.description).toBe('Sends one email from the bound account.\n\nRuns on work: "Work" (ap-resend)');
+    const answer = JSON.parse(said(await call('list_connectors', {}))) as { connectors: Record<string, unknown>[] };
+    expect(answer.connectors.map((one) => [one.alias, one.tools])).toEqual([['work', ['ap_resend_send_email']], ['mute', []]]);
+  });
+
+  it('offers list_connectors to no session that binds nothing', async () => {
+    const { put, start } = await world();
+    await put('account-123', 'host', { sessionDefault: 'off' });
+    const tools = await start('ahp-session:/none');
+    expect(tools.map((one) => one.name)).not.toContain('list_connectors');
   });
 });

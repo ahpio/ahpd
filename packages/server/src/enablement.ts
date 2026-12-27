@@ -86,9 +86,14 @@ export function fileEnablement(options: FileEnablementOptions): EnablementStore 
       told(`${options.file} is not a customization state this version can read, and was left alone`);
     }
     else {
-      for (const [key, on] of Object.entries(decisionsIn(held.global))) store.setGlobal(key, on);
+      /*
+       * Each decision is seeded against its opposite, so it is kept as it was
+       * written: the file holds only what was a decision when it was made, and
+       * a key whose default is off holds a decision of on.
+       */
+      for (const [key, on] of Object.entries(decisionsIn(held.global))) store.setGlobal(key, on, !on);
       for (const [dir, decisions] of Object.entries(bag(held.version === 1 ? held.folders : held.workingDirectories))) {
-        for (const [key, on] of Object.entries(decisionsIn(decisions))) store.setFolder(dir, key, on);
+        for (const [key, on] of Object.entries(decisionsIn(decisions))) store.setFolder(dir, key, on, !on);
       }
     }
   }
@@ -96,7 +101,7 @@ export function fileEnablement(options: FileEnablementOptions): EnablementStore 
   return {
     global: (key) => store.global(key),
     folder: (dir, key) => store.folder(dir, key),
-    setGlobal: (key, on) => { store.setGlobal(key, on); save(); },
-    setFolder: (dir, key, on) => { store.setFolder(dir, key, on); save(); },
+    setGlobal: (key, on, base) => { store.setGlobal(key, on, base); save(); },
+    setFolder: (dir, key, on, base) => { store.setFolder(dir, key, on, base); save(); },
   };
 }

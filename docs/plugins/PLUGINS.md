@@ -788,7 +788,7 @@ host.registerAdapter({
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
 - `actions(connector)` is optional, and answers the names of the `action` capabilities one connector runs, at once, from what the connector holds. It is for an adapter whose connectors differ, such as one whose sign-in grants some calls and not others. `connector` is the row `open` got. The host offers an action's tool only where a bound connector runs it, narrows the `connector` choices to those, and refuses a call of any other. An adapter with no `actions`, or one that answers nothing or throws, runs every action on every connector.
-- `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
+- `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message?, account? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. `account` says which account the connector is, as a person reads it, such as `+55 67 99999-6777 · Shop` or `@username`. The host keeps it as one line of at most 120 characters on the connector's row and its ref. A check that answers `ok` with no `account` clears it, a check that fails keeps the last one, and closing the connector drops it. The model reads it where it picks a connector, so it holds nothing secret. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
 
 - `provider(connector)` is optional, and is how the model gateway calls a
   connector of the adapter. It answers `{ endpoint, accepts, key?, paths?,
@@ -1152,6 +1152,37 @@ argument at all, because the session has already said whose account this is,
 and the host fills it in; with two or more, `connector` is required, with an
 `enum` of the aliases. The model names an alias and never a connector's id.
 
+The schema also says which connector each alias is, read again at each tool
+list. With two or more, the `connector` argument's description has one line
+for each alias; with one, the tool's description ends with `Runs on` and that
+line. A line holds the alias, the title in quotes, the adapter, the account its
+check named, and the state where it is not ready:
+
+```text
+wpb: "WPB" (whatsapp), +55 67 99999-6777 · Shop
+whatsapp: "Support" (whatsapp), not open
+```
+
+A connector the session's owner may not read is named by its alias and the
+adapter alone.
+
+`list_connectors` is offered to a session that binds at least one connector.
+It is read-only and takes no input. It answers `{ connectors }`, one entry for
+each alias the session binds and nothing else:
+
+| Field | What it is |
+| --- | --- |
+| `alias` | The name the `connector` argument takes |
+| `title` | The connector's title, where it has one |
+| `adapter` | The adapter it is one of |
+| `account` | The account its last check named, where it named one |
+| `state` | `ready`, `not open`, `could not be opened`, `switched off`, `its credential was refused`, `no plugin serves its adapter` or `not found` |
+| `boundBy` | `switch`, `start` for the session's `connectors` map, or `plugin` for a plugin's reader, such as a bot's |
+| `tools` | The action tools it serves: only the actions it runs, as its adapter's `actions` says, so a connector that runs none lists none |
+
+A connector the owner may not read has no `title` and no `account`, and its
+state is `not one this session may use`. No answer holds a connector's id.
+
 Every call checks four things again, because a remove or a revoke changes them
 while the session runs:
 
@@ -1191,6 +1222,81 @@ An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
+
+#### A session switches its connectors
+
+A session also lists each connector its owner may read in its
+`customizations`, as an MCP server with a switch. Only a connector whose
+adapter has a `run` and that runs at least one `action` capability, as its
+adapter's `actions` says, is listed: any other, such as a model sign-in, has no
+tool to give. VS Code draws each one on its
+MCP Servers page as "title (Connector)", and ahpw draws it with the session's
+other MCP servers. A switch that is on binds the connector to the session, so
+its action tools are offered. A switch that is off takes them away. Both work
+while the session runs.
+
+Which connectors a session lists is the connectors channel's read rule, for
+the person the session acts for:
+
+| The session's owner | Lists |
+| --- | --- |
+| A person with `connector:list` | Their own connectors, their teams' and the host's |
+| A person with `connector:all` | Every connector |
+| A person with neither | None |
+| The host itself, the root connection, or a host with no users | Every connector |
+
+A connector the owner may not read is not listed at all. The check on each
+call stays as *An action offered as a tool* says.
+
+Each listed connector is one `mcpServer` customization:
+
+| Field | Value |
+| --- | --- |
+| `id`, `uri` | `connectors://<adapter>/<id>`, the value a binding holds |
+| `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
+| `icons` | The adapter's icons |
+| `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
+| `enablement` | The decisions, most specific first |
+| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
+
+A switch is `session/customizationToggled` with the customization's id, and it
+has the three scopes every customization has:
+
+| Scope | Where it is kept |
+| --- | --- |
+| This session | In memory, for as long as the session is open |
+| The folder | The daemon's customization state file, for each session working in that folder |
+| Every session | The same file, for every session |
+
+A folder or a global decision needs `config:change` on a host with people. A
+sender without it switches the session it sent from, as any other
+customization's switch does. A decision about a connector that was removed, or
+that its reader can no longer read, stays in the file and reaches nothing.
+
+A connector is on where nothing was decided. A connector whose record says
+`sessionDefault: "off"` is off, and its customization carries
+`{ kind: "global", enabled: false }` to say so. `x-ahpd/connectors/put` sets
+it.
+
+A connector the switch binds goes by its title as a lowercase slug, such as
+`work-mail` for "Work Mail", or by its id where the title gives none. An alias
+another binding holds gets `-2`, `-3` and on. A connector named in the session's
+`connectors` key keeps the alias the key gave it, and is listed as on, as the
+session's own decision. Only a switch in this session takes it away.
+
+A session a plugin owns, or one a plugin's `registerBindings` reader answers
+for, lists no connector and keeps what its plugin binds. A bot's session is
+one.
+
+The agent is told nothing of a switch: the tools it is offered change. With
+the daemon key `connectorSwitchNotes` on, the session's next turn carries one
+line for each connector switched on or off since its last turn. See
+[CONFIGURE.md](../server/CONFIGURE.md).
+
+The connectors channel calls `Host.connectorsMoved()` when a connector is
+added, removed, renamed, switched on or off, or its state changes. Every open
+session then lists its connectors again, and a session whose bound connectors
+moved is handed its tools again.
 
 ### Waiting for a person
 
@@ -2185,7 +2291,7 @@ Eight commands serve a connector:
 
 | Method | Grant | What it does |
 | --- | --- | --- |
-| `x-ahpd/connectors/put` | `connector:put`, and the owner's | Makes or changes `{ id, adapter, owner, title?, config }`, moves each `secret` value to the vault, writes the record and opens it. Answers the row, with the check it waited for. A record that is off keeps its `enabled`, and is not opened or checked |
+| `x-ahpd/connectors/put` | `connector:put`, and the owner's | Makes or changes `{ id, adapter, owner, title?, sessionDefault?, config }`, where `sessionDefault` is `on`, the default, or `off`, which leaves the connector switched off in a session until someone switches it on, moves each `secret` value to the vault, writes the record and opens it. Answers the row, with the check it waited for. A record that is off keeps its `enabled`, and is not opened or checked |
 | `x-ahpd/connectors/remove` | `connector:remove`, and the owner's | Closes `{ id }`, takes its secrets out of the vault and takes the record out |
 | `x-ahpd/connectors/check` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Runs the check of `{ id }` again and answers the row. It refuses a connector that is not ready, or one whose adapter has no `check` |
 | `x-ahpd/connectors/disable` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Closes the connector and writes `enabled: false` on `{ id }`, so it answers no call and lists no model, and answers the row |

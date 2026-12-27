@@ -232,7 +232,19 @@ export interface ConnectorRef {
   title?: string | undefined;
   /** The labels every usage record of work it served carries, when it has some. */
   tags?: readonly string[] | undefined;
+  /** The state its row says, as of the last read of the collection. */
+  state?: ConnectorState | undefined;
+  /** Which account it is, as its adapter's last check said. */
+  account?: string | undefined;
+  /**
+   * Whether a session has it switched on before anybody decides: `off` where
+   * its record says so, and on where it says nothing.
+   */
+  sessionDefault?: 'on' | 'off' | undefined;
 }
+
+/** The states a connector row can be in. */
+export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
 
 /** One connector, as an adapter's `open` is handed it. */
 export interface Connector {
@@ -263,6 +275,13 @@ export interface CheckResult {
   result: 'ok' | 'denied' | 'unreachable' | 'failed';
   /** One line the service answered, when it gave one. */
   message?: string;
+  /**
+   * Which account the connector is, as a person reads it: a phone number and
+   * a business name, or `@username`. One line, cut to 120 characters. The
+   * channel keeps it on the connector's row and its ref, and the model reads
+   * it where it picks a connector, so it holds nothing secret.
+   */
+  account?: string;
 }
 
 /** One call a connector made or answered, as a row carries it. */

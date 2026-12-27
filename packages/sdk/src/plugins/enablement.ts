@@ -77,10 +77,16 @@ export interface EnablementStore {
   global(key: string): boolean | undefined;
   /** The decision one folder holds, or nothing where that folder follows the decision for every session. */
   folder(dir: string, key: string): boolean | undefined;
-  /** Decide every session. `undefined` clears the decision. */
-  setGlobal(key: string, on: boolean | undefined): void;
-  /** Decide one folder. `undefined` clears the decision. */
-  setFolder(dir: string, key: string, on: boolean | undefined): void;
+  /**
+   * Decide every session. `undefined` clears the decision.
+   *
+   * `base` is what the key is when nothing was decided, on where absent. A
+   * connector a person set to be off by default is the one key with another:
+   * a decision of on is then a decision, and is kept.
+   */
+  setGlobal(key: string, on: boolean | undefined, base?: boolean): void;
+  /** Decide one folder. `undefined` clears the decision. `base` is as `setGlobal` takes it. */
+  setFolder(dir: string, key: string, on: boolean | undefined, base?: boolean): void;
 }
 
 /**
@@ -140,7 +146,7 @@ export function memoryEnablement(): HeldEnablementStore {
   const order: Place[] = [];
 
   /** What a folder that says nothing stands for. */
-  const inheritOf = (key: string): boolean => global.get(key) ?? ON;
+  const inheritOf = (key: string, base = ON): boolean => global.get(key) ?? base;
 
   /** Drop one decision from the maps. */
   const forget = (one: Place): void => {
@@ -172,8 +178,8 @@ export function memoryEnablement(): HeldEnablementStore {
    * A global decision moves what every folder that says nothing stands for, so
    * a folder decision the same as the new one is one nothing reads any more.
    */
-  const agreeWith = (key: string): void => {
-    const inherits = inheritOf(key);
+  const agreeWith = (key: string, base = ON): void => {
+    const inherits = inheritOf(key, base);
     for (const [dir, held] of [...folders]) {
       if (held.get(key) !== inherits) continue;
       held.delete(key);
@@ -194,10 +200,10 @@ export function memoryEnablement(): HeldEnablementStore {
       folders: Object.fromEntries([...folders].map(([dir, into]) => [dir, Object.fromEntries(into)])),
     }),
 
-    setGlobal: (key, on) => {
+    setGlobal: (key, on, base = ON) => {
       // A decision that says what every session already does is not kept: it
       // would shadow the next one, and a reader could not tell the two apart.
-      if (on === undefined || on === ON) {
+      if (on === undefined || on === base) {
         global.delete(key);
         unorder({ scope: 'global', key });
       }
@@ -205,13 +211,13 @@ export function memoryEnablement(): HeldEnablementStore {
         global.set(key, on);
         ordered({ scope: 'global', key });
       }
-      agreeWith(key);
+      agreeWith(key, base);
     },
 
-    setFolder: (dir, key, on) => {
+    setFolder: (dir, key, on, base = ON) => {
       const held = folders.get(dir);
       // The same rule one scope down, against what this folder would inherit.
-      if (on === undefined || on === inheritOf(key)) {
+      if (on === undefined || on === inheritOf(key, base)) {
         held?.delete(key);
         if (held !== undefined && held.size === 0) folders.delete(dir);
         unorder({ scope: 'folder', dir, key });

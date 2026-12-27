@@ -80,6 +80,8 @@ The account must be a Business or Creator account. One account has one connector
 
 The check offers a pasted Instagram Login token to Meta's exchange once, for a token of about 60 days. The plugin looks at the token on open and every 6 hours, and refreshes it once it is a day old. It writes the new token to the vault before it uses it. A refresh that fails raises an alert on the connector. When fewer than 7 days are left, it also fires `token_expiring`, at most once a day. A Facebook Login token is not refreshed: paste a long-lived Page token. A Unified Login token does not expire, so it is never refreshed and never fires `token_expiring`.
 
+A check that passes names the account as `@username`, which a model reads to tell two accounts apart.
+
 The check reads the token's first letters, and refuses a token of the wrong side with no call to Meta. That is an `EAA...` token on `instagram`, or an `IG...` token on `unified` or `facebook`. On `facebook` with no `pageId`, it names the Pages the token reaches, or says it reaches none.
 
 ## The webhook

@@ -958,6 +958,8 @@ export function cofoldAgent(options: CofoldOptions = {}): CofoldAgent {
     protectedResources: advertised === undefined ? [] : [{ resource: advertised, resource_name: displayName, required: false }],
     schema,
     defaults,
+    // Each server the host hands cofold, under the URI its row in `mcp.ts` carries.
+    mcpServerUri: (name) => `cofold-internal:/mcp/${encodeURIComponent(name)}`,
     /*
      * What a machine needs for this harness to find its providers.
      *

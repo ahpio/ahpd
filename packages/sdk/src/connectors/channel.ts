@@ -121,7 +121,7 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, RedirectSignIn, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, ConnectorState, DeviceSignIn, DeviceSignInPoll, ProviderConnector, RedirectSignIn, ServedAdapter } from '../types/connectors.js';
 import { authorizeUrl, exchangeToken, refreshToken } from './oauth.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
@@ -233,6 +233,39 @@ const MAX_ALERTS = 50;
 /** The least time between two refreshes that a call outcome sends. */
 const NOTE_REFRESH_MS = 1000;
 
+export type { ConnectorState } from '../types/connectors.js';
+
+/**
+ * Whether a reader may read a connector of this owner: the connectors
+ * channel's rule, and the one a session's list of connectors is read by.
+ *
+ * `connector:all` reads every connector. `connector:list` reads the ones the
+ * caller owns, the ones their teams own and the host's. A reader holding
+ * neither reads nothing, its own connector included.
+ */
+export const readsConnector = (owner: ConnectorOwner | undefined, reader: Principal): boolean => {
+  if (reader.can('connector:all' as Grant)) return true;
+  if (!reader.can('connector:list' as Grant)) return false;
+  if (owner === undefined) return false;
+  if (owner === 'host') return true;
+  if (owner.startsWith('user:')) return reader.plugin === undefined && reader.id === owner.slice('user:'.length);
+  return onTeam(reader, owner.slice('team:'.length));
+};
+
+/** The most characters an account label keeps. */
+const ACCOUNT_LIMIT = 120;
+
+/** An account label as one line of at most `ACCOUNT_LIMIT` characters, or nothing. */
+const accountLine = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const line = value.replace(/\s+/gu, ' ').trim();
+  if (line === '') return undefined;
+  return line.length > ACCOUNT_LIMIT ? `${line.slice(0, ACCOUNT_LIMIT - 1)}…` : line;
+};
+
+/** The one value besides on a record's `sessionDefault` may hold. */
+const sessionDefaultOf = (value: unknown): 'off' | undefined => (value === 'off' ? 'off' : undefined);
+
 /** The ref of the alert a record raises while a secret field still holds its value in plain text. */
 const PLAIN_SECRET = 'plain-secret';
 
@@ -279,8 +312,6 @@ const everyValueHeld = (config: Record<string, unknown>): Record<string, unknown
   return hold(config) as Record<string, unknown>;
 };
 
-/** The states a connector row can be in. */
-export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
 
 /** How a connectors channel reads its store, and who it writes a secret for. */
 export interface ConnectorsChannelOptions {
@@ -428,6 +459,8 @@ interface Prepared {
   title: string | undefined;
   /** Its tags, each once, when the client sent some. */
   tags: string[] | undefined;
+  /** `off` where a session starts with it switched off; absent, on. */
+  sessionDefault: 'off' | undefined;
   /** The config as the client sent it. */
   config: Record<string, unknown>;
   /** The record the id held, when it held one. */
@@ -535,15 +568,55 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     owner: asOwner(record.owner),
     ...(typeof record.title === 'string' ? { title: record.title } : {}),
     ...(tagsOf(record.tags).length === 0 ? {} : { tags: tagsOf(record.tags) }),
+    ...(sessionDefaultOf(record.sessionDefault) === undefined ? {} : { sessionDefault: 'off' as const }),
+  });
+  /**
+   * The stored records as the last read or write left them, by id.
+   *
+   * What a reference's state is read from when it is asked for: the state
+   * moves as a connector opens, fails or is checked, and none of that writes
+   * the record.
+   */
+  const lastRecords = new Map<string, StoredRecord>();
+  /** Keep a record's last known form, and its reference. */
+  const learn = (record: StoredRecord): void => {
+    lastRecords.set(record.id, record);
+    known.set(record.id, refOf(record));
+  };
+  /** Every reference, with the state each connector is in now. */
+  const refsNow = (): ConnectorRef[] => [...known.values()].map((ref) => {
+    const record = lastRecords.get(ref.id);
+    const account = accounts.get(ref.id);
+    return record === undefined ? ref : { ...ref, state: stateOf(record), ...(account === undefined ? {} : { account }) };
   });
   /** The references as one string, so a change is said only when there is one. */
-  const refsKey = (): string => JSON.stringify([...known.values()].sort((left, right) => left.id.localeCompare(right.id)));
+  const refsKey = (): string => JSON.stringify(refsNow().sort((left, right) => left.id.localeCompare(right.id)));
+  /** The references as last said, so `onRefs` is called once for each change. */
+  let saidRefs = '[]';
+  /**
+   * Call `onRefs` where the references moved since they were last said: an id,
+   * an adapter, an owner, a title, a default or a state.
+   */
+  const refsMoved = (): void => {
+    const now = refsKey();
+    if (now === saidRefs) return;
+    saidRefs = now;
+    options.onRefs?.();
+  };
   /** What stops each open connector, by id; an id in the map was opened. */
   const open = new Map<string, Opened>();
   /** What the host knows of each connector's alerts, by id, in memory only. */
   const alerts = new Map<string, AlertList>();
   /** The last check result of each connector, by id, which `unauthorized` reads. */
   const checks = new Map<string, CheckResult>();
+  /**
+   * Which account each open connector is, as its last check said, by id.
+   *
+   * A check that worked and named none clears it; a check that failed keeps
+   * the last one, because the connector is still that account. Closing the
+   * connector drops it, since an edit may name another account.
+   */
+  const accounts = new Map<string, string>();
   /** The ids whose open failed, which a record reads `failed` for. */
   const openFailures = new Set<string>();
   /** The provider problems already said, so a route on every call says each one once. */
@@ -699,9 +772,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
             : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record))),
         };
     const state = stateOf(record);
+    const account = accounts.get(record.id);
     return {
       ...shown,
       state,
+      ...(account === undefined ? {} : { account }),
       operations: offersOn(state),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -711,14 +786,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   /** The connector records the store holds, and the owner each names. */
   const stored = async (): Promise<StoredRecord[]> => {
     const records = await options.collection.list();
-    const before = refsKey();
     owners.clear();
     known.clear();
+    lastRecords.clear();
     for (const one of records) {
       owners.set(one.id, asOwner(one.owner));
-      known.set(one.id, refOf(one));
+      learn(one);
     }
-    if (refsKey() !== before) options.onRefs?.();
+    refsMoved();
     return records;
   };
 
@@ -770,15 +845,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * caller owns, the ones their teams own and the host's. A reader holding
    * neither sees nothing, its own connector included.
    */
-  const mayRead = (id: string, reader: Principal): boolean => {
-    if (reader.can('connector:all' as Grant)) return true;
-    if (!reader.can('connector:list' as Grant)) return false;
-    const owner = owners.get(id);
-    if (owner === undefined) return false;
-    if (owner === 'host') return true;
-    if (owner.startsWith('user:')) return reader.plugin === undefined && reader.id === owner.slice('user:'.length);
-    return onTeam(reader, owner.slice('team:'.length));
-  };
+  const mayRead = (id: string, reader: Principal): boolean => readsConnector(owners.get(id), reader);
 
   const channel = recordsChannel(SCHEME, source, {
     /*
@@ -806,6 +873,12 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     }),
     onProblem: problem,
   });
+  /*
+   * Every refresh is where a state moved - an open, a check, a switch - so the
+   * references are compared after each one, whether or not a client holds the
+   * list.
+   */
+  channel.listing.onRefresh(refsMoved);
 
   /** One check, or `unreachable` when it takes more than the limit to answer. */
   const within = async (check: Promise<CheckResult>): Promise<CheckResult> => {
@@ -839,6 +912,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return { result: 'failed', ...(message === '' ? {} : { message }) };
     });
     checks.set(id, result);
+    const account = accountLine(result.account);
+    if (account !== undefined) accounts.set(id, account);
+    else if (result.result === 'ok') accounts.delete(id);
     openFailures.delete(id);
     noteCheck(id, result);
     return result;
@@ -879,6 +955,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     open.delete(id);
     alerts.delete(id);
     checks.delete(id);
+    accounts.delete(id);
     openFailures.delete(id);
     views.drop(id);
     const stop = entry?.stop;
@@ -1183,6 +1260,10 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const refused = params.tags === undefined ? undefined : tagsProblem(params.tags);
     if (refused !== undefined) throw new RpcError(INVALID_PARAMS, `${asked.command} takes ${refused}`);
     const tags = params.tags === undefined ? undefined : tagsOf(params.tags);
+    if (params.sessionDefault !== undefined && params.sessionDefault !== 'on' && params.sessionDefault !== 'off') {
+      throw new RpcError(INVALID_PARAMS, `${asked.command} takes sessionDefault as on or off`);
+    }
+    const sessionDefault = sessionDefaultOf(params.sessionDefault);
     const { before, was } = await ownerChecks(id, owner, reader);
     // Nothing of an old owner's is kept, so nothing of it is read either.
     const kept = before !== undefined && was === owner ? configOf(before) : {};
@@ -1223,7 +1304,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       throw new RpcError(INVALID_PARAMS, reason(error));
     }
     checkAutomationLinks(adapter, config, owner);
-    return { id, adapter, owner, title, tags, config, before, was, kept };
+    return { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept };
   };
 
   /**
@@ -1239,7 +1320,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     signedIn?: SignedIn,
   ): Promise<Record<string, unknown>> => {
     const ready = await prepare(params, reader, { command: PUT });
-    const { id, adapter, owner, title, tags, config, before, was, kept } = ready;
+    const { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept } = ready;
     const moving = before !== undefined && was !== owner;
     const moved = await moveRecordSecrets({
       rules: CONNECTOR_SECRETS,
@@ -1257,6 +1338,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       owner,
       ...(title === undefined ? {} : { title }),
       ...(tags === undefined || tags.length === 0 ? {} : { tags }),
+      // Only off is written: a record that says nothing is on in a session.
+      ...(sessionDefault === undefined ? {} : { sessionDefault }),
       config: moved,
       // An edit keeps the switch where it was, as an agent's put does.
       ...(before?.enabled === undefined ? {} : { enabled: before.enabled }),
@@ -1266,9 +1349,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await close(id);
     await options.collection.put(record);
     owners.set(id, owner);
-    const refsBefore = refsKey();
-    known.set(id, refOf(record));
-    if (refsKey() !== refsBefore) options.onRefs?.();
+    learn(record);
+    refsMoved();
     // The secrets kept under the owner it left are no record's any more.
     if (moving && was !== undefined && before !== undefined) {
       await forgetRecordSecrets(configOf(before), was, id, CONNECTOR_SECRETS, options.vault(), problem);
@@ -1892,7 +1974,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await options.collection.remove(id);
     owners.delete(id);
     known.delete(id);
-    options.onRefs?.();
+    lastRecords.delete(id);
+    refsMoved();
     await channel.refresh();
     return {};
   };
@@ -2184,6 +2267,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const { after, changed } = await keepSecrets(before, entry.connector.owner, values as Record<string, string>);
       if (changed) {
         await options.collection.put(after);
+        learn(after);
         await channel.refresh();
       }
       return connectorRow(after);
@@ -2275,6 +2359,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       await close(id);
       const record: StoredRecord = { ...before, enabled: false };
       await options.collection.put(record);
+      learn(record);
       await channel.refresh();
       return connectorRow(record);
     }
@@ -2283,6 +2368,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (adapter === undefined) throw new RpcError(INVALID_PARAMS, `${String(before.adapter)} is not an adapter this host serves`);
     const record: StoredRecord = { ...before, enabled: true };
     await options.collection.put(record);
+    learn(record);
     try {
       await openOne(adapter, record, owner);
       await checkOne(id);
@@ -2402,7 +2488,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       views.dropUnless((name) => adapters[name] !== undefined);
       return channel.refresh();
     },
-    refs: () => [...known.values()],
+    refs: refsNow,
     callback,
     /*
      * Every stored connector of a registered adapter, in id order, so two

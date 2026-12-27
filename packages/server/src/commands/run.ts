@@ -1134,6 +1134,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
   let automationsStore: AutomationStore | undefined;
   /** What sends the engines again, once their channel is built below. */
   let engineRefresh: (() => Promise<void>) | undefined;
+  /** What tells every open session its connectors moved, once the host exists below. */
+  let sessionsRefresh: (() => void) | undefined;
   let pluginTypes: ReturnType<typeof pluginTriggerTypes> = [];
   const adapterLists = adaptersChannel({
     adapters: () => adapters,
@@ -1175,6 +1177,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     onRefs: () => {
       tunnelLists?.refreshOperations();
       void engineRefresh?.();
+      // And each open session, which lists the connectors its owner reads.
+      sessionsRefresh?.();
     },
     // Where a provider sends a person back after a redirect sign-in: on the listener the routes are served on.
     callbackUrl: () => connectorsCallbackUrl(routesPort === undefined
@@ -1688,6 +1692,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     rootOwner: options.rootOwner,
     turnSenders: options.turnSenders,
     steerReadBack: options.steerReadBack,
+    connectorSwitchNotes: options.connectorSwitchNotes,
     backendBackgroundWork: options.backendBackgroundWork,
     agentOrchestrationLimitsScope: options.agentOrchestrationLimitsScope,
     archiveDirtyWorktree: options.archiveDirtyWorktree,
@@ -2400,6 +2405,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     return `http://${urlHost(reached)}:${port}`;
   };
   const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
+  sessionsRefresh = () => { host.connectorsMoved(); };
   /*
    * The client list's source, now that the host holding the connections exists,
    * and a refresh on each arrival and the departure that follows it. A socket's

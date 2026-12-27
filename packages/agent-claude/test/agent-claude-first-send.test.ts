@@ -188,6 +188,10 @@ it('lists a server its record declares as stopped before its CLI starts, under t
   // The scan's server and the record's, neither started.
   expect(listed(session).filter((one) => one.type === 'mcpServer').map((one) => one.name)).toEqual(['docs', 'notes']);
   expect(serverOf(session, 'notes')).toMatchObject({ id, uri: 'claude-internal:/mcp/notes', state: { kind: 'stopped' } });
+  // The URI the agent names for it, which the host lists it under before the session runs.
+  const { claude } = await import('../src/claude.js');
+  expect(claude({ paths: [tmpdir()] }).mcpServerUri?.('notes')).toBe('claude-internal:/mcp/notes');
+  expect(claude({ paths: [tmpdir()] }).mcpServerUri?.('host')).toBeUndefined();
 
   // The CLI reports the same server, and the row a client was given a target
   // for keeps its id.

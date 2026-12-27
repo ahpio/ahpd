@@ -89,6 +89,7 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   rootOwner: 'none',
   turnSenders: 'kept',
   steerReadBack: 'ownTurn',
+  connectorSwitchNotes: true,
   backendBackgroundWork: 'say',
   agentOrchestrationLimitsScope: 'session',
   archiveDirtyWorktree: 'commit',
@@ -403,8 +404,8 @@ describe('single key classification table', () => {
     for (const key of schemaKeys) {
       byClass[configKeyClass(key)] += 1;
     }
-    expect(byClass).toEqual({ 'file-only': 4, 'root-only': 42, 'config:change': 40 });
-    expect(EXPOSED_KEYS.length).toBe(82);
+    expect(byClass).toEqual({ 'file-only': 4, 'root-only': 42, 'config:change': 41 });
+    expect(EXPOSED_KEYS.length).toBe(83);
     // Unclassified key fails closed to file-only at runtime.
     expect(configKeyClass('unclassifiedFutureSetting')).toBe('file-only');
   });

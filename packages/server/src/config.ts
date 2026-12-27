@@ -383,6 +383,8 @@ export interface Config {
   turnSenders?: 'said' | 'kept';
   /** How a chat read back shows a turn it never began, such as a steer: inside the turn it steered, or as its own. */
   steerReadBack?: 'inTurn' | 'ownTurn';
+  /** Whether a session's next turn tells its agent which connectors were switched on or off. */
+  connectorSwitchNotes?: boolean;
   /**
    * What a backend's own background work actions come to.
    *

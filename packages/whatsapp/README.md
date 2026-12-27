@@ -64,6 +64,8 @@ The connector's owner sees its conversations, and its flows run tools as that ow
 
 A save moves `token`, `appSecret` and `verifyToken` to the vault, under `connector/<id>/<field>` in the owner's scope, and the record keeps `{ "$secret": "<name>" }` in their place. A client reads the reference and never the value, and a field sent empty keeps the secret it holds. A connector saved by an older version kept them in its record. The daemon moves them to the vault the next time it opens the connector, and a read answers each one as `<set>` until then.
 
+The connector's check reads the number from Meta with its token. It says the account as the display number and the verified name, such as `+55 67 99999-6777 · Shop`. That line is on the connector's row, beside its title in a session's MCP servers, and in what the model reads to pick a number.
+
 ## The webhook
 
 In the Meta app, set the webhook URL to `https://<host>/plugins/whatsapp`, the verify token to the connector's `verifyToken`, and subscribe to `messages`. One URL serves every number: a call goes to the connector whose `phoneNumberId` it names.
