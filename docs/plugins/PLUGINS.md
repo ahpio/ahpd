@@ -1158,7 +1158,9 @@ runs shows in the next tool list the host builds for it.
 #### A session switches its connectors
 
 A session also lists each connector its owner may read in its
-`customizations`, as an MCP server with a switch. VS Code draws each one on its
+`customizations`, as an MCP server with a switch. Only a connector whose
+adapter has a `run` and at least one `action` capability is listed: any other,
+such as a model sign-in, has no tool to give. VS Code draws each one on its
 MCP Servers page as "title (Connector)", and ahpw draws it with the session's
 other MCP servers. A switch that is on binds the connector to the session, so
 its action tools are offered. A switch that is off takes them away. Both work

@@ -103,6 +103,17 @@ const adapter: ServedAdapter = {
   run: async () => 'sent',
 };
 
+/** An adapter with no action, such as a sign-in for a model: a connector of it has no tool to give. */
+const login: ServedAdapter = {
+  name: 'login',
+  title: 'Login',
+  description: 'Signs in to a service, and runs nothing.',
+  by: 'test',
+  schema: { type: 'object', properties: {} },
+  capabilities: [{ type: 'view', name: 'main', title: 'Account', description: 'The account it signed in as.' }],
+  open: () => undefined,
+};
+
 /**
  * A host with people, one adapter, and the connectors channel over memory.
  *
@@ -115,7 +126,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
   let made: ReturnType<typeof createHost> | undefined;
   const connectors = connectorsChannel({
     collection,
-    adapters: () => ({ mail: adapter }),
+    adapters: () => ({ mail: adapter, login }),
     vault: () => ({ get: async () => undefined, set: async () => {}, delete: async () => false, list: async () => [] }),
     check: () => undefined,
     onProblem: () => undefined,
@@ -141,7 +152,7 @@ async function world(over: Partial<HostOptions> = {}, contribution?: Contributio
     path: dir,
     agents: [agent],
     users: directory(),
-    adapters: { mail: adapter },
+    adapters: { mail: adapter, login },
     connectors: { refs: () => connectors.refs(), run: connectors.run },
     enablement: memoryEnablement(),
     ...over,
@@ -228,6 +239,15 @@ describe('a session lists its connectors', () => {
     const root = await as('root');
     await root.start('ahp-session:/root');
     expect((await root.listed('ahp-session:/root')).map((one) => one.id)).toHaveLength(4);
+  });
+
+  it('lists only connectors of an adapter that runs an action', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    await put('signin', 'user:ana', { adapter: 'login' });
+    const ana = await as('ana');
+    await ana.start('ahp-session:/ana');
+    expect((await ana.listed('ahp-session:/ana')).map((one) => one.id)).toEqual(['connectors://mail/mine']);
   });
 
   it('draws each one as VS Code draws a connector of an account', async () => {

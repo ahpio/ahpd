@@ -18,6 +18,7 @@
  */
 
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
+import { runsActions } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
@@ -37,7 +38,7 @@ const ALIAS_KEY = 'ahpd.connectorAlias';
 export interface SwitchHost {
   /** Every stored connector, or nothing on a host that serves none. */
   refs(): readonly ConnectorRef[] | undefined;
-  /** The adapters, for each connector's icons. */
+  /** The adapters: which run actions, and each connector's icons. */
   adapters(): Record<string, ServedAdapter>;
   /** Where the folder and global decisions are kept, or nothing. */
   store(): EnablementStore | undefined;
@@ -147,7 +148,10 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
     if (refs === undefined || host.pluginSession(uri)) return [];
     const reader = host.readerOf(uri);
     if (reader === 'nobody') return [];
+    const adapters = host.adapters();
     return refs
+      // A connector whose adapter runs no action has no tool to offer, so it is no switch.
+      .filter((one) => runsActions(adapters[one.adapter]))
       .filter((one) => reader === undefined || readsConnector(one.owner, reader))
       .slice()
       .sort((one, two) => one.id.localeCompare(two.id) || one.adapter.localeCompare(two.adapter));

@@ -69,6 +69,15 @@ const UNSAFE = /[^A-Za-z0-9_]/gu;
 export const actionToolName = (adapter: string, action: string): string =>
   `${adapter}_${action}`.replace(UNSAFE, '_');
 
+/**
+ * Whether an adapter offers a session anything: a `run`, and at least one
+ * `action` capability for it to run. A connector of any other adapter has no
+ * tool to give, so a session is not offered it.
+ */
+export const runsActions = (adapter: ServedAdapter | undefined): boolean =>
+  adapter !== undefined && typeof adapter.run === 'function'
+  && adapter.capabilities.some((capability) => capability.type === 'action');
+
 /** The aliases a session binds for one adapter, in the order they were declared. */
 const aliasesFor = (bindings: Record<string, string> | undefined, adapter: string): string[] => {
   if (bindings === undefined) return [];
