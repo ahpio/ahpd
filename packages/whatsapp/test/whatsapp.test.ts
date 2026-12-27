@@ -399,7 +399,7 @@ it('runs adapter actions cleanly with injectable Graph API fetch', async () => {
   expect(stored).toHaveLength(6);
 });
 
-it('logs 401 webhook auth failures with incoming phone_number_id and updates the connector main view (last 10 alerts)', async () => {
+it('logs 401 webhook auth failures with incoming phone_number_id and updates the connector webhook view (last 10 alerts)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ahpd-wa-view-'));
   const records = memoryRecords();
   const warnings: string[] = [];
@@ -473,11 +473,11 @@ it('logs 401 webhook auth failures with incoming phone_number_id and updates the
   const conn = host.accept({ send: () => {}, request: async () => ({}), answered: () => {}, notify: () => {}, close: () => {} });
   await conn.handle({ method: 'initialize', params: { clientId: 'test', protocolVersions: [...SUPPORTED_PROTOCOL_VERSIONS], initialSubscriptions: [] } });
   const sub = await conn.handle({ method: 'subscribe', params: { channel: 'x-ahpd-connectors://' } }) as {
-    snapshot?: { state?: { records?: { id: string; record?: { views?: { main?: { dataModel?: { lastStatus?: string; alerts?: { status: string; detail: string }[] } } } } }[] } };
+    snapshot?: { state?: { records?: { id: string; record?: { views?: { webhook?: { dataModel?: { lastStatus?: string; alerts?: { status: string; detail: string }[] } } } } }[] } };
   };
   const row = sub.snapshot?.state?.records?.find((r) => r.id === 'wa-main');
-  expect(row?.record?.views?.main?.dataModel?.lastStatus).toBe('401 · Auth failed');
-  expect(row?.record?.views?.main?.dataModel?.alerts?.[0]?.detail).toContain('108515311876103');
+  expect(row?.record?.views?.webhook?.dataModel?.lastStatus).toBe('401 · Auth failed');
+  expect(row?.record?.views?.webhook?.dataModel?.alerts?.[0]?.detail).toContain('108515311876103');
   conn.close();
 
   await host.close();
@@ -767,7 +767,7 @@ const accountDaemon = async (answer: (url: URL, auth: string | null) => Response
     conn.close();
     return sub.snapshot?.state?.records?.find((one) => one.id === id)?.record?.views ?? {};
   };
-  const accountOf = async (id: string) => (await viewsOf(id))['account']?.dataModel ?? {};
+  const accountOf = async (id: string) => (await viewsOf(id))['main']?.dataModel ?? {};
   const adapter = folded.adapters!['whatsapp']!;
   const check = async (id: string, config: Record<string, unknown>) => await adapter.check!({ id, adapter: 'whatsapp', owner: 'host', config } as Connector);
   const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
@@ -790,7 +790,7 @@ it('shows the number and the business profile on the account view, as Meta sent 
   await put('wa-a', liveConfig);
   await settle();
   const views = await viewsOf('wa-a');
-  expect(Object.keys(views).sort()).toEqual(['account', 'main']);
+  expect(Object.keys(views).sort()).toEqual(['main', 'webhook']);
   expect(new URL(calls.find((one) => one.url.includes('/v25.0/1001?'))!.url).searchParams.get('fields')).toBe('verified_name,display_phone_number,quality_rating');
   expect(new URL(calls.find((one) => one.url.includes('whatsapp_business_profile'))!.url).searchParams.get('fields')).toBe('about,address,description,email,profile_picture_url,websites,vertical');
   expect(await accountOf('wa-a')).toEqual({

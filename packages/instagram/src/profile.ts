@@ -164,7 +164,7 @@ export function createAccountViews(options: AccountViewsOptions): AccountViews {
   const show = (connectorId: string, entry: Entry, data: AccountViewData): void => {
     if (held.get(connectorId) !== entry) return;
     entry.data = data;
-    entry.view?.setViewData('/', data, 'account');
+    entry.view?.setViewData('/', data, 'main');
   };
 
   const read = async (connectorId: string, entry: Entry): Promise<void> => {
@@ -227,7 +227,7 @@ export function createAccountViews(options: AccountViewsOptions): AccountViews {
     attach: (cfg, view) => {
       const data: AccountViewData = { setup: LOGIN_TITLES[cfg.login], ...idsOf(cfg), status: 'Reading from Meta' };
       held.set(cfg.id, { cfg, view, data, reading: undefined, again: false });
-      view?.showView({ ...ACCOUNT_VIEW, dataModel: data as unknown as Record<string, unknown> }, 'account');
+      view?.showView({ ...ACCOUNT_VIEW, dataModel: data as unknown as Record<string, unknown> }, 'main');
     },
     detach: (connectorId) => { held.delete(connectorId); },
     refresh,

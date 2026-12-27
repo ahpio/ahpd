@@ -8,11 +8,11 @@ refs:
 ---
 
 A WhatsApp or Instagram connector shows an Account view beside Webhook activity, with the picture, the name and what Meta says of the account.
-A connector or an agent may now show a view on a second surface, `account`, and any view may draw a picture with `Image`.
+A connector or an agent may now show a view on a second surface, `webhook`, and any view may draw a picture with `Image`.
 
 ## What was built
 
-- [`code://packages/sdk/src/plugins/view.ts`](../../../../packages/sdk/src/plugins/view.ts) - `RECORD_SURFACES` (`main`, `account`), the `Image` kind with `url`, `variant` and `label`.
+- [`code://packages/sdk/src/plugins/view.ts`](../../../../packages/sdk/src/plugins/view.ts) - `RECORD_SURFACES` (`main`, `webhook`), the `Image` kind with `url`, `variant` and `label`.
 - [`code://packages/instagram/src/profile.ts`](../../../../packages/instagram/src/profile.ts) - the Instagram account view and its reads for the three setups.
 - [`code://packages/whatsapp/src/profile.ts`](../../../../packages/whatsapp/src/profile.ts) - the WhatsApp account view: the number and the business profile.
 
@@ -29,3 +29,7 @@ A connector or an agent may now show a view on a second surface, `account`, and 
 ## Left for later
 
 - A picture past 40 KiB - see [deferred.md](deferred.md).
+
+## Changed after
+
+Softov, 2026-12-26: the account moved to `main`, as the Claude and Dev Tunnels connectors show theirs, and Webhook activity moved to a `webhook` surface. The second surface is `webhook`, not `account`.

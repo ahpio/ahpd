@@ -951,12 +951,12 @@ export type ViewSurface = 'main';
 /**
  * One surface a connector or an agent sends a view to.
  *
- * `main` is the record's own view, and `account` is the account it signed in
- * as: a name, a picture and what the provider says of it. A record shows a
+ * `main` is the record's own view, such as the account it signed in as, and
+ * `webhook` is what reached it from its service. A record shows a
  * view only on a surface that a `view` capability of its adapter or engine
  * names, and a client draws each one under that capability's title.
  */
-export type RecordSurface = 'main' | 'account';
+export type RecordSurface = 'main' | 'webhook';
 
 /**
  * One component of a view, in the shape the renderer reads.

@@ -101,8 +101,8 @@ const action = (name: string, title: string, description: string, properties: Re
 });
 
 export const INSTAGRAM_CAPABILITIES: Capability[] = [
-  { type: 'view', name: 'main', title: 'Webhook activity', description: 'The last webhook deliveries of this account, and the ones refused.' },
-  { type: 'view', name: 'account', title: 'Account', description: 'The profile Meta serves for this account: its picture, name, biography and counts, with the setup and the app it uses.' },
+  { type: 'view', name: 'main', title: 'Account', description: 'The profile Meta serves for this account: its picture, name, biography and counts, with the setup and the app it uses.' },
+  { type: 'view', name: 'webhook', title: 'Webhook activity', description: 'The last webhook deliveries of this account, and the ones refused.' },
   { type: 'receive', name: 'webhook', title: 'Meta webhook', description: 'Messages, echoes, reactions, comments and mentions of this account.', path: '/plugins/instagram' },
   // --- account ---
   action('get_account', 'Get Instagram account', 'The profile, the setup, the permissions the token holds and the tool groups this setup serves.', {}),

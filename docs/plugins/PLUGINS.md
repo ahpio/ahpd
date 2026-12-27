@@ -863,7 +863,7 @@ host.registerAdapter({
 - `setViewData(path, value, surface?)` sets one value of the view's data model. `/` replaces the whole model, and the value must then be an object. Each reader of the connector gets `x-ahpd-connectors/viewData` `{ id, surface, path, value }`, and the row is not sent again.
 - `clearView(surface?)` takes the view off the surface.
 - `surface` is `main` by default, and it must be one that a `view` capability names. A view on another surface is refused.
-- A record has two surfaces: `main`, its own view, and `account`, the account it signed in as. A `view` capability's `name` is one of the two, and its `title` is what a client shows over that surface. The WhatsApp and Instagram connectors show their Webhook activity on `main` and their profile on `account`.
+- A record has two surfaces: `main`, its own view, such as the account it signed in as, and `webhook`, what reached it from its service. A `view` capability's `name` is one of the two, and its `title` is what a client shows over that surface. The WhatsApp and Instagram connectors show their account on `main` and their Webhook activity on `webhook`.
 - The view is checked as a plugin view is: the same kinds, and props as literals or `{ path }`. It holds at most 200 components, and 64 KiB of JSON with its data. A Button's event names a method the same plugin registered.
 - A refused call goes to the host's problem log, and the record keeps what it showed.
 - Closing or removing the record, or unloading the plugin, takes its views away. A handle kept past that writes nothing.
