@@ -40,7 +40,8 @@ export interface RoutesSetting {
   /**
    * Optional allow-list of route path prefixes (such as `['/plugins/whatsapp']`)
    * or plugin names (such as `['whatsapp']`) served on the dedicated routes listener.
-   * When omitted, every plugin route is served.
+   * When omitted, every plugin route is served. The host's redirect sign-in
+   * callback, `/plugins/connectors/callback`, is served either way.
    */
   allow?: string[];
 }
@@ -566,6 +567,11 @@ export interface Config {
    */
   stopWaitMs?: number;
   /**
+   * How many months of audit files the daemon keeps: the current month and
+   * the ones before it. 6 by default; 0 keeps every file.
+   */
+  auditKeepMonths?: number;
+  /**
    * How `ahpd configure` and `ahpd doctor` find a command on PATH.
    *
    * `runnable`, the default, takes a regular file with an execute bit, tries
@@ -677,6 +683,13 @@ export interface Config {
    * put with Allow Once and Skip alone.
    */
   managedRules?: 'checked' | 'handed';
+  /**
+   * What a plugin's call with no session, as a flow makes one, does where a
+   * session's call would ask every time: `ask`, the default, waits for its
+   * owner on the host's list of approvals; `run` runs it; `refuse` refuses it.
+   * A call at `/mcp` runs whatever this says.
+   */
+  sessionlessActionAsks?: 'ask' | 'run' | 'refuse';
   /**
    * On a host with users, whether a turn nobody at a keyboard sent - an
    * automation's run, a resumed turn, one an agent or a tool started - gets

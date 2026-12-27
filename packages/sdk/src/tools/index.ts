@@ -6,6 +6,7 @@ import { commentTools } from './comments.js';
 import { agentMergeTools } from './agentmerge.js';
 import { askUserTool } from './askuser.js';
 import { shellTools } from './shell.js';
+import { scheduledCallTools } from './scheduledcalls.js';
 
 /**
  * The tools this package contributes to every session, as a host's `tools`.
@@ -18,10 +19,11 @@ import { shellTools } from './shell.js';
  * the artifact tools its three (`artifacts.ts`), and the comment tools its
  * six (`comments.ts`), so a skill written against that host works here; the
  * six shell tools its agent terminal tool offers (`shell.ts`), which
- * `contributingTo` withholds until the root config turns them on; and the four
- * after them are this host's own: two read-only, `schedule_wakeup`, which
- * wakes the calling chat later, and `ask_user`, which asks the person in the
- * chat and waits for the answer.
+ * `contributingTo` withholds until the root config turns them on; and the
+ * ones after them are this host's own: two read-only, `schedule_wakeup`, which
+ * wakes the calling chat later, the three that schedule a tool call to run
+ * later with no session (`scheduledcalls.ts`), and `ask_user`, which asks the
+ * person in the chat and waits for the answer.
  *
  * ```ts
  * createHost({ path, agents, tools: hostTools() });
@@ -69,6 +71,8 @@ export const hostTools = (): HostTool[] => [
     },
   },
   wakeupTool(),
+  // Calls a host tool later, as the person behind the turn, with no session.
+  ...scheduledCallTools(),
   askUserTool(),
   // The agent terminal tool, withheld by `contributingTo` until the root
   // config turns it on and never under Windows.

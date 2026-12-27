@@ -13,6 +13,15 @@ import { apply as applyMessaging, CONVERSATIONS_CHANNEL, MESSAGES_CHANNEL } from
 import { apply as applyWhatsApp } from '../../whatsapp/src/index.js';
 import { apply as applyFlow } from '../../flow/src/index.js';
 
+/** A vault that is a map, which the connectors channel keeps each WhatsApp secret in. */
+const vaultHeld = new Map<string, string>();
+const vault: NonNullable<ReturnType<Parameters<typeof connectorsChannel>[0]['vault']>> = {
+  get: async (name) => vaultHeld.get(name),
+  set: async (name, value) => { vaultHeld.set(name, value); },
+  delete: async (name) => vaultHeld.delete(name),
+  list: async () => [...vaultHeld.keys()].sort(),
+};
+
 const WAIT_MS = 5_000;
 const until = async (check: () => boolean | Promise<boolean>): Promise<void> => {
   const end = Date.now() + WAIT_MS;
@@ -163,7 +172,7 @@ it('runs all 3 plugins end-to-end: signed WhatsApp webhook -> contact:<id> conve
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -408,7 +417,7 @@ it('preserves message order when a slow inbound media download races with a foll
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -583,7 +592,7 @@ it('persists contact.* vars captured in a WhatsApp flow onto the Contact record 
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -763,7 +772,7 @@ it('dispatches bridged conversations to a contributed bot responder and routes b
   const connectors = connectorsChannel({
     collection: await records.collection('connectors'),
     adapters: () => options.adapters ?? {},
-    vault: () => undefined,
+    vault: () => vault,
     check: () => {},
     onProblem: () => {},
   });
@@ -904,7 +913,7 @@ it('wakes each flow or bot conversation once after a restart, with no message', 
     const connectors = connectorsChannel({
       collection: await records.collection('connectors'),
       adapters: () => options.adapters ?? {},
-      vault: () => undefined,
+      vault: () => vault,
       check: () => {},
       onProblem: () => {},
     });

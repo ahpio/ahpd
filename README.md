@@ -264,6 +264,13 @@ ahpd plugin install @ahpd/activepieces
 ahpd plugin install @ahpd/messaging @ahpd/whatsapp @ahpd/flow
 ```
 
+[![@ahpd/instagram](https://img.shields.io/npm/v/%40ahpd%2Finstagram?label=%40ahpd%2Finstagram)](https://www.npmjs.com/package/@ahpd/instagram)
+
+**[`@ahpd/instagram`](packages/instagram/)**: Answer Instagram direct messages in the same inbox, and work with comments, mentions, media and insights. [docs](https://ahpio.github.io/ahpd/plugins/instagram)
+```bash
+ahpd plugin install @ahpd/messaging @ahpd/instagram
+```
+
 ---
 
 ## One host. Many clients.

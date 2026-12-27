@@ -385,7 +385,9 @@ export interface AutomationStore {
    *
    * `start` is handed in rather than reached for: only the host can create a
    * session, and a store that could would be a second thing that knows what a
-   * session is. It answers the session URI, and the store records it.
+   * session is. It answers the session URI, and the store records it. An
+   * empty string is a run that makes no session, a scheduled tool call's,
+   * which the host settles itself.
    *
    * Answered with the run once it is recorded, before the session `start` makes
    * is there: what the start comes to is said on the run, as VS Code's host

@@ -104,6 +104,7 @@ WHEN a person holds `admin`, `member` or `guest` and the file defines no role of
 THEN `admin` holds `*:*`
 AND `member` holds the `read` and `write` groups of `file`, `session`, `terminal` and `gateway`, and `trust:write`
 AND `guest` holds `session:read` and `automation:read`
+AND `member` and `guest` hold `approval:answer`, which lists and answers the waiting items each person may answer
 AND a person added with no role is a `guest`.
 
 ### A command from a person who is not signed in

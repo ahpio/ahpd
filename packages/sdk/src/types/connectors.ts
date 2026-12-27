@@ -16,6 +16,7 @@
 import type { Icon, ToolResultContent } from '@microsoft/agent-host-protocol';
 import type { ServedMethod, ViewHandle } from './plugin.js';
 import type { OnWire } from './wire.js';
+import type { AuditVia } from './audit.js';
 
 /**
  * What a capability is, as a client files it.
@@ -27,6 +28,12 @@ import type { OnWire } from './wire.js';
  * refused.
  */
 export type CapabilityType = 'receive' | 'command' | 'action' | 'models' | 'view' | (string & {});
+
+/** What an action does to the world: it reads, it writes, or it destroys. */
+export type ActionEffect = 'read' | 'write' | 'destructive';
+
+/** Every effect an action may declare. */
+export const ACTION_EFFECTS: readonly ActionEffect[] = ['read', 'write', 'destructive'];
 
 /** One thing a connector of an adapter, or an agent of an engine, does. */
 export interface Capability {
@@ -50,6 +57,17 @@ export interface Capability {
    * setting from.
    */
   input?: Record<string, unknown>;
+  /**
+   * What an `action` does to the world, on an `action` only.
+   *
+   * `read` changes nothing, `write` changes something, and `destructive`
+   * removes something that cannot be brought back. The host sets the action
+   * tool's `readOnlyHint` and `destructiveHint` from it, and a `destructive`
+   * action asks a person every time unless the operator's
+   * `eligibleForAutoApproval` names its tool `true`. Absent, the tool is as it
+   * was before effects: a write with no hint beyond `readOnlyHint: false`.
+   */
+  effect?: ActionEffect;
   /**
    * Where a `receive` capability's connectors receive, on a `receive` only.
    *
@@ -410,14 +428,100 @@ export interface DeviceSignIn {
   poll(handle: string): Promise<DeviceSignInPoll>;
 }
 
+/** What a redirect sign-in's authorization URL is built from. */
+export interface RedirectUrlAsked {
+  /** The value the host checks when the provider sends the person back. */
+  state: string;
+  /** The S256 challenge of the verifier the host keeps, absent when `pkce` is false. */
+  challenge?: string;
+  /** Where the provider sends the person back: the host's callback route. */
+  redirectUri: string;
+  /** The connector's config as the person filled it, each secret read back. */
+  config: Record<string, unknown>;
+}
+
+/** What a redirect sign-in's exchange is given. */
+export interface RedirectExchangeAsked {
+  /** The code the provider sent back. */
+  code: string;
+  /** The PKCE verifier, absent when `pkce` is false. */
+  verifier?: string;
+  /** The same redirect URI the authorization URL named. */
+  redirectUri: string;
+  /** The connector's config as the person filled it, each secret read back. */
+  config: Record<string, unknown>;
+}
+
+/**
+ * A sign-in where the provider sends the person back to the host: OAuth 2.0's
+ * authorization code flow.
+ *
+ * The host builds the authorization URL with a `state` it keeps and, unless
+ * `pkce` is false, an S256 challenge of a verifier it keeps. It serves the
+ * callback at `/plugins/connectors/callback`, takes only a state it issued
+ * and has not used, and exchanges the code within ten minutes of the start.
+ * The values fill `field`, `refreshField` and `account`, and the put moves the
+ * secret ones to the vault, as a device sign-in's values are kept.
+ *
+ * The adapter declares its provider's `authorize` and `token` URLs, its
+ * `scopes`, and the fields that hold the client id and the client secret, and
+ * the host runs the RFC's requests. A provider that does not follow the RFC
+ * is given by `url` and `exchange` instead. `refreshSignIn` in `@ahpd/sdk`
+ * asks the token endpoint again with the refresh token, and the plugin writes
+ * the values back with `x-ahpd/connectors/secret`.
+ */
+export interface RedirectSignIn {
+  /** This flow, which is what makes it a redirect sign-in. */
+  flow: 'redirect';
+  /** What a client prints on the button. */
+  title: string;
+  /** The field the access token is written to: one the schema marks `secret`. */
+  field: string;
+  /** The field the refresh token is written to, when the provider gives one: one marked `secret`. */
+  refreshField?: string;
+  /** The plain field the account is written to, as a device sign-in's `account`. */
+  account?: string;
+  /** Whether a second sign-in may replace the connector's account. */
+  switchAccount?: boolean;
+  /** The provider's authorization endpoint. */
+  authorize?: string;
+  /** The provider's token endpoint. */
+  token?: string;
+  /** The scopes the sign-in asks for. */
+  scopes?: string[];
+  /** What the scopes are joined with in the URL; a space when absent. */
+  scopeSeparator?: string;
+  /** The plain field of the schema that holds the client id. */
+  clientId?: string;
+  /** The field of the schema that holds the client secret: one marked `secret`. */
+  clientSecret?: string;
+  /** Whether the host sends a PKCE challenge; true when absent. */
+  pkce?: boolean;
+  /** More query parameters the authorization URL carries, such as `access_type`. */
+  params?: Record<string, string>;
+  /** The authorization URL, for a provider the declared fields cannot describe. */
+  url?(asked: RedirectUrlAsked): string;
+  /**
+   * The exchange, for a provider whose token answer is not the RFC's.
+   *
+   * It answers the values by the field of the adapter's schema. A refusal
+   * whose message is `HTTP <status>` alone is shown with that status, and any
+   * other message is not shown.
+   */
+  exchange?(asked: RedirectExchangeAsked): Promise<Record<string, string>>;
+  /** The refresh, for a provider whose refresh is not the RFC's, given the connector's resolved config. */
+  refresh?(config: Record<string, unknown>): Promise<Record<string, string>>;
+}
+
 /**
  * How a person signs in to a provider, as one adapter declares it.
  *
  * A `signIn` with no `flow` is the pasted code, so an adapter written before
  * the device flow keeps working unchanged. A `signIn` with `flow: 'device'`
- * is a code the host shows and waits on.
+ * is a code the host shows and waits on, and one with `flow: 'redirect'` is
+ * the provider sending the person back to the host's callback.
  */
-export type SignIn = CodeSignIn | DeviceSignIn;
+export type SignIn = CodeSignIn | DeviceSignIn | RedirectSignIn;
 
 /**
  * One adapter a plugin offers.
@@ -503,10 +607,59 @@ export interface Adapter {
    * nothing either.
    */
   run?(connector: Connector, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
+  /**
+   * The `action` capabilities one connector can run, by name.
+   *
+   * For an adapter whose connectors differ, such as one whose sign-in grants
+   * some calls and not others. It is handed the open connector, secrets read
+   * back, and answers at once from what the connector holds. The host offers an
+   * action's tool only where a bound connector answers its name, narrows the
+   * `connector` choices to those, and refuses a call of any other. A name the
+   * adapter declares no capability for is ignored. Absent, or answering
+   * nothing, every connector runs every action, as before.
+   */
+  actions?(connector: Connector): readonly string[] | undefined;
+}
+
+/**
+ * Who made one action call, and through which path.
+ *
+ * The host fills it in on every path, so an adapter that acts later, as a
+ * publish job does, knows whom it acts for. It is also what the host's audit
+ * record of the call says.
+ */
+export interface ActionCaller {
+  /** The path the call came in through. */
+  via: AuditVia;
+  /**
+   * Whose work the call is: `user:<id>`, `team:<team>`, `root:<host>`,
+   * `plugin:<name>`, or `host` for the daemon's own.
+   */
+  owner?: string;
+  /** The person behind the call, when one is: a person's id, or `host`. */
+  person?: string;
+  /** The plugin that made the call, on `via: 'plugin'`. */
+  plugin?: string;
+  /** The session channel URI the call was made in, when a session made it. */
+  session?: string;
+  /** The chat channel URI the call was made from, when a session made it. */
+  chat?: string;
+  /** The call's own id, when the backend named it. */
+  toolCall?: string;
 }
 
 /** What one action call carries beside its input. */
 export interface ActionCall {
+  /** Who made the call. The host fills it in on every path it runs an action from. */
+  caller?: ActionCaller;
+  /**
+   * Name the ids this call touched, such as a comment id or a media id.
+   *
+   * The host keeps them in the audit record of the call. Name ids only: never
+   * a message's text, a token or any other part of the input. Given by the
+   * host on every call it runs.
+   */
+  target?(...ids: string[]): void;
   /**
    * The folder where one session's attachments are kept, when its store keeps
    * one. An adapter that reads or writes a file reads it there. It is absent

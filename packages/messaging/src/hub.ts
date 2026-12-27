@@ -4,7 +4,7 @@ import { SUPPORTED_PROTOCOL_VERSIONS } from '@microsoft/agent-host-protocol';
 import { reason } from '@ahpd/sdk';
 import type { ConnectorOwner, PluginHost } from '@ahpd/sdk';
 import { MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT } from './contract.js';
-import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress, ResponderMediaInfo } from './contract.js';
+import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress, PlatformCapabilities, ResponderMediaInfo } from './contract.js';
 import { createMediaStore, mediaUriOf } from './media.js';
 import type { MediaStore, StoredMediaMeta } from './media.js';
 import type { MessagingStore } from './store.js';
@@ -64,6 +64,35 @@ const mediaPreviewLabel = (kind: MessageMedia['type']): string =>
 const isPlaceholderText = (text: string): boolean => {
   const trimmed = text.trim();
   return trimmed === '' || /^\[(image|audio|video|document|sticker|media)\b.*\]$/i.test(trimmed);
+};
+
+/**
+ * A `choices` message as the platform can draw it.
+ *
+ * An `auto` menu goes out as quick replies on a platform that has them, when the options fit. A
+ * `quickReplies` menu on a platform without them, or with too few, is `auto`. Options more than any
+ * form holds go out as numbered text. Every other message is as it was.
+ */
+export const fitChoices = (message: OutboundMessage, capabilities: PlatformCapabilities): OutboundMessage => {
+  if (message.kind !== 'choices') return message;
+  const count = message.options.length;
+  const quick = capabilities.choices.quickReplies ?? 0;
+  const most = Math.max(capabilities.choices.buttons, capabilities.choices.list ?? 0, quick);
+  if (count > most) {
+    const numbered = message.options.map((one, i) => `${i + 1}. ${one.label}`).join('\n');
+    return {
+      kind: 'text',
+      text: `${message.text}\n\n${numbered}`,
+      ...(message.replyTo === undefined ? {} : { replyTo: message.replyTo }),
+    };
+  }
+  const menu = message.menu ?? 'auto';
+  if ((menu === 'auto' || menu === 'quickReplies') && quick > 0 && count <= quick) return { ...message, menu: 'quickReplies' };
+  if (menu === 'quickReplies') {
+    const { menu: _drop, ...rest } = message;
+    return rest;
+  }
+  return message;
 };
 
 export interface ApprovalRequest {
@@ -214,15 +243,27 @@ export function createMessagingHub(
   };
 
   const windowError = (conv: ConversationRecord, platform: MessagingPlatform): string | undefined => {
-    if (platform.capabilities.window === undefined) return undefined;
+    const window = platform.capabilities.window;
+    if (window === undefined) return undefined;
+    const open = conv.windowUntil !== undefined && Date.now() <= Date.parse(conv.windowUntil);
+    if (open) return undefined;
+    // A platform with templates lets a sender open the window again; one without has nothing to offer.
+    if (!window.template) {
+      return conv.windowUntil === undefined
+        ? `window_closed: ${conv.title} has not written on ${conv.platform}, so nothing can be sent until they do. ${conv.platform} has no message templates.`
+        : `window_closed: the ${window.hours}-hour messaging window for ${conv.title} has closed. ${conv.platform} has no message templates, so nothing can be sent until they write again.`;
+    }
     if (conv.windowUntil === undefined) {
       return `Messaging window is not open for ${conv.title}. Send an approved template with message_template instead.`;
     }
-    if (Date.now() > Date.parse(conv.windowUntil)) {
-      return `The ${platform.capabilities.window.hours}-hour messaging window for ${conv.title} has closed. Send an approved template with message_template instead.`;
-    }
-    return undefined;
+    return `The ${window.hours}-hour messaging window for ${conv.title} has closed. Send an approved template with message_template instead.`;
   };
+
+  /** Why a template cannot go to this platform at all, or nothing. */
+  const templateError = (conv: ConversationRecord, platform: MessagingPlatform): string | undefined =>
+    platform.capabilities.window !== undefined && !platform.capabilities.window.template
+      ? `unsupported: ${conv.platform} has no message templates. Answer while the ${platform.capabilities.window.hours}-hour window is open.`
+      : undefined;
 
   const addressOf = (conv: ConversationRecord): PlatformAddress => ({
     chatId: conv.externalChatId,
@@ -337,22 +378,20 @@ export function createMessagingHub(
       const driver = platforms.get(conv.platform);
       if (driver === undefined) throw new Error(`Messaging platform ${conv.platform} is not loaded`);
 
-      if (message.kind !== 'template') {
-        const blocked = windowError(conv, driver);
-        if (blocked !== undefined) throw new Error(blocked);
-      }
+      const blocked = message.kind === 'template' ? templateError(conv, driver) : windowError(conv, driver);
+      if (blocked !== undefined) throw new Error(blocked);
 
       if (opts.takeover === true && (conv.mode !== 'person' || conv.assignee !== senderParticipant)) {
         conv = await claimConversation(conv, senderParticipant);
       }
 
-      let outbound = message;
+      let outbound = fitChoices(message, driver.capabilities);
       let replyToExternal: string | undefined;
       if (opts.replyTo !== undefined) {
         const msgs = await store.listMessages(conv.id, 200);
         replyToExternal = msgs.find((one) => one.id === opts.replyTo || one.externalId === opts.replyTo || one.turnId === opts.replyTo)?.externalId;
-        if (replyToExternal !== undefined && (message.kind === 'text' || message.kind === 'choices' || message.kind === 'media')) {
-          outbound = { ...message, replyTo: replyToExternal };
+        if (replyToExternal !== undefined && (outbound.kind === 'text' || outbound.kind === 'choices' || outbound.kind === 'media')) {
+          outbound = { ...outbound, replyTo: replyToExternal };
         }
       }
 
@@ -767,11 +806,67 @@ export function createMessagingHub(
   };
 
   const ingest = async (event: InboundEvent): Promise<void> => {
-    if (event.kind === 'message' || event.kind === 'group_update') {
+    if (event.kind === 'message' || event.kind === 'group_update' || event.kind === 'echo') {
       await enqueue(inboundQueues, `${event.connectorId}:${event.chatId}`, async () => await ingestNow(event));
       return;
     }
     await ingestNow(event);
+  };
+
+  /**
+   * A message the business sent from outside ahpd: recorded as outbound, and with `takeover` the
+   * flow or the bot stops, as when a host person takes the conversation.
+   */
+  const ingestEcho = async (event: Extract<InboundEvent, { kind: 'echo' }>): Promise<void> => {
+    if (await store.findMessageByExternal(event.connectorId, event.externalId) !== undefined) return;
+    if (!await store.markSeen(event.connectorId, event.externalId)) return;
+    let conv = await store.findConversationByExternal(event.connectorId, event.chatId);
+    if (conv === undefined) {
+      host.log.debug(`messaging: an echo on ${event.platform} names chat ${event.chatId}, which has no conversation, so it was not kept`);
+      return;
+    }
+    const sender = `app:${event.platform}`;
+    if (event.takeover === true && (conv.mode === 'flow' || conv.mode === 'bot')) {
+      conv = await claimConversation(conv, sender);
+    }
+    const mediaKind = event.messageType === 'text' || event.messageType === 'system' ? undefined : event.messageType;
+    const media: MessageMedia | undefined = event.media === undefined || mediaKind === undefined
+      ? undefined
+      : {
+          id: event.media.id ?? `ext-${randomUUID().slice(0, 10)}`,
+          type: mediaKind,
+          mime: event.media.mime ?? 'application/octet-stream',
+          ...(event.media.filename === undefined ? {} : { filename: event.media.filename }),
+          ...(event.media.caption === undefined ? {} : { caption: event.media.caption }),
+          ...(event.media.url === undefined ? {} : { url: event.media.url }),
+        };
+    const record: MessageRecord = {
+      id: `m-${randomUUID().slice(0, 12)}`,
+      conversationId: conv.id,
+      connectorId: event.connectorId,
+      platform: event.platform,
+      externalId: event.externalId,
+      direction: 'outbound',
+      sender,
+      senderName: event.senderName ?? `${event.platform} app`,
+      text: event.text,
+      messageType: event.messageType,
+      ...(media === undefined ? {} : { media }),
+      status: 'sent',
+      reactions: {},
+      timestamp: event.timestamp,
+    };
+    await store.saveMessage(record);
+    events.onMessageChanged(record);
+    const preview = event.text !== '' ? event.text : (media === undefined ? '' : mediaPreviewLabel(media.type));
+    const updated: ConversationRecord = {
+      ...conv,
+      lastMessageText: preview.slice(0, 200),
+      lastMessageAt: event.timestamp,
+      updatedAt: new Date().toISOString(),
+    };
+    await store.saveConversation(updated);
+    events.onConversationChanged(updated);
   };
 
   const ingestNow = async (event: InboundEvent): Promise<void> => {
@@ -784,6 +879,11 @@ export function createMessagingHub(
     if (event.kind === 'reaction') {
       const updated = await store.updateMessageReaction(event.connectorId, event.targetExternalId, event.senderId, event.emoji);
       if (updated !== undefined) events.onMessageChanged(updated);
+      return;
+    }
+
+    if (event.kind === 'echo') {
+      await ingestEcho(event);
       return;
     }
 

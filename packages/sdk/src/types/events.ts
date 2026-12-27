@@ -45,6 +45,8 @@ export type EventName =
   | 'client_disconnect'
   | 'authenticated'
   | 'automation_fire'
+  | 'scheduled_call'
+  | 'approval'
   | 'resource_write'
   | 'users_changed'
   | 'terminal_open'
@@ -343,6 +345,62 @@ export interface AutomationFireEvent {
   run: string;
 }
 
+/**
+ * A scheduled tool call that needs its owner, or that ended.
+ *
+ * `asking` says the permission rules ask about the call at run time, and the
+ * run waits for the owner's answer until `until`. `completed` and `failed`
+ * say how the call ended, with the reason a failure gives. The event carries
+ * the tool's name and never its input or its answer, so a plugin that tells
+ * a person, such as a push sender, says what ran without what it said.
+ */
+export interface ScheduledCallEvent {
+  type: 'scheduled_call';
+  /** The automation that holds the call. */
+  automation: string;
+  /** The run this is about. */
+  run: string;
+  /** The host tool the call runs. */
+  tool: string;
+  /** Whose call it is, the automation's owner, absent for one nobody owns. */
+  owner?: Owner;
+  /** Where the call stands. */
+  state: 'asking' | 'completed' | 'failed';
+  /** When an `asking` call stops waiting, as an ISO time. */
+  until?: string;
+  /** Why a `failed` call failed. */
+  error?: string;
+}
+
+/**
+ * An item on the host's list of what waits for a person: put on it, or taken
+ * off because somebody answered it or it was withdrawn.
+ *
+ * One event per item and change, whatever the place it was answered from, so
+ * a listener tells a person once. It names the tool and the connector and
+ * never the call's input.
+ */
+export interface ApprovalEvent {
+  type: 'approval';
+  /** The item's id, a session's `inputNeeded` id for a session's item. */
+  id: string;
+  /** Put on the list, answered, or withdrawn: its wait ran out, its turn ended, its caller stopped. */
+  state: 'waiting' | 'answered' | 'withdrawn';
+  /** Where the item comes from. */
+  source: 'session' | 'plugin' | 'scheduled';
+  /** A tool call or a question. */
+  kind: 'tool' | 'question';
+  /** Whose the source is. */
+  owner?: Owner;
+  session?: string;
+  chat?: string;
+  plugin?: string;
+  automation?: string;
+  run?: string;
+  tool?: string;
+  connector?: string;
+}
+
 /** A write a client made through this host's resource store. */
 export interface ResourceWriteEvent {
   type: 'resource_write';
@@ -485,6 +543,8 @@ export type HostEvent =
   | ClientDisconnectEvent
   | AuthenticatedEvent
   | AutomationFireEvent
+  | ScheduledCallEvent
+  | ApprovalEvent
   | ResourceWriteEvent
   | UsersChangedEvent
   | TerminalOpenEvent

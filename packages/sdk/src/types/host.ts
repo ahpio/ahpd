@@ -32,6 +32,7 @@ import type { ComputerPort, HandedAgent, NestedStart, NestedStarted } from './co
 import type { ContainerPort } from './containers.js';
 import type { ClientPlugins } from './clientplugins.js';
 import type { Owner, Usage } from './usage.js';
+import type { Audit } from './audit.js';
 import type { MinuteMeter } from '../usage/minute.js';
 import type { Policies } from './policies.js';
 import type { PayOrder } from '../usage/charge.js';
@@ -506,6 +507,11 @@ export interface HostOptions {
     refs: () => readonly ConnectorRef[];
     /** Run one action on one open connector for one reader. */
     run: ConnectorsChannel['run'];
+    /**
+     * Whether one connector runs one action, as its adapter's `actions` says.
+     * Absent, every connector runs every action of its adapter.
+     */
+    supports?: ConnectorsChannel['supports'];
   };
   /**
    * The plugin that draws a session's Plan call, if one does.
@@ -746,6 +752,14 @@ export interface HostOptions {
    * with this package and the daemon uses it.
    */
   usage?: Usage;
+  /**
+   * Where this host keeps the record of each act done through it.
+   *
+   * The connectors channel appends one record for each action call, and
+   * `x-ahpd/audit/list` reads them. `fileAudit()` ships with this package and
+   * the daemon uses it; a plugin takes it over with `registerAudit`.
+   */
+  audit?: Audit;
   /**
    * Where the host's conversations are kept: each conversation's head, its
    * participants and its messages.
@@ -1277,6 +1291,21 @@ export interface HostOptions {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostManagedSettings.ts#L43-L47
    */
   managedRules?: 'checked' | 'handed';
+  /**
+   * What a plugin's call with no session does, through `toolsFor` as a flow
+   * runs one, when a session's call of it would ask a person every time.
+   *
+   * A call asks every time where `eligibleForAutoApproval` sets the tool
+   * `false`, or where the action is `destructive` and the rule does not set it
+   * `true`. `ask`, the default, puts the call on the host's list of approvals
+   * and waits for its owner's answer, as long as the call's `wait` says. `run`
+   * runs it as it did before the list. `refuse` refuses it, with an error that
+   * names the rule. A call at `/mcp` is a signed-in person's own, whose client
+   * asks them, so it runs whatever this says, as a connector action always
+   * did there. Under `managedRules: 'handed'` the host checks no managed rule,
+   * and the call runs.
+   */
+  sessionlessActionAsks?: 'ask' | 'run' | 'refuse';
   /**
    * How a session's shell commands are read before their rules are matched.
    *
@@ -2284,6 +2313,12 @@ export interface ToolCall {
    * when it falls due.
    */
   scheduleWake(delaySeconds: number, prompt: string): Date;
+  /**
+   * The scheduled tool calls of the person behind this call: schedule one,
+   * list them, remove one. Absent on a call with no session, and on a host
+   * built by hand that gives none.
+   */
+  scheduledCalls?: import('../host/scheduledcalls.js').ScheduledCallsAt;
   /** Cancel the calling chat's wake. Answers whether it held one. */
   cancelWake(): boolean;
   /**
@@ -2440,6 +2475,20 @@ export interface ToolCaller {
   principal?: Principal;
   /** True for this host's own root connection. */
   root?: boolean;
+  /**
+   * The path the call comes in through, as an audit record names it: `mcp`
+   * for `/mcp`, `plugin` for a plugin's `toolsFor`, `automation` for a
+   * scheduled tool call. Absent is `mcp`.
+   */
+  via?: 'mcp' | 'plugin' | 'automation';
+  /** The plugin that asked, on `via: 'plugin'`. */
+  plugin?: string;
+  /**
+   * True for a call its owner has already answered, as a scheduled call's
+   * owner does at run time. The operator's ask-every-time rule asked, and the
+   * person answered, so it does not refuse the call again.
+   */
+  answered?: boolean;
 }
 
 /**

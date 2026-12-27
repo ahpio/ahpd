@@ -1,9 +1,10 @@
 ---
-title: Messaging, WhatsApp, and flows
+title: Messaging, WhatsApp, Instagram, and flows
 status: current
 covers:
   - packages/messaging/src/**
   - packages/whatsapp/src/**
+  - packages/instagram/src/**
   - packages/flow/src/**
   - packages/sdk/src/types/lists.ts
   - packages/sdk/src/plugins/validate.ts
@@ -16,6 +17,8 @@ refs:
   - "[code://packages/messaging/src/tools.ts](../../packages/messaging/src/tools.ts) - host tools for replies, templates, reactions, handoffs, and contacts"
   - "[code://packages/whatsapp/src/adapter.ts](../../packages/whatsapp/src/adapter.ts) - WhatsApp Business Cloud API connector and MCP actions"
   - "[code://packages/whatsapp/src/webhook.ts](../../packages/whatsapp/src/webhook.ts) - signed Meta webhook ingestion and interactive choice parsing"
+  - "[code://packages/instagram/src/plugin.ts](../../packages/instagram/src/plugin.ts) - Instagram connector wiring: signed webhook per account, token refresh, messaging driver and the instagram trigger"
+  - "[code://packages/instagram/src/publisher.ts](../../packages/instagram/src/publisher.ts) - Instagram publish jobs, served media and their recovery"
   - "[code://packages/flow/src/engine.ts](../../packages/flow/src/engine.ts) - deterministic flow runner, templates, matchers, and state persistence"
   - "[code://packages/flow/src/plugin.ts](../../packages/flow/src/plugin.ts) - flow agent provider, x-ahpd-flows list, and conversation listener"
   - "[code://packages/sdk/src/types/lists.ts](../../packages/sdk/src/types/lists.ts) - ListDisplay.placement for plugin list shortcut placement"
@@ -30,6 +33,7 @@ refs:
 External messaging channels connect to `ahpd` through decoupled plugins wired by SDK extension slots (`messaging.platform`, `messaging.responder`, and `bot.postTarget`).
 `@ahpd/messaging` owns contacts (`contact:<id>`), bridged conversations (`conversation://<id>`), takeover, queues, flat inbox and thread channels, and host tools without creating a duplicate AHP `conversation` session.
 `@ahpd/whatsapp` contributes the WhatsApp Business Cloud API connector, signed webhook route, Graph API actions, and messaging platform driver.
+`@ahpd/instagram` contributes one connector per professional Instagram account, on Unified Login, Instagram Login or Facebook Login. It adds a signed webhook route, actions, the `instagram` trigger and a messaging platform driver. Its driver has a 24-hour window and no templates.
 `@ahpd/flow` runs deterministic YAML or JSON node graphs as a model-less agent provider and as a `messaging.responder` contributor.
 It also handles `flow:<id>` participants in native host conversations.
 `@ahpd/bot` contributes a `messaging.responder` handler that debounces inbound messages and wakes the bot's private session so `post_message({ chat: 'conversation://<id>' })` replies directly through `bot.postTarget`.
@@ -44,6 +48,25 @@ THEN `@ahpd/whatsapp` verifies the signature, normalizes text, media, reactions,
 `@ahpd/messaging` upserts the `contact:<id>` record, saves the conversation and message, and publishes updates on `x-ahpd-conversations://` and `x-ahpd-messages://<id>`.
 It then dispatches the event to the active `messaging.responder` contributor.
 Inbound media downloads run in a per-conversation queue so message order stays intact when slow downloads race with later messages.
+
+### An Instagram account answers in the inbox and publishes
+
+WHEN Meta posts a delivery to `/plugins/instagram`
+THEN `@ahpd/instagram` takes each entry only when its own account's connector signed the body.
+It drops an event seen in the last 48 hours, and forwards messages and echoes to `@ahpd/messaging`.
+Comments, mentions, story mentions and replies, and live comments fire the `instagram` trigger.
+WHEN a reply sent from the Instagram app comes back as an echo, and the connector's `echoTakeover` is on
+THEN `@ahpd/messaging` keeps it and gives the conversation to `app:instagram`, which pauses the flow or the bot.
+WHEN the echo is of a message the plugin sent, in either id form, also when it comes before the send answers
+THEN the plugin drops it, so messaging keeps one message and no takeover happens.
+The plugin waits at most 10 seconds for a send in flight to the same chat.
+Messaging keeps the webhook form of a sent message's id, which inbound reactions and read receipts name.
+A reaction the plugin sends names the message in the `new_` form, and a reply in the webhook form: Meta refuses each in the other form.
+WHEN a person last wrote more than 24 hours ago
+THEN a send fails with `window_closed`, since Instagram has no templates.
+WHEN an agent calls `instagram_publish_media`
+THEN the plugin keeps a publish job, creates the container, waits until Meta finished it, and publishes it once, also after a restart.
+An image that is not JPEG is refused, and a local file is taken only inside the session's attachments.
 
 ### A flow guides a conversation and persists contact variables
 

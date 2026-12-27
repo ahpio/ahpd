@@ -8,6 +8,7 @@ covers:
   - packages/server/src/commands/vault.ts
   - packages/server/src/plugins.ts
   - packages/computer/src/secrets.ts
+  - packages/sdk/src/connectors/channel.ts
 refs:
   - "[code://packages/sdk/src/types/vault.ts#L18-L53](../../packages/sdk/src/types/vault.ts#L18-L53) - `Vault`, `SecretRef` and `SecretWork`"
   - "[code://packages/sdk/src/access/vault.ts#L38-L54](../../packages/sdk/src/access/vault.ts#L38-L54) - `scopeOf`, the three forms of a secret name"
@@ -18,6 +19,7 @@ refs:
   - "[code://packages/server/src/plugins.ts#L1084-L1086](../../packages/server/src/plugins.ts#L1084-L1086) - the vault a plugin load reads through"
   - "[code://packages/server/src/commands/vault.ts#L52-L84](../../packages/server/src/commands/vault.ts#L52-L84) - `mayWrite` and `mayList`, the grants per scope"
   - "[code://packages/computer/src/secrets.ts#L95-L121](../../packages/computer/src/secrets.ts#L95-L121) - `revealed`, a machine need read for the machine's owner"
+  - "[code://packages/sdk/src/connectors/channel.ts#L894-L955](../../packages/sdk/src/connectors/channel.ts#L894-L955) - `movePlain`, a connector's plain secret moved when it opens"
   - git://d9d4f950^ - the deleted decisions this spec was written from: a-secret-is-named-in-a-host-team-or-user-scope, the-local-vault-is-a-plain-file-until-it-is-encrypted, the-vault-is-a-port-with-an-encrypted-local-fallback
 ---
 
@@ -60,6 +62,29 @@ WHEN a client or a command reads a plugin's options back
 THEN a `$secret` reference is shown as it was written, whatever the schema says
 AND a value that the schema marks `writeOnly` is shown as `<set>`
 AND a reference written through the root config is held to the name rule and not to the option's schema.
+
+### A connector's secret field is kept in the vault
+
+WHEN a put sends a value for a field the adapter's schema marks `secret: true`
+THEN the host writes it to the vault as `connector/<id>/<field>` in the owner's scope
+AND the record keeps `{ "$secret": "<name>" }` in its place
+AND a field sent empty keeps the secret the record holds.
+
+WHEN the connectors channel opens a record whose secret field holds a plain string
+THEN the host moves the value to the vault under the name a put uses, and writes the record with the reference
+AND it does this once, also for a record that is off, which it does not open
+AND the log names the connector and the fields, and never a value.
+The reason: a record saved before its adapter marked the field holds the value on disk.
+
+WHEN the vault is missing or refuses that value
+THEN the record keeps the value, and the connector opens with it
+AND the connector raises a `plain-secret` warning that asks a person to save it again.
+
+WHEN a client reads a connector
+THEN a secret field's reference is answered as written
+AND a plain value of a secret field is answered as `<set>`, never as its value, empty or left out
+AND a put that sends `<set>` or an empty field for that plain value keeps it and moves it to the vault
+AND every string of a connector whose adapter no plugin registers is answered as `<set>`, because no schema says which field is secret.
 
 ### A machine need names a secret
 

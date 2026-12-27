@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
-import type { Adapter, Capability, Connector, ConnectorOwner } from '@ahpd/sdk';
+import { basename, isAbsolute } from 'node:path';
+import { resolveInside, resolveInsideAny } from '@ahpd/sdk';
+import type { ActionCall, Adapter, Capability, CheckResult, Connector, ConnectorOwner } from '@ahpd/sdk';
 import type { GraphClient, TemplateListFilter } from './graph.js';
-import type { ChoiceOption, InboundEvent, OutboundMessage, StoredWhatsAppMessage, WhatsAppConnectorConfig } from './types.js';
+import type { ChoiceOption, InboundEvent, OutboundMessage, StoredWhatsAppMessage, WhatsAppConnectorConfig, WhatsAppFileAccess } from './types.js';
+import type { AccountViews } from './profile.js';
 import type { WebhookMonitor } from './views.js';
 
 export const WHATSAPP_ADAPTER = 'whatsapp';
@@ -181,6 +183,12 @@ export const WHATSAPP_CAPABILITIES: Capability[] = [
   {
     type: 'view',
     name: 'main',
+    title: 'Account',
+    description: 'The number and the business profile Meta serves: verified name, quality rating, about, description, address, email, websites and picture.',
+  },
+  {
+    type: 'view',
+    name: 'webhook',
     title: 'Webhook activity',
     description: 'Last 10 webhook deliveries, auth failures (401/403), and phone_number_id alerts for this connector.',
   },
@@ -685,6 +693,8 @@ export interface WhatsAppAdapterDeps {
   readMessages(connectorId: string, chatId?: string, limit?: number): Promise<StoredWhatsAppMessage[]>;
   emitInbound(event: InboundEvent): Promise<void>;
   monitor?: WebhookMonitor;
+  /** The `account` view of each open connector. */
+  accountViews?: AccountViews;
 }
 
 const configFromConnector = (connector: Connector, defaultGraphVersion: string): WhatsAppConnectorConfig => {
@@ -696,6 +706,10 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
   const token = typeof cfg['token'] === 'string' ? cfg['token'].trim() : '';
   const appSecret = typeof cfg['appSecret'] === 'string' ? cfg['appSecret'].trim() : '';
   const verifyToken = typeof cfg['verifyToken'] === 'string' ? cfg['verifyToken'].trim() : '';
+  const files: WhatsAppFileAccess = cfg['files'] === 'any' || cfg['files'] === 'folders' ? cfg['files'] : 'session';
+  const folders = Array.isArray(cfg['folders'])
+    ? cfg['folders'].filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim())
+    : [];
   return {
     id: connector.id,
     owner: connector.owner as ConnectorOwner,
@@ -707,11 +721,52 @@ const configFromConnector = (connector: Connector, defaultGraphVersion: string):
     verifyToken,
     ...(responder === undefined ? {} : { responder }),
     allowPersons: cfg['allowPersons'] !== false,
+    files,
+    folders,
     simulate: cfg['simulate'] === true,
   };
 };
 
+/**
+ * The local path an action may read or write, as the connector's `files` allows.
+ *
+ * `any` keeps the path as the model named it. `session` takes a path only inside the calling
+ * session's attachments folder, and `folders` inside that folder or one the connector lists. A
+ * relative path is read from the attachments folder, or from the first listed folder.
+ */
+export const localPathFor = async (cfg: WhatsAppConnectorConfig, call: ActionCall | undefined, path: string): Promise<string> => {
+  if (cfg.files === 'any') return path;
+  const roots = cfg.files === 'session'
+    ? (call?.files === undefined ? [] : [call.files])
+    : [...(call?.files === undefined ? [] : [call.files]), ...cfg.folders];
+  if (roots.length === 0) {
+    throw new Error(`files_refused: ${path} cannot be used: this connector reads and writes files only inside the session's attachments, and this call has none`);
+  }
+  try {
+    return roots.length === 1 ? await resolveInside(roots[0]!, path) : await resolveInsideAny(roots, path);
+  }
+  catch {
+    const where = cfg.files === 'session' ? "the session's attachments" : "the session's attachments or the connector's folders";
+    throw new Error(`files_refused: ${path} is outside ${where}`);
+  }
+};
+
 export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
+  /** Whether the token reaches the number's business profile. */
+  const checkOf = async (connector: Connector): Promise<CheckResult> => {
+    const cfg = configFromConnector(connector, deps.defaultGraphVersion);
+    if (cfg.phoneNumberId === '') return { result: 'failed', message: 'phoneNumberId is required' };
+    if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
+    if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
+    try {
+      await deps.graph.getProfile(cfg);
+      return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
+    }
+    catch (error) {
+      return { result: 'failed', message: error instanceof Error ? error.message : String(error) };
+    }
+  };
+
   const recordOutbound = async (
     cfg: WhatsAppConnectorConfig,
     to: string,
@@ -746,42 +801,56 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         phoneNumberId: { type: 'string', title: 'Phone Number ID', description: 'Meta WhatsApp Business Phone Number ID.' },
         wabaId: { type: 'string', title: 'WABA ID', description: 'WhatsApp Business Account ID (needed for template & phone number management).' },
         graphVersion: { type: 'string', title: 'Graph API Version', description: 'Meta Graph API version (default v25.0).' },
-        token: { type: 'string', title: 'Access Token', format: 'password', description: 'Permanent system-user access token (stored in vault).' },
-        appSecret: { type: 'string', title: 'App Secret', format: 'password', description: 'Meta App Secret for HMAC-SHA256 webhook verification.' },
-        verifyToken: { type: 'string', title: 'Webhook Verify Token', format: 'password', description: 'Shared token for Meta GET webhook challenge.' },
+        token: { type: 'string', title: 'Access Token', secret: true, description: 'A permanent system-user access token. Kept in the vault.' },
+        appSecret: { type: 'string', title: 'App Secret', secret: true, description: 'The Meta app secret, which signs each webhook (HMAC-SHA256). Kept in the vault.' },
+        verifyToken: { type: 'string', title: 'Webhook Verify Token', secret: true, description: 'A word you choose, which Meta sends to verify the webhook URL. Kept in the vault.' },
         responder: { type: 'string', title: 'Default Responder', description: 'Optional default responder URI, such as flow://support-welcome or bot://support.' },
         allowPersons: { type: 'boolean', title: 'Allow Linked Persons', description: 'Let host users link their WhatsApp account on this number (default true).' },
+        files: {
+          type: 'string',
+          title: 'Local Files',
+          enum: ['any', 'session', 'folders'],
+          default: 'session',
+          description: 'Which local files send_file, upload_media and download_media may read or write: only the calling session\'s attachments (session, the default), those and the folders below (folders), or any path the daemon may reach (any).',
+        },
+        folders: {
+          type: 'array',
+          title: 'Allowed Folders',
+          items: { type: 'string' },
+          description: 'With Local Files set to folders, the folders an action may read and write besides the session\'s attachments, such as a bot\'s workspace.',
+        },
         simulate: { type: 'boolean', title: 'Simulate Mode', description: 'Run locally without hitting graph.facebook.com (for local testing and validation).' },
       },
       required: ['phoneNumberId'],
     },
     capabilities: WHATSAPP_CAPABILITIES,
+    // simulate_inbound is offered only on a connector in simulate mode: on a live one it could put in a message from a person linked to any sender id.
+    actions: (connector) => WHATSAPP_CAPABILITIES
+      .filter((one) => one.type === 'action' && (one.name !== 'simulate_inbound' || connector.config['simulate'] === true))
+      .map((one) => one.name),
 
     open: (connector, view) => {
       const parsed = configFromConnector(connector, deps.defaultGraphVersion);
       deps.connectors.set(connector.id, parsed);
       deps.monitor?.attach(connector.id, parsed.phoneNumberId, view);
+      deps.accountViews?.attach(parsed, view);
+      // The profile is read in the background, so the open does not wait for Meta.
+      void deps.accountViews?.refresh(connector.id);
       return () => {
         deps.connectors.delete(connector.id);
         deps.monitor?.detach(connector.id);
+        deps.accountViews?.detach(connector.id);
       };
     },
 
     check: async (connector) => {
-      const cfg = configFromConnector(connector, deps.defaultGraphVersion);
-      if (cfg.phoneNumberId === '') return { result: 'failed', message: 'phoneNumberId is required' };
-      if (cfg.simulate) return { result: 'ok', message: 'WhatsApp connector ready (simulate mode)' };
-      if (cfg.token === '') return { result: 'denied', message: 'Access token is missing' };
-      try {
-        await deps.graph.getProfile(cfg);
-        return { result: 'ok', message: `Connected to Meta Graph API (${cfg.graphVersion})` };
-      }
-      catch (error) {
-        return { result: 'failed', message: error instanceof Error ? error.message : String(error) };
-      }
+      const result = await checkOf(connector);
+      // A check reads the open connector's profile again, without holding the answer back.
+      if (deps.connectors.has(connector.id)) void deps.accountViews?.refresh(connector.id);
+      return result;
     },
 
-    run: async (connector, action, input) => {
+    run: async (connector, action, input, call) => {
       const cfg = deps.connectors.get(connector.id) ?? configFromConnector(connector, deps.defaultGraphVersion);
 
       if (action === 'send_message') {
@@ -813,9 +882,9 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         const media = String(input['media'] ?? 'document') as 'image' | 'audio' | 'video' | 'document';
         let uri = String(input['uri'] ?? '').trim();
         if (uri === '') throw new Error('uri is required');
-        // If uri looks like a local filesystem path, upload it to Meta Media API first.
-        if (!/^https?:\/\//i.test(uri) && (uri.startsWith('/') || uri.startsWith('./') || uri.includes('/'))) {
-          const bytes = await readFile(uri);
+        // A local path, on POSIX or Windows, is uploaded to the Media API first; a URL or a media id is sent as it is.
+        if (!/^https?:\/\//i.test(uri) && (isAbsolute(uri) || uri.startsWith('.') || /[\\/]/.test(uri))) {
+          const bytes = await readFile(await localPathFor(cfg, call, uri));
           const mime = cleanStr(input['mime']) ?? 'application/octet-stream';
           const uploaded = await deps.graph.uploadMedia(cfg, new Uint8Array(bytes), mime, cleanStr(input['filename']) ?? basename(uri));
           uri = uploaded.id;
@@ -1054,7 +1123,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
         const dataArg = cleanStr(input['data']);
         if (pathArg === undefined && dataArg === undefined) throw new Error('Either path or base64 data is required');
         const bytes = pathArg !== undefined
-          ? new Uint8Array(await readFile(pathArg))
+          ? new Uint8Array(await readFile(await localPathFor(cfg, call, pathArg)))
           : new Uint8Array(Buffer.from(dataArg!, 'base64'));
         const filename = cleanStr(input['filename']) ?? (pathArg !== undefined ? basename(pathArg) : undefined);
         const uploaded = await deps.graph.uploadMedia(cfg, bytes, mime, filename);
@@ -1076,17 +1145,18 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       if (action === 'download_media') {
         const mediaId = cleanStr(input['mediaId']);
         if (mediaId === undefined) throw new Error('mediaId is required');
-        const downloaded = await deps.graph.downloadMedia(cfg, mediaId);
         const saveTo = cleanStr(input['saveTo']);
-        if (saveTo !== undefined) {
-          await writeFile(saveTo, downloaded.bytes);
+        const target = saveTo === undefined ? undefined : await localPathFor(cfg, call, saveTo);
+        const downloaded = await deps.graph.downloadMedia(cfg, mediaId);
+        if (target !== undefined) {
+          await writeFile(target, downloaded.bytes);
         }
         return {
           mediaId,
           mime: downloaded.mime,
           size: downloaded.bytes.byteLength,
           base64: Buffer.from(downloaded.bytes).toString('base64'),
-          ...(saveTo === undefined ? {} : { savedTo: saveTo }),
+          ...(target === undefined ? {} : { savedTo: target }),
           simulated: cfg.simulate,
         };
       }
@@ -1185,6 +1255,7 @@ export function createWhatsAppAdapter(deps: WhatsAppAdapterDeps): Adapter {
       }
 
       if (action === 'simulate_inbound') {
+        if (!cfg.simulate) throw new Error('simulate_inbound runs only on a connector in simulate mode');
         const from = String(input['from'] ?? '').trim();
         const text = String(input['text'] ?? '');
         if (from === '') throw new Error('from is required');

@@ -122,7 +122,7 @@ An option the daemon would not print is one the schema marks `writeOnly`, and th
 
 A map of variables holds a credential wherever the thing it configures keeps one, so the mark goes on the values rather than on the map.
 
-A credential is marked one of two ways, and the difference is whether the host keeps the value. `writeOnly: true` says a read never answers the value: your option is answered `<set>`, and the value stays in the file as it was written. `secret: true` says the host keeps the value in the vault: an engine's or an adapter's field marked that way is moved there on a put, and the record holds `{ "$secret": "<name>" }` in its place, so a read answers the reference and never the value.
+A credential is marked one of two ways, and the difference is whether the host keeps the value. `writeOnly: true` says a read never answers the value: your option is answered `<set>`, and the value stays in the file as it was written. `secret: true` says the host keeps the value in the vault: an engine's or an adapter's field marked that way is moved there on a put, and the record holds `{ "$secret": "<name>" }` in its place, so a read answers the reference and never the value. A record that still holds a plain value in a field the schema marks `secret`, as one saved before the field was marked, is moved to the vault the next time the host opens it; until then a read answers that value as `<set>`, and a vault that refuses leaves the value working with a `plain-secret` alert that asks for a save.
 
 An engine's or an adapter's schema marks a vault field `secret`. A plugin written before the keyword marks it `writeOnly`, which the host still reads as one so the value stays out of the record, and the load says so with one warning line naming the field:
 
@@ -284,6 +284,7 @@ against its contract before it is recorded.
 | `registerComputers(computers)` | set | how a backend runs its process in a named machine |
 | `registerContainers(containers)` | set | whether a dev container can be made, made, written to, stopped and removed; present, the host serves `vscode/devContainers/*` and advertises the capability |
 | `registerUsage(usage, when?)` | set | where records are kept and what a pool has been charged: `record`, `total`, `pools`, `records` and `groups`, all five |
+| `registerAudit(audit, when?)` | set | where the record of each act is kept: `append` and `list`, both - [Audit records](#audit-records) |
 | `registerPolicies(policies, when?)` | set | where policies are kept: `list`, `get`, `put` and `remove`, all four |
 | `registerVault(vault, when?)` | set | where this host's secrets are kept: `get`, `set`, `delete` and `list`, all four |
 | `registerCommandParser(split, when?)` | set | reads a shell command before the terminal rules match it: `(line, shell)` in, `{ subCommands, writeDests, unanalyzable }` or `undefined` out |
@@ -759,7 +760,7 @@ host.registerAdapter({
 - `schema` is checked as a whole, so a `oneOf` with an alternative for each kind
   of connector refuses a field that belongs to another kind, rather than letting
   `open` discover it.
-- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
+- `capabilities` are listed for a client. The types are `receive`, `command`, `action`, `models` and `view`; a type this version does not know is shown by its title. An `action` is the one type the host runs, as a tool a session calls, and it may say `effect`: `read`, `write` or `destructive` - [An action offered as a tool](#an-action-offered-as-a-tool). A `view` names a surface each connector of the adapter shows a view on - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 - A `view` capability's `name` is its surface, and it is one the host knows: `main` now. Another name is refused when the adapter registers.
 - A `receive` capability may carry `path`: where its connectors receive, relative to the daemon's HTTP root, with `{id}` standing for the connector id, such as `/plugins/webhook/{id}`. A client puts the root before it to build a connector's URL. A `path` on any other type, or one that does not start with `/`, is refused when the adapter registers, and `x-ahpd-adapters` sends it with the capability.
 - `open(connector, view)` starts answering for one connector, which carries `id`,
@@ -772,14 +773,21 @@ host.registerAdapter({
 - `run(connector, action, input, call?)` is optional, and runs one `action`
   capability of an open connector. `connector` is the row `open` got, secrets
   read back; `input` is what the model passed, without the `connector` argument
-  when it named one. `call.files` is the folder where the calling session's
+  when it named one. `call.caller` says who made the call: `via` is the path
+  it came in through (`session`, `mcp` or `plugin`), `owner` whose work it is,
+  `person` who acted, `plugin` the plugin on `via: 'plugin'`, and `session`,
+  `chat` and `toolCall` where a session made it. An adapter that acts later,
+  as a publish job does, keeps it to know whom it acts for.
+  `call.target(...ids)` names the ids the call touched, such as a comment id,
+  for the call's [audit record](#audit-records); name ids only, never text or
+  a token. `call.files` is the folder where the calling session's
   attachments are kept, when its store keeps one; it is absent on a session
   with no folder. `call.setContent(content)` replaces what the running call
   has produced so far, which a client is shown as the call's partial content,
-  `chat/toolCallContentChanged`; it is there where the host can say it. A call
-  with neither is handed no `call`. It answers a promise of the result, which the host hands the
+  `chat/toolCallContentChanged`; it is there where the host can say it. It answers a promise of the result, which the host hands the
   model as the tool's answer. An adapter with no `run` offers no action tool,
   and a `run` that throws is what the model is told, under the alias it named.
+- `actions(connector)` is optional, and answers the names of the `action` capabilities one connector runs, at once, from what the connector holds. It is for an adapter whose connectors differ, such as one whose sign-in grants some calls and not others. `connector` is the row `open` got. The host offers an action's tool only where a bound connector runs it, narrows the `connector` choices to those, and refuses a call of any other. An adapter with no `actions`, or one that answers nothing or throws, runs every action on every connector.
 - `check(connector)` is optional, and says whether the connector works with a call that needs its key. `connector` is the row `open` got. It answers `{ result, message? }`: `ok` when the service accepted the key, `denied` when it refused the credentials, `unreachable` when the service did not answer, or `failed` for anything else. The host runs it after each open: a put waits for the answer, so a put says whether the key is right, and a start does not, so a slow service cannot hold it. A check that has not answered in 10 seconds counts as `unreachable`, and one that throws is `failed` with its message. An adapter with no `check` leaves its connectors with no check.
 
 - `provider(connector)` is optional, and is how the model gateway calls a
@@ -808,6 +816,7 @@ host.registerAdapter({
   a person writes in the file.
 - `signIn` is optional, and says how a person signs in to the provider in place of typing its key. `title` is the label a client prints. `field` is the `secret` field the sign-in fills; a field the schema does not keep is refused at registration. With no `flow`, or `flow: 'code'`, it is the pasted code: `url(challenge, state)` is where a person signs in, and `exchange(code, verifier)` answers the value for `field`. The host makes the PKCE verifier and the S256 challenge, so a plugin never sees a verifier. An exchange that refuses with `HTTP <status>` alone is shown to the caller with that status, and any other message is hidden.
 - With `flow: 'device'`, the host shows a code and waits for the approval on another device. `start()` answers `{ code, url, expires, interval, handle }`, with `expires` and `interval` in seconds, and `poll(handle)` answers `{ values }` with every field the approval fills, or `{ wait }` with the next interval in seconds. A refusal throws. The handle is a credential of the pending sign-in: the host keeps it and sends it to nothing else, so no answer, row, error or log line carries it. `account` names a plain field of the schema the account is written to, and a second sign-in that answers a different account is refused with `signed in as <new>, this connector is <old>` unless the adapter sets `switchAccount: true`. A `field` or an `account` the schema does not keep is refused at registration, and so is an `account` the schema marks secret. A device flow fills several fields: the secret ones go to the vault as a pasted code's does, and the rest stay in the record.
+- With `flow: 'redirect'`, the host runs the OAuth 2.0 authorization code flow and the provider sends the person back to the host. The adapter declares `authorize` and `token`, the provider's endpoints, each an `https` URL or `http` on loopback. It also declares `scopes`, joined with `scopeSeparator` or a space, `clientId`, a plain field of the schema, and `clientSecret`, a `secret` field. `params` adds query parameters to the authorization URL, and `pkce: false` leaves out the PKCE challenge, which is on by default. `field` takes the access token and `refreshField`, a `secret` field, the refresh token. A provider that does not follow the RFC gives `url(asked)` and `exchange(asked)` instead. `asked` holds the `state` and the `challenge`, or the `code` and the `verifier`. It also holds the `redirectUri`, and the `config` with each secret read back. `exchange` answers the values by field, and `account` and `switchAccount` work as they do for a device sign-in. `refreshSignIn(signIn, config)` from `@ahpd/sdk` asks the token endpoint again with the refresh token, or calls the adapter's `refresh(config)`. A plugin writes the values it answers back with `x-ahpd/connectors/secret`.
 - An adapter whose connectors serve models declares a `models` capability. The
   capability tells a client that the model gateway may call a connector of it;
   the `provider` member says where. The host lists the open connectors whose
@@ -855,6 +864,7 @@ host.registerAdapter({
 - `setViewData(path, value, surface?)` sets one value of the view's data model. `/` replaces the whole model, and the value must then be an object. Each reader of the connector gets `x-ahpd-connectors/viewData` `{ id, surface, path, value }`, and the row is not sent again.
 - `clearView(surface?)` takes the view off the surface.
 - `surface` is `main` by default, and it must be one that a `view` capability names. A view on another surface is refused.
+- A record has two surfaces: `main`, its own view, such as the account it signed in as, and `webhook`, what reached it from its service. A `view` capability's `name` is one of the two, and its `title` is what a client shows over that surface. The WhatsApp and Instagram connectors show their account on `main` and their Webhook activity on `webhook`.
 - The view is checked as a plugin view is: the same kinds, and props as literals or `{ path }`. It holds at most 200 components, and 64 KiB of JSON with its data. A Button's event names a method the same plugin registered.
 - A refused call goes to the host's problem log, and the record keeps what it showed.
 - Closing or removing the record, or unloading the plugin, takes its views away. A handle kept past that writes nothing.
@@ -1135,7 +1145,8 @@ each session the bot started, through `registerBindings` - read live, so an
 edit to a bot reaches a session that is already running. [BOTS.md](BOTS.md)
 says what the field is.
 
-A session sees the tool only when it binds a connector of the tool's adapter,
+A session sees the tool only when it binds a connector of the tool's adapter
+that runs the action, as the adapter's `actions` says,
 and the schema is that session's: with one binding there is no `connector`
 argument at all, because the session has already said whose account this is,
 and the host fills it in; with two or more, `connector` is required, with an
@@ -1146,14 +1157,117 @@ while the session runs:
 
 - the connector the alias names is one this host has, and it is ready;
 - it is a connector of the tool's adapter;
-- the adapter has the action, and a `run` to run it;
+- the adapter has the action, and a `run` to run it, and its `actions`, when
+  it has them, name the action for this connector;
 - the session's owner may read the connector, by the rule the connectors
   channel applies to every call.
+
+An `action` capability may say what it does with `effect`:
+
+| `effect` | The tool's hints | `effects` | Asking |
+| --- | --- | --- | --- |
+| `read` | `readOnlyHint: true` | `reads`, `network` | as any tool |
+| `write` | `readOnlyHint: false`, `destructiveHint: false` | `writes`, `network` | as any tool |
+| `destructive` | `readOnlyHint: false`, `destructiveHint: true` | `writes`, `network`, `destructive` | every time, with Allow Once and Skip alone |
+| absent | `readOnlyHint: false` | none | as any tool, as before effects |
+
+A destructive action asks as a tool the operator's `eligibleForAutoApproval`
+sets `false` does, so a session's Allow All does not answer it. The operator
+names its tool `true`, as `{ "host/<adapter>_<action>": true }`, or `host/*`
+`true`, to let it run as any other tool. The question is put where the
+backend asks about the call, under `managedRules: 'checked'`. An `effect` on a
+capability that is not an `action`, or a word other than the three, is
+refused when the adapter registers.
+
+A call with no session through a plugin's `toolsFor`, as a flow makes one,
+waits for its owner on the host's list where a session's call would ask, as
+[Waiting for a person](#waiting-for-a-person) says. The daemon's
+`sessionlessActionAsks` is `ask` by default; `run` runs such a call, and
+`refuse` refuses it with an error that names the rule. A call at `/mcp` runs
+whatever the setting says: the caller is a signed-in person whose own client
+asks them. Under `managedRules: 'handed'` every call runs.
 
 An error names the alias the model used and the reason, and never the id or a
 secret. A call after the binding is removed, or after its owner loses
 `connector:list`, fails at the next call; a binding added while the session
 runs shows in the next tool list the host builds for it.
+
+### Waiting for a person
+
+The host keeps one list of what waits for a person:
+
+| Source | Item | Its id |
+| --- | --- | --- |
+| A session | Each tool confirmation and each question its chats wait on | The session's `inputNeeded` id, such as `toolConfirmation:<chat>:<turn>:<call>` |
+| A scheduled tool call | A run whose rules ask its owner | `approval:<uuid>` |
+| A plugin's call through `toolsFor` | A call a rule asks about, under `sessionlessActionAsks: ask` | `approval:<uuid>` |
+
+A call at `/mcp` is never on the list. Its caller is a signed-in person whose own client asks them, so the call runs and is audited.
+
+| Command | Params | Answers |
+| --- | --- | --- |
+| `x-ahpd/approvals/list` | none | `{ items }`, the items the caller may answer, oldest first |
+| `x-ahpd/approvals/answer` | `id`, and `approved` with `option` for a tool, or `response` (`accept`, `decline`, `cancel`) with `answers` for a question | `{ answered: true }`, or an error that says the item is already answered, was withdrawn, or is not waiting |
+
+Both need `approval:answer`, which every built-in role holds. Each change is said on the root channel as `x-ahpd/approvals/changed`, `{ item }` or `{ removed: { id, why } }`, to each connection that may answer the item, and to plugins as the `approval` event.
+
+An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input names, the `input` as a session's confirmation of the call shows it, its `options`, and `since`; a session's item carries `session` and `chat`, a question its `request`, a sessionless item `until`. It never carries a secret.
+
+| Item | Who sees and answers it |
+| --- | --- |
+| A session's | Whoever may answer in its chat: `chat:answer`, and the session's owner, a person it acts for, a member, or a holder of `session:others` |
+| A sessionless one owned by a person | That person |
+| A sessionless one owned by the host or a plugin | A holder of `*:*` |
+
+One item has one answer. The first answer wins, from the chat, the list, or `x-ahpd/answerScheduledCall` for a scheduled run, and the item goes everywhere at once. An answer to a session's item from the list is the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted`, sent as the person who answers, so a grant it picks, such as Allow in this Session, is kept as the chat keeps it and answers every other waiting item it now covers. Always on a scheduled call adds `Mcp(host/<tool>)` to its owner's allow rules and lets every waiting run of the tool go. A plugin's call offers Allow and Deny alone, because the operator's ask-every-time rule asked.
+
+A plugin's call waits `ToolCallFacts.wait` seconds: 1800 when absent, 86400 at most, and `0` fails it at once. The host tells `ToolCallFacts.waiting` when the wait starts and ends, so the caller's own timeout can leave it out, and the call's `signal` withdraws the item. A flow's `tool` node names the wait as `wait`, such as `2h`; its `timeout` does not count it, and the conversation is told nothing while the call waits. A refusal, a wait that runs out, and a withdrawn item each fail the call with no run.
+
+### Audit records
+
+The host keeps one record of each connector action call, on every path: a
+session's tool, `/mcp`, and a plugin's `toolsFor`, as a flow runs one. A call
+the channel refuses before it runs is kept too. A record holds:
+
+| Field | What it is |
+| --- | --- |
+| `at` | When the call ended, as an ISO time |
+| `kind` | `action` |
+| `actor` | `{ owner?, person? }`: whose work it was, and the person who acted |
+| `via` | `session`, `mcp` or `plugin`; `host` for a call with no caller |
+| `plugin` | The plugin that made the call, on `via: 'plugin'` |
+| `session`, `chat`, `toolCall` | Where a session made the call |
+| `connector`, `adapter`, `action` | What ran |
+| `effect` | `read`, `write` or `destructive`, when the action declares it |
+| `targets` | The ids the adapter named with `call.target` |
+| `ok`, `error` | The outcome, with an error cut to 500 characters |
+| `ms` | How long the call took |
+
+A record never holds the call's input, a secret or a token.
+
+The daemon's store appends one JSON line per record to
+`<configDir>/audit/<YYYY-MM>.jsonl`, at mode `0600`. It keeps the current month
+and the five before it, and removes an older month file at start and when a
+month turns. `auditKeepMonths` in the configuration changes the count, and `0`
+keeps every file. A plugin replaces the store with
+`registerAudit(store, 'replace')`: `append(record)` keeps one record, and
+`list(filter)` answers `{ records, next? }`, newest first.
+
+`x-ahpd/audit/list` reads the records. Its params are `from`, `until`, `kind`,
+`connector`, `adapter`, `action`, `actor` (an owner or a person), `limit` (100
+by default, 500 at most) and `cursor`, the `next` of the page before.
+
+`audit:all` reads every record. No built-in role holds it but `admin`: a role
+names it, or `audit:*`, to read every record. `*:read` does not hold it.
+
+`audit:self` reads the caller's own records, and every built-in role holds it.
+A record is a person's own when its actor `person` is them, or its actor
+`owner` is `user:<id>`: their bots' calls and their scheduled calls are theirs.
+A team's records are not, and only `audit:all` reads those. A caller with
+`audit:self` and not `audit:all` is answered only their own records, and the
+other params narrow within them. The host sets `self: { owner, person? }` in
+the filter it hands the store, and checks each record of the page again, so a
+store that does not know `self` answers no other person's record.
 
 ### A command of your own
 
@@ -1243,11 +1357,12 @@ nothing behaves exactly as it did before the field existed.
 
 `showView(view, surface?)` draws what a plugin is doing on its own page, when one sentence is not enough. It is the same road an alert takes: the daemon keeps the view on the plugin's row, a client draws it, and a new view sends the row again. `setViewData(path, value, surface?)` sets one value of the view's data model, and `clearView(surface?)` takes the view away. A reload or an unload clears it too. A connector and an agent show views with the same calls - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 
-A view is a small A2UI v0.10 surface, so a client needs no code for the plugin that sent it. The shape is `{ root, components, dataModel? }`. `root` is the `id` of the component drawn first, and `components` holds each component by its own `id`. `dataModel` is the data a bound prop reads. A component has an `id`, a `component` kind, and the kind's own properties. `child` names one component below it, `children` names a list, and `action` is what a Button calls. The kinds are `Text`, `Link`, `Button`, `Card`, `Row`, `Column`, `List`, `Divider`, `Icon`, `Progress`, `DateTime` and `KeyValue`.
+A view is a small A2UI v0.10 surface, so a client needs no code for the plugin that sent it. The shape is `{ root, components, dataModel? }`. `root` is the `id` of the component drawn first, and `components` holds each component by its own `id`. `dataModel` is the data a bound prop reads. A component has an `id`, a `component` kind, and the kind's own properties. `child` names one component below it, `children` names a list, and `action` is what a Button calls. The kinds are `Text`, `Link`, `Button`, `Card`, `Row`, `Column`, `List`, `Divider`, `Icon`, `Progress`, `DateTime`, `KeyValue` and `Image`.
 
 - `Progress` is a bar: `value` out of `max`, which is 100 when absent. `label` is the text above it, and `display: 'percent'` shows the share beside the label. `value` and `max` are numbers or `{ path }`. Its `child` is drawn small below the bar, as a footer.
 - `DateTime` is a time a client shows in its reader's own zone, so the host needs no zone. `value` is an ISO time or `{ path }`. `format` is `time`, `date`, `datetime` or `auto`, the default: `auto` shows the hour on the reader's today, and the weekday, the day and the hour on another day. `label` goes before the time, as `Resets 05:10 AM`.
 - `KeyValue` is one line: its `label` at the start and its `value` at the end. Each is text or `{ path }`. A `child` is drawn at the end in place of `value`, as a `DateTime` that is the line's value.
+- `Image` is a picture. `url` is an absolute http(s) URL, a base64 `data:` URL of a PNG, JPEG, GIF or WebP, a resource URI, or `{ path }`. A client reads a resource URI with `resourceRead` and draws it only when the answer is a PNG, JPEG, GIF or WebP, so a picture larger than a view can hold is served by the plugin's own scheme. A component with no `url` is refused, and so is an SVG `data:` URL, which can carry a script, and a `file:` URI, which would read the reader's own files. `variant` is `icon`, `avatar`, `smallFeature`, `mediumFeature`, `largeFeature` or `header`, A2UI's sizes, and `avatar` is a small round picture of a person or an account. `label` is the text for a reader who cannot see it. A client draws a bound `url` only when it passes the same rule, and draws nothing for a path the data does not hold.
 
 ```ts
 host.showView({
@@ -1263,7 +1378,7 @@ host.showView({
 
 A property is a literal value or a `{ path }` binding, which reads the value at that path of `dataModel`. `children` may be `{ path, componentId }`, which draws `componentId` once for each item of the list at `path`. A path inside that row reads the row's own item. A path the data does not hold draws nothing. A `Link` takes an absolute http(s) URL with a host, or a `{ path }`. A Button's `action` is `{ event: { name, context? } }`, where `name` is an `x-` method the same plugin registered and `context` is the request's params. A person who clicks the Button sends a normal request, so the host checks the method's grant for that person. A view is one page of state, not a document: at most 200 components, and 64 KiB of JSON with its data model.
 
-`surface` says where the view is drawn, and its default is `main`, the plugin's page. `main` is the only surface this host knows. A second view on `main` replaces the first, components and data together. `setViewData` changes one value without the components: `/` replaces the whole model, and each reader of the plugins channel gets `x-ahpd-plugins/viewData` `{ id, surface, path, value }` without the row. The check names the rule it refuses:
+`surface` says where the view is drawn, and its default is `main`, the plugin's page. `main` is the only surface a plugin's page has. A second view on `main` replaces the first, components and data together. `setViewData` changes one value without the components: `/` replaces the whole model, and each reader of the plugins channel gets `x-ahpd-plugins/viewData` `{ id, surface, path, value }` without the row. The check names the rule it refuses:
 
 - An unknown component kind, a missing component, or a component two parents name.
 - A cycle from `root`.
@@ -1554,6 +1669,39 @@ A person can edit, add or remove such a file while the daemon runs, and the coll
 
 `registerRecords(store, 'replace')` takes the port over, for a sqlite or a postgresql store, and moves the records of every plugin at once. A store answers `collection(name, options)` with a collection that has the six calls above. `memoryRecords()` from `@ahpd/sdk` is a store that keeps everything in memory, for a test.
 
+### Helpers for a webhook or messaging plugin
+
+`@ahpd/sdk` exports four helpers that a plugin over a vendor's webhook and API needs. None of them names a vendor, so the vendor's header names, error codes and handshakes stay in the plugin.
+
+| Helper | What it does |
+| --- | --- |
+| `verifyHmac({ secret, data, signature, prefix?, algorithm?, encoding? })` | Whether `signature` is the HMAC of the raw body with `secret`, compared in a time that does not depend on the value. An empty secret or a missing signature is `false`. `hmacOf` and `safeEqual` are its two halves |
+| `resolveInside(root, path)` and `resolveInsideAny(roots, path)` | The absolute path of a path a model named, inside the folder, or a refusal. A relative path is read from the folder, and a link that leads out of it is refused. Pass `call.files` from an action call, the session's attachments. `isInside(root, path)` is the check on the path as written |
+| `seenIds(collection, { keepMs })` | `first(id)` keeps an id in a record collection and answers whether it is new, so a second delivery of one event is dropped. An id older than `keepMs` is dropped from the collection |
+| `createLimiter()` | `take(key, { limit, windowMs })` counts a call over a sliding window of any length, or refuses it with `retryAfterMs`. A list of rules counts the call against all of them or none |
+
+```ts
+import { createLimiter, resolveInside, seenIds, verifyHmac } from '@ahpd/sdk';
+
+const seen = seenIds(host.records('acme-seen', { format: 'json' }), { keepMs: 48 * 3_600_000 });
+const limits = createLimiter();
+
+host.registerRoute(async (request) => {
+  const raw = Buffer.from(await request.arrayBuffer());
+  if (!verifyHmac({ secret, data: raw, signature: request.headers.get('x-acme-signature'), prefix: 'sha256=' })) {
+    return new Response('Bad signature', { status: 401 });
+  }
+  const event = JSON.parse(raw.toString('utf8'));
+  if (await seen.first(event.id)) { /* work on it */ }
+  return new Response('ok');
+});
+
+// In an adapter's run(connector, action, input, call):
+const path = await resolveInside(call?.files ?? '', String(input['path']));
+const answer = limits.take(connector.id, { limit: 100, windowMs: 1000 });
+if (!answer.ok) throw new Error(`rate_limited: wait ${Math.ceil(answer.retryAfterMs / 1000)} seconds`);
+```
+
 ### Reading and writing YAML
 
 `host.parseYaml(text)` and `host.stringifyYaml(value)` are the host's own YAML functions, so a plugin that reads a frontmatter or a skill file needs no YAML package of its own and reads a file as the host does. `parseYaml` throws on YAML it does not read. A loader that gives no YAML functions - a loader in a test - gives two that throw `no YAML on this host`.
@@ -1632,6 +1780,8 @@ does not stop the next handler or the action it observed.
 | `client_disconnect` | `client` |
 | `authenticated` | `client`, `resource` |
 | `automation_fire` | `automation`, `run` |
+| `scheduled_call` | `automation`, `run`, `tool`, `owner` where the automation names one, and `state`: `asking` with `until`, when the rules ask the owner about a scheduled tool call and the run waits, or `completed`, or `failed` with `error`. Never the call's input or answer |
+| `approval` | `id`, `state` (`waiting`, `answered` or `withdrawn`), `source` (`session`, `plugin` or `scheduled`), `kind` (`tool` or `question`), and where they apply `owner`, `session`, `chat`, `plugin`, `automation`, `run`, `tool`, `connector`. One event per item and change, wherever it was answered, as [Waiting for a person](#waiting-for-a-person) says. Never the call's input |
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |
@@ -1808,7 +1958,7 @@ A `src` that is a relative path is a file in the plugin's package. An adapter's 
 
 `contentType` is taken from the manifest when it gives one, and otherwise from the extension: `.svg`, `.png`, `.jpg`, `.jpeg` or `.webp`. An icon with another extension and no `contentType` is dropped. A fetched icon takes the response's `image/` type when the manifest gives none, and an answer that is not an image is dropped. An SVG with no `sizes` is sent with `["any"]`.
 
-A `src` that starts with `mark:` names one of the marks the host ships, in `packages/server/icons/`, and any plugin may name any of them. The name is lowercase letters, digits and `-`, and the host resolves `<name>.svg` at load as it would a plugin's own file. Where `<name>-dark.svg` exists, the host sends it as a second icon with `theme: "dark"`. One template or adapter names a mark once, and a client draws the right one. The marks are `anthropic`, `cline`, `copilot`, `cursor`, `gemini`, `github`, `jira`, `linear`, `openai`, `openai-compatible`, `opencode`, `openrouter`, `qwen`, `resend` and `whatsapp`. An unknown mark, or a name with any other character, costs the icon and one line in the daemon's log.
+A `src` that starts with `mark:` names one of the marks the host ships, in `packages/server/icons/`, and any plugin may name any of them. The name is lowercase letters, digits and `-`, and the host resolves `<name>.svg` at load as it would a plugin's own file. Where `<name>-dark.svg` exists, the host sends it as a second icon with `theme: "dark"`. One template or adapter names a mark once, and a client draws the right one. The marks are `anthropic`, `cline`, `copilot`, `cursor`, `gemini`, `github`, `instagram`, `jira`, `linear`, `openai`, `openai-compatible`, `opencode`, `openrouter`, `qwen`, `resend` and `whatsapp`. An unknown mark, or a name with any other character, costs the icon and one line in the daemon's log.
 
 One icon is at most the daemon's `iconLimitBytes` of image, 256 KB unless it says otherwise and no limit at 0, as VS Code bounds an icon's image, and a larger file, a larger fetched body or a larger `data:` URI is dropped. A `data:` URI is measured by the image it holds, not by its text. So is a path that resolves outside the package, a file that is not there, and an `https:` URL that cannot be fetched within the daemon's `iconTimeoutMs`, ten seconds unless it says otherwise, VS Code's for an image request. A dropped icon costs the icon and one line in the daemon's log, and the plugin still loads. An icon of the wrong shape refuses the manifest instead, because the field is checked before the plugin loads.
 
@@ -1987,7 +2137,7 @@ A read-only channel. One row for each adapter the loaded plugins register, keyed
 by the adapter's name, holding `name`, `title`, `description`, `schema`,
 `capabilities` and the `plugin` that registered it, and a `signIn` holding its
 `title`, its `field` and its `flow` when the adapter declares one, and the
-`account` field of a device sign-in that names one. Nothing on it
+`account` field of a device or redirect sign-in that names one. Nothing on it
 is an instance of anything: the connectors made from an adapter are on
 `x-ahpd-connectors`.
 A row shows as soon as the plugin registers the adapter, before any connector of
@@ -2023,10 +2173,11 @@ A row also carries `alerts` when the connector has a problem: a list of `Alert`,
 | `open` | `error` | The adapter failed to open the record for another reason |
 | `check` | `error` for `denied`, `warning` for `unreachable` or `failed` | The last check did not pass |
 | `call` | `warning` | The last call failed |
+| `refresh` | `warning` | The host could not refresh the token a redirect sign-in made. It names the provider's `HTTP <status>` alone |
 
 An alert is kept by its `ref`, so a second problem of the same kind replaces the first. A check that answers `ok` clears the `check` alert, a call that works clears the `call` alert, and an open that works clears `open` and every `env:` and `secret:` alert. An open that fails again puts its alerts in place of the last open's, so a gap that was fixed leaves the row. The list is in memory only, so a restart clears it, and the opens and the checks raise the alerts again. A row with no problem carries no `alerts` key. A call's error is kept as the thrower gave it, at most 500 characters.
 
-A row also carries `views` when the connector shows one: its views by surface, `{ main: { root, components, dataModel? } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-connectors/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
+A row also carries `views` when the connector shows one: its views by surface, `{ main: { root, components, dataModel? }, account?: { ... } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-connectors/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 
 `connector:list` opens the channel, and reads the caller's own connectors, their teams' and the host's, and no other person's. `connector:all` reads every row, and is admitted without `connector:list`. A caller with neither grant reads no connector, its own included, and is refused the subscription. A subscribe also takes `?owner=me`, which narrows the listing to the caller's own connectors.
 
@@ -2041,8 +2192,8 @@ Eight commands serve a connector:
 | `x-ahpd/connectors/enable` | `connector:put`, and the owner's, or none for the plugin of the connector's adapter | Writes `enabled: true` on `{ id }`, opens and checks it again, and answers the row |
 | `x-ahpd/connectors/note` | None: only the plugin of the connector's adapter may send it | Raises or clears the `call` alert for one call `{ id, ok, status?, error? }` the open connector made, and answers the row. Only the plugin that registered the connector's adapter may note, since it makes the connector's calls outside `run` |
 | `x-ahpd/connectors/secret` | None: only the plugin of the connector's adapter may send it | Writes a refreshed secret `{ id, values }` to the vault of an open connector, under `connector/<id>/<field>` in its owner's scope, and answers the row. Only the plugin that registered the connector's adapter may send it, and each field is one the schema marks secret. The connector is not reopened. No answer, error or log carries a value |
-| `x-ahpd/connectors/signin` | `connector:put`, and the owner's | Starts a sign-in for `{ id, adapter, owner, title?, config }`, checks what a put checks except the fields the adapter's `signIn` fills, and answers `{ url, state }` for a pasted code or `{ state, code, url, expires }` for a device code. It refuses an adapter with no `signIn` |
-| `x-ahpd/connectors/signin-finish` | `connector:put`, and the owner's | Takes `{ state, code }` for a pasted code and `{ state }` alone for a device code, asks the put's owner checks again, and answers the row. A pasted code is exchanged through the adapter and runs the put with the key; a device code waits for the approval the host has been polling, then answers the row or the error |
+| `x-ahpd/connectors/signin` | `connector:put`, and the owner's | Starts a sign-in for `{ id, adapter, owner, title?, config }`, checks what a put checks except the fields the adapter's `signIn` fills, and answers `{ url, state }` for a pasted code, `{ state, code, url, expires }` for a device code, or `{ url, state, expires }` for a redirect. It refuses an adapter with no `signIn` |
+| `x-ahpd/connectors/signin-finish` | `connector:put`, and the owner's | Takes `{ state, code }` for a pasted code and `{ state }` alone for a device code or a redirect, asks the put's owner checks again, and answers the row. A pasted code is exchanged through the adapter and runs the put with the key; a device code waits for the approval the host has been polling, then answers the row or the error. A redirect waits for the provider to send the person back to the callback |
 | `x-ahpd/connectors/models` | `connector:list` for a connector the caller reads, or `connector:all` | Answers `{ models, at }` for the open provider connector `{ id }`: each model as the provider lists it, with `model`, the name a caller sends to the proxy, and `callable`, whether this caller may call it now. `at` is when the list was last read. It refuses a connector whose adapter serves no models |
 
 The channel lists three operations for `x-ahpd/invokeOperation`, and each row carries `operations`, the ids it offers now: `enable` on a record that is off, `disable` on one that is on, and `remove` on every one. Enable and Disable run the same code as their commands and ask for `connector:put` and the owner's rule; Remove asks for `connector:remove` and carries a confirmation. Sign in is not an operation: it stays `x-ahpd/connectors/signin`, with the form its adapter fills.
@@ -2075,12 +2226,64 @@ connector's id. A finish takes `{ state }` alone, and a code sent to a device
 sign-in is refused. The wait is bounded by the code's expiry, so a vendor poll
 that never returns still leaves the caller an answer.
 
+A redirect sign-in is served for an adapter with `flow: 'redirect'`. The start
+runs `prepare` as a put does and makes a state and a PKCE verifier. It answers
+the provider's URL, whose `redirect_uri` is the host's callback,
+`/plugins/connectors/callback` after the daemon's `--resource` when one is
+named, or after the listener the plugin routes are served on. A host with no
+such address, as over stdio, refuses the start. The provider sends the browser
+to the callback with `state` and `code`. The callback is a `GET` and takes only
+a state this host issued for a redirect, once, within its ten minutes, so a
+state it never issued, one already used and one expired are each answered with
+a page and nothing else. It exchanges the code with the verifier and the
+redirect URI the start kept, then runs the put as the person who started the
+sign-in, and a finish that waits answers the row. An `error` from the provider
+ends the sign-in, and its words are not shown. The callback's page is
+`no-store` and `no-referrer`, and carries no code or token.
+
+When the browser that comes back carries a session with this host, the session
+has to be the starter's. The callback asks whose session it is before it
+exchanges the code. The starter's own session goes on as above. Another
+person's session is refused with a `403` page that names nobody, and the
+sign-in ends unexchanged, so the state cannot be used after. A browser with no
+host session, as when ahp-desk or a mobile app opened the system browser, is
+proved by the state alone: issued by this host for this starter, used once,
+within ten minutes. The host keeps no cookie, so the one session a request can
+carry today is an `Authorization: Bearer` credential that the users directory
+verifies. A browser that follows the provider's redirect sends none, and falls
+back to the state. A session that cannot be read is answered with a `500`
+page, and the state stays for another try. Only the fields the
+sign-in fills are taken from an exchange, so an adapter cannot write another
+field through one. A plugin that registered a route under the name `connectors`
+does not reach it: the host's callback answers there. The callback is always
+served on the routes port, even when `routes.allow` leaves `connectors` out,
+because it takes only a state this host issued.
+
 The put's grant and the owner's rule are asked again before the exchange or the
 approval, because a sign-in outlasts the call that started it. The host keeps at
 most ten started sign-ins for one caller, and drops the oldest first. A failed
 exchange or poll is answered with the adapter's title and the vendor's
 `HTTP <status>` alone. No row, error, problem line or log carries the code, the
 verifier, the state, the handle or the key.
+
+The host refreshes a token a redirect sign-in made by itself, for an adapter
+whose `signIn` has `flow: 'redirect'` and a `refreshField`. The sign-in keeps
+the `expires_in` the token endpoint answered as `signedIn: { at, expires }` on
+the connector's record, as ISO times, so a restart refreshes on time. An
+adapter's own `exchange` or `refresh` may answer `expires_in` beside the fields,
+in seconds, and the host reads it and never writes it to a field. The refresh
+runs at the later of two points: 80% of the lifetime gone, or a day before the
+expiry. So a token of an hour is refreshed at 48 minutes, and one of sixty days
+on its fifty-ninth. The host asks the token endpoint with the refresh token,
+writes the values to the vault under the names `x-ahpd/connectors/secret`
+uses, keeps the new expiry, and opens the connector again so the adapter holds
+the new token. A provider that rotates no refresh token leaves the one held,
+and an answer with no `expires_in` ends the host's refreshes. A refresh that
+fails raises the connector's `refresh` alert and a problem line with the
+provider's status alone. It tries again in fifteen minutes, or halfway to the
+expiry when that is sooner, then hourly until a day past the expiry, and then
+stops until the person signs in again. A `put` that is not a redirect sign-in
+writes no `signedIn`, so the host does not refresh a token a person pasted.
 
 A plugin that refreshes a secret without a new sign-in, as a rotating vendor
 token does, sends `x-ahpd/connectors/secret { id, values }` for an open
@@ -2280,7 +2483,7 @@ The verification read runs at the agent's probe, which runs at a start, on `chec
 
 The program is asked of the agent's `missingProgram` each time its row is sent: on each read, on `check`, after an `install`, and every 30 seconds while any record's program is missing, so a program installed later reads `ready` without a restart. The host looks for the command on the PATH the agent runs with, or at the absolute path it names, whatever the record's `machine` block says. A record that is `unavailable` for its program stays in the root agent list, so a session placed in a machine by its own `computer` setting may still run it there. A session on this host is refused at its start with the alert's sentence.
 
-A row also carries `views` when the agent shows one: its views by surface, `{ main: { root, components, dataModel? } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-agents/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
+A row also carries `views` when the agent shows one: its views by surface, `{ main: { root, components, dataModel? }, account?: { ... } }`, in memory only. When one value of a view's data changes, a reader of the row gets `x-ahpd-agents/viewData` `{ id, surface, path, value }`. The row is not sent again - [The view a connector or an agent shows](#the-view-a-connector-or-an-agent-shows).
 
 `agent:list` opens the channel, and reads the host's agents, their teams' and
 the caller's own, and no other person's. `agent:all` reads every row, and is

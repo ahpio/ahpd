@@ -127,6 +127,30 @@ The plugin watches each session's status as VS Code's sessions window reads it: 
 - Any move drops a completed notice still to come.
 - The status a session is listed or added at is where it starts, and is not told. A second request while a session already needs input is not a move, and sends nothing.
 
+## When a call waits for an answer
+
+The host keeps one list of what waits for a person and raises `approval` as each item starts to wait and as it is answered or withdrawn. The plugin tells the owner's `person` devices once per item, when it starts to wait, for a scheduled tool call that asks and for a plugin's call, such as a flow's, that a rule asks about: on a daemon where people sign in, the devices the owner registered, and on a daemon where nobody signs in, every `person` device. An item whose owner is no person, the host or a plugin, is told to nobody on a daemon where people sign in.
+
+A session's tool confirmation or question is an item too, and gets no notice of its own: its session moving into needing input is its notice. A retry of a notice stops once its item is answered or withdrawn, from the list, the chat or anywhere else. A notice already shown is not taken back; its `data.approval` names the item so an app can drop it when the item goes.
+
+| | |
+| --- | --- |
+| Title | `Approval: <tool>` |
+| Body | `Waiting for your answer.` |
+| Data | `{ approval: <id>, kind: 'needsInput' }`, with `uri: <run>` and `automation` for a scheduled call |
+
+## When a scheduled tool call is told
+
+The host raises `scheduled_call` when a scheduled tool call ends, and the plugin tells the owner's `person` devices, as *When a call waits for an answer* says. Its ask is told as an item on the list.
+
+| | |
+| --- | --- |
+| Title | `Scheduled call: <tool>` |
+| Body | `Call completed.` or `Call failed.` |
+| Data | `{ uri: <run>, automation, kind: 'idle' }` |
+
+A notice never carries the call's input, answer or error. A notice that waits is sent at `high` urgency, and the others at `normal`.
+
 ## Which devices are told
 
 Each device chooses with its `audience`. A `person` device, which is one that says nothing, hears every session of its person, as VS Code's window tells its user: on a daemon where people sign in, the sessions whose owner registered it, and on a daemon where nobody signs in, every session, its one person's. A `device` device hears only the sessions its own client created or opened. Every device also hears the sessions its own client created or opened, whoever's they are. On a daemon where people sign in, that is a session its own person created or opened through that client: a client id is the client's own word, so a device that gives another person's id hears nothing of that person's sessions.

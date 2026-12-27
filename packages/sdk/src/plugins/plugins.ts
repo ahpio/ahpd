@@ -104,7 +104,7 @@ function keptTool(tool: HostTool): HostTool {
  */
 const PORT_KEYS = [
   'resources', 'terminals', 'changes', 'directories', 'worktrees',
-  'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'policies', 'vault', 'records',
+  'github', 'automations', 'sessions', 'diagnostics', 'computers', 'containers', 'usage', 'audit', 'policies', 'vault', 'records',
   'commandParser', 'conversations',
 ] as const satisfies readonly PortKey[];
 
@@ -1669,15 +1669,18 @@ const toolsForOwner = async (
   owners: HostRecordingOptions['owners'],
   hasUsers: boolean,
   owner: Owner,
+  by: string,
 ): Promise<BoundTool[]> => {
   if (tools === undefined) return [];
-  if (!hasUsers) return tools({ root: true });
+  // The plugin that asked, which an action call's audit record names.
+  const via = { via: 'plugin', plugin: by } as const;
+  if (!hasUsers) return tools({ root: true, ...via });
   if (owners === undefined || typeof owner !== 'string') return [];
   const acting = await owners(owner);
   if (acting === undefined) return [];
-  if ('root' in acting) return tools({ root: true });
+  if ('root' in acting) return tools({ root: true, ...via });
   if (acting.principal.standing?.() === false) return [];
-  return tools({ principal: acting.principal });
+  return tools({ principal: acting.principal, ...via });
 };
 
 /**
@@ -2103,7 +2106,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     // there is the daemon's own, which is what a map with no entry says.
     agentOwners: () => options.agentOwners?.() ?? new Map(),
     ownerGrants: async (owner) => await ownerGrantsOf(options.owners, given.hasUsers === true, owner),
-    toolsFor: async (owner) => await toolsForOwner(options.tools, options.owners, given.hasUsers === true, owner),
+    toolsFor: async (owner) => await toolsForOwner(options.tools, options.owners, given.hasUsers === true, owner, by),
     // Read from the live port, and refused rather than answered when there is
     // none: a record that names a machine nobody checked fails later, in front
     // of somebody who did not write it.
@@ -2703,6 +2706,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     registerComputers: (computers, when) => { setPort('computers', 'registerComputers', computers, when); },
     registerContainers: (containers, when) => { setPort('containers', 'registerContainers', containers, when); },
     registerUsage: (usage, when) => { setPort('usage', 'registerUsage', usage, when); },
+    registerAudit: (audit, when) => { setPort('audit', 'registerAudit', audit, when); },
     registerConversations: (store, when) => { setPort('conversations', 'registerConversations', store, when); },
     registerParticipantKind(kind) {
       open();

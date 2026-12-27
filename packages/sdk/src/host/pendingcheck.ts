@@ -95,7 +95,11 @@ export const createPendingCheck = (ctx: HostContext): PendingCheck => {
     run: () => {
       check += 1;
       const mine = check;
-      queueMicrotask(() => step(mine));
+      queueMicrotask(() => {
+        step(mine);
+        // A call with no session that the same grant now allows goes too.
+        ctx.approvals?.recheck();
+      });
     },
   };
 };

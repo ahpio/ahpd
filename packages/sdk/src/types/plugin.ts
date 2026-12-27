@@ -705,6 +705,7 @@ export type PortKey =
   | 'computers'
   | 'containers'
   | 'usage'
+  | 'audit'
   | 'policies'
   | 'vault'
   | 'records'
@@ -948,12 +949,22 @@ export interface Alert {
 export type ViewSurface = 'main';
 
 /**
+ * One surface a connector or an agent sends a view to.
+ *
+ * `main` is the record's own view, such as the account it signed in as, and
+ * `webhook` is what reached it from its service. A record shows a
+ * view only on a surface that a `view` capability of its adapter or engine
+ * names, and a client draws each one under that capability's title.
+ */
+export type RecordSurface = 'main' | 'webhook';
+
+/**
  * One component of a view, in the shape the renderer reads.
  *
  * `id` names the component, and it is also the key the component is held under
  * in `PluginView.components`. `component` is the kind: `Text`, `Link`,
  * `Button`, `Card`, `Row`, `Column`, `List`, `Divider`, `Icon`, `Progress`,
- * `DateTime` or `KeyValue`, as `VIEW_KINDS` says. The rest are
+ * `DateTime`, `KeyValue` or `Image`, as `VIEW_KINDS` says. The rest are
  * the kind's own properties, and each is a literal value or `{ path }`, the
  * A2UI way to read the value at `path` from the view's `dataModel`.
  *
@@ -1021,7 +1032,7 @@ export interface PluginView {
  */
 export interface ViewHandle {
   /** Replace the view on one of the record's surfaces, components and data together. */
-  showView(view: PluginView, surface?: ViewSurface): void;
+  showView(view: PluginView, surface?: RecordSurface): void;
   /**
    * Set one value of the data model of the view on a surface.
    *
@@ -1029,9 +1040,9 @@ export interface ViewHandle {
    * must then be an object. Clients that hold the record get only this change,
    * not the row again.
    */
-  setViewData(path: string, value: unknown, surface?: ViewSurface): void;
+  setViewData(path: string, value: unknown, surface?: RecordSurface): void;
   /** Take the view off one of the record's surfaces. */
-  clearView(surface?: ViewSurface): void;
+  clearView(surface?: RecordSurface): void;
 }
 
 /**
@@ -1818,6 +1829,14 @@ export interface PluginHost extends PluginContext {
    * daemons share - so the port, and not the folder, is what a plugin takes.
    */
   registerUsage(usage: PortOf<'usage'>, when?: 'replace'): void;
+  /**
+   * Set `HostOptions.audit`, or take the daemon's over with `'replace'`.
+   *
+   * The store each connector action call is recorded in, and what
+   * `x-ahpd/audit/list` reads. A database several daemons share is the
+   * expected replacement for the daemon's monthly files.
+   */
+  registerAudit(audit: PortOf<'audit'>, when?: 'replace'): void;
   /**
    * Set `HostOptions.policies`, or take the daemon's over with `'replace'`.
    *

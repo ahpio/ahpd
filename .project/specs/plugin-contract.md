@@ -9,6 +9,7 @@ covers:
   - packages/sdk/src/resources/records.ts
   - packages/sdk/src/types/records.ts
   - packages/server/src/records.ts
+  - packages/sdk/src/connectors/oauth.ts
 refs:
   - "[code://packages/sdk/src/types/plugin.ts#L351-L366](../../packages/sdk/src/types/plugin.ts#L351-L366) - `PortKey`, the ports a plugin can set"
   - "[code://packages/sdk/src/types/plugin.ts#L429-L502](../../packages/sdk/src/types/plugin.ts#L429-L502) - `PluginContext`"
@@ -28,6 +29,8 @@ refs:
   - "[code://packages/server/src/commands/run.ts#L1036-L1064](../../packages/server/src/commands/run.ts#L1036-L1064) - `listening`, raised before the announcement"
   - "[code://packages/server/src/commands/run.ts#L893-L907](../../packages/server/src/commands/run.ts#L893-L907) - `say`, lines kept for the announcement"
   - "[code://packages/server/src/records.ts#L30](../../packages/server/src/records.ts#L30) - `RESERVED_COLLECTIONS`"
+  - "[code://packages/sdk/src/connectors/oauth.ts](../../packages/sdk/src/connectors/oauth.ts) - the OAuth 2.0 authorization code flow a redirect sign-in runs"
+  - "[code://packages/sdk/src/connectors/channel.ts](../../packages/sdk/src/connectors/channel.ts) - `startRedirect` and `callback`, the start and the callback of a redirect sign-in"
   - git://d9d4f950^ - the deleted decisions this spec was written from: a-plugin-gets-frozen-copies-of-host-values, a-plugin-gets-yaml-from-the-host, a-plugin-hears-input-needed-though-a-client-does-too, a-plugin-hears-the-listener, a-plugin-is-told-when-the-host-closes, a-plugin-keeps-records-in-the-host-store, a-plugin-starts-a-session-as-an-owner, plugin-contract-lives-in-the-sdk, plugin-contributes-host-options, plugin-events-are-observed-not-answered, plugin-registration-kinds, the-sdk-re-exports-yaml, yaml-lives-in-server
 ---
 
@@ -54,7 +57,7 @@ This is so that a plugin with its own copy of the sdk throws errors the daemon u
 WHEN a plugin calls `registerAgent`, `registerTool`, `registerSessionConfig` or `registerChatPreamble`
 THEN the host appends the item to the matching list.
 
-WHEN a plugin calls `register<Port>` for one of the 15 ports, such as `registerResources` or `registerVault`
+WHEN a plugin calls `register<Port>` for one of the 18 ports, such as `registerResources`, `registerVault` or `registerAudit`
 THEN the plugin sets that port
 AND a second plugin that sets the same port is a problem line, unless it passes `'replace'`.
 
@@ -220,3 +223,40 @@ THEN the call throws, because no host exists yet to accept the connection.
 
 WHEN the daemon raises `stopping`
 THEN it closes every plugin connection that is still open.
+
+### An adapter signs in by redirect
+
+WHEN a plugin registers an adapter whose `signIn` has `flow: 'redirect'`
+THEN the host checks that it declares `authorize` and `token`, or gives `url` and `exchange`
+AND each endpoint is an `https` URL or `http` on loopback
+AND `field`, `refreshField` and `clientSecret` are fields the schema marks secret, and `clientId` is a plain field.
+
+WHEN a person starts the sign-in
+THEN the host answers the provider's URL with a new `state`, a PKCE S256 challenge, and the host's callback as `redirect_uri`
+AND a host with no address a browser reaches, as over stdio, refuses the start.
+
+WHEN the provider sends the browser to `/plugins/connectors/callback` with a `state` and a `code`
+THEN the host takes the state only if it issued it for a redirect less than ten minutes before and has not used it
+AND it exchanges the code with the kept verifier
+AND it runs the put as the person who started, with the put's grant and owner rule asked again
+AND the secret values go to the vault, and a finish that waits answers the row.
+
+WHEN the browser at the callback carries a session with this host
+THEN the host goes on only when the session is the starter's
+AND another person's session gets a page that names nobody, and the sign-in ends with no exchange
+AND a browser with no host session is proved by the state alone.
+
+WHEN `routes.allow` leaves `connectors` out
+THEN the routes port still serves the callback, because it takes only a state the host issued.
+
+WHEN the callback has an unknown, used or expired state, or the provider's `error`
+THEN the host answers a page that carries no code, token or provider text, and makes no connector.
+
+WHEN a redirect sign-in's token endpoint answers `expires_in`, and the adapter declares a `refreshField`
+THEN the host keeps `signedIn: { at, expires }` on the connector's record
+AND it refreshes the token at the later of 80% of its lifetime and a day before its expiry
+AND it writes the values to the vault under the names `x-ahpd/connectors/secret` uses, and opens the connector again
+AND a refresh that fails raises the `refresh` alert, logs no value, and tries again until a day past the expiry.
+
+WHEN a plugin calls `refreshSignIn` with a connector's config
+THEN it gets the values from the token endpoint for the refresh token, and writes them back with `x-ahpd/connectors/secret`.

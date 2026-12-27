@@ -8,7 +8,7 @@
 
 [ahpio.com](https://ahpio.com) · [Docs](https://ahpio.github.io/ahpd/)
 
-Messaging for the [`@ahpd/server`](https://www.npmjs.com/package/@ahpd/server) daemon. Contacts write on WhatsApp and other platforms, and a flow, a bot or a person answers them from one inbox. This plugin keeps the contacts, the conversations and their messages. A platform plugin, such as [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp), connects a platform to it.
+Messaging for the [`@ahpd/server`](https://www.npmjs.com/package/@ahpd/server) daemon. Contacts write on WhatsApp, Instagram and other platforms, and a flow, a bot or a person answers them from one inbox. This plugin keeps the contacts, the conversations and their messages. A platform plugin, such as [`@ahpd/whatsapp`](https://www.npmjs.com/package/@ahpd/whatsapp) or [`@ahpd/instagram`](https://www.npmjs.com/package/@ahpd/instagram), connects a platform to it.
 
 Part of [ahpd](https://github.com/ahpio/ahpd). The source is in [`packages/messaging`](https://github.com/ahpio/ahpd/tree/main/packages/messaging).
 
@@ -25,6 +25,12 @@ The plugin has no options. Install a platform plugin, and [`@ahpd/flow`](https:/
 
 ```json
 { "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/flow" }] }
+```
+
+Each platform is one more plugin, and its contacts land in the same inbox:
+
+```json
+{ "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/instagram" }, { "name": "@ahpd/flow" }] }
 ```
 
 ## Conversations
@@ -63,6 +69,13 @@ A conversation is seen by the owner of its connector. A connector a team owns sh
 | `contact_set` | Sets a contact's vars and tags |
 
 WhatsApp lets a business send free text only for 24 hours after the contact's last message. Outside that window, `message_reply` refuses, and `message_template` sends.
+Instagram has the same 24-hour window and no templates. Outside it, `message_reply` refuses with `window_closed`, and `message_template` refuses with `unsupported`. The contact has to write again.
+
+A question with choices goes out as the platform draws it.
+That is quick replies where the platform has them and the options fit, else buttons or a list. More options than the platform draws go out as numbered text.
+
+A reply the business sends from the vendor's own app, such as the Instagram app, comes back as an echo. Messaging keeps it as an outbound message from `app:<platform>`. When the platform plugin asks, the echo is also a takeover.
+A conversation a flow or a bot answers then passes to `app:<platform>`, and the flow or the bot stops answering. A person releases it from the inbox.
 
 ## Automations
 

@@ -21,9 +21,18 @@ export const BOT_POST_TARGET_SLOT = 'bot.postTarget';
 
 /** Capabilities declared by a messaging platform driver. */
 export interface PlatformCapabilities {
-  /** Messaging window rules (e.g. 24h + templates on WhatsApp/Meta; absent on Telegram/WebSocket). */
+  /**
+   * Messaging window rules (e.g. 24h + templates on WhatsApp; 24h and no templates on Instagram;
+   * absent on Telegram/WebSocket). With `template: false`, a send outside the window is refused
+   * with no template to offer, and a template send is refused.
+   */
   window?: { hours: number; template: boolean };
-  /** Interactive choice limits; `@ahpd/messaging` and `@ahpd/flow` use these to adapt menus. */
+  /**
+   * Interactive choice limits; `@ahpd/messaging` and `@ahpd/flow` use these to adapt menus.
+   * `quickReplies` is the most quick replies one message carries: an `auto` menu goes out as quick
+   * replies when it fits, and a `choices` message with more options than any form holds goes out as
+   * numbered text.
+   */
   choices: { buttons: number; list?: number; quickReplies?: number };
   /** Group support, if any. */
   groups?: { maxParticipants?: number; invite: 'link' | 'add' };
@@ -45,9 +54,10 @@ export interface PlatformAddress {
   isGroup?: boolean;
 }
 
-/** One interactive option in a `choices` message. */
 /** How a `choices` message draws its options. */
-export type ChoiceMenu = 'auto' | 'buttons' | 'list';
+export type ChoiceMenu = 'auto' | 'buttons' | 'list' | 'quickReplies';
+
+/** One interactive option in a `choices` message. */
 
 export interface ChoiceOption {
   key: string;
@@ -61,9 +71,9 @@ export type OutboundMessage =
   | { kind: 'media'; media: 'image' | 'audio' | 'video' | 'document'; uri: string; caption?: string; filename?: string; mime?: string; replyTo?: string }
   /**
    * A question with options. `menu` says how they are drawn where the platform can choose: `auto`
-   * (default) picks reply buttons for up to 3 and a list for up to 10, `buttons` and `list` ask for
-   * one, and anything a platform cannot draw falls back to numbered text. `button` is the text on the
-   * button that opens a list.
+   * (default) picks quick replies where the platform has them, else reply buttons for up to 3 and a
+   * list for up to 10; `buttons`, `list` and `quickReplies` ask for one, and anything a platform
+   * cannot draw falls back to numbered text. `button` is the text on the button that opens a list.
    */
   | { kind: 'choices'; text: string; options: ChoiceOption[]; menu?: ChoiceMenu; button?: string; header?: string; footer?: string; replyTo?: string }
   | { kind: 'template'; name: string; language: string; values?: Record<string, string> | string[] }
@@ -120,6 +130,29 @@ export type InboundEvent =
     targetExternalId: string;
     emoji: string;
     timestamp: string;
+  }
+  /**
+   * A message the business account sent from outside ahpd, such as the vendor's own app, which the
+   * platform echoes back. `@ahpd/messaging` records it as outbound. With `takeover`, a conversation a
+   * flow or a bot answers passes to the person on the app, as `app:<platform>`, and the responder
+   * stops. A platform drops the echoes of what it sent itself; messaging drops one whose
+   * `externalId` it already holds.
+   */
+  | {
+    kind: 'echo';
+    platform: string;
+    connectorId: string;
+    externalId: string;
+    timestamp: string;
+    /** The chat the message went to: the contact's platform id. */
+    chatId: string;
+    text: string;
+    messageType: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'system';
+    media?: { id?: string; url?: string; mime?: string; filename?: string; caption?: string };
+    /** Who sent it, as the person reads it; `<platform> app` when absent. */
+    senderName?: string;
+    /** Whether the echo pauses the conversation's flow or bot. */
+    takeover?: boolean;
   }
   | {
     kind: 'group_update';

@@ -71,7 +71,7 @@ const rowOf = (adapter: ServedAdapter, pluginIcons: Icon[] | undefined): Record<
         title: adapter.signIn.title,
         field: adapter.signIn.field,
         flow: adapter.signIn.flow ?? 'code',
-        ...(adapter.signIn.flow === 'device' && adapter.signIn.account !== undefined ? { account: adapter.signIn.account } : {}),
+        ...((adapter.signIn.flow === 'device' || adapter.signIn.flow === 'redirect') && adapter.signIn.account !== undefined ? { account: adapter.signIn.account } : {}),
       },
     }),
     // An icon is decoration, so an adapter with none carries no key rather than

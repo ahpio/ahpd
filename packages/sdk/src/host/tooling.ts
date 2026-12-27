@@ -33,7 +33,8 @@ import type { ConfigSchema } from './chatconfig.js';
 import { AGENT_CLIENT_SCHEME } from './clienturi.js';
 import { agentRefusal, mapAtMost, need, noProvider, pathKey, served as servedResource } from './common.js';
 import { defaultAgentFor, ownerMay } from './defaultagent.js';
-import { asksForTool } from './permissions.js';
+import { asksByEffect, asksForTool } from './permissions.js';
+import { CALL_WAIT_DEFAULT, CALL_WAIT_MAX, isCallWait } from '../automations/calls.js';
 import { holdCallToFolders, pathsOfCall } from './toolpaths.js';
 import { accessLine, actorOf, actorOfConnection } from './accesslines.js';
 import { bounded } from './reach.js';
@@ -693,6 +694,10 @@ export function createTooling(ctx: HostContext): Tooling {
       // The store owns a session's folder, and the folder is what an action
       // reads a file from and writes one to.
       attachmentsDir: (uri) => kept.attachmentsDir?.(idOf(uri)),
+      // Whose work a call is, as its audit record names it.
+      ownerOf: (uri) => ctx.actingOwner(uri),
+      // Which connectors run which action, as each adapter's `actions` says.
+      ...(options.connectors.supports === undefined ? {} : { supports: options.connectors.supports }),
       principalOf: (uri) => {
         const owner = ctx.actingOwner(uri);
         const person = principalFor(owner);
@@ -3140,6 +3145,11 @@ export function createTooling(ctx: HostContext): Tooling {
       return new Date(at);
     },
     cancelWake: () => ctx.setWake(uri, chatUri, undefined),
+    // As the wake is kept: the person behind the running turn, else the session's.
+    scheduledCalls: ctx.scheduledCalls.at(uri, chatUri, () => {
+      const turn = activeTurnOf(chatUri);
+      return (turn === undefined ? undefined : senderOf(turn)) ?? ctx.actingOwner(uri);
+    }),
     artifacts: () => [...(kept.artifacts(idOf(uri)) ?? [])],
     setArtifacts: (list) => { setArtifacts(uri, list); },
     rootConfig: () => ctx.rootConfig,
@@ -3481,7 +3491,7 @@ export function createTooling(ctx: HostContext): Tooling {
         // The call and its outcome are one event, raised after the tool is
         // done, so a handler knows whether it answered and not only that it
         // ran. A call with no session names the person it was made by instead.
-        run: async (input: Record<string, unknown>): Promise<string> => {
+        run: async (input: Record<string, unknown>, call?: ToolCallFacts): Promise<string> => {
           try {
             /*
              * A tool the operator's rule names is refused here where the
@@ -3495,10 +3505,17 @@ export function createTooling(ctx: HostContext): Tooling {
              * hand the rule to, as VS Code's agents that take no managed
              * settings get none, so the call runs.
              * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostManagedSettings.ts#L43-L47
+             *
+             * A plugin's call under `sessionlessActionAsks: ask` asks the
+             * call's owner on the host's list instead, and runs once they
+             * allow it.
              */
-            if (options.managedRules !== 'handed' && asksForTool(options.eligibleForAutoApproval, `host/${definition.name}`)) {
-              accessLine(ctx.log, 'deny', actorOfConnection(caller), { action: 'tool', tool: definition.name, rule: 'eligibleForAutoApproval', reason: 'asks-every-time' });
-              throw new Error(`${definition.name} asks every time: eligibleForAutoApproval names host/${definition.name}, and /mcp has no session to ask in`);
+            if (options.managedRules !== 'handed' && caller.answered !== true && asksForTool(options.eligibleForAutoApproval, `host/${definition.name}`)) {
+              if (asksOwner(caller)) await askOwner(caller, definition.name, input, call, one.display);
+              else {
+                accessLine(ctx.log, 'deny', actorOfConnection(caller), { action: 'tool', tool: definition.name, rule: 'eligibleForAutoApproval', reason: 'asks-every-time' });
+                throw new Error(`${definition.name} asks every time: eligibleForAutoApproval names host/${definition.name}, and /mcp has no session to ask in`);
+              }
             }
             await holdCallToFolders(options, caller, definition.name, one.paths, input, ctx.log, one.namesFolders);
             const answer = await one.run(input, sessionlessContext(caller, one.by));
@@ -3532,8 +3549,106 @@ export function createTooling(ctx: HostContext): Tooling {
     if (options.connectors === undefined || options.adapters === undefined) return base;
     const seen = new Set(base.map((one) => one.definition.name));
     const extras = sessionlessActionTools(options.adapters, options.connectors, caller, (message) => { ctx.log.warn(message); })
-      .filter((one) => !seen.has(one.definition.name));
+      .filter((one) => !seen.has(one.definition.name))
+      .map((one) => refusingWhereItAsks(one, caller));
     return [...base, ...extras];
+  };
+
+  /**
+   * Whether a call with no session asks its owner on the host's list, where a
+   * session's call would ask: a plugin's call, as a flow makes one, under
+   * `sessionlessActionAsks: ask`, the default. `/mcp` never does: its caller
+   * is a person whose own client asks them. A scheduled call asks by its own
+   * rules before it calls.
+   */
+  const asksOwner = (caller: ToolCaller): boolean =>
+    caller.via === 'plugin' && (options.sessionlessActionAsks ?? 'ask') === 'ask';
+
+  /**
+   * Wait for the owner of a plugin's call to answer it on the host's list,
+   * and throw unless they allow it.
+   *
+   * The wait is the call's own, `call.wait` seconds, 30 minutes when it names
+   * none and 24 hours at most; `0` fails at once. The caller is told when the
+   * wait starts and ends, so a timeout of its own can leave it out, and its
+   * signal withdraws the item. The item shows the tool, the connector the
+   * input names, and the input as a session's confirmation of the tool shows
+   * it, to the owner alone.
+   */
+  const askOwner = async (
+    caller: ToolCaller,
+    name: string,
+    input: Record<string, unknown>,
+    call: ToolCallFacts | undefined,
+    display: ((input: Record<string, unknown>) => ToolDisplay | undefined) | undefined,
+  ): Promise<void> => {
+    const seconds = call?.wait ?? CALL_WAIT_DEFAULT;
+    if (!isCallWait(seconds)) throw new Error(`wait is whole seconds from 0 to ${String(CALL_WAIT_MAX)} (24 hours)`);
+    if (seconds === 0) throw new Error(`${name} needs its owner's answer, and this call waits for none`);
+    const owner = ownerOfCaller(caller);
+    let shown: ToolDisplay | undefined;
+    try { shown = display?.(input); }
+    catch { shown = undefined; }
+    const title = shown?.confirmationTitle ?? shown?.invocationMessage;
+    const connector = typeof input['connector'] === 'string' ? input['connector'] : undefined;
+    const { answer } = ctx.approvals.wait({
+      source: 'plugin',
+      tool: name,
+      ...(owner === undefined ? {} : { owner }),
+      ...(caller.plugin === undefined ? {} : { plugin: caller.plugin }),
+      ...(connector === undefined ? {} : { connector }),
+      ...(shown?.hideConfirmationInput === true ? {} : { input: JSON.stringify(input) }),
+      ...(title === undefined ? {} : { title }),
+      seconds,
+      ...(call?.signal === undefined ? {} : { signal: call.signal }),
+    });
+    call?.waiting?.(true);
+    let said: Awaited<typeof answer>;
+    try { said = await answer; }
+    finally { call?.waiting?.(false); }
+    if (said === 'allow' || said === 'always') return;
+    accessLine(ctx.log, 'deny', actorOfConnection(caller), { action: 'tool', tool: name, rule: 'approval', reason: said });
+    if (said === 'deny') throw new Error(`The owner refused ${name}`);
+    if (said === 'late') throw new Error(`Nobody answered ${name} in ${String(seconds)} seconds`);
+    throw new Error(`${name} was withdrawn: its caller stopped waiting`);
+  };
+
+  /**
+   * One connector action with no session, where a session's call of it would
+   * ask every time: `eligibleForAutoApproval` sets it `false`, or it is
+   * destructive and not set `true`.
+   *
+   * A plugin's call, as a flow makes one, follows `sessionlessActionAsks`:
+   * `ask`, the default, waits for the call's owner on the host's list;
+   * `refuse` refuses it; `run` runs it. A call at `/mcp`, a scheduled call,
+   * and any call under `managedRules: 'handed'` are handed back as they are.
+   * The rule is read at each call, as a session's question reads it.
+   */
+  const refusingWhereItAsks = (tool: BoundTool, caller: ToolCaller): BoundTool => {
+    const setting = options.sessionlessActionAsks ?? 'ask';
+    if (caller.via !== 'plugin' || setting === 'run' || options.managedRules === 'handed' || caller.answered === true || tool.run === undefined) return tool;
+    const name = tool.definition.name;
+    const run = tool.run;
+    return {
+      ...tool,
+      run: async (input: Record<string, unknown>, call?: ToolCallFacts): Promise<string> => {
+        const rule = options.eligibleForAutoApproval;
+        const named = asksForTool(rule, `host/${name}`);
+        if (named || asksByEffect(rule, `host/${name}`, tool.effects?.destructive === true)) {
+          if (setting === 'ask') {
+            await askOwner(caller, name, input, call, tool.display);
+            return await run(input, call);
+          }
+          accessLine(ctx.log, 'deny', actorOfConnection(caller), {
+            action: 'tool', tool: name, rule: named ? 'eligibleForAutoApproval' : 'destructive', reason: 'asks-every-time',
+          });
+          throw new Error(named
+            ? `${name} asks every time: eligibleForAutoApproval names host/${name}, and a call with no session has nobody to ask, so sessionlessActionAsks refuses it`
+            : `${name} is destructive and asks every time, and a call with no session has nobody to ask, so sessionlessActionAsks refuses it. eligibleForAutoApproval naming host/${name} true lets it run`);
+        }
+        return await run(input, call);
+      },
+    };
   };
 
   /**

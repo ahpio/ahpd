@@ -96,10 +96,10 @@ export function mcpHandler(options: McpOptions): RequestHandler {
     }
     const bound = { timeoutMs: options.timeoutMs, onProblem: options.onProblem };
     if (called.caller.kind === 'root') {
-      return answerTools(request, { tools: options.tools({ root: true }), toolsChanged: 'list', ...bound }, { name: 'ahpd', version: options.version });
+      return answerTools(request, { tools: options.tools({ root: true, via: 'mcp' }), toolsChanged: 'list', ...bound }, { name: 'ahpd', version: options.version });
     }
     return answerTools(request, {
-      tools: options.tools({ principal: called.caller.principal }),
+      tools: options.tools({ principal: called.caller.principal, via: 'mcp' }),
       toolsChanged: 'list',
       ...bound,
     }, { name: 'ahpd', version: options.version });

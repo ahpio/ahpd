@@ -18,11 +18,22 @@ export interface WhatsAppConnectorConfig {
   /** Whether linked host persons are recognised on this number (default true). */
   allowPersons: boolean;
   /**
+   * Which local files `send_file`, `upload_media` and `download_media` may read or write:
+   * `any` (default) any path the daemon may reach, `session` only inside the calling session's
+   * attachments folder, `folders` inside that folder or one of `folders`.
+   */
+  files: WhatsAppFileAccess;
+  /** The folders `files: folders` allows besides the session's attachments. */
+  folders: string[];
+  /**
    * When true, skips live HTTP requests to `graph.facebook.com` and records
    * outbound payloads locally so the full stack can be validated without Meta credentials.
    */
   simulate: boolean;
 }
+
+/** Which local files a connector's actions may read or write. */
+export type WhatsAppFileAccess = 'any' | 'session' | 'folders';
 
 /** One stored WhatsApp message kept for `read_messages` MCP calls and audit. */
 export interface StoredWhatsAppMessage {
@@ -141,4 +152,6 @@ export interface WhatsAppPluginOptions {
   graphVersion?: string;
   /** Optional custom fetch (primarily for tests). */
   fetch?: FetchLike;
+  /** How often each open connector's profile is read again, in milliseconds (default 6 hours). */
+  profileEveryMs?: number;
 }

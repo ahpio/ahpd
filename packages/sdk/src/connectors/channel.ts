@@ -34,6 +34,12 @@
  * environment when it opens the connector; a team's or a person's connector
  * that names one is refused.
  *
+ * A record whose secret field still holds the value itself, as one written
+ * before its adapter marked the field, is moved the same way when the channel
+ * opens it, and written with the reference. A read answers such a value as
+ * `<set>` until then. When the vault cannot take it, the record keeps the
+ * value, the connector still opens, and a `plain-secret` alert asks for a save.
+ *
  * Three commands serve a connector. `x-ahpd/connectors/put` takes
  * `{ id, adapter, owner, title?, tags?, config }`, checks `config` against the
  * adapter's schema, closes the connector with that id, writes the record, calls
@@ -115,7 +121,8 @@ import { recordViews } from '../plugins/views.js';
 import { alertList, dropOpenAlerts, raiseOpenAlerts } from '../plugins/alerts.js';
 import { bag, isRecord, reason } from '../utils/values.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
-import type { ActionCall, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, ServedAdapter } from '../types/connectors.js';
+import type { ActionCall, ActionEffect, CheckResult, Connector, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, ProviderConnector, RedirectSignIn, ServedAdapter } from '../types/connectors.js';
+import { authorizeUrl, exchangeToken, refreshToken } from './oauth.js';
 import type { AlertList } from '../plugins/alerts.js';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { PluginMethod, ViewHandle } from '../types/plugin.js';
@@ -124,6 +131,8 @@ import type { Grant, Principal } from '../types/users.js';
 import type { Operation } from '../types/kinds.js';
 import type { Owner } from '../types/usage.js';
 import type { Vault } from '../types/vault.js';
+import type { Audit } from '../types/audit.js';
+import { actionAuditRecord as auditRecord, TARGET_LENGTH, TARGETS_KEPT } from '../audit/audit.js';
 
 /** The channel's scheme, and the domain its commands are named under. */
 const SCHEME = 'x-ahpd-connectors';
@@ -141,8 +150,70 @@ const MODELS = `${DOMAIN}/models`;
 const NOTE = `${DOMAIN}/note`;
 const SECRET = `${DOMAIN}/secret`;
 
+/** The name the host serves the redirect sign-in's callback under, as a plugin's route is served. */
+export const CONNECTORS_CALLBACK_ROUTE = 'connectors';
+/** The path of that callback, which a provider's app registers as its redirect URI after the host's origin. */
+export const CONNECTORS_CALLBACK_PATH = `/plugins/${CONNECTORS_CALLBACK_ROUTE}/callback`;
+
 /** How long one sign-in waits for the code a person pastes, in milliseconds. */
 const SIGNIN_LIMIT_MS = 10 * 60 * 1000;
+
+/** The longest a timer may wait, which a later refresh is woken at and set again. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** How long a refresh that failed waits before the next try. */
+const REFRESH_RETRY_MS = 15 * 60 * 1000;
+
+/** A day, the most a refresh runs before its token expires. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long a failed refresh waits once its token has expired. */
+const EXPIRED_RETRY_MS = 60 * 60 * 1000;
+
+/**
+ * When a failed refresh tries again, or nothing once it stops: fifteen
+ * minutes on, or halfway to the expiry when that is sooner but at least a
+ * minute, then hourly until a day past the expiry.
+ */
+export const retryAt = (now: number, expires: number): number | undefined => {
+  if (now < expires) return now + Math.min(REFRESH_RETRY_MS, Math.max(60 * 1000, (expires - now) / 2));
+  const next = now + EXPIRED_RETRY_MS;
+  return next <= expires + DAY_MS ? next : undefined;
+};
+
+/**
+ * When a redirect sign-in's token was issued and when it expires, as ISO times.
+ * Kept on the connector's record as `signedIn`, so a restart refreshes on time.
+ */
+export interface SignedIn {
+  at: string;
+  expires: string;
+}
+
+/** The `signedIn` of a token that lasts `seconds` from now. */
+const signedInFor = (seconds: number): SignedIn => {
+  const now = Date.now();
+  return { at: new Date(now).toISOString(), expires: new Date(now + seconds * 1000).toISOString() };
+};
+
+/** A record's `signedIn`, or nothing when it is not one. */
+const signedInOf = (value: unknown): SignedIn | undefined => {
+  if (!isRecord(value) || typeof value.at !== 'string' || typeof value.expires !== 'string') return undefined;
+  if (Number.isNaN(Date.parse(value.at)) || Number.isNaN(Date.parse(value.expires))) return undefined;
+  return { at: value.at, expires: value.expires };
+};
+
+/**
+ * When a token is refreshed: the later of 80% of its lifetime gone and a day
+ * before it expires. A token of an hour is refreshed at 48 minutes, and one of
+ * sixty days on its fifty-ninth.
+ */
+export const refreshPoint = (signedIn: SignedIn): number => {
+  const at = Date.parse(signedIn.at);
+  const expires = Date.parse(signedIn.expires);
+  const lifetime = Math.max(0, expires - at);
+  return expires - Math.min(lifetime * 0.2, DAY_MS);
+};
 
 /** The most started sign-ins one caller may have waiting; the oldest goes first. */
 const SIGNIN_KEPT = 10;
@@ -161,6 +232,52 @@ const MAX_ALERTS = 50;
 
 /** The least time between two refreshes that a call outcome sends. */
 const NOTE_REFRESH_MS = 1000;
+
+/** The ref of the alert a record raises while a secret field still holds its value in plain text. */
+const PLAIN_SECRET = 'plain-secret';
+
+/** Whether a stored value is a secret held in plain text: a string that is neither empty nor a reference. */
+const isPlain = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** The secret fields of a schema whose value a config holds in plain text, with each value. */
+const plainSecrets = (schema: Record<string, unknown>, config: Record<string, unknown>): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const field of secretFields(schema)) {
+    const value = config[field];
+    if (isPlain(value)) out[field] = value;
+  }
+  return out;
+};
+
+/**
+ * A config with each plain value of a secret field stood in for by `HELD`.
+ *
+ * A record written before its adapter marked a field `secret`, or one whose
+ * move to the vault failed, still holds the value. A read never answers it.
+ */
+const plainHeld = (schema: Record<string, unknown>, config: Record<string, unknown>): Record<string, unknown> => {
+  const plain = Object.keys(plainSecrets(schema, config));
+  if (plain.length === 0) return config;
+  const out = { ...config };
+  for (const field of plain) out[field] = HELD;
+  return out;
+};
+
+/**
+ * A config with every string stood in for by `HELD`, at any depth, references aside.
+ *
+ * The config of a connector whose adapter no plugin registers: with no schema,
+ * no field can be told apart from a secret, so none is answered.
+ */
+const everyValueHeld = (config: Record<string, unknown>): Record<string, unknown> => {
+  const hold = (value: unknown): unknown => {
+    if (isPlain(value)) return HELD;
+    if (Array.isArray(value)) return value.map(hold);
+    if (!isRecord(value) || secretRef(value) !== undefined || fromEnvRef(value) !== undefined) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, hold(one)]));
+  };
+  return hold(config) as Record<string, unknown>;
+};
 
 /** The states a connector row can be in. */
 export type ConnectorState = 'ready' | 'unauthorized' | 'failed' | 'invalid' | 'unavailable' | 'disabled';
@@ -201,8 +318,36 @@ export interface ConnectorsChannelOptions {
    * proxy. Absent: the host serves no `x-ahpd/connectors/models`.
    */
   models?(connector: ProviderConnector, reader: Principal | undefined): Promise<ConnectorModels>;
+  /**
+   * The URL the redirect sign-in's callback is reached at, read at each start.
+   *
+   * The whole URL, ending in `CONNECTORS_CALLBACK_PATH`, which the provider
+   * sends the person back to and the provider's app registers. Absent, or
+   * answering nothing, a redirect sign-in is refused: the host has no address
+   * a browser reaches it by.
+   */
+  callbackUrl?(): string | undefined;
+  /**
+   * Whose session with this host the browser that came back to the callback
+   * carries, as an owner such as `user:<id>`, or nothing when it carries none.
+   *
+   * With a session, the callback takes the state only when the session is
+   * the starter's own, and ends the sign-in when it is somebody else's. With
+   * none, as when a desktop or mobile app opened the system browser, the
+   * state alone is the proof, as it was before. Absent, no browser is asked.
+   */
+  browserSession?(request: Request): Promise<Owner | undefined>;
+  /** What the token endpoint is asked with; the global `fetch` when absent. */
+  fetch?: typeof fetch;
   /** Where a connector that could not be opened is said. */
   onProblem?(message: string): void;
+  /**
+   * The store each action call is recorded in, read at each call.
+   *
+   * A function because a plugin may replace the store after the channel is
+   * built. Absent, or answering nothing, no call is recorded.
+   */
+  audit?(): Audit | undefined;
   /**
    * Called when the id, adapter, owner or title of a stored connector changes.
    *
@@ -228,7 +373,7 @@ type DeviceOutcome =
 /** The device half of a started sign-in: its poll, its outcome and who waits. */
 interface StartedDevice {
   /** The adapter's sign-in, as it was declared when the sign-in started. */
-  signIn: DeviceSignIn;
+  signIn: DeviceSignIn | RedirectSignIn;
   /** The handle `poll` takes, sent to nothing but the adapter. */
   handle: string;
   /** The poll's next run, or the cleanup that forgets a settled sign-in. */
@@ -250,8 +395,8 @@ interface StartedDevice {
  * and its poll instead of a verifier: the host asks the adapter, not a person.
  */
 interface StartedSignIn {
-  /** Which sign-in this is: the pasted code or the device flow. */
-  flow: 'code' | 'device';
+  /** Which sign-in this is: the pasted code, the device flow or the redirect. */
+  flow: 'code' | 'device' | 'redirect';
   /** The PKCE verifier, sent to nothing but the adapter's exchange. */
   verifier: string;
   /** What the put is made with once the code is exchanged. */
@@ -262,8 +407,13 @@ interface StartedSignIn {
   reader: Principal | undefined;
   /** When it stops being finishable, in epoch milliseconds. */
   expires: number;
-  /** The device half, on a device sign-in. */
+  /**
+   * The device half, on a device sign-in. A redirect sign-in keeps its outcome
+   * and its waiters here too, and never polls.
+   */
   device?: StartedDevice;
+  /** The redirect half: the redirect URI the URL named, and the config the exchange reads, each secret read back. */
+  redirect?: { uri: string; config: Record<string, unknown> };
 }
 
 /** What a put and a sign-in both check before anything is written. */
@@ -312,8 +462,21 @@ export interface ConnectorsChannel {
    * adapter's `run` beside the input: its attachments folder, and where the
    * call's partial content is said. The answer is the adapter's own, passed
    * on unchanged.
+   *
+   * Every call, a refused one included, is kept as one record in the
+   * `audit` store: who made it from `call.caller`, the connector, the action,
+   * the ids the adapter named through `call.target`, the outcome and how long
+   * it took. No input is kept.
    */
   run(id: string, reader: Principal | undefined, action: string, input: Record<string, unknown>, call?: ActionCall): Promise<unknown>;
+  /**
+   * Whether one connector runs one action, by its adapter's `actions`.
+   *
+   * True for a connector that is not open, whose adapter has no `actions`, or
+   * whose `actions` answers nothing or throws: those are offered as before,
+   * and `run` gives the reason a call cannot run.
+   */
+  supports(id: string, action: string): boolean;
   /**
    * Record the outcome of one call for one connector, as `run` and a host part
    * do.
@@ -348,6 +511,16 @@ export interface ConnectorsChannel {
   refs(): readonly ConnectorRef[];
   /** Open every stored connector of a registered adapter, as a start does. */
   openAll(): Promise<void>;
+  /**
+   * The redirect sign-in's callback, served at `CONNECTORS_CALLBACK_PATH`.
+   *
+   * It takes `state` and `code`, or `state` and `error`, as the provider sends
+   * the person back. A state this host did not issue, one already used, and one
+   * past its ten minutes are refused with a page and nothing else. The exchange
+   * and the put run as the person who started the sign-in, and the page says
+   * whether the connector was made. No page carries the code or a token.
+   */
+  callback(request: Request): Promise<Response>;
 }
 
 export function connectorsChannel(options: ConnectorsChannelOptions): ConnectorsChannel {
@@ -514,11 +687,17 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const held = alerts.get(record.id)?.list() ?? [];
     const shows = views.of(record.id);
     // A value its adapter marks `writeOnly` is never answered, a vault field's
-    // reference aside.
+    // reference aside, and neither is a plain value a secret field still holds.
+    // With no adapter to say which fields are secret, no value is answered.
     const adapter = options.adapters()[String(record.adapter)];
-    const shown = adapter === undefined || record.config === undefined
+    const shown = record.config === undefined
       ? record
-      : { ...record, config: writeOnlyHeld(adapter.schema, configOf(record)) };
+      : {
+          ...record,
+          config: adapter === undefined
+            ? everyValueHeld(configOf(record))
+            : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record))),
+        };
     const state = stateOf(record);
     return {
       ...shown,
@@ -696,6 +875,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   /** Stop one open connector, if it is open. A close that fails is said and not thrown. */
   const close = async (id: string): Promise<void> => {
     const entry = open.get(id);
+    unscheduleRefresh(id);
     open.delete(id);
     alerts.delete(id);
     checks.delete(id);
@@ -711,16 +891,66 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /** Open one stored connector through its adapter, and keep what stops it. */
-  const openOne = async (adapter: ServedAdapter, record: StoredRecord, owner: ConnectorOwner): Promise<void> => {
+  const openOne = async (adapter: ServedAdapter, stored: StoredRecord, owner: ConnectorOwner): Promise<void> => {
+    const { record, plain } = await movePlain(adapter, stored, owner);
     try {
       await openRecord(adapter, record, owner);
     } catch (error) {
       // The row lists why, as a failed check does, so a client shows it.
       raiseOpen(record.id, error);
       openFailures.add(record.id);
+      raisePlain(record.id, plain);
       throw error;
     }
     clearOpen(record.id);
+    raisePlain(record.id, plain);
+    scheduleRefresh(adapter, record);
+  };
+
+  /**
+   * Move each plain value of a secret field into the vault, once, and answer
+   * the record that points at it.
+   *
+   * A record written before its adapter marked a field `secret` holds the
+   * value itself. The value goes through `keepSecrets`, under the name and in
+   * the scope a put uses, and the record is written with the reference. The
+   * log names the connector and the fields, never a value. When the vault is
+   * missing or refuses, the record keeps the value, so the connector still
+   * works, and `plain` names the fields for the alert that asks for a save.
+   */
+  const movePlain = async (
+    adapter: ServedAdapter,
+    record: StoredRecord,
+    owner: ConnectorOwner,
+  ): Promise<{ record: StoredRecord; plain: string[] }> => {
+    const values = plainSecrets(adapter.schema, configOf(record));
+    const fields = Object.keys(values);
+    if (fields.length === 0) return { record, plain: [] };
+    try {
+      const { after, changed } = await keepSecrets(record, owner, values);
+      if (changed) await options.collection.put(after);
+      problem(`${record.id}'s ${fields.join(', ')} moved from the record to the vault`);
+      return { record: after, plain: [] };
+    } catch (error) {
+      // Only the host's own refusals are quoted: a store's error might carry the value it was handed.
+      const why = error instanceof RpcError ? `: ${error.message}` : '';
+      problem(`${record.id}'s ${fields.join(', ')} could not be moved to the vault, so the record still holds ${fields.length === 1 ? 'it' : 'them'}${why}`);
+      return { record, plain: fields };
+    }
+  };
+
+  /** Raise the alert of a record whose secret fields still hold their values, or clear it. */
+  const raisePlain = (id: string, plain: readonly string[]): void => {
+    if (plain.length === 0) {
+      alerts.get(id)?.drop(PLAIN_SECRET);
+      settle(id);
+      return;
+    }
+    alertsOf(id).add({
+      level: 'warning',
+      text: `${plain.join(', ')} ${plain.length === 1 ? 'is' : 'are'} kept in plain text, because the vault could not take ${plain.length === 1 ? 'it' : 'them'}. Save the connector again to move ${plain.length === 1 ? 'it' : 'them'} to the vault.`,
+      ref: PLAIN_SECRET,
+    });
   };
 
   /** Open one stored record with its adapter, in place of whatever was open under its id. */
@@ -771,25 +1001,72 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     input: Record<string, unknown>,
     call?: ActionCall,
   ): Promise<unknown> => {
-    const entry = open.get(id);
-    if (entry === undefined) throw new Error(`${id} is not an open connector`);
-    const adapter = options.adapters()[entry.connector.adapter];
-    if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
-    if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
-    if (!adapter.capabilities.some((one) => one.type === 'action' && one.name === action)) {
-      throw new Error(`${adapter.name} has no action named ${action}`);
-    }
-    if (reader !== undefined && !mayRead(id, reader)) {
-      throw new Error(`${id} is not ${reader.id}'s to use`);
-    }
+    const started = Date.now();
+    const targets: string[] = [];
+    const adapterName = open.get(id)?.connector.adapter ?? '';
+    // What the action does, once its capability is found.
+    let effect: ActionEffect | undefined;
+    const keep = (ok: boolean, error?: unknown): void => {
+      const audit = options.audit?.();
+      if (audit === undefined) return;
+      void audit.append(auditRecord({
+        id, action, ok, ms: Date.now() - started, targets, adapter: adapterName, reader,
+        ...(effect === undefined ? {} : { effect }),
+        ...(call?.caller === undefined ? {} : { caller: call.caller }),
+        ...(error === undefined ? {} : { error: reason(error) }),
+      })).catch((failed: unknown) => { options.onProblem?.(`Could not keep the audit record of ${id}'s ${action}: ${reason(failed)}`); });
+    };
     try {
-      const answer = await adapter.run(entry.connector, action, input, call);
-      note(id, { ok: true });
-      return answer;
+      const entry = open.get(id);
+      if (entry === undefined) throw new Error(`${id} is not an open connector`);
+      const adapter = options.adapters()[entry.connector.adapter];
+      if (adapter === undefined) throw new Error(`${entry.connector.adapter} is not an adapter this host serves`);
+      if (typeof adapter.run !== 'function') throw new Error(`${adapter.name} runs no action`);
+      const capability = adapter.capabilities.find((one) => one.type === 'action' && one.name === action);
+      if (capability === undefined) throw new Error(`${adapter.name} has no action named ${action}`);
+      effect = capability.effect;
+      if (reader !== undefined && !mayRead(id, reader)) {
+        throw new Error(`${id} is not ${reader.id}'s to use`);
+      }
+      if (!supports(id, action)) throw new Error(`${id} does not offer ${action}`);
+      // The adapter is handed the caller and a place to name the ids it
+      // touched, which only the record reads.
+      const handed: ActionCall = {
+        ...call,
+        target: (...ids: string[]) => {
+          for (const one of ids) {
+            if (typeof one === 'string' && one !== '' && targets.length < TARGETS_KEPT) targets.push(one.slice(0, TARGET_LENGTH));
+          }
+        },
+      };
+      try {
+        const answer = await adapter.run(entry.connector, action, input, handed);
+        note(id, { ok: true });
+        keep(true);
+        return answer;
+      } catch (error) {
+        note(id, { ok: false, error: reason(error) });
+        throw error;
+      }
     } catch (error) {
-      note(id, { ok: false, error: reason(error) });
+      keep(false, error);
       throw error;
     }
+  };
+
+  /** Whether one connector runs one action, read from its adapter's `actions`. */
+  const supports = (id: string, action: string): boolean => {
+    const entry = open.get(id);
+    if (entry === undefined) return true;
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (typeof adapter?.actions !== 'function') return true;
+    let names: readonly string[] | undefined;
+    try { names = adapter.actions(entry.connector); }
+    catch (error) {
+      options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
+      return true;
+    }
+    return !Array.isArray(names) || names.includes(action);
   };
 
   /** A string param that names one connector, or a refusal saying what the command needs. */
@@ -827,7 +1104,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * call that answers first leaves no unhandled rejection behind.
    */
   const LATE = Symbol('the exchange did not answer');
-  const exchangeWithin = async (work: Promise<string>): Promise<string> => {
+  const exchangeWithin = async <T>(work: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<typeof LATE>((done) => {
       timer = setTimeout(() => { done(LATE); }, EXCHANGE_LIMIT_MS);
@@ -895,8 +1172,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (owner === undefined) {
       throw new RpcError(INVALID_PARAMS, `${asked.command} needs owner, one of host, team:<team> or user:<id>`);
     }
-    const config = params.config ?? {};
-    if (!isRecord(config)) {
+    const sent = params.config ?? {};
+    if (!isRecord(sent)) {
       throw new RpcError(INVALID_PARAMS, "A connector's config is a JSON object, and that is not one");
     }
     const title = params.title;
@@ -909,6 +1186,15 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const { before, was } = await ownerChecks(id, owner, reader);
     // Nothing of an old owner's is kept, so nothing of it is read either.
     const kept = before !== undefined && was === owner ? configOf(before) : {};
+    /*
+     * A secret field the record still holds in plain text was shown as `HELD`.
+     * Sent back empty or as `HELD`, it keeps that value, which the put then
+     * moves to the vault as one a person typed.
+     */
+    const config: Record<string, unknown> = { ...sent };
+    for (const [field, value] of Object.entries(plainSecrets(adapter.schema, kept))) {
+      if (config[field] === '' || config[field] === HELD) config[field] = value;
+    }
     /*
      * What the client sent, with a secret it kept stood in for by `HELD`: the
      * rules are asked of what a person filled in, and an empty field that
@@ -950,6 +1236,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const putOne = async (
     params: Record<string, unknown>,
     reader: Principal | undefined,
+    signedIn?: SignedIn,
   ): Promise<Record<string, unknown>> => {
     const ready = await prepare(params, reader, { command: PUT });
     const { id, adapter, owner, title, tags, config, before, was, kept } = ready;
@@ -973,6 +1260,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       config: moved,
       // An edit keeps the switch where it was, as an agent's put does.
       ...(before?.enabled === undefined ? {} : { enabled: before.enabled }),
+      // When a redirect sign-in's token expires, which the host refreshes it by.
+      ...(signedIn === undefined ? {} : { signedIn }),
     };
     await close(id);
     await options.collection.put(record);
@@ -1089,7 +1378,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /** Run the put with the values a device sign-in answered, and settle on it. */
-  const finishDevice = async (state: string, entry: StartedSignIn, values: Record<string, string>): Promise<void> => {
+  const finishDevice = async (state: string, entry: StartedSignIn, values: Record<string, string>, signedIn?: SignedIn): Promise<void> => {
     const device = entry.device;
     if (device === undefined || device.outcome !== undefined) return;
     const signIn = device.signIn;
@@ -1111,7 +1400,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
         }
       }
       const config = { ...bag(entry.params['config']), ...bag(values) };
-      const row = await putOne({ ...entry.params, config }, entry.reader);
+      const row = await putOne({ ...entry.params, config }, entry.reader, signedIn);
       endDevice(state, entry, { ok: true, row });
     } catch (error) {
       endDevice(state, entry, {
@@ -1132,7 +1421,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     }
     let answer: DeviceSignInPoll;
     try {
-      answer = await device.signIn.poll(device.handle);
+      answer = await (device.signIn as DeviceSignIn).poll(device.handle);
     } catch (error) {
       endDevice(state, entry, { ok: false, error: refusalOf(device.signIn, error) });
       return;
@@ -1273,6 +1562,173 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     return { state, code: first.code, url: first.url, expires };
   };
 
+  /**
+   * The config a redirect sign-in's URL and exchange read: what the person
+   * filled, a secret they left empty read back from the record they edit, and
+   * each secret read back from the vault. Kept in memory with the state alone.
+   */
+  const exchangeConfig = async (ready: Prepared, secrets: readonly string[]): Promise<Record<string, unknown>> => {
+    const merged: Record<string, unknown> = { ...ready.config };
+    for (const field of secrets) {
+      if ((merged[field] === undefined || merged[field] === '') && ready.kept[field] !== undefined) merged[field] = ready.kept[field];
+    }
+    return await resolvedRecord(merged, ready.owner, options.vault(), CONNECTOR_SECRETS);
+  };
+
+  /** Start one redirect sign-in, and answer the URL a person opens. */
+  const startRedirect = async (
+    adapterName: string,
+    adapter: ServedAdapter,
+    signIn: RedirectSignIn,
+    params: Record<string, unknown>,
+    reader: Principal | undefined,
+    caller: Owner | undefined,
+  ): Promise<Record<string, unknown>> => {
+    const secrets = secretFields(adapter.schema);
+    if (!secrets.includes(signIn.field) || (signIn.refreshField !== undefined && !secrets.includes(signIn.refreshField))) {
+      throw new RpcError(INVALID_PARAMS, `${adapterName} signs in to a field its schema does not keep`);
+    }
+    const uri = options.callbackUrl?.();
+    if (uri === undefined || uri === '') {
+      throw new RpcError(INVALID_PARAMS, 'This host has no address a browser comes back to, so it cannot run a redirect sign-in');
+    }
+    // The sign-in fills these, so none of them is a client's to send.
+    const filled = [signIn.field, ...(signIn.refreshField === undefined ? [] : [signIn.refreshField]), ...(signIn.account === undefined ? [] : [signIn.account])];
+    const ready = await prepare(params, reader, { command: SIGNIN, filled });
+    const config = await exchangeConfig(ready, secrets);
+    const now = makeRoom(caller);
+    const state = random();
+    const verifier = signIn.pkce === false ? '' : random();
+    let url: string;
+    try {
+      url = authorizeUrl(signIn, {
+        state,
+        ...(verifier === '' ? {} : { challenge: challengeOf(verifier) }),
+        redirectUri: uri,
+        config,
+      });
+    } catch (error) {
+      throw new RpcError(INTERNAL_ERROR, `${signIn.title} could not make its sign-in URL: ${reason(error)}`);
+    }
+    const kept = { ...ready.config };
+    for (const field of filled) delete kept[field];
+    started.set(state, {
+      flow: 'redirect',
+      verifier,
+      params: {
+        id: ready.id,
+        adapter: adapterName,
+        owner: ready.owner,
+        ...(ready.title === undefined ? {} : { title: ready.title }),
+        ...(ready.tags === undefined ? {} : { tags: ready.tags }),
+        config: kept,
+      },
+      caller,
+      reader,
+      expires: now + SIGNIN_LIMIT_MS,
+      device: { signIn, handle: '', timer: undefined, waiting: [], outcome: undefined },
+      redirect: { uri, config },
+    });
+    return { url, state, expires: SIGNIN_LIMIT_MS / 1000 };
+  };
+
+  /** A page the callback answers a browser with, its words escaped. */
+  const page = (status: number, title: string, text: string): Response => {
+    const escape = (one: string): string => one.replace(/[&<>"']/gu, (char) => `&#${String(char.charCodeAt(0))};`);
+    const body = `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title></head><body><h1>${escape(title)}</h1><p>${escape(text)}</p></body></html>`;
+    return new Response(body, {
+      status,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        // The URL holds the code until the page is closed.
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'none'",
+      },
+    });
+  };
+
+  /*
+   * The callback takes a state this host issued for a redirect sign-in, once,
+   * within its ten minutes. Nothing else of the request is trusted: the code
+   * is exchanged with the verifier and the redirect URI the start kept, and the
+   * put runs as the reader who started the sign-in, whose grant and owner rule
+   * are asked again. A state it does not hold is told nothing about the
+   * sign-ins it does hold.
+   *
+   * When the browser carries a session with this host, it has to be the
+   * starter's: a state that arrives in another person's browser was carried
+   * there, so the sign-in ends unexchanged. A browser with no session is
+   * proved by the state alone.
+   */
+  const callback = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    if (request.method !== 'GET' || url.pathname !== CONNECTORS_CALLBACK_PATH) return page(404, 'Not found', 'This host serves no page here.');
+    const state = url.searchParams.get('state') ?? '';
+    const entry = state === '' ? undefined : started.get(state);
+    const device = entry?.device;
+    if (entry === undefined || entry.flow !== 'redirect' || device === undefined || entry.redirect === undefined) {
+      return page(400, 'Sign-in not found', 'This host has no such sign-in, or it has already finished. Start it again.');
+    }
+    // Used once: a second arrival of the same state is refused.
+    if (device.finishing === true || device.outcome !== undefined) {
+      return page(400, 'Sign-in already used', 'This sign-in has already come back. Start it again.');
+    }
+    if (entry.expires <= Date.now()) {
+      dropStarted(state, expiredOutcome());
+      return page(400, 'Sign-in expired', 'This sign-in has expired. Start it again.');
+    }
+    const signIn = device.signIn as RedirectSignIn;
+    // Held while the provider answers, so a second arrival is refused and an
+    // expiry does not answer in the exchange's place.
+    device.finishing = true;
+    const refuse = (error: RpcError): Response => {
+      device.finishing = false;
+      endDevice(state, entry, { ok: false, error });
+      return page(400, 'Sign-in not finished', error.message);
+    };
+    let session: Owner | undefined;
+    try {
+      session = await options.browserSession?.(request);
+    } catch (error) {
+      // Closed rather than open: the state stays, so the browser may come back.
+      problem(`the browser's session at the callback could not be read: ${reason(error)}`);
+      device.finishing = false;
+      return page(500, 'Sign-in not finished', 'This host could not read who this browser is signed in as. Try again.');
+    }
+    if (session !== undefined && session !== entry.caller) {
+      device.finishing = false;
+      endDevice(state, entry, { ok: false, error: new RpcError(DENIED, 'This sign-in came back to a browser signed in to this host as somebody else') });
+      return page(403, 'Sign-in refused', 'This browser is signed in to this host as somebody other than the person who started this sign-in. Start it again from your own session.');
+    }
+    const code = url.searchParams.get('code') ?? '';
+    // The provider's own error text is not shown: it came in the URL, from anybody.
+    if (url.searchParams.get('error') !== null || code === '') return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} did not finish the sign-in`));
+    let values: Record<string, string>;
+    let lasts: number | undefined;
+    try {
+      ({ values, expiresIn: lasts } = await exchangeWithin(exchangeToken(signIn, {
+        code,
+        ...(entry.verifier === '' ? {} : { verifier: entry.verifier }),
+        redirectUri: entry.redirect.uri,
+        config: entry.redirect.config,
+      }, options.fetch ?? fetch)));
+    } catch (error) {
+      return refuse(refusalOf(signIn, error));
+    }
+    if (!isRecord(values) || typeof values[signIn.field] !== 'string' || values[signIn.field] === '') {
+      return refuse(new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`));
+    }
+    // Only the fields the sign-in fills are taken from the exchange.
+    const fills = [signIn.field, signIn.refreshField, signIn.account].filter((one): one is string => one !== undefined);
+    const taken = Object.fromEntries(Object.entries(values).filter(([field, value]) => fills.includes(field) && typeof value === 'string' && value !== ''));
+    device.finishing = false;
+    await finishDevice(state, entry, taken, lasts === undefined ? undefined : signedInFor(lasts));
+    const outcome = device.outcome as DeviceOutcome | undefined;
+    if (outcome?.ok === true) return page(200, 'Signed in', `${signIn.title} is connected. You can close this window.`);
+    return page(400, 'Sign-in not finished', outcome?.error.message ?? `${signIn.title} did not finish the sign-in`);
+  };
+
   /*
    * A sign-in start is a put that names an adapter with a `signIn`, and it
    * checks everything a put checks except the fields the sign-in fills. What it
@@ -1302,6 +1758,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       }
       if (signIn.flow === 'device') {
         return await startDevice(adapterName, adapter, signIn, params, reader, caller);
+      }
+      if (signIn.flow === 'redirect') {
+        return await startRedirect(adapterName, adapter, signIn, params, reader, caller);
       }
       // A plugin's adapter is checked when it registers, and a host adapter is
       // not: a field the schema does not keep would leave the key in the record.
@@ -1371,10 +1830,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       if (entry.caller !== caller) {
         throw new RpcError(DENIED, 'This sign-in is not yours to finish');
       }
-      if (entry.flow === 'device') {
+      if (entry.flow === 'device' || entry.flow === 'redirect') {
         // The device flow takes no code, and a client that sends one is told so.
+        // A redirect's code comes to the callback, never through a client.
         if (typeof params.code === 'string' && params.code !== '') {
-          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a device sign-in`);
+          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a ${entry.flow} sign-in`);
         }
         const outcome = await waitForDevice(state, entry);
         if (!outcome.ok) throw outcome.error;
@@ -1389,7 +1849,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const adapterName = String(entry.params['adapter']);
       const adapter = options.adapters()[adapterName];
       const signIn = adapter?.signIn;
-      if (signIn === undefined || signIn.flow === 'device') {
+      if (signIn === undefined || (signIn.flow !== undefined && signIn.flow !== 'code')) {
         throw new RpcError(INVALID_PARAMS, `${adapterName} has no sign-in`);
       }
       const id = String(entry.params['id']);
@@ -1531,6 +1991,148 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     },
   };
 
+  /**
+   * Write refreshed secret values to the vault of one connector, under the
+   * names a put uses, and answer the record pointing at them.
+   *
+   * What `x-ahpd/connectors/secret` and the host's own refresh both write
+   * through. The record is not written here; `changed` says whether it must be.
+   */
+  const keepSecrets = async (
+    before: StoredRecord,
+    owner: ConnectorOwner,
+    values: Record<string, string>,
+  ): Promise<{ after: StoredRecord; changed: boolean }> => {
+    const vault = options.vault();
+    if (vault === undefined) {
+      throw new RpcError(INTERNAL_ERROR, 'This host has no vault, so a secret cannot be kept');
+    }
+    const config = { ...configOf(before) };
+    let changed = false;
+    for (const [field, value] of Object.entries(values)) {
+      const name = secretNameOf(CONNECTOR_SECRETS.subject, owner, before.id, field);
+      try {
+        scopeOf(name);
+      } catch (error) {
+        throw new RpcError(INVALID_PARAMS, reason(error));
+      }
+      await vault.set(name, value);
+      if (secretRef(config[field]) !== name) {
+        config[field] = { $secret: name };
+        changed = true;
+      }
+    }
+    return { after: changed ? { ...before, config } : before, changed };
+  };
+
+  /*
+   * The host's own refresh of a token a redirect sign-in made.
+   *
+   * A connector is refreshed when its adapter signs in by redirect with a
+   * `refreshField`, and its record says when the token expires: the sign-in
+   * kept the `expires_in` the provider answered. The refresh runs when the
+   * later of two points is reached: 80% of the lifetime gone, or a day before
+   * the expiry. It writes the values through `keepSecrets`, as the secret
+   * command does, keeps the new expiry, and opens the connector again so its
+   * adapter holds the new token. A refresh that fails raises the connector's
+   * `refresh` alert and says so without a value. It tries again in fifteen
+   * minutes, or halfway to the expiry when that is sooner, and hourly for a
+   * day past the expiry, since a refresh token often outlives its access
+   * token. Then it stops until the person signs in again.
+   */
+  const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const refreshing = new Set<string>();
+
+  /** Stop the refresh timer of one connector. */
+  const unscheduleRefresh = (id: string): void => {
+    const timer = refreshTimers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    refreshTimers.delete(id);
+  };
+
+  /** The redirect sign-in the host refreshes for one adapter, or nothing. */
+  const refreshableOf = (adapter: ServedAdapter | undefined): RedirectSignIn | undefined => {
+    const signIn = adapter?.signIn;
+    return signIn?.flow === 'redirect' && signIn.refreshField !== undefined ? signIn : undefined;
+  };
+
+  /** Set one timer for `at`, waking early when it is further than a timer may wait. */
+  const refreshAt = (id: string, at: number): void => {
+    unscheduleRefresh(id);
+    const wait = Math.max(0, at - Date.now());
+    const timer = setTimeout(() => {
+      refreshTimers.delete(id);
+      if (wait > MAX_TIMER_MS) {
+        refreshAt(id, at);
+        return;
+      }
+      void refreshNow(id);
+    }, Math.min(wait, MAX_TIMER_MS));
+    timer.unref?.();
+    refreshTimers.set(id, timer);
+  };
+
+  /** Schedule the refresh of one open connector, when its adapter and record call for one. */
+  const scheduleRefresh = (adapter: ServedAdapter, record: StoredRecord): void => {
+    unscheduleRefresh(record.id);
+    if (refreshableOf(adapter) === undefined) return;
+    const signedIn = signedInOf(record.signedIn);
+    if (signedIn === undefined) return;
+    refreshAt(record.id, refreshPoint(signedIn));
+  };
+
+  /** Raise the `refresh` alert of one connector. */
+  const raiseRefresh = (id: string, text: string): void => {
+    alertsOf(id).add({ level: 'warning', text: text.slice(0, ALERT_MESSAGE_LIMIT), ref: 'refresh' });
+  };
+
+  /** Refresh one connector's token now, and keep what the provider answered. */
+  const refreshNow = async (id: string): Promise<void> => {
+    if (refreshing.has(id)) return;
+    refreshing.add(id);
+    let expires: number | undefined;
+    try {
+      const record = await options.collection.get(id);
+      const entry = open.get(id);
+      if (record === undefined || entry === undefined || record.enabled === false) return;
+      const adapter = options.adapters()[entry.connector.adapter];
+      const signIn = refreshableOf(adapter);
+      const signedIn = signedInOf(record.signedIn);
+      if (adapter === undefined || signIn === undefined || signedIn === undefined) return;
+      expires = Date.parse(signedIn.expires);
+      let answer: Awaited<ReturnType<typeof refreshToken>>;
+      try {
+        answer = await exchangeWithin(refreshToken(signIn, entry.connector.config, options.fetch ?? fetch));
+      } catch (error) {
+        throw refusalOf(signIn, error);
+      }
+      // Only the fields the sign-in fills, and only those the schema keeps secret.
+      const secrets = secretFields(adapter.schema);
+      const taken = Object.fromEntries(Object.entries(answer.values)
+        .filter(([field, value]) => (field === signIn.field || field === signIn.refreshField) && secrets.includes(field) && typeof value === 'string' && value !== '')) as Record<string, string>;
+      if (taken[signIn.field] === undefined) throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`);
+      const owner = entry.connector.owner;
+      const { after } = await keepSecrets(record, owner, taken);
+      const next: StoredRecord = answer.expiresIn === undefined
+        ? (({ signedIn: _gone, ...rest }) => rest)(after) as StoredRecord
+        : { ...after, signedIn: signedInFor(answer.expiresIn) };
+      await options.collection.put(next);
+      // The adapter holds the old token, so it is opened again with the new one.
+      await openOne(adapter, next, owner);
+      await checkOne(id);
+      await channel.refresh();
+    } catch (error) {
+      const message = error instanceof RpcError ? error.message : 'the token could not be refreshed';
+      problem(`${id}'s token could not be refreshed: ${message}`);
+      raiseRefresh(id, `The token could not be refreshed: ${message}. Sign in again if it keeps failing.`);
+      void channel.refresh().catch(() => {});
+      const retry = expires === undefined || !open.has(id) ? undefined : retryAt(Date.now(), expires);
+      if (retry !== undefined) refreshAt(id, retry);
+    } finally {
+      refreshing.delete(id);
+    }
+  };
+
   /*
    * The secret command replaces the secret fields a plugin refreshed for one
    * open connector, as a rotating vendor token does.
@@ -1579,26 +2181,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
           throw new RpcError(INVALID_PARAMS, `${SECRET} takes ${field} as a field the schema marks secret`);
         }
       }
-      const vault = options.vault();
-      if (vault === undefined) {
-        throw new RpcError(INTERNAL_ERROR, 'This host has no vault, so a secret cannot be kept');
-      }
-      const config = { ...configOf(before) };
-      let changed = false;
-      for (const [field, value] of Object.entries(values) as [string, string][]) {
-        const name = secretNameOf(CONNECTOR_SECRETS.subject, entry.connector.owner, id, field);
-        try {
-          scopeOf(name);
-        } catch (error) {
-          throw new RpcError(INVALID_PARAMS, reason(error));
-        }
-        await vault.set(name, value);
-        if (secretRef(config[field]) !== name) {
-          config[field] = { $secret: name };
-          changed = true;
-        }
-      }
-      const after: StoredRecord = changed ? { ...before, config } : before;
+      const { after, changed } = await keepSecrets(before, entry.connector.owner, values as Record<string, string>);
       if (changed) {
         await options.collection.put(after);
         await channel.refresh();
@@ -1811,6 +2394,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     methods,
     operations,
     run,
+    supports,
     note,
     providers,
     refresh: () => {
@@ -1819,6 +2403,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return channel.refresh();
     },
     refs: () => [...known.values()],
+    callback,
     /*
      * Every stored connector of a registered adapter, in id order, so two
      * connectors that answer on one URL open the same way on every start.
@@ -1826,10 +2411,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     openAll: async () => {
       const adapters = options.adapters();
       for (const record of [...(await stored())].sort((one, two) => one.id.localeCompare(two.id))) {
-        // A record that is off is not opened and reads none of its secrets.
-        if (record.enabled === false) continue;
         const owner = owners.get(record.id);
         const adapter = adapters[String(record.adapter)];
+        // A record that is off is not opened and reads none of its secrets. A
+        // plain value it holds still moves to the vault, which reads nothing.
+        if (record.enabled === false) {
+          if (owner !== undefined && adapter !== undefined) raisePlain(record.id, (await movePlain(adapter, record, owner)).plain);
+          continue;
+        }
         if (owner === undefined) {
           problem(`${record.id} names no owner, so it is not opened`);
           continue;

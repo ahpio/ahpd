@@ -117,9 +117,11 @@ The subjects the host decides are these twenty:
 | `tcp` | - | `connect` | Outbound TCP connections from this host's network. `tcp:connect` is what `createTcpConnection` asks; it opens a socket to any host and port this machine can reach, so it reaches anything on the host's network, a cloud metadata service included, and nothing narrows the destination |
 | `node` | `list` | `add`, `remove` | The hosts that joined this one. `node:read` lists them; `node:write` adds a node and mints its token, which is shown once, and takes one away, which refuses its token and drops its connection |
 | `gateway` | `models` | `call` | The model gateway under `/v1` ([GATEWAY.md](../server/GATEWAY.md)). `gateway:call` calls a model, which spends this host's provider keys; `gateway:models` lists the model names |
-| `mcp` | - | `call` | Running the host's tools from a person's MCP client at `/mcp` ([MCP.md](../server/MCP.md)). `mcp:call` is what the door asks; each tool checks its own grants again |
+| `mcp` | - | `call` | Running the host's tools from a person's MCP client at `/mcp` ([MCP.md](../server/MCP.md)). `mcp:call` is what the door asks; each tool checks its own grants again. An automation a person writes carries a tool call only with it ([A scheduled tool call](AUTOMATIONS.md#a-scheduled-tool-call)) |
+| `approval` | - | `answer` | The host's list of the calls and questions that wait for a person, read with `x-ahpd/approvals/list` and answered with `x-ahpd/approvals/answer` ([Waiting for a person](../plugins/PLUGINS.md#waiting-for-a-person)). Every built-in role holds `approval:answer`; each item is still shown only to whoever may answer it: a session's to whoever may answer in its chat, and a call with no session to its owner |
 | `trust` | - | `push` | Pushing the host's answer about the folders sessions load their projects from, which a window sends. A push answers for every folder at once ([Trusted folders](AUTHENTICATION.md#trusted-folders)) |
 | `account` | `status` | - | The account each agent's harness is signed in as, published on the root config under `vscode.codexAccount` for Codex and `ahpd.<provider>Account` for the rest. The email is the operator's own, so under a people directory a connection that does not hold `account:read` is shown no account value at all ([Agent accounts](AUTHENTICATION.md#agent-accounts)) |
+| `audit` | `self` | - | The record of each act done through this host, read with `x-ahpd/audit/list` ([Audit records](../plugins/PLUGINS.md#audit-records)). `audit:self` reads a person's own records: those whose actor person is them, or whose actor owner is `user:<id>`, as their bots' and their scheduled calls' are. A team's records are not among them. Every built-in role holds it. `audit:all` reads every record and is in neither group, so `audit:read` and `*:read` do not hold it: only a role that names `audit:all`, `audit:*` or `*:*` reads them |
 
 `gateway`, `mcp` and `trust` have no scheme of their own: a client never reads a
 `gateway://`, an `mcp://` or a `trust://` URI, so nothing asks for a resource
@@ -214,11 +216,15 @@ A person reads their own usage without `usage:read` at all: their `user:<id>`
 pool, and the `team:` and `project:` pools of the teams and projects they are a
 member of. Every other pool is refused until a role names the grant.
 
+A person reads the audit records of their own acts with `audit:self`, which
+every built-in role holds and the read group covers. A role of the file's own
+holds it when it names `audit:self`, `audit:read` or `*:read`.
+
 | Role | Has |
 | --- | --- |
 | `admin` | `*:*` |
-| `member` | `file:read`, `file:write`, `session:read`, `session:write`, `terminal:read`, `terminal:write`, `gateway:read`, `gateway:write`, `mcp:call`, `trust:write`, `push:write` |
-| `guest` | `session:read`, `automation:read` |
+| `member` | `file:read`, `file:write`, `session:read`, `session:write`, `terminal:read`, `terminal:write`, `gateway:read`, `gateway:write`, `mcp:call`, `trust:write`, `push:write`, `tcp:connect`, `audit:self`, `approval:answer` |
+| `guest` | `session:read`, `automation:read`, `audit:self`, `approval:answer` |
 
 `guest` is the default for `ahpd user add` with no `--role`, and it is the one
 worth looking at twice: it lists the sessions and the automations and can do

@@ -498,15 +498,25 @@ describe('pluginHost', () => {
     expect(other.contribution.engines?.['claude']?.capabilities).toEqual([viewCapability()]);
   });
 
+  it('keeps a view capability named for the webhook surface, on an adapter and an engine', () => {
+    const account = viewCapability({ name: 'webhook', title: 'Webhook activity' });
+    const one = pluginHost('alpha', context());
+    one.host.registerAdapter(adapterWith([viewCapability(), account]) as never);
+    expect(one.contribution.adapters?.['probe']?.capabilities).toEqual([viewCapability(), account]);
+    const other = pluginHost('alpha', context());
+    other.host.registerEngine(engineWith([account]) as never);
+    expect(other.contribution.engines?.['claude']?.capabilities).toEqual([account]);
+  });
+
   it('refuses a view capability named for a surface the host does not know', () => {
     const side = viewCapability({ name: 'side' });
     const one = pluginHost('alpha', context());
     expect(() => one.host.registerAdapter(adapterWith([side]) as never))
-      .toThrow(/alpha.*registerAdapter.*name.*a view capability named for a surface, one of main, and side is not one/);
+      .toThrow(/alpha.*registerAdapter.*name.*a view capability named for a surface, one of main, webhook, and side is not one/);
 
     const other = pluginHost('alpha', context());
     expect(() => other.host.registerEngine(engineWith([side]) as never))
-      .toThrow(/alpha.*registerEngine.*name.*a view capability named for a surface, one of main, and side is not one/);
+      .toThrow(/alpha.*registerEngine.*name.*a view capability named for a surface, one of main, webhook, and side is not one/);
   });
 
   it('keeps the plugin\'s methods on the adapter and the engine, for a Button in a record\'s view', () => {

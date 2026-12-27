@@ -34,12 +34,13 @@ const BUILT_IN: Record<string, Grant[]> = {
   // Works on this machine: files, sessions, a shell, the models the proxy
   // serves, the trust a window answers a folder with, a destination socket on
   // this machine's network, and their own push devices, which the push plugin
-  // keeps to their owner. No automations.
-  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect'],
+  // keeps to their owner, and the audit records of their own acts and of what
+  // is theirs, and they answer what waits for them. No automations.
+  member: ['file:read', 'file:write', 'session:read', 'session:write', 'terminal:read', 'terminal:write', 'gateway:read', 'gateway:write', 'mcp:call', 'trust:write', 'push:write', 'tcp:connect', 'audit:self', 'approval:answer'],
   // Looks and does not touch: what the sessions and the automations are, and
-  // neither a file nor a shell nor a session of their own, nor the tools at
-  // `/mcp`.
-  guest: ['session:read', 'automation:read'],
+  // the audit records of their own acts, and neither a file nor a shell nor a
+  // session of their own, nor the tools at `/mcp`.
+  guest: ['session:read', 'automation:read', 'audit:self', 'approval:answer'],
 };
 
 /** Every role name a host defines: the file's own and the built-in ones, sorted. */
@@ -77,6 +78,9 @@ export const SUBJECTS = [
   // What a pool has been charged and the records charged to it, which is a
   // question about cost and is nobody else's by default.
   'usage',
+  // The record of what was done through the host, who did it and on which
+  // connector, which says who acted and is nobody's by default.
+  'audit',
   // Who may use which agent, model and computer, which is a question about what
   // a host allows rather than what it may be told.
   'policy',
@@ -86,6 +90,9 @@ export const SUBJECTS = [
   // Running the host's tools from a person's MCP client at `/mcp`, which the
   // gate asks for as `mcp:call`; the write group covers it.
   'mcp',
+  // The host's list of what waits for a person, which every built-in role
+  // holds: each item is still shown only to whoever may answer it.
+  'approval',
   // Pushing the host's answer about the folders sessions load their projects
   // from, which a window sends. The gate asks for `trust:push`, and the write
   // group covers it.
@@ -266,6 +273,12 @@ export const OPERATIONS: Record<string, SubjectOperations> = {
     operations: ['call'],
     groups: { read: [], write: ['call'] },
   },
+  approval: {
+    title: 'Approvals',
+    description: 'The list of calls and questions that wait for a person, and an answer to one: each item is shown only to whoever may answer it.',
+    operations: ['answer'],
+    groups: { read: [], write: ['answer'] },
+  },
   // The third of those, and the only one with nothing to write: what the
   // harness says about who it is signed in as, which only the harness can know.
   //
@@ -277,6 +290,22 @@ export const OPERATIONS: Record<string, SubjectOperations> = {
     description: 'The account each agent\'s harness is signed in as, which this host publishes on the root config.',
     operations: ['status'],
     groups: { read: ['status'], write: [] },
+  },
+  /*
+   * `self` reads the records of the person's own acts and of what is theirs:
+   * a record whose actor person is them, or whose actor owner is
+   * `user:<id>`, as their bots and their scheduled calls are. It is in the
+   * read group, and every built-in role holds it.
+   *
+   * `all` is in neither group, so `audit:read` and `*:read` do not hold it:
+   * every record says who acted, on what and when, a team's included, and
+   * only a grant that names `audit:all`, `audit:*` or admin's `*:*` reads them.
+   */
+  audit: {
+    title: 'Audit records',
+    description: 'The record of each act done through this host: who acted, through which path, on which connector, and how it ended. `self` reads a person\'s own records, and `all` reads every one.',
+    operations: ['self', 'all'],
+    groups: { read: ['self'], write: [] },
   },
 };
 

@@ -106,7 +106,7 @@ nodes:
 | `ask` | `text`, `options`, `menu`, `button`, `var`, `attempts`, `on_invalid`, `on_max`, `timeout`, `next` | Sends a question and waits for the answer |
 | `router` | `branches` of `when` or `else`, and `next` | Picks a branch on the vars. Sends nothing |
 | `set` | `vars` of `{ var, value }`, and `next` | Sets vars. A `value` is a template, and an empty one clears the var |
-| `tool` | `tool`, `params`, `as`, `timeout`, `on_error`, `next` | Runs a tool and keeps its answer in `as` |
+| `tool` | `tool`, `params`, `as`, `timeout`, `wait`, `on_error`, `next` | Runs a tool and keeps its answer in `as` |
 | `flow` | `flow`, `node`, `return`, `next` | Goes to another flow, at its `entry` or at `node`. With `return: true`, comes back to `next` when that flow ends |
 | `handoff` | `team`, or `person`, or `bot`, and `text`, `note` | Hands the conversation over, and ends the run |
 | `agent` | `bot`, `note` | Hands the conversation to a bot, and ends the run |
@@ -145,9 +145,10 @@ An `ask` node shows its `options` and waits. An answer picks an option in this o
 
 | `menu` | Draws |
 | --- | --- |
-| `auto` (default) | Up to 3 as buttons, up to 10 as a list, more as numbered text |
+| `auto` (default) | Quick replies where the channel has them (Instagram, up to 13). Else up to 3 as buttons, up to 10 as a list. More than the channel draws as numbered text |
 | `buttons` | Buttons. More than 3 options is an error |
 | `list` | A list of up to 10 rows, opened with the `button` text (at most 20 characters) |
+| `quickReplies` | Quick replies, up to 13. More is an error. A channel without them draws `auto` |
 | `none` | Text only. The options go where the text says `{{OPTIONS}}` |
 
 `attempts` (default 3) counts each time the question is sent. An answer that matches nothing sends `on_invalid.text` (else the question) again, or goes to `on_invalid.next`. One more than `attempts` sends `on_max.text` and goes to `on_max.next`, and with no `next` the run ends. A menu pick starts the count again, and an option with `var` does not.
@@ -170,6 +171,8 @@ An `ask` node shows its `options` and waits. An answer picks an option in this o
 A `tool` node runs a host tool by its name: a plugin tool, an MCP server's tool or a connector action. In a messaging conversation, these are the tools `/mcp` offers the owner of the conversation's connector, else the flow's `owner`. A connector the host owns runs the tools as the plugin. A conversation whose owner is a team gets no tools on a host with a users file, and a `tool` node goes to its `on_error`.
 
 The answer is JSON, kept whole in `as`. A `set` node then keeps the fields the flow needs, on the contact if they are `contact.*`. So the tool needs to know nothing about flows, and any MCP tool works.
+
+A call that a session would ask a person about every time, such as a destructive connector action, waits for the owner its tools act for on the host's list of approvals, under the daemon's default `sessionlessActionAsks: ask` ([Waiting for a person](../../docs/plugins/PLUGINS.md#waiting-for-a-person)). The conversation is told nothing while it waits. `wait` says how long, such as `2h`: 30 minutes when absent, 24 hours at most, and `0s` fails the call at once. `timeout` does not count the wait. A refusal or a wait that runs out goes to `on_error`, as any failed call does.
 
 ## Links between flows
 
