@@ -19,7 +19,7 @@ A connector or an agent may now show a view on a second surface, `account`, and 
 ## Verified
 
 - The sdk view, validate, connectors and agents channel tests pass.
-- 7 Instagram and 3 WhatsApp account view cases pass against a fake Graph API.
+- 8 Instagram and 3 WhatsApp account view cases pass against a fake Graph API.
 - Nothing was called on Meta's live API; the pending checks hold the live runs.
 
 ## Departures from the plan

@@ -122,7 +122,7 @@ export interface AccountViews {
   attach(cfg: InstagramConnectorConfig, view: ViewHandle | undefined): void;
   /** Forget a connector that closed. */
   detach(connectorId: string): void;
-  /** Read one open connector's profile again; a read already running is the one answered. */
+  /** Read one open connector's profile again; asked while a read runs, it reads once more after that one. */
   refresh(connectorId: string): Promise<void>;
   /** Read every open connector's profile again. */
   refreshAll(): void;
@@ -147,6 +147,8 @@ interface Entry {
   view: ViewHandle | undefined;
   data: AccountViewData;
   reading: Promise<void> | undefined;
+  /** Whether a refresh was asked while a read ran. */
+  again: boolean;
 }
 
 export function createAccountViews(options: AccountViewsOptions): AccountViews {
@@ -200,17 +202,31 @@ export function createAccountViews(options: AccountViewsOptions): AccountViews {
     }
   };
 
+  /*
+   * One read runs at a time. A refresh asked while one runs reads once more
+   * after it, since what asked, such as a check, may have changed the config.
+   */
   const refresh = async (connectorId: string): Promise<void> => {
     const entry = held.get(connectorId);
     if (entry === undefined) return;
-    entry.reading ??= read(connectorId, entry).finally(() => { entry.reading = undefined; });
+    if (entry.reading !== undefined) {
+      entry.again = true;
+      await entry.reading;
+      return;
+    }
+    entry.reading = (async () => {
+      do {
+        entry.again = false;
+        await read(connectorId, entry);
+      } while (entry.again && held.get(connectorId) === entry);
+    })().finally(() => { entry.reading = undefined; });
     await entry.reading;
   };
 
   return {
     attach: (cfg, view) => {
       const data: AccountViewData = { setup: LOGIN_TITLES[cfg.login], ...idsOf(cfg), status: 'Reading from Meta' };
-      held.set(cfg.id, { cfg, view, data, reading: undefined });
+      held.set(cfg.id, { cfg, view, data, reading: undefined, again: false });
       view?.showView({ ...ACCOUNT_VIEW, dataModel: data as unknown as Record<string, unknown> }, 'account');
     },
     detach: (connectorId) => { held.delete(connectorId); },

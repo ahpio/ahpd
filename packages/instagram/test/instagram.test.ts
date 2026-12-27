@@ -18,7 +18,7 @@ import {
 } from '@ahpd/sdk';
 import type { Adapter, Connector, LoaderContext, PluginHost, Vault } from '@ahpd/sdk';
 import {
-  ACCOUNT_VIEW, apply, buildMessageBody, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
+  ACCOUNT_VIEW, apply, buildMessageBody, createAccountViews, canonicalMid, PICTURE_MAX_BYTES, configOf, decodeMetaBase64, targetMid, webhookMid, createGraphClient, INSTAGRAM_SCHEMA, InstagramError, loginOf, mapGraphError, MESSAGING_PLATFORM_SLOT, parseEntry,
 } from '../src/index.js';
 import type { FetchLike, InboundEvent, InstagramConnectorConfig, Through } from '../src/index.js';
 
@@ -1107,6 +1107,32 @@ describe('the account view', () => {
     expect(await accountOf(host, 'ig-a')).toMatchObject({ pictureError: expect.stringContaining('image/svg+xml, which is not a PNG, JPEG, GIF or WebP') });
     expect(await accountOf(host, 'ig-a')).not.toHaveProperty('picture');
     await host.close();
+  });
+
+  it('reads once more after a running read, when a check asks while it runs', async () => {
+    const paths: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const graph = createGraphClient({
+      sleep: async () => {},
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        paths.push(url.pathname);
+        if (paths.length === 1) await held;
+        return new Response(JSON.stringify({ id: url.pathname.split('/').pop(), username: 'shop' }), { status: 200 });
+      },
+    });
+    const cfg = cfgOf({ login: 'unified', accountId: '1', token: 'EAAtok' });
+    const views = createAccountViews({ graph, configOf: () => cfg, now: () => 0, warn: () => {} });
+    views.attach(cfg, undefined);
+    const first = views.refresh(cfg.id);
+    // The check learned another account while the first read waited on Meta.
+    cfg.accountId = '2';
+    const second = views.refresh(cfg.id);
+    release();
+    await Promise.all([first, second]);
+    expect(paths).toEqual(['/v27.0/1', '/v27.0/2']);
+    expect(views.dataOf(cfg.id)).toMatchObject({ accountId: '2', profile: { id: '2' } });
   });
 
   it('makes no call for a token of the wrong side, and says why on the view', async () => {
