@@ -1291,6 +1291,9 @@ export const checkList = (value: unknown, by: string): string => {
   if (object.instances !== undefined && typeof object.instances !== 'boolean') {
     throw new Error(miss(by, method, 'instances', 'true, false or nothing'));
   }
+  if (object.acceptsFields !== undefined && typeof object.acceptsFields !== 'boolean') {
+    throw new Error(miss(by, method, 'acceptsFields', 'true, false or nothing'));
+  }
   if (object.page !== undefined) {
     throw new Error(miss(by, method, 'page', 'nothing: paging waits for a later step of lists, which builds the merged cursor'));
   }
@@ -1371,6 +1374,42 @@ export const checkListOperation = (value: unknown, by: string): { channel: strin
     }
   }
   return { channel, id: operation.id as string, checked };
+};
+
+const FORBIDDEN_FIELD_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Check one `registerListFields` value, and answer its channel, its declared
+ * field names, and its schemas' gaps.
+ */
+export const checkListFields = (value: unknown, by: string): { channel: string; fields: string[]; checked: CheckedSchema[] } => {
+  const method = 'registerListFields';
+  const object = asObject(value, by, method, 'fields');
+  stringy(object, 'channel', by, method);
+  const channel = checkScheme(object.channel, by, method).toLowerCase();
+  if (object.kinds !== undefined && (!Array.isArray(object.kinds) || object.kinds.length === 0 || object.kinds.some((one) => typeof one !== 'string' || one === ''))) {
+    throw new Error(miss(by, method, 'kinds', 'a list of kind names, or nothing for every kind of the list'));
+  }
+  const schema = asObject(object.schema, by, method, 'schema');
+  const fields = Object.keys(schema);
+  if (fields.length === 0) {
+    throw new Error(miss(by, method, 'schema', 'an object naming at least one field'));
+  }
+  const checked: CheckedSchema[] = [];
+  for (const field of fields) {
+    if (field.trim() === '' || field !== field.trim() || field.includes('/') || FORBIDDEN_FIELD_NAMES.has(field)) {
+      throw new Error(miss(by, method, `schema.${field}`, 'a valid field name'));
+    }
+    const prop = schema[field];
+    if (!right(prop, 'object')) {
+      throw new Error(miss(by, method, `schema.${field}`, 'a JSON Schema object'));
+    }
+    checked.push({ where: `listFields.${field} on ${channel}`, gaps: schemaGaps(prop) });
+  }
+  if (typeof object.read !== 'function') {
+    throw new Error(miss(by, method, 'read', 'a function the host calls'));
+  }
+  return { channel, fields, checked };
 };
 
 /** The operations the host serves for every kind of a list, which a kind may not take for its own. */

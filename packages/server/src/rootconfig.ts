@@ -28,9 +28,10 @@ import type { Field, JsonSchema } from '@cofold/commands';
 import { check } from '@cofold/commands';
 import type { PluginSpec, RootConfigAnswer, RootConfigPort, ToolCaller } from '@ahpd/sdk';
 import { scopeOf, secretRef } from '@ahpd/sdk';
-import { asSpec, configDir, configPath, oldNameOf } from './config.js';
-import { SET, keyed, maskValue } from './commands/config.js';
-import { checkConfig, configSchema, mcpServerSchema, mcpServers, serverFields, type ConfigKey, type Options } from './commands/options.js';
+import { asSpec, configDir, configPath, oldNameOf, PEOPLE_OFF_NOTE, sameConfigPath } from './config.js';
+export { PEOPLE_OFF_NOTE } from './config.js';
+import { SET, keyed, maskValue, withoutUserinfoIn } from './commands/config.js';
+import { checkConfig, checkSecret, configSchema, hasCredential, mcpServerSchema, mcpServers, optionsFrom, serverFields, type ConfigKey, type Options } from './commands/options.js';
 import { editableEntry, oneAtATime, readEntry, writeEntry } from './install.js';
 import { optionsSchemaLoaded, optionsSchemaOfSync } from './plugins.js';
 import { deploymentOnly } from './commands/scopes.js';
@@ -58,7 +59,7 @@ export const CONFIG_KEY_CLASS: Readonly<Record<ConfigKey, ConfigKeyClass>> = Obj
   plugins: 'file-only',
 
   // root-only: deployment token over HTTP and WS, plus local CLI and file
-  users: 'root-only',
+  people: 'root-only',
   // code keys
   commandParser: 'root-only',
   ripgrepPath: 'root-only',
@@ -158,8 +159,8 @@ export const EXPOSED_KEYS: readonly ConfigKey[] = Object.freeze(
   (Object.keys(CONFIG_KEY_CLASS) as ConfigKey[]).filter((key) => CONFIG_KEY_CLASS[key] !== 'file-only'),
 );
 
-/** Plain-language warning shown on `users` schema and returned when people are turned off remotely. */
-export const PEOPLE_OFF_NOTE = 'Off: every person loses access at the next restart; only the deployment token connects.';
+/** Refusal raised when a write tries to modify the deprecated `users` key directly. */
+export const DEPRECATED_USERS_REFUSAL = 'users is deprecated; set people instead, e.g. {"enabled": true, "file": "./users.json"}.';
 
 /** Refusal raised when a write tries to modify the top-level `plugins` array directly. */
 export const PLUGINS_REFUSAL = 'plugins is kept by the plugin commands: ahpd plugin install, remove, enable and disable.';
@@ -214,6 +215,7 @@ const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === 
  */
 const heldName = (held: Record<string, unknown>, key: string): string | undefined => {
   if (Object.hasOwn(held, key)) return key;
+  if (key === 'people' && typeof held['users'] === 'string') return 'users';
   const was = oldNameOf(key);
   return was !== undefined && Object.hasOwn(held, was) ? was : undefined;
 };
@@ -252,17 +254,166 @@ const mergeShellEnv = (held: unknown, asked: unknown, replaceMode: boolean): unk
   return out;
 };
 
+/** Pattern matching a URL whose authority carries `<set>@` masked userinfo. */
+const MASKED_URL_USERINFO = /^([a-zA-Z][\w+.-]*:\/\/)<set>@([^/?#\s]+)(.*)$/u;
+
+/** Pattern matching a stored URL whose authority carries credentials (`userinfo@`). */
+const STORED_URL_USERINFO = /^([a-zA-Z][\w+.-]*:\/\/)([^/?#@\s]+)@([^/?#\s]+)(.*)$/u;
+
+/** Canonical origin (`scheme://host[:port]`) for a URL or `scheme://authority`, or `undefined`. */
+const originOfUrl = (raw: string): string | undefined => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.origin !== 'null') return parsed.origin;
+    return parsed.host !== '' ? `${parsed.protocol}//${parsed.host.toLowerCase()}` : undefined;
+  }
+  catch {
+    return undefined;
+  }
+};
+
+interface StoredUrlCandidate {
+  index: number;
+  raw: string;
+  masked: string;
+  userinfo: string;
+  origin: string | undefined;
+}
+
+const storedCandidatesOf = (stored: readonly string[]): StoredUrlCandidate[] => {
+  const out: StoredUrlCandidate[] = [];
+  for (let index = 0; index < stored.length; index++) {
+    const raw = stored[index];
+    if (typeof raw !== 'string') continue;
+    const match = STORED_URL_USERINFO.exec(raw);
+    if (match === null) continue;
+    out.push({
+      index,
+      raw,
+      masked: withoutUserinfoIn(raw),
+      userinfo: match[2] as string,
+      origin: originOfUrl(`${match[1] as string}${match[3] as string}`),
+    });
+  }
+  return out;
+};
+
+/**
+ * Restore stored URL userinfo when `asked` carries `<set>@` in its authority.
+ *
+ * Matches an exact masked URL first (preferring `preferredIndex` when duplicates
+ * exist), then a unique same-origin (`scheme://host[:port]`) stored URL. Refuses
+ * cross-origin, unmatched, or ambiguous `<set>@` URLs so credentials never leak
+ * across hosts and literal `<set>` is never written to disk.
+ */
+const restoreMaskedUrl = (
+  asked: string,
+  candidates: readonly StoredUrlCandidate[],
+  label: string,
+  preferredIndex?: number,
+  used?: Set<number>,
+): string => {
+  const match = MASKED_URL_USERINFO.exec(asked);
+  if (match === null) return asked;
+  const scheme = match[1] as string;
+  const authority = match[2] as string;
+  const rest = match[3] as string;
+  const askedOrigin = originOfUrl(`${scheme}${authority}`);
+
+  // 1. Exact masked URL match (with preferred index tie-breaker for arrays).
+  if (preferredIndex !== undefined) {
+    const sameSpot = candidates.find((c) => c.index === preferredIndex && c.masked === asked && !used?.has(c.index));
+    if (sameSpot !== undefined) {
+      used?.add(sameSpot.index);
+      return sameSpot.raw;
+    }
+  }
+  const exact = candidates.filter((c) => c.masked === asked && !used?.has(c.index));
+  if (exact.length === 1) {
+    const hit = exact[0] as StoredUrlCandidate;
+    used?.add(hit.index);
+    return hit.raw;
+  }
+  if (exact.length > 1) {
+    const distinct = new Set(exact.map((c) => c.userinfo));
+    if (distinct.size === 1) {
+      const hit = exact[0] as StoredUrlCandidate;
+      used?.add(hit.index);
+      return hit.raw;
+    }
+    throw new ConfigWriteError('invalid', `${label} matches multiple stored URLs with different credentials; provide the full URL.`);
+  }
+
+  // 2. Unique same-origin match (scheme, host, and port).
+  if (askedOrigin !== undefined) {
+    const sameOrigin = candidates.filter((c) => c.origin === askedOrigin && !used?.has(c.index));
+    if (sameOrigin.length === 1) {
+      const hit = sameOrigin[0] as StoredUrlCandidate;
+      used?.add(hit.index);
+      return `${scheme}${hit.userinfo}@${authority}${rest}`;
+    }
+    if (sameOrigin.length > 1) {
+      throw new ConfigWriteError('invalid', `${label} matches multiple stored URLs for ${askedOrigin}; provide the full URL.`);
+    }
+  }
+
+  throw new ConfigWriteError('invalid', `${label} cannot keep <set> credentials for a different or unstored host; provide the full URL.`);
+};
+
+/** Mask `mcpServers` env, headers, and URL userinfo while leaving `args` and query strings visible. */
+const maskMcpServers = (value: unknown): unknown => {
+  const masked = maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (typeof masked !== 'object' || masked === null || Array.isArray(masked)) return masked;
+  return Object.fromEntries(
+    Object.entries(masked as Record<string, unknown>).map(([name, entry]) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [name, entry];
+      const server = entry as Record<string, unknown>;
+      if (typeof server['url'] !== 'string') return [name, entry];
+      return [name, { ...server, url: withoutUserinfoIn(server['url']) }];
+    }),
+  );
+};
+
+/** Restore `<set>@` userinfo in `mcpServers.<name>.url` against the stored entry for each server. */
+const restoreMcpServerUrls = (stored: unknown, asked: unknown): unknown => {
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked)) return asked;
+  const prev = typeof stored === 'object' && stored !== null && !Array.isArray(stored)
+    ? stored as Record<string, unknown>
+    : {};
+  return Object.fromEntries(
+    Object.entries(asked as Record<string, unknown>).map(([name, entry]) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [name, entry];
+      const server = entry as Record<string, unknown>;
+      if (typeof server['url'] !== 'string') return [name, entry];
+      const before = prev[name];
+      const beforeUrl = typeof before === 'object' && before !== null && !Array.isArray(before)
+        && typeof (before as Record<string, unknown>)['url'] === 'string'
+        ? [(before as Record<string, unknown>)['url'] as string]
+        : [];
+      const url = restoreMaskedUrl(server['url'], storedCandidatesOf(beforeUrl), `mcpServers.${name}.url`);
+      return [name, { ...server, url }];
+    }),
+  );
+};
+
 /**
  * What one served daemon key answers, shared by WebSocket `values()` and HTTP
  * `GET /config`.
  *
- * An env entry or a header on an MCP server and every value in `shellEnv` are
- * treated as credentials, so they answer as `<set>` while preserving names.
+ * An env entry or a header on an MCP server, every value in `shellEnv`, and
+ * URL userinfo in `mcpServers.<name>.url`, `pluginMarketplaces`, and `issuer`
+ * answer as `<set>`. Query strings and `mcpServers.<name>.args` stay visible.
  * `httpApi` and `modelApi` are normalized to the object form (`true` -> `{}`).
  */
 export const servedKeyValue = (key: string, value: unknown): unknown => {
-  if (key === 'mcpServers') return maskValue({ type: 'object', additionalProperties: mcpServerSchema }, value);
+  if (key === 'mcpServers') return maskMcpServers(value);
   if (key === 'shellEnv') return maskShellEnv(value);
+  if (key === 'issuer') return typeof value === 'string' ? withoutUserinfoIn(value) : value;
+  if (key === 'pluginMarketplaces') {
+    return Array.isArray(value)
+      ? value.map((one) => (typeof one === 'string' ? withoutUserinfoIn(one) : one))
+      : value;
+  }
   if (LISTENERS.has(key)) return value === true ? {} : value;
   return value;
 };
@@ -281,7 +432,13 @@ export const servedDaemonValues = (held: Record<string, unknown>): Record<string
     const name = heldName(held, key);
     return name !== undefined && !(LISTENERS.has(key) && held[name] === false);
   });
-  return Object.fromEntries(carried.map((key) => [key, servedKeyValue(key, held[heldName(held, key) as string])]));
+  return Object.fromEntries(carried.map((key) => {
+    const name = heldName(held, key) as string;
+    const raw = key === 'people' && name === 'users' && typeof held[name] === 'string'
+      ? { enabled: true, file: held[name] }
+      : held[name];
+    return [key, servedKeyValue(key, raw)];
+  }));
 };
 
 /** The types a property may be, which is the five the protocol declares. */
@@ -458,6 +615,12 @@ const pluginWhere = (): { configDir: string; cwd: string } => ({ configDir: conf
 export interface WriteDaemonConfigOptions {
   /** Configuration file to read, validate, and write atomically. */
   file: string;
+  /** Explicit `--config-file` if started with one; undefined folds user config and `$AHPD_CONFIG`. */
+  configFile?: string | undefined;
+  /** Startup flags (`typed`) to fold over the new configuration layers before writing. */
+  typed?: Readonly<Record<string, unknown>>;
+  /** True when the running daemon started with a valid credential, so removing the last one is refused. */
+  startedWithCredential?: boolean;
   /** How top-level objects merge (`merged` default, or `replaced`). */
   rootConfigWrite?: Options['rootConfigWrite'];
   /** True for remote HTTP/WS callers; false for the local CLI editing the file directly. */
@@ -499,6 +662,9 @@ export function writeDaemonConfig(
 ): Promise<WriteDaemonConfigResult> {
   const {
     file,
+    configFile,
+    typed,
+    startedWithCredential = false,
     rootConfigWrite,
     remote,
     hasUsers = false,
@@ -524,6 +690,9 @@ export function writeDaemonConfig(
         if (key === 'plugins') {
           throw new ConfigWriteError('invalid', PLUGINS_REFUSAL);
         }
+        if (key === 'users') {
+          throw new ConfigWriteError('invalid', DEPRECATED_USERS_REFUSAL);
+        }
         if (!Object.hasOwn(configSchema.properties, key)) {
           throw new ConfigWriteError('invalid', `${key} is not a setting ahpd knows.`);
         }
@@ -538,13 +707,19 @@ export function writeDaemonConfig(
         }
 
         const existed = heldName(held, key) !== undefined;
+        const peopleWasOn = key === 'people' && (
+          typeof held['users'] === 'string'
+          || (typeof held['people'] === 'object' && held['people'] !== null && !Array.isArray(held['people'])
+            && (held['people'] as Record<string, unknown>)['enabled'] === true)
+        );
         // `null` or `undefined` removes the key (and its old name).
         if (value === null || value === undefined) {
           if (!existed) continue;
           changed = true;
           restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
-          if (remote && key === 'users') warnings.push(PEOPLE_OFF_NOTE);
+          if (remote && peopleWasOn) warnings.push(PEOPLE_OFF_NOTE);
           delete held[key];
+          if (key === 'people') delete held['users'];
           const was = oldNameOf(key);
           if (was !== undefined) delete held[was];
           continue;
@@ -552,6 +727,14 @@ export function writeDaemonConfig(
 
         changed = true;
         restartNeeded = restartNeeded || !LIVE_DAEMON_KEYS.has(key);
+        if (key === 'people') {
+          const willBeOn = typeof value === 'object' && value !== null && !Array.isArray(value)
+            && (value as Record<string, unknown>)['enabled'] === true;
+          if (remote && peopleWasOn && !willBeOn) warnings.push(PEOPLE_OFF_NOTE);
+          held['people'] = value;
+          delete held['users'];
+          continue;
+        }
         /*
          * The servers are merged rather than replaced, because an env entry
          * or a header on one is answered as `<set>`: a client that sends the
@@ -562,9 +745,30 @@ export function writeDaemonConfig(
          * key's value whole.
          */
         if (key === 'mcpServers') {
-          const merged = rootConfigWrite === 'replaced' ? askedOf(value) : mergedServers(held[key], askedOf(value));
+          const restored = restoreMcpServerUrls(held[key], askedOf(value));
+          const merged = rootConfigWrite === 'replaced' ? restored : mergedServers(held[key], restored);
           if (merged === undefined || Object.keys(merged as Record<string, unknown>).length === 0) delete held[key];
           else held[key] = merged;
+          continue;
+        }
+        if (key === 'issuer' && typeof value === 'string') {
+          const prev = typeof held[key] === 'string' ? [held[key] as string] : [];
+          held[key] = restoreMaskedUrl(value, storedCandidatesOf(prev), 'issuer');
+          const was = oldNameOf(key);
+          if (was !== undefined) delete held[was];
+          continue;
+        }
+        if (key === 'pluginMarketplaces' && Array.isArray(value)) {
+          const prev = Array.isArray(held[key])
+            ? (held[key] as unknown[]).filter((one): one is string => typeof one === 'string')
+            : [];
+          const candidates = storedCandidatesOf(prev);
+          const used = new Set<number>();
+          held[key] = value.map((one, idx) => (typeof one === 'string'
+            ? restoreMaskedUrl(one, candidates, `pluginMarketplaces[${String(idx)}]`, idx, used)
+            : one));
+          const was = oldNameOf(key);
+          if (was !== undefined) delete held[was];
           continue;
         }
         if (key === 'shellEnv') {
@@ -679,6 +883,13 @@ export function writeDaemonConfig(
 
     try {
       checkConfig(held, () => file);
+      const explicitFile = configFile ?? (sameConfigPath(file, configPath()) ? undefined : file);
+      const nextInput: Record<string, unknown> = {
+        ...(typed ?? {}),
+        ...(explicitFile === undefined ? {} : { configFile: explicitFile }),
+      };
+      const nextOptions = optionsFrom(nextInput, { file, values: held });
+      checkSecret(nextOptions, { requireCredential: startedWithCredential });
     }
     catch (error) {
       if (error instanceof ConfigWriteError) throw error;
@@ -780,7 +991,7 @@ export function daemonRootConfig(
   };
 
   return {
-    owns: (key: string): boolean => Object.hasOwn(configSchema.properties, key) || key.startsWith('plugins.'),
+    owns: (key: string): boolean => key === 'users' || Object.hasOwn(configSchema.properties, key) || key.startsWith('plugins.'),
     schema: () => {
       const held = readEntry(file);
       return {
@@ -789,17 +1000,19 @@ export function daemonRootConfig(
           ...Object.fromEntries(EXPOSED_KEYS.map((key) => {
             const said = serverFields[key].description;
             const name = heldName(held, key);
-            const overrode = typed[key] !== undefined && !same(typed[key], name === undefined ? undefined : held[name]);
+            const overrode = key === 'people'
+              ? typed['users'] !== undefined
+              : typed[key] !== undefined && !same(typed[key], name === undefined ? undefined : held[name]);
             const mapped = conforming(key, configSchema.properties[key]);
             // `httpApi` and `modelApi` are one type whatever order the field
             // names them in: a file may hold `true` or `false`, and a client
             // reads the object.
             if (LISTENERS.has(key)) mapped['type'] = 'object';
             if (configKeyClass(key) === 'root-only') mapped['rootOnly'] = true;
+            const flag = key === 'people' ? '--users' : flagOf(key);
             const parts = [
               typeof mapped['description'] === 'string' ? mapped['description'] : said,
-              ...(key === 'users' ? [PEOPLE_OFF_NOTE] : []),
-              ...(overrode ? [`This run was started with ${flagOf(key)}, so what is here is not what this daemon is using.`] : []),
+              ...(overrode ? [`This run was started with ${flag}, so what is here is not what this daemon is using.`] : []),
             ].filter((one): one is string => typeof one === 'string' && one.length > 0);
             if (parts.length > 0) mapped['description'] = parts.join(' ');
             return [key, mapped];
@@ -824,6 +1037,9 @@ export function daemonRootConfig(
      */
     writeDetailed: (values, caller) => writeDaemonConfig(values, {
       file,
+      configFile: options.configFile,
+      typed,
+      startedWithCredential: hasCredential(options),
       rootConfigWrite: options.rootConfigWrite,
       remote: true,
       hasUsers: options.users !== undefined,
@@ -835,6 +1051,9 @@ export function daemonRootConfig(
     write: async (values, caller) => {
       const { restartNeeded, warnings } = await writeDaemonConfig(values, {
         file,
+        configFile: options.configFile,
+        typed,
+        startedWithCredential: hasCredential(options),
         rootConfigWrite: options.rootConfigWrite,
         remote: true,
         hasUsers: options.users !== undefined,

@@ -10,7 +10,7 @@
  * whoever runs the suite.
  */
 
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -29,6 +29,7 @@ import { servedRegistry } from '../src/commands/served.js';
 import type { ServedFacts } from '../src/commands/served.js';
 import { declareUser } from '../src/commands/user.js';
 import { apiHandler } from '../src/http.js';
+import { recordOf } from '../src/daemon.js';
 import { pluginIdsOf } from '../src/plugins.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -841,13 +842,13 @@ describe('nodes that join this host', () => {
     await expect(cli('node.add', { id: '--box' })).rejects.toThrow('node add takes a');
   });
 
-  it('says where the nodes would be kept when no users file is named', async () => {
+  it('says how to turn people on when no users file is named', async () => {
     const bare = async (id: string): Promise<Output> => (await registry.execute(registry.find(id)!, {
       surface: 'cli',
       input: { configFile: join(root, 'empty.json') },
     })) as Output;
     writeFileSync(join(root, 'empty.json'), '{}\n');
-    await expect(bare('node.list')).rejects.toThrow('No users file, so there is nowhere for the nodes file to sit');
+    await expect(bare('node.list')).rejects.toThrow('"people": { "enabled": true }');
   });
 
   it('holds a served add to a node grant, which does not reach the people', async () => {
@@ -1056,4 +1057,114 @@ describe('a list answers the key its item commands take', () => {
       await registry.execute(served!, { surface: 'cli', input: { configFile: config, name: row['name'] } });
     }
   }, 30000);
+});
+
+describe('people switch refusals and status visibility', () => {
+  it('refuses user, team, token and node CLI commands with the shared message when people are off', async () => {
+    writeFileSync(config, JSON.stringify({ people: { enabled: false } }));
+    const cases: [string, Record<string, unknown>][] = [
+      ['user.add', { id: 'alice' }],
+      ['team.add', { id: 'backend' }],
+      ['token.list', {}],
+      ['node.list', {}],
+    ];
+    for (const [id, input] of cases) {
+      const command = registry.find(id);
+      expect(command, id).toBeDefined();
+      await expect(registry.execute(command!, {
+        surface: 'cli',
+        input: { configFile: config, ...input },
+      }), id).rejects.toThrow('"people": { "enabled": true }');
+    }
+  });
+
+  it('gates status people.empty on root or user:read over HTTP, while showing it when off as enabled: false', async () => {
+    const people = join(root, 'users.json');
+    writeFileSync(config, JSON.stringify({ people: { enabled: true, file: people } }));
+    const directory = fileUsers({ path: people });
+    const facts: ServedFacts = {
+      options: optionsFrom({ configFile: config }),
+      configFile: config,
+      users: directory,
+      running: () => ({ pid: process.pid, url: 'ws://127.0.0.1:9350', host: '127.0.0.1', port: 9350, paths: [], startedAt: '' }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+    };
+    const served = servedRegistry(facts);
+    const statusCmd = served.find('daemon.status')!;
+    const ask = async (actor: { id: string; roles: string[]; can: (grant: string) => boolean }): Promise<Record<string, unknown>> => {
+      const out = await served.execute(statusCmd, { surface: 'remote', input: {}, request: { actor } }) as Output;
+      return out.data as Record<string, unknown>;
+    };
+
+    // Empty directory: root and user:read see empty: true; config:read-only sees enabled: true without empty.
+    const rootActor = { id: 'root', roles: ['admin'], can: () => true };
+    const userReader = { id: 'rita', roles: ['reader'], can: (g: string) => g === 'config:read' || g === 'user:read' };
+    const configOnly = { id: 'pat', roles: ['viewer'], can: (g: string) => g === 'config:read' };
+
+    expect((await ask(rootActor))['people']).toEqual({ enabled: true, empty: true });
+    expect((await ask(userReader))['people']).toEqual({ enabled: true, empty: true });
+    expect((await ask(configOnly))['people']).toEqual({ enabled: true });
+
+    // Adding a user flips empty to false live without restarting.
+    await directory.add('alice', ['member']);
+    expect((await ask(rootActor))['people']).toEqual({ enabled: true, empty: false });
+    expect((await ask(userReader))['people']).toEqual({ enabled: true, empty: false });
+    expect((await ask(configOnly))['people']).toEqual({ enabled: true });
+
+    // Host with people off reports { enabled: false }.
+    writeFileSync(config, JSON.stringify({}));
+    const offFacts: ServedFacts = {
+      options: optionsFrom({ configFile: config }),
+      configFile: config,
+      running: () => ({ pid: process.pid, url: 'ws://127.0.0.1:9350', host: '127.0.0.1', port: 9350, paths: [], startedAt: '' }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+    };
+    const offServed = servedRegistry(offFacts);
+    const offOut = await offServed.execute(offServed.find('daemon.status')!, {
+      surface: 'remote', input: {}, request: { actor: rootActor },
+    }) as Output;
+    expect((offOut.data as Record<string, unknown>)['people']).toEqual({ enabled: false });
+  });
+
+  it('parses usersFile into Running and shows live people empty state on local ahpd status', async () => {
+    const people = join(root, 'users.json');
+    const announced = [
+      'ahpd on ws://127.0.0.1:9350',
+      'sign-in http://127.0.0.1:9350',
+      `people ${people}`,
+      'people: on, no one added yet (only the deployment token connects; run "ahpd user add <id>")',
+    ].join('\n');
+    const rec = recordOf(announced, process.pid);
+    expect(rec.usersFile).toBe(people);
+
+    const xdg = join(root, 'xdg');
+    const dir = join(xdg, 'ahpd');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'daemon.json'), JSON.stringify(rec));
+    const prevXdg = process.env['XDG_CONFIG_HOME'];
+    process.env['XDG_CONFIG_HOME'] = xdg;
+    try {
+      const statusCmd = registry.find('daemon.status')!;
+      const before = await registry.execute(statusCmd, {
+        surface: 'cli', input: { configFile: config, updateCheck: false },
+      }) as Output;
+      expect((before.data as Record<string, unknown>)['people']).toEqual({ enabled: true, empty: true });
+      expect(typeof before.plain === 'function' ? before.plain() : before.plain).toContain('people: on, no one added yet');
+
+      // Adding a user flips local status live without restarting.
+      const directory = fileUsers({ path: people });
+      await directory.add('alice', ['member']);
+      const after = await registry.execute(statusCmd, {
+        surface: 'cli', input: { configFile: config, updateCheck: false },
+      }) as Output;
+      expect((after.data as Record<string, unknown>)['people']).toEqual({ enabled: true, empty: false });
+      expect(typeof after.plain === 'function' ? after.plain() : after.plain).not.toContain('no one added yet');
+    }
+    finally {
+      if (prevXdg === undefined) delete process.env['XDG_CONFIG_HOME'];
+      else process.env['XDG_CONFIG_HOME'] = prevXdg;
+    }
+  });
 });

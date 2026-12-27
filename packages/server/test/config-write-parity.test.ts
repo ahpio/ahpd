@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,12 +7,13 @@ import { echo } from '../../../examples/echo/agent.js';
 import { clearFolder } from '../../../tools/holders.ts';
 import { createRegistry } from '@cofold/commands';
 import { apiHandler } from '../src/http.js';
-import { declareConfig, declareConfigWrite } from '../src/commands/config.js';
-import { configSchema, optionsFrom, type ConfigKey } from '../src/commands/options.js';
+import { declareConfig, declareConfigWrite, withoutUserinfoIn } from '../src/commands/config.js';
+import { configSchema, optionsFrom, secret, type ConfigKey } from '../src/commands/options.js';
 import { servedRegistry, type ServedFacts } from '../src/commands/served.js';
 import { checkScopes } from '../src/commands/scopes.js';
 import {
   CONFIG_KEY_CLASS,
+  DEPRECATED_USERS_REFUSAL,
   EXPOSED_KEYS,
   PEOPLE_OFF_NOTE,
   PLUGINS_REFUSAL,
@@ -71,11 +72,11 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
   connectionToken: 'top-secret-token',
   connectionTokenFile: join(home, 'conn-token'),
   withoutConnectionToken: true,
-  users: usersFile,
+  people: { enabled: true, file: usersFile },
   resource: 'http://127.0.0.1:9188',
   origins: ['http://127.0.0.1:9188'],
   tunnelHosts: true,
-  issuer: 'github',
+  issuer: 'https://oidc-user:oidc-secret@idp.example.com/oauth?scope=openid',
   issuerVerify: 'userinfo',
   requireIssuer: false,
   tokensPerPerson: 5,
@@ -148,13 +149,18 @@ const sampleValues = (): Record<ConfigKey, unknown> => ({
     demo: {
       type: 'stdio',
       command: 'node',
-      args: ['-v'],
+      args: ['-v', '--mode=dev'],
       env: { API_KEY: 'super-secret-env' },
+    },
+    remote: {
+      type: 'http',
+      url: 'https://mcp-user:mcp-secret@mcp.example.com:8443/sse?v=1',
+      headers: { Authorization: 'Bearer mcp-hdr-secret' },
     },
   },
   plugins: ['@ahpd/agent-claude'],
   updateCheck: false,
-  pluginMarketplaces: [],
+  pluginMarketplaces: ['https://mp-user:mp-secret@market.example.com/v1/plugins.json?channel=stable'],
   pluginCheckHours: 12,
 });
 
@@ -184,7 +190,7 @@ async function buildHarness(initialConfig: Record<string, unknown> = {}): Promis
   const options = optionsFrom({ configFile: config, users: usersFile });
   const sharedRootConfig = daemonRootConfig(
     options,
-    {},
+    { connectionToken: ROOT_TOKEN },
     (at) => { wireOpened.push(at); },
     (servers) => { mcpHeld.push(servers); },
   );
@@ -403,10 +409,15 @@ describe('single key classification table', () => {
     expect(configKeyClass('unclassifiedFutureSetting')).toBe('file-only');
   });
 
-  it('includes the plain-language lockout note on the users schema description', () => {
+  it('includes the plain-language lockout note on the people schema description and args secret note on mcpServers', () => {
     const port = daemonRootConfig(optionsFrom({ configFile: config }));
-    const props = (port.schema() as { properties: Record<string, { description?: string }> }).properties;
-    expect(props['users']?.description).toContain(PEOPLE_OFF_NOTE);
+    const props = (port.schema() as {
+      properties: Record<string, { description?: string; properties?: Record<string, { description?: string }> }>;
+    }).properties;
+    expect(props['people']?.description).toContain(PEOPLE_OFF_NOTE);
+    expect(props['people']?.properties?.['enabled']?.description).toContain(PEOPLE_OFF_NOTE);
+    expect(props['users']).toBeUndefined();
+    expect(props['mcpServers']?.description).toContain('Never put a secret in args; use env or {"$secret": "<name>"}.');
   });
 });
 
@@ -511,7 +522,8 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
   it('returns the identical masked, file-only-hidden view on HTTP GET /config and WS rootFor for root and non-root', async () => {
     const all = sampleValues();
     // Omit plugins here so we compare all 83 non-plugins keys directly (plugins array vs plugins.<id> is tested separately).
-    const { plugins: _plugins, ...withoutPlugins } = all;
+    // withoutConnectionToken: false because combining withoutConnectionToken: true with people.enabled: true is refused.
+    const { plugins: _plugins, ...withoutPlugins } = { ...all, withoutConnectionToken: false };
     const h = await buildHarness(withoutPlugins);
     try {
       // Root read parity
@@ -541,16 +553,35 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
         }
       }
 
-      // mcpServers env secrets and shellEnv values are masked on both routes.
-      const maskedServers = httpRootConfig['mcpServers'] as Record<string, { env: Record<string, string> }>;
-      expect(maskedServers['demo']?.env['API_KEY']).toBe('<set>');
+      // mcpServers env/headers/url userinfo, shellEnv, pluginMarketplaces, and issuer userinfo are masked on both routes.
+      const maskedServers = httpRootConfig['mcpServers'] as Record<string, {
+        env?: Record<string, string>;
+        args?: string[];
+        url?: string;
+        headers?: Record<string, string>;
+      }>;
+      expect(maskedServers['demo']?.env?.['API_KEY']).toBe('<set>');
+      expect(maskedServers['demo']?.args).toEqual(['-v', '--mode=dev']);
+      expect(maskedServers['remote']?.url).toBe('https://<set>@mcp.example.com:8443/sse?v=1');
+      expect(maskedServers['remote']?.headers?.['Authorization']).toBe('<set>');
+      expect(httpRootConfig['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(wsRoot.values['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(httpReaderConfig['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(wsReader.values['issuer']).toBe('https://<set>@idp.example.com/oauth?scope=openid');
+      expect(httpRootConfig['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(wsRoot.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(httpReaderConfig['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
+      expect(wsReader.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/v1/plugins.json?channel=stable']);
       expect(httpRootConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(wsRoot.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(httpReaderConfig['shellEnv']).toEqual({ MY_VAR: '<set>' });
       expect(wsReader.values['shellEnv']).toEqual({ MY_VAR: '<set>' });
-      expect(JSON.stringify(httpRoot.body)).not.toContain('super-secret-env');
-      expect(JSON.stringify(httpRoot.body)).not.toContain('secret-shell-env-val');
-      expect(JSON.stringify(httpRoot.body)).not.toContain('top-secret-token');
+      const rawHttp = JSON.stringify(httpRoot.body);
+      const rawWs = JSON.stringify(wsRoot.values);
+      for (const secret of ['super-secret-env', 'secret-shell-env-val', 'top-secret-token', 'oidc-secret', 'mp-secret', 'mcp-secret', 'mcp-hdr-secret']) {
+        expect(rawHttp).not.toContain(secret);
+        expect(rawWs).not.toContain(secret);
+      }
 
       // Caller without config:settings (including config:change-only) is refused on HTTP and sees no daemon keys on WS.
       for (const tok of [h.tokens.writeOnly, h.tokens.plain]) {
@@ -583,8 +614,12 @@ describe('exhaustive HTTP vs WS read parity and GET /config scope', () => {
     expect(data.config['connectionToken']).toBe('top-secret-token');
     expect(data.config['connectionTokenFile']).toBe(join(home, 'conn-token'));
     expect(data.config['withoutConnectionToken']).toBe(true);
-    const servers = data.config['mcpServers'] as Record<string, { env: Record<string, string> }>;
-    expect(servers['demo']?.env['API_KEY']).toBe('super-secret-env');
+    const servers = data.config['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string; headers?: Record<string, string> }>;
+    expect(servers['demo']?.env?.['API_KEY']).toBe('super-secret-env');
+    expect(servers['remote']?.url).toBe('https://mcp-user:mcp-secret@mcp.example.com:8443/sse?v=1');
+    expect(servers['remote']?.headers?.['Authorization']).toBe('Bearer mcp-hdr-secret');
+    expect(data.config['issuer']).toBe('https://oidc-user:oidc-secret@idp.example.com/oauth?scope=openid');
+    expect(data.config['pluginMarketplaces']).toEqual(['https://mp-user:mp-secret@market.example.com/v1/plugins.json?channel=stable']);
     expect(data.config['shellEnv']).toEqual({ MY_VAR: 'secret-shell-env-val' });
   });
 });
@@ -646,21 +681,28 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
     }
   });
 
-  it('treats echoed masked mcpServers and shellEnv (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
+  it('treats echoed masked mcpServers, shellEnv, issuer, and pluginMarketplaces (<set>) as unchanged on non-root replace: true, and refuses actual changes', async () => {
     const h = await buildHarness({
       port: 9187,
       logLevel: 'info',
+      issuer: 'https://oidc-u:oidc-p@idp.example.com/oauth?a=1',
+      pluginMarketplaces: ['https://mp-u:mp-p@market.example.com/plugins.json?v=1'],
       shellEnv: { API_TOKEN: 'real-shell-secret' },
       mcpServers: {
         demo: { type: 'stdio', command: 'node', args: ['-v'], env: { API_KEY: 'real-secret-value' } },
+        remote: { type: 'http', url: 'https://mcp-u:mcp-p@mcp.example.com/sse?v=1', headers: { Authorization: 'Bearer tok' } },
       },
     });
     try {
       const shown = await h.wsSubscribeRoot(h.tokens.changer);
-      expect((shown.values['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('<set>');
+      const shownServers = shown.values['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string }>;
+      expect(shownServers['demo']?.env?.['API_KEY']).toBe('<set>');
+      expect(shownServers['remote']?.url).toBe('https://<set>@mcp.example.com/sse?v=1');
+      expect(shown.values['issuer']).toBe('https://<set>@idp.example.com/oauth?a=1');
+      expect(shown.values['pluginMarketplaces']).toEqual(['https://<set>@market.example.com/plugins.json?v=1']);
       expect(shown.values['shellEnv']).toEqual({ API_TOKEN: '<set>' });
 
-      // Non-root replace: true echoing back the exact shown values (masked mcpServers, shellEnv, port) while editing logLevel succeeds.
+      // Non-root replace: true echoing back all masked values while editing logLevel succeeds.
       const okRes = await h.wsPush(h.tokens.changer, {
         ...shown.values,
         logLevel: 'debug',
@@ -668,8 +710,27 @@ describe('rootFor D1 schema projection and non-root replace: true with masked mc
       expect(okRes.ok, okRes.rejectionReason).toBe(true);
       expect(readConfigFile()['logLevel']).toBe('debug');
       // Underlying secrets on disk are untouched.
-      expect((readConfigFile()['mcpServers'] as Record<string, { env: Record<string, string> }>)['demo']?.env['API_KEY']).toBe('real-secret-value');
+      const onDiskServers = readConfigFile()['mcpServers'] as Record<string, { env?: Record<string, string>; url?: string }>;
+      expect(onDiskServers['demo']?.env?.['API_KEY']).toBe('real-secret-value');
+      expect(onDiskServers['remote']?.url).toBe('https://mcp-u:mcp-p@mcp.example.com/sse?v=1');
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/oauth?a=1');
+      expect(readConfigFile()['pluginMarketplaces']).toEqual(['https://mp-u:mp-p@market.example.com/plugins.json?v=1']);
       expect(readConfigFile()['shellEnv']).toEqual({ API_TOKEN: 'real-shell-secret' });
+
+      // Modifying issuer or pluginMarketplaces on replace: true is still refused for non-root.
+      const deniedIssuer = await h.wsPush(h.tokens.changer, {
+        ...shown.values,
+        issuer: 'https://other.example.com/oauth',
+      }, true);
+      expect(deniedIssuer.ok).toBe(false);
+      expect(deniedIssuer.rejectionReason).toContain('carol may not change issuer here');
+
+      const deniedMarket = await h.wsPush(h.tokens.changer, {
+        ...shown.values,
+        pluginMarketplaces: ['https://other.example.com/plugins.json'],
+      }, true);
+      expect(deniedMarket.ok).toBe(false);
+      expect(deniedMarket.rejectionReason).toContain('carol may not change pluginMarketplaces here');
 
       // Modifying shellEnv on replace: true is still refused for non-root.
       const deniedShellEnv = await h.wsPush(h.tokens.changer, {
@@ -750,20 +811,30 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     }
   });
 
-  it('warns when turning users off remotely on both HTTP and WS, and keeps local CLI able to write file-only keys', async () => {
-    const h = await buildHarness({ users: usersFile });
+  it('warns when turning people off remotely on both HTTP and WS, and keeps local CLI able to write file-only keys', async () => {
+    const h = await buildHarness({ people: { enabled: true, file: usersFile } });
     try {
-      // HTTP root unset users -> returns warnings[] and logs via served.warn
-      const httpOff = await h.httpUnset(h.tokens.root, 'users');
+      // HTTP root set people: { enabled: false } -> returns warnings[] and logs via served.warn
+      const httpOff = await h.httpSet(h.tokens.root, 'people', { enabled: false });
       expect(httpOff.status).toBe(200);
       expect(httpOff.body['warnings']).toEqual([PEOPLE_OFF_NOTE]);
       expect(h.warnings).toContain(PEOPLE_OFF_NOTE);
 
-      // WS root unset users -> logs PEOPLE_OFF_NOTE via host log.warn
-      writeConfigFile({ users: usersFile });
-      const wsOff = await h.wsPush('root', { users: null });
+      // HTTP root unset people -> also returns warnings[]
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const httpUnset = await h.httpUnset(h.tokens.root, 'people');
+      expect(httpUnset.status).toBe(200);
+      expect(httpUnset.body['warnings']).toEqual([PEOPLE_OFF_NOTE]);
+
+      // WS root set people: { enabled: false } and people: null -> logs PEOPLE_OFF_NOTE via host log.warn
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const wsOff = await h.wsPush('root', { people: { enabled: false } });
       expect(wsOff.ok).toBe(true);
       expect(h.wsLogWarnings).toContain(PEOPLE_OFF_NOTE);
+
+      writeConfigFile({ people: { enabled: true, file: usersFile } });
+      const wsNull = await h.wsPush('root', { people: null });
+      expect(wsNull.ok).toBe(true);
     }
     finally {
       await h.close();
@@ -779,6 +850,287 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await cli.execute(setCmd, { surface: 'cli', input: { key: 'port', value: '9200', configFile: config } });
     expect(readConfigFile()['port']).toBe(9200);
     await expect(cli.execute(setCmd, { surface: 'cli', input: { key: 'plugins', value: '[]', configFile: config } })).rejects.toThrow(PLUGINS_REFUSAL);
+  });
+
+  it('normalizes legacy users as people on served reads, deletes users when writing people, and refuses direct writes to users across CLI, HTTP and WS', async () => {
+    const h = await buildHarness({ users: usersFile });
+    try {
+      const httpRoot = await h.httpGetConfig(h.tokens.root);
+      const wsRoot = await h.wsSubscribeRoot('root');
+      expect(httpRoot.status).toBe(200);
+      expect((httpRoot.body['config'] as Record<string, unknown>)['people']).toEqual({ enabled: true, file: usersFile });
+      expect((httpRoot.body['config'] as Record<string, unknown>)['users']).toBeUndefined();
+      expect(wsRoot.values['people']).toEqual({ enabled: true, file: usersFile });
+      expect(wsRoot.values['users']).toBeUndefined();
+
+      // Direct writes to `users` are refused identically on HTTP and WS.
+      const httpSetUsers = await h.httpSet(h.tokens.root, 'users', usersFile);
+      expect(httpSetUsers.status).toBe(400);
+      expect(httpSetUsers.body['message']).toBe(DEPRECATED_USERS_REFUSAL);
+      const httpUnsetUsers = await h.httpUnset(h.tokens.root, 'users');
+      expect(httpUnsetUsers.status).toBe(400);
+      expect(httpUnsetUsers.body['message']).toBe(DEPRECATED_USERS_REFUSAL);
+      const wsSetUsers = await h.wsPush('root', { users: usersFile });
+      expect(wsSetUsers.ok).toBe(false);
+      expect(wsSetUsers.rejectionReason).toBe(DEPRECATED_USERS_REFUSAL);
+      const wsUnsetUsers = await h.wsPush('root', { users: null });
+      expect(wsUnsetUsers.ok).toBe(false);
+      expect(wsUnsetUsers.rejectionReason).toBe(DEPRECATED_USERS_REFUSAL);
+
+      // Local CLI also refuses `config set users` and `config unset users`.
+      const cli = createRegistry({ authorize: checkScopes });
+      declareConfigWrite(cli);
+      await expect(cli.execute(cli.find('daemon.config.set')!, {
+        surface: 'cli', input: { key: 'users', value: usersFile, configFile: config },
+      })).rejects.toThrow(DEPRECATED_USERS_REFUSAL);
+      await expect(cli.execute(cli.find('daemon.config.unset')!, {
+        surface: 'cli', input: { key: 'users', configFile: config },
+      })).rejects.toThrow(DEPRECATED_USERS_REFUSAL);
+
+      // Writing `people` deletes legacy `users` from disk.
+      const writePeople = await h.httpSet(h.tokens.root, 'people', { enabled: true, file: usersFile });
+      expect(writePeople.status).toBe(200);
+      expect(readConfigFile()['people']).toEqual({ enabled: true, file: usersFile });
+      expect(readConfigFile()['users']).toBeUndefined();
+
+      // Turning off via `people: { enabled: false }` from a legacy `users` file warns and deletes `users`.
+      writeConfigFile({ users: usersFile });
+      const offFromLegacy = await h.wsPush('root', { people: { enabled: false } });
+      expect(offFromLegacy.ok, offFromLegacy.rejectionReason).toBe(true);
+      expect(readConfigFile()['people']).toEqual({ enabled: false });
+      expect(readConfigFile()['users']).toBeUndefined();
+      expect(h.wsLogWarnings).toContain(PEOPLE_OFF_NOTE);
+    }
+    finally {
+      await h.close();
+    }
+  });
+
+  it('refuses withoutConnectionToken combined with people.enabled: true across CLI, HTTP and WS', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    // Start a harness on a valid config, then put withoutConnectionToken: true on disk to test HTTP & WS writes of people.enabled: true.
+    const h = await buildHarness({});
+    try {
+      writeConfigFile({ withoutConnectionToken: true });
+      const httpRes = await h.httpSet(h.tokens.root, 'people', { enabled: true });
+      expect(httpRes.status).toBe(400);
+      expect(httpRes.body['message']).toMatch(msg);
+
+      const wsRes = await h.wsPush('root', { people: { enabled: true } });
+      expect(wsRes.ok).toBe(false);
+      expect(wsRes.rejectionReason).toMatch(msg);
+      expect(readConfigFile()).toEqual({ withoutConnectionToken: true });
+    }
+    finally {
+      await h.close();
+    }
+
+    // Local CLI refuses both directions: enabling people when withoutConnectionToken is true, and vice versa.
+    const cli = createRegistry({ authorize: checkScopes });
+    declareConfigWrite(cli);
+    const setCmd = cli.find('daemon.config.set')!;
+    writeConfigFile({ withoutConnectionToken: true });
+    await expect(cli.execute(setCmd, {
+      surface: 'cli', input: { key: 'people', value: '{"enabled":true}', configFile: config },
+    })).rejects.toThrow(msg);
+
+    writeConfigFile({ people: { enabled: true } });
+    await expect(cli.execute(setCmd, {
+      surface: 'cli', input: { key: 'withoutConnectionToken', value: 'true', configFile: config },
+    })).rejects.toThrow(msg);
+  });
+
+  it('refuses people.enabled: true over HTTP and WS when started with --without-connection-token flag, leaving file unchanged and restartable', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    writeConfigFile({});
+    const typed = { withoutConnectionToken: true };
+    const options = optionsFrom({ configFile: config, ...typed });
+    expect(secret(options).from).toBe('no token: any connection is accepted');
+
+    const sharedRootConfig = daemonRootConfig(options, typed);
+    const rootConfigStore = fileRootConfigStore({ file: rootStoreFile });
+    const host = createHost({
+      path: home,
+      agents: [echo({ path: home, pace: 0 })],
+      rootConfig: sharedRootConfig,
+      rootConfigStore,
+    });
+    const facts: ServedFacts = {
+      options,
+      configFile: config,
+      running: () => ({
+        pid: process.pid,
+        url: 'ws://127.0.0.1:9187',
+        host: '127.0.0.1',
+        port: 9187,
+        paths: [home],
+        startedAt: new Date().toISOString(),
+      }),
+      turning: () => [],
+      restart: () => ({ restartDelayMs: 0 }),
+      valuesMoved: () => host.daemonValuesChanged(),
+      rootConfig: () => sharedRootConfig,
+      markRestart: () => { host.markRestartNeeded(); },
+    };
+    const api = apiHandler({
+      registry: servedRegistry(facts),
+      token: ROOT_TOKEN,
+      program: { name: 'ahpd', version: '0.0.0-test', description: 'test' },
+      origins: () => ({ authorities: ['127.0.0.1:9187'], origins: [] }),
+    });
+
+    try {
+      // HTTP POST /config/set hitting the shared writer on a --without-connection-token host.
+      const httpRes = await api(new Request('http://127.0.0.1:9187/api/config/set', {
+        method: 'POST',
+        headers: { host: '127.0.0.1:9187', authorization: `Bearer ${ROOT_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'people', value: JSON.stringify({ enabled: true }) }),
+      }));
+      const httpBody = (await httpRes.json()) as Record<string, unknown>;
+      expect(httpRes.status).toBe(400);
+      expect(httpBody['message']).toMatch(msg);
+      expect(readConfigFile()).toEqual({});
+
+      // WS root/configChanged from a regular connection (root on an open host).
+      const notifications: { method: string; params: Record<string, unknown> }[] = [];
+      const conn = host.accept({
+        send: () => {},
+        request: async () => ({}),
+        answered: () => {},
+        close: () => {},
+        notify: (method, params) => {
+          notifications.push({ method, params: params as Record<string, unknown> });
+        },
+      });
+      await conn.handle({ method: 'initialize', params: { clientId: 'open-ws', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+      await conn.handle({
+        method: 'dispatchAction',
+        params: { channel: ROOT, clientSeq: 1, action: { type: 'root/configChanged', config: { people: { enabled: true } } } },
+      });
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+      const rejected = notifications.find((m) => m.method === 'action' && m.params['rejectionReason'] !== undefined);
+      expect(rejected?.params['rejectionReason']).toBe(httpBody['message']);
+      expect(readConfigFile()).toEqual({});
+      conn.close();
+
+      // The daemon still starts cleanly after a restart with the same flags.
+      const restarted = optionsFrom({ configFile: config, ...typed });
+      expect(secret(restarted).from).toBe('no token: any connection is accepted');
+    }
+    finally {
+      await host.close();
+    }
+  });
+
+  it('refuses people.enabled: true over HTTP, WS and local CLI when withoutConnectionToken comes from another config layer', async () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    const xdg = join(home, 'xdg');
+    const userDir = join(xdg, 'ahpd');
+    mkdirSync(userDir, { recursive: true });
+    const userConfig = join(userDir, 'config.json');
+    const envConfig = join(home, 'env-layer.json');
+    writeFileSync(userConfig, JSON.stringify({}));
+    writeFileSync(envConfig, JSON.stringify({ withoutConnectionToken: true }));
+
+    const prevXdg = process.env['XDG_CONFIG_HOME'];
+    const prevEnv = process.env['AHPD_CONFIG'];
+    process.env['XDG_CONFIG_HOME'] = xdg;
+    process.env['AHPD_CONFIG'] = envConfig;
+
+    try {
+      const options = optionsFrom({});
+      expect(options.open).toBe(true);
+      expect(options.configFile).toBeUndefined();
+      expect(secret(options).from).toBe('no token: any connection is accepted');
+
+      const sharedRootConfig = daemonRootConfig(options, {});
+      const rootConfigStore = fileRootConfigStore({ file: rootStoreFile });
+      const host = createHost({
+        path: home,
+        agents: [echo({ path: home, pace: 0 })],
+        rootConfig: sharedRootConfig,
+        rootConfigStore,
+      });
+      const facts: ServedFacts = {
+        options,
+        configFile: userConfig,
+        running: () => ({
+          pid: process.pid,
+          url: 'ws://127.0.0.1:9187',
+          host: '127.0.0.1',
+          port: 9187,
+          paths: [home],
+          startedAt: new Date().toISOString(),
+        }),
+        turning: () => [],
+        restart: () => ({ restartDelayMs: 0 }),
+        valuesMoved: () => host.daemonValuesChanged(),
+        rootConfig: () => sharedRootConfig,
+        markRestart: () => { host.markRestartNeeded(); },
+      };
+      const api = apiHandler({
+        registry: servedRegistry(facts),
+        token: ROOT_TOKEN,
+        program: { name: 'ahpd', version: '0.0.0-test', description: 'test' },
+        origins: () => ({ authorities: ['127.0.0.1:9187'], origins: [] }),
+      });
+
+      try {
+        // HTTP POST /config/set
+        const httpRes = await api(new Request('http://127.0.0.1:9187/api/config/set', {
+          method: 'POST',
+          headers: { host: '127.0.0.1:9187', authorization: `Bearer ${ROOT_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ key: 'people', value: JSON.stringify({ enabled: true }) }),
+        }));
+        const httpBody = (await httpRes.json()) as Record<string, unknown>;
+        expect(httpRes.status).toBe(400);
+        expect(httpBody['message']).toMatch(msg);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+
+        // WS root/configChanged
+        const notifications: { method: string; params: Record<string, unknown> }[] = [];
+        const conn = host.accept({
+          send: () => {},
+          request: async () => ({}),
+          answered: () => {},
+          close: () => {},
+          notify: (method, params) => {
+            notifications.push({ method, params: params as Record<string, unknown> });
+          },
+        });
+        await conn.handle({ method: 'initialize', params: { clientId: 'layer-ws', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+        await conn.handle({
+          method: 'dispatchAction',
+          params: { channel: ROOT, clientSeq: 1, action: { type: 'root/configChanged', config: { people: { enabled: true } } } },
+        });
+        await new Promise((resolve) => { setTimeout(resolve, 25); });
+        const rejected = notifications.find((m) => m.method === 'action' && m.params['rejectionReason'] !== undefined);
+        expect(rejected?.params['rejectionReason']).toBe(httpBody['message']);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+        conn.close();
+
+        // Local CLI without --config-file also sees the $AHPD_CONFIG layer and refuses.
+        const cli = createRegistry({ authorize: checkScopes });
+        declareConfigWrite(cli);
+        await expect(cli.execute(cli.find('daemon.config.set')!, {
+          surface: 'cli', input: { key: 'people', value: '{"enabled":true}' },
+        })).rejects.toThrow(msg);
+        expect(JSON.parse(readFileSync(userConfig, 'utf8'))).toEqual({});
+
+        // Restarting with the same layers still succeeds cleanly.
+        const restarted = optionsFrom({});
+        expect(secret(restarted).from).toBe('no token: any connection is accepted');
+      }
+      finally {
+        await host.close();
+      }
+    }
+    finally {
+      if (prevXdg === undefined) delete process.env['XDG_CONFIG_HOME'];
+      else process.env['XDG_CONFIG_HOME'] = prevXdg;
+      if (prevEnv === undefined) delete process.env['AHPD_CONFIG'];
+      else process.env['AHPD_CONFIG'] = prevEnv;
+    }
   });
 
   it('merges shellEnv on write: <set> preserves stored value, null removes it, new value replaces it', async () => {
@@ -842,5 +1194,105 @@ describe('HTTP live application, mcpServers merge, users lockout warning, and lo
     await expect(sharedPort.write({ port: 9999 }, undefined)).rejects.toThrow('Sign in to use this host');
     await expect(sharedPort.write({ logLevel: 'debug' }, {})).rejects.toThrow('Sign in to use this host');
     expect(readConfigFile()).toEqual({ port: 9187 });
+  });
+
+  it('restores <set>@ URL userinfo on exact or unique same-origin match, refuses cross-origin/ambiguous, and keeps query @ intact', async () => {
+    // Authority ends at ?, #, /, whitespace so query/fragment @ is never misread as userinfo.
+    expect(withoutUserinfoIn('https://host?email=a@b.com')).toBe('https://host?email=a@b.com');
+    expect(withoutUserinfoIn('https://host#user@frag')).toBe('https://host#user@frag');
+    expect(withoutUserinfoIn('https://u:p@host/path?email=a@b.com#frag')).toBe('https://<set>@host/path?email=a@b.com#frag');
+
+    const h = await buildHarness({
+      issuer: 'https://oidc-u:oidc-p@idp.example.com/v1?scope=openid',
+      pluginMarketplaces: [
+        'https://a-u:a-p@m1.example.com/a.json?k=1',
+        'https://b-u:b-p@m2.example.com/b.json?k=2',
+      ],
+      mcpServers: {
+        remote: {
+          type: 'http',
+          url: 'https://mcp-u:mcp-p@mcp.example.com:8443/sse?v=1',
+          headers: { Authorization: 'Bearer real-tok' },
+        },
+      },
+    });
+    try {
+      // 1. Exact masked match preserves credentials on issuer, pluginMarketplaces (even reordered/pruned), and mcpServers.url.
+      const keepIssuer = await h.httpSet(h.tokens.root, 'issuer', 'https://<set>@idp.example.com/v1?scope=openid');
+      expect(keepIssuer.status).toBe(200);
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/v1?scope=openid');
+
+      const reorderMarkets = await h.wsPush('root', {
+        pluginMarketplaces: [
+          'https://<set>@m2.example.com/b.json?k=2',
+          'https://public.example.com/open.json',
+        ],
+      });
+      expect(reorderMarkets.ok, reorderMarkets.rejectionReason).toBe(true);
+      expect(readConfigFile()['pluginMarketplaces']).toEqual([
+        'https://b-u:b-p@m2.example.com/b.json?k=2',
+        'https://public.example.com/open.json',
+      ]);
+
+      // 2. Unique same-origin path/query edit keeps stored username and password.
+      const editIssuerPath = await h.wsPush('root', { issuer: 'https://<set>@idp.example.com/v2?scope=email' });
+      expect(editIssuerPath.ok, editIssuerPath.rejectionReason).toBe(true);
+      expect(readConfigFile()['issuer']).toBe('https://oidc-u:oidc-p@idp.example.com/v2?scope=email');
+
+      const editMcpQuery = await h.httpSet(h.tokens.root, 'mcpServers', {
+        remote: {
+          type: 'http',
+          url: 'https://<set>@mcp.example.com:8443/sse?v=2',
+          headers: { Authorization: '<set>' },
+          timeoutMs: 5000,
+        },
+      });
+      expect(editMcpQuery.status).toBe(200);
+      expect((readConfigFile()['mcpServers'] as Record<string, unknown>)['remote']).toEqual({
+        type: 'http',
+        url: 'https://mcp-u:mcp-p@mcp.example.com:8443/sse?v=2',
+        headers: { Authorization: 'Bearer real-tok' },
+        timeoutMs: 5000,
+      });
+
+      // 3. Different host, port, or scheme with <set>@ is refused on both HTTP and WS (never writes literal <set>@).
+      for (const badUrl of [
+        'https://<set>@evil.example.com:8443/sse?v=2',
+        'https://<set>@mcp.example.com:9443/sse?v=2',
+        'http://<set>@mcp.example.com:8443/sse?v=2',
+      ]) {
+        const httpBad = await h.httpSet(h.tokens.root, 'mcpServers', {
+          remote: { type: 'http', url: badUrl },
+        });
+        expect(httpBad.status).toBe(400);
+        const wsBad = await h.wsPush('root', {
+          mcpServers: { remote: { type: 'http', url: badUrl } },
+        });
+        expect(wsBad.ok).toBe(false);
+        expect(wsBad.rejectionReason).toBe(httpBad.body['message']);
+      }
+
+      // 4. Ambiguous same-origin match in pluginMarketplaces is refused on both HTTP and WS.
+      writeConfigFile({
+        pluginMarketplaces: [
+          'https://u1:p1@shared.example.com/a.json',
+          'https://u2:p2@shared.example.com/b.json',
+        ],
+      });
+      const httpAmb = await h.httpSet(h.tokens.root, 'pluginMarketplaces', ['https://<set>@shared.example.com/c.json']);
+      expect(httpAmb.status).toBe(400);
+      const wsAmb = await h.wsPush('root', { pluginMarketplaces: ['https://<set>@shared.example.com/c.json'] });
+      expect(wsAmb.ok).toBe(false);
+      expect(wsAmb.rejectionReason).toBe(httpAmb.body['message']);
+      expect(JSON.stringify(readConfigFile())).not.toContain('<set>');
+
+      // 5. Any URL without <set>@ replaces the stored URL cleanly.
+      const replaced = await h.httpSet(h.tokens.root, 'issuer', 'https://new-u:new-p@other.example.com/oauth');
+      expect(replaced.status).toBe(200);
+      expect(readConfigFile()['issuer']).toBe('https://new-u:new-p@other.example.com/oauth');
+    }
+    finally {
+      await h.close();
+    }
   });
 });

@@ -5,8 +5,17 @@
 
 import type { OperationCaller } from '@ahpd/sdk';
 
-/** Fetch strategies supported in PR 3 (`image` is refused as planned for later). */
-export type DeployStrategy = 'git' | 'artifact';
+/** Supported deploy fetch strategies. */
+export type DeployStrategy = 'git' | 'artifact' | 'image';
+
+/** Supported OCI container runtime CLIs for `strategy: "image"`. */
+export type ImageRuntime = 'docker' | 'podman';
+
+/** Registry credentials for pulling a private OCI image (vault secret only). */
+export interface DeployImageAuth {
+  username: string;
+  password: { $secret: string };
+}
 
 /** Ordered pipeline steps of a deploy run. */
 export type DeployStepName =
@@ -59,6 +68,10 @@ export interface DeployDeclaration {
   checksum?: string;
   /** Optional HTTPS URL template (with `{version}`) returning a SHA-256 checksum for `artifact`. */
   checksumUrl?: string;
+  /** Fully-qualified OCI `registry/repository` name (for `strategy: "image"`). */
+  image?: string;
+  /** Optional vault-backed registry credentials (for `strategy: "image"`). */
+  auth?: DeployImageAuth;
   /** Optional `$secret` references for git/artifact fetch authentication. */
   fetchEnv?: Record<string, unknown>;
   /** Optional build step executed inside the release folder before switching. */
@@ -162,6 +175,12 @@ export interface DeployOptions {
   };
   artifact: {
     allowedSources: string[];
+  };
+  image: {
+    runtime: ImageRuntime;
+    binary?: string;
+    allowedImages: string[];
+    allowRootfulDaemon: boolean;
   };
   tools: DeployToolsOptions;
 }

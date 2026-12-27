@@ -23,12 +23,21 @@ import {
 import { appendDeployLog, runStepProcess } from './runner.js';
 import type { DeployStore } from './store.js';
 import {
+  checkImageDaemonRootless,
   fetchArtifactRelease,
   fetchGitRelease,
+  fetchImageRelease,
+  inspectLocalImage,
   pruneGitWorktrees,
+  readImageReleaseMetadata,
   resolveArtifactRelease,
   resolveGitRelease,
+  resolveImageDaemonEndpoint,
+  resolveImageRelease,
+  switchImageTag,
+  untagImageRelease,
   type FetchContext,
+  type ImageRuntimeContext,
   type ResolvedReleaseSource,
 } from './strategies.js';
 import type {
@@ -50,6 +59,8 @@ export interface PipelineDeps {
   store: DeployStore;
   currentOsUser: string;
   gitBin: string;
+  /** Optional test override for the OCI runtime CLI binary (`docker` or `podman`). */
+  imageBin?: string | readonly string[];
   vaultExecBin: string | readonly string[];
   vaultExecEnv?: Record<string, string>;
   baseEnv?: NodeJS.ProcessEnv;
@@ -102,6 +113,15 @@ const sleepMs = async (ms: number, signal?: AbortSignal): Promise<void> => {
   });
 };
 
+/** Replace exact `{image}` argv tokens with the validated `<repo>@sha256:<64-hex>` reference. */
+const expandImageArgv = (argv: readonly string[], imageRef?: string): string[] =>
+  imageRef === undefined ? [...argv] : argv.map((arg) => (arg === '{image}' ? imageRef : arg));
+
+const imageStepExtraEnv = (imageRef?: string, imageDigest?: string): Record<string, string> => ({
+  ...(imageRef === undefined ? {} : { AHPD_IMAGE: imageRef }),
+  ...(imageDigest === undefined ? {} : { AHPD_IMAGE_DIGEST: imageDigest }),
+});
+
 const runHealthCheck = async (
   deps: PipelineDeps,
   service: string,
@@ -111,6 +131,8 @@ const runHealthCheck = async (
   logFile: string,
   check: DeployCheckConfig,
   signal?: AbortSignal,
+  imageRef?: string,
+  imageDigest?: string,
 ): Promise<{ ok: boolean; detail?: string }> => {
   const retries = check.retries ?? 3;
   const intervalMs = Math.round((check.intervalSeconds ?? 1) * 1000);
@@ -144,7 +166,7 @@ const runHealthCheck = async (
       const res = await runStepProcess({
         service,
         stepName: 'check',
-        argv: check.argv,
+        argv: expandImageArgv(check.argv, imageRef),
         cwd: releaseDir,
         logFile,
         passEnv: deps.options.passEnv,
@@ -154,6 +176,7 @@ const runHealthCheck = async (
           AHPD_RELEASE_DIR: releaseDir,
           AHPD_VERSION: version,
           AHPD_DEPLOY_ID: deployId,
+          ...imageStepExtraEnv(imageRef, imageDigest),
         },
         ...(check.env === undefined ? {} : { secretEnv: check.env }),
         vaultExecBin: deps.vaultExecBin,
@@ -185,6 +208,8 @@ const runCommandStep = async (
   logFile: string,
   defaultTimeoutMs: number,
   signal?: AbortSignal,
+  imageRef?: string,
+  imageDigest?: string,
 ): Promise<void> => {
   const cwd = cmd.cwd !== undefined ? join(releaseDir, cmd.cwd) : releaseDir;
   const timeoutMs = cmd.timeoutSeconds !== undefined
@@ -193,7 +218,7 @@ const runCommandStep = async (
   const res = await runStepProcess({
     service,
     stepName,
-    argv: cmd.argv,
+    argv: expandImageArgv(cmd.argv, imageRef),
     cwd,
     logFile,
     passEnv: deps.options.passEnv,
@@ -203,6 +228,7 @@ const runCommandStep = async (
       AHPD_RELEASE_DIR: releaseDir,
       AHPD_VERSION: version,
       AHPD_DEPLOY_ID: deployId,
+      ...imageStepExtraEnv(imageRef, imageDigest),
     },
     ...(cmd.env === undefined ? {} : { secretEnv: cmd.env }),
     vaultExecBin: deps.vaultExecBin,
@@ -225,6 +251,7 @@ const pruneOldReleases = async (
   deps: PipelineDeps,
   service: string,
   logFile: string,
+  pinnedDaemonEndpoint?: string,
 ): Promise<number> => {
   const paths = deps.store.servicePaths(service);
   const all = deps.store.listReleases(service).filter((r) => !r.pruned);
@@ -235,9 +262,39 @@ const pruneOldReleases = async (
     if (r.current || r.previous || r.pinned) keepIds.add(r.id);
   }
   let prunedCount = 0;
+  let prunedGit = false;
+  let daemonEndpoint = pinnedDaemonEndpoint;
+  let endpointResolved = pinnedDaemonEndpoint !== undefined;
   for (const r of all) {
     if (keepIds.has(r.id)) continue;
     const folderPath = join(paths.releasesDir, r.folder);
+    if (r.strategy === 'image') {
+      // Strictly validate image.json before untagging; refuse tampered/mismatched metadata.
+      const meta = readImageReleaseMetadata(folderPath, service, r.id);
+      const baseRtCtx: ImageRuntimeContext = {
+        service,
+        cwd: paths.objectsDir,
+        logFile,
+        options: deps.options,
+        ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
+        ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
+      };
+      if (!endpointResolved) {
+        daemonEndpoint = await resolveImageDaemonEndpoint(baseRtCtx);
+        endpointResolved = true;
+      }
+      const imageRtCtx: ImageRuntimeContext = {
+        ...baseRtCtx,
+        ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
+      };
+      try {
+        await untagImageRelease(imageRtCtx, meta.localTag);
+      } catch {
+        // Best-effort untagging during prune; still remove metadata folder and mark pruned.
+      }
+    } else if (r.strategy === 'git') {
+      prunedGit = true;
+    }
     try {
       if (existsSync(folderPath)) rmSync(folderPath, { recursive: true, force: true });
     } catch {
@@ -247,7 +304,7 @@ const pruneOldReleases = async (
     deps.onReleaseChanged(service, r.id);
     prunedCount += 1;
   }
-  if (prunedCount > 0) {
+  if (prunedGit) {
     await pruneGitWorktrees({
       service,
       objectsDir: paths.objectsDir,
@@ -288,7 +345,7 @@ export async function executeDeploy(
     id: deployId,
     service,
     machine: deps.options.machine,
-    strategy: decl.strategy as 'git' | 'artifact',
+    strategy: decl.strategy,
     versionAsked,
     ...(priorCurrent === undefined ? {} : { from: priorCurrent.id }),
     whoAsked: whoAskedOf(caller),
@@ -373,6 +430,7 @@ export async function executeDeploy(
       objectsDir: paths.objectsDir,
       logFile: paths.logFile,
       gitBin: deps.gitBin,
+      ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
       vaultExecBin: deps.vaultExecBin,
       ...(deps.vaultExecEnv === undefined ? {} : { vaultExecEnv: deps.vaultExecEnv }),
       ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
@@ -382,7 +440,9 @@ export async function executeDeploy(
 
     const resolved: ResolvedReleaseSource = decl.strategy === 'git'
       ? await resolveGitRelease({ ...fetchCtxBase, releaseDir: paths.releasesDir })
-      : await resolveArtifactRelease({ ...fetchCtxBase, releaseDir: paths.releasesDir });
+      : decl.strategy === 'artifact'
+        ? await resolveArtifactRelease({ ...fetchCtxBase, releaseDir: paths.releasesDir })
+        : await resolveImageRelease({ ...fetchCtxBase, releaseDir: paths.releasesDir });
 
     const releaseId = deps.store.nextReleaseId(resolved.sha.slice(0, 8));
     releaseDir = join(paths.releasesDir, releaseId);
@@ -390,12 +450,31 @@ export async function executeDeploy(
     deployment.to = releaseId;
     okStep(currentStep, resolved.versionResolved);
 
+    const imageRef = decl.strategy === 'image' ? resolved.imageRef : undefined;
+    const imageDigest = decl.strategy === 'image' ? `sha256:${resolved.sha}` : undefined;
+    const daemonEndpoint = resolved.daemonEndpoint;
+    const imageRtCtx: ImageRuntimeContext = {
+      service,
+      cwd: paths.objectsDir,
+      logFile: paths.logFile,
+      options: deps.options,
+      ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
+      ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
+      ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
+      ...(work?.signal === undefined ? {} : { signal: work.signal }),
+    };
+
     // 2. fetch
     currentStep = beginStep('fetch');
     mkdirSync(paths.releasesDir, { recursive: true, mode: 0o755 });
-    const fetchCtx: FetchContext = { ...fetchCtxBase, releaseDir };
+    const fetchCtx: FetchContext = {
+      ...fetchCtxBase,
+      releaseDir,
+      ...(daemonEndpoint === undefined ? {} : { daemonEndpoint }),
+    };
     if (decl.strategy === 'git') await fetchGitRelease(fetchCtx, resolved);
-    else await fetchArtifactRelease(fetchCtx, resolved);
+    else if (decl.strategy === 'artifact') await fetchArtifactRelease(fetchCtx, resolved);
+    else await fetchImageRelease(fetchCtx, resolved, releaseId);
     okStep(currentStep, releaseId);
 
     // 3. build
@@ -432,6 +511,8 @@ export async function executeDeploy(
         paths.logFile,
         deps.options.timeouts.beforeSwitchMs,
         work?.signal,
+        imageRef,
+        imageDigest,
       );
       okStep(currentStep);
     } else {
@@ -440,13 +521,16 @@ export async function executeDeploy(
 
     // 5. switch
     currentStep = beginStep('switch');
+    if (decl.strategy === 'image') {
+      await switchImageTag(imageRtCtx, resolved.imageRef!);
+    }
     switchCurrentSymlink(paths.currentLink, releaseDir);
     releaseRecord = {
       id: releaseId,
       service,
       sha: resolved.sha,
       version: versionAsked,
-      strategy: decl.strategy as 'git' | 'artifact',
+      strategy: decl.strategy,
       folder: releaseId,
       createdAt: new Date().toISOString(),
       current: true,
@@ -480,6 +564,8 @@ export async function executeDeploy(
         paths.logFile,
         decl.check,
         work?.signal,
+        imageRef,
+        imageDigest,
       );
       if (result.ok) {
         okStep(currentStep);
@@ -490,6 +576,24 @@ export async function executeDeploy(
           currentStep.finishedAt = new Date().toISOString();
           currentStep.detail = `${result.detail ?? 'check failed'}; switching back to ${priorCurrent.id}`;
           work?.report({ line: `[${service}] check failed; switching back to ${priorCurrent.id}` });
+          if (priorCurrent.strategy === 'image') {
+            let priorMeta;
+            try {
+              priorMeta = readImageReleaseMetadata(priorDir, service, priorCurrent.id);
+            } catch (metaErr) {
+              const reasonMsg = metaErr instanceof Error ? metaErr.message : String(metaErr);
+              throw failAt(currentStep, new Error(`health check failed (${result.detail ?? 'unhealthy'}) and previous image metadata is invalid: ${reasonMsg}`));
+            }
+            const switchBackTarget = (await inspectLocalImage(imageRtCtx, priorMeta.localTag))
+              ? priorMeta.localTag
+              : (await inspectLocalImage(imageRtCtx, priorMeta.image))
+                ? priorMeta.image
+                : undefined;
+            if (switchBackTarget === undefined) {
+              throw failAt(currentStep, new Error(`health check failed (${result.detail ?? 'unhealthy'}) and previous image ${priorMeta.image} is missing locally`));
+            }
+            await switchImageTag(imageRtCtx, switchBackTarget);
+          }
           switchCurrentSymlink(paths.currentLink, priorDir);
           for (const touched of deps.store.markCurrentRelease(service, priorCurrent.id)) {
             deps.onReleaseChanged(service, touched.id);
@@ -508,7 +612,7 @@ export async function executeDeploy(
 
     // 8. prune
     currentStep = beginStep('prune');
-    const prunedCount = await pruneOldReleases(deps, service, paths.logFile);
+    const prunedCount = await pruneOldReleases(deps, service, paths.logFile, daemonEndpoint);
     okStep(currentStep, `pruned ${String(prunedCount)}`);
 
     deployment.outcome = switchedBack
@@ -566,6 +670,38 @@ export async function executeRollback(
   const target = await deps.readService(service);
   if (target === undefined) {
     throw new RpcError(INVALID_PARAMS, `service ${service} not found`);
+  }
+
+  let rollbackImageTarget: string | undefined;
+  let rollbackImageRef: string | undefined;
+  let rollbackImageDigest: string | undefined;
+  let rollbackImageRtCtx: ImageRuntimeContext = {
+    service,
+    cwd: paths.objectsDir,
+    logFile: paths.logFile,
+    options: deps.options,
+    ...(deps.imageBin === undefined ? {} : { imageBin: deps.imageBin }),
+    ...(deps.baseEnv === undefined ? {} : { baseEnv: deps.baseEnv }),
+  };
+  if (release.strategy === 'image') {
+    const meta = readImageReleaseMetadata(releaseDir, service, releaseId);
+    const rbDaemonEndpoint = await resolveImageDaemonEndpoint(rollbackImageRtCtx);
+    rollbackImageRtCtx = {
+      ...rollbackImageRtCtx,
+      ...(rbDaemonEndpoint === undefined ? {} : { daemonEndpoint: rbDaemonEndpoint }),
+    };
+    await checkImageDaemonRootless(rollbackImageRtCtx);
+    const hasLocalTag = await inspectLocalImage(rollbackImageRtCtx, meta.localTag);
+    const hasDigest = hasLocalTag ? false : await inspectLocalImage(rollbackImageRtCtx, meta.image);
+    if (!hasLocalTag && !hasDigest) {
+      throw new RpcError(
+        INVALID_PARAMS,
+        `image ${meta.image} (${meta.localTag}) is no longer present locally; rollback never contacts a registry — run deploy with version ${meta.digest} to pull it again`,
+      );
+    }
+    rollbackImageTarget = hasLocalTag ? meta.localTag : meta.image;
+    rollbackImageRef = meta.image;
+    rollbackImageDigest = meta.digest;
   }
   const declRaw = target.record['deploy'];
   let check: DeployCheckConfig | undefined;
@@ -625,6 +761,9 @@ export async function executeRollback(
 
   try {
     currentStep = beginStep('switch');
+    if (release.strategy === 'image' && rollbackImageTarget !== undefined) {
+      await switchImageTag(rollbackImageRtCtx, rollbackImageTarget);
+    }
     switchCurrentSymlink(paths.currentLink, releaseDir);
     for (const touched of deps.store.markCurrentRelease(service, release.id)) {
       deps.onReleaseChanged(service, touched.id);
@@ -642,9 +781,12 @@ export async function executeRollback(
         service,
         deployId,
         releaseDir,
-        release.sha,
+        rollbackImageRef ?? release.sha,
         paths.logFile,
         check,
+        undefined,
+        rollbackImageRef,
+        rollbackImageDigest,
       );
       if (!res.ok) {
         currentStep.status = 'failed';

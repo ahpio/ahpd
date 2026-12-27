@@ -621,7 +621,7 @@ it('takes the capability away the moment the credential is given back', async ()
 const rootMeta = async (client: ReturnType<ReturnType<typeof createHost>['accept']>): Promise<Bag> => {
   const snap = await client.handle({ method: 'subscribe', params: { channel: ROOT } }) as Bag;
   const {
-    'ahpd.grants': _grants, 'ahpd.tags': _tags, 'vscode.agentHost.resources': _machine, 'vscode.remoteSessions': _remote,
+    'ahpd.grants': _grants, 'ahpd.people': _people, 'ahpd.tags': _tags, 'vscode.agentHost.resources': _machine, 'vscode.remoteSessions': _remote,
     hostBuild: _build, ...rest
   } = (snap.snapshot?.state?._meta ?? {}) as Bag;
   return rest;

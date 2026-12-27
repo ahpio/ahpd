@@ -128,6 +128,44 @@ export interface ServiceSetting {
   path?: 'shell' | 'manager';
 }
 
+/** Default filename for the people directory beside `config.json`. */
+export const DEFAULT_USERS_FILE = 'users.json';
+
+/** Plain-language warning shown on `people` schema and returned when people are turned off remotely. */
+export const PEOPLE_OFF_NOTE = 'Off: every person loses access at the next restart; only the deployment token connects.';
+
+/** Explicit people directory configuration (`"people": { "enabled": true, "file"?: "./users.json" }`). */
+export interface PeopleSetting {
+  /** Whether people sign in with their own tokens and grants. */
+  enabled: boolean;
+  /** Path to the users file; defaults to `users.json` beside `config.json`. */
+  file?: string;
+}
+
+/**
+ * The effective users file path for a loaded or raw configuration, or
+ * `undefined` when people are disabled.
+ *
+ * When `people.enabled` is true and `people.file` is omitted, defaults to
+ * `users.json` beside `baseFile`.
+ */
+export const peopleFileOf = (
+  config: { readonly people?: unknown; readonly users?: unknown },
+  baseFile: string,
+): string | undefined => {
+  const people = config.people;
+  if (typeof people === 'object' && people !== null && !Array.isArray(people)) {
+    const record = people as Record<string, unknown>;
+    if (record['enabled'] !== true) return undefined;
+    const named = typeof record['file'] === 'string' && record['file'] !== '' ? record['file'] : DEFAULT_USERS_FILE;
+    return besideFile(baseFile, named);
+  }
+  if (typeof config.users === 'string' && config.users !== '') {
+    return besideFile(baseFile, config.users);
+  }
+  return undefined;
+};
+
 /**
  * What a config file may say. Every key is what a flag would have said, or
  * `http`, `usage` and `proxy`; the keys are `configSchema`'s, which the file is
@@ -194,17 +232,13 @@ export interface Config {
    * enforced. Off is the default, and the rows are kept either way.
    */
   policies?: PoliciesSetting;
-  /** The service that holds this daemon, named for a daemon that runs beside another. */
+    /** The service that holds this daemon, named for a daemon that runs beside another. */
   service?: ServiceSetting;
   /**
-   * The file the people who may use this host are in.
-   *
-   * Absent, there are no people: every gate this host has is inert and the
-   * connection token is the whole of who may be here. A path that is not there
-   * yet is a host with nobody on it rather than an error, and `ahpd user add`
-   * is what writes one.
+   * Whether people sign in with their own tokens and grants, and where their
+   * directory lives. Absent, or `enabled: false`, means people are off.
    */
-  users?: string;
+  people?: PeopleSetting;
   /**
    * The identifier this host advertises for its own sign-in.
    *
@@ -1179,10 +1213,31 @@ const anchored = (values: Record<string, unknown>, sourceOf: (key: string) => st
     const value = out[key];
     if (typeof value === 'string') out[key] = at(key, value);
   }
+  if (typeof out.people === 'object' && out.people !== null && !Array.isArray(out.people)) {
+    const people = out.people as Record<string, unknown>;
+    if (typeof people['file'] === 'string' && people['file'].trim() !== '') {
+      out.people = { ...people, file: at('people', people['file']) };
+    }
+  }
   if (Array.isArray(out.paths)) {
     out.paths = out.paths.map((one: unknown) => (typeof one === 'string' ? at('paths', one) : one));
   }
   return out as Config;
+};
+
+/** In-memory replacement for one configuration file while folding layers. */
+export interface ConfigOverride {
+  /** Path to the configuration file whose proposed contents replace the file on disk. */
+  file: string;
+  /** Proposed JSON object for `file`. */
+  values: Readonly<Record<string, unknown>>;
+}
+
+/** Whether two paths refer to the same file on this platform. */
+export const sameConfigPath = (a: string, b: string): boolean => {
+  const left = resolve(a);
+  const right = resolve(b);
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
 };
 
 /**
@@ -1192,13 +1247,31 @@ const anchored = (values: Record<string, unknown>, sourceOf: (key: string) => st
  * it, and no project file. With one: that file alone. A user file that is not
  * there is not an error - most people have none; a file that was named and is
  * not there, or one that is there and broken, is one.
+ *
+ * When `override` is given, any read of `override.file` receives the proposed
+ * in-memory JSON instead of disk, so writers can fold a pending edit against
+ * other layers before touching disk.
  */
-export function loadConfig(named?: string): LoadedConfig {
+export function loadConfig(named?: string, override?: ConfigOverride): LoadedConfig {
+  const readFile = override === undefined
+    ? undefined
+    : (candidate: string): string | undefined => {
+      if (sameConfigPath(candidate, override.file)) return JSON.stringify(override.values);
+      try {
+        return readFileSync(candidate, 'utf8');
+      }
+      catch (error: unknown) {
+        if ((error as { code?: string }).code === 'ENOENT' || (error as { code?: string }).code === 'EISDIR') {
+          return undefined;
+        }
+        throw error;
+      }
+    };
   let resolved: ResolvedConfig;
   try {
     resolved = resolveConfig(named === undefined
-      ? { name: 'ahpd', env: { ...process.env, XDG_CONFIG_HOME: configHome() } }
-      : { name: 'ahpd', path: named, user: false, environment: false });
+      ? { name: 'ahpd', env: { ...process.env, XDG_CONFIG_HOME: configHome() }, ...(readFile === undefined ? {} : { readFile }) }
+      : { name: 'ahpd', path: named, user: false, environment: false, ...(readFile === undefined ? {} : { readFile }) });
   }
   catch (error) {
     throw new Error(error instanceof Error ? error.message : String(error));
@@ -1226,9 +1299,24 @@ export function loadConfig(named?: string): LoadedConfig {
     values[now] = read[was];
     warnings.push(`${was} is now ${now}; rename it in ${where}.`);
   }
+  if (read['users'] !== undefined) {
+    const where = resolved.sourceOf('users') ?? 'the configuration';
+    if (read['people'] !== undefined) {
+      const other = resolved.sourceOf('people') ?? 'the configuration';
+      throw new Error(other === where
+        ? `${where} holds both users and people, and they name the same setting: remove users, the old name of people.`
+        : `${where} holds users and ${other} holds people, and they name the same setting: remove users, the old name of people.`);
+    }
+    if (typeof read['users'] === 'string') {
+      delete values['users'];
+      values['people'] = { enabled: true, file: read['users'] };
+      warnings.push(`users is deprecated; replace it with "people": { "enabled": true, "file": ${JSON.stringify(read['users'])} } in ${where}.`);
+    }
+  }
   const sourceOf = (key: string): string | undefined => {
     const now = resolved.sourceOf(key);
     if (now !== undefined) return now;
+    if (key === 'people') return resolved.sourceOf('users');
     const was = oldNameOf(key);
     return was === undefined ? undefined : resolved.sourceOf(was);
   };

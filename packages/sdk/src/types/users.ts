@@ -626,6 +626,11 @@ export interface Users {
    */
   list(): Promise<(Omit<UserRecord, 'token'> & { grants: Grant[]; trusted: boolean })[]>;
   /**
+   * Whether this directory currently holds zero people, read synchronously for
+   * root state `_meta['ahpd.people']` and daemon status.
+   */
+  empty?(): boolean;
+  /**
    * What a set of role names resolves to, from the file's roles and the built-ins.
    *
    * A caller that gives a role or writes for a person has to know what the

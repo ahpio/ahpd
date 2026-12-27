@@ -107,6 +107,26 @@ describe('a start that listens has a credential', () => {
     expect(secret(optionsFrom({ configFile, withoutConnectionToken: true })).from).toBe('no token: any connection is accepted');
   });
 
+  it('refuses withoutConnectionToken together with people enabled or --users', () => {
+    const msg = /withoutConnectionToken cannot be used with people enabled.*connectionTokenFile.*add a person first/u;
+    writeFileSync(configFile, JSON.stringify({ withoutConnectionToken: true, people: { enabled: true } }));
+    expect(() => optionsFrom({ configFile })).toThrow(msg);
+
+    writeFileSync(configFile, '{}\n');
+    expect(() => optionsFrom({ configFile, withoutConnectionToken: true, users: join(root, 'users.json') })).toThrow(msg);
+
+    // Guard in secret() itself also refuses even if Options are constructed directly.
+    const opts = optionsFrom({ configFile, withoutConnectionToken: true });
+    expect(() => secret({ ...opts, users: join(root, 'users.json') })).toThrow(msg);
+  });
+
+  it('counts a nonempty people.file from config without a connection token', () => {
+    const users = join(root, 'users.json');
+    writeFileSync(users, JSON.stringify({ users: [{ id: 'alice' }] }));
+    writeFileSync(configFile, JSON.stringify({ people: { enabled: true } }));
+    expect(secret(optionsFrom({ configFile })).from).toBe(`users: from ${users}`);
+  });
+
   it('does not hold a --stdio start to the rule, even on a network bind', () => {
     expect(secret(optionsFrom({ configFile, stdio: true, host: '0.0.0.0' })).token).toBeUndefined();
   });

@@ -9,11 +9,13 @@
 
 import { output } from '@cofold/commands';
 import type { Command, Registry } from '@cofold/commands';
+import type { Principal } from '@ahpd/sdk';
 import { NO_ACCESS_POLICY, running, statusLine } from '../daemon.js';
 import { readPluginFailures } from '../pluginfailures.js';
 import { checkingUpdates, updateLine } from '../update.js';
 import { manifest } from '../version.js';
-import { conflict, optionsFrom, flagFields } from './options.js';
+import { isRoot } from './authorize.js';
+import { conflict, optionsFrom, flagFields, peopleIn } from './options.js';
 import type { ServedFacts } from './served.js';
 
 /**
@@ -63,6 +65,34 @@ export const declareStatus = (registry: Registry<object>, served?: ServedFacts):
     // Read from the record's announcement; a served status describes the process, whose record says the same.
     const open = 'noAccessPolicy' in found ? found.noAccessPolicy : undefined;
     if (open !== undefined) text += `${NO_ACCESS_POLICY}: ${open}\n`;
+    let peopleInfo: { enabled: boolean; empty?: boolean } | undefined;
+    if (served !== undefined) {
+      const enabled = served.options.users !== undefined;
+      const actor = context.request?.actor as Principal | undefined;
+      const seesEmpty = enabled && actor !== undefined && (isRoot(actor) || actor.can('user:read'));
+      const empty = seesEmpty
+        ? (served.users?.empty !== undefined ? served.users.empty() : peopleIn(served.options.users!) === 0)
+        : undefined;
+      peopleInfo = { enabled, ...(empty === undefined ? {} : { empty }) };
+      if (enabled) {
+        text += empty === true
+          ? 'people: on, no one added yet (only the deployment token connects; run "ahpd user add <id>")\n'
+          : 'people: on\n';
+      }
+    }
+    else {
+      const usersFile = 'usersFile' in found ? found.usersFile : undefined;
+      if (usersFile !== undefined) {
+        const empty = peopleIn(usersFile) === 0;
+        peopleInfo = { enabled: true, empty };
+        text += empty
+          ? 'people: on, no one added yet (only the deployment token connects; run "ahpd user add <id>")\n'
+          : 'people: on\n';
+      }
+      else if (open !== undefined) {
+        peopleInfo = { enabled: false };
+      }
+    }
     if (served === undefined) {
       const options = optionsFrom(context.input as Readonly<Record<string, unknown>>);
       if (checkingUpdates(options.updateCheck)) text += updateLine(manifest()) ?? '';
@@ -76,6 +106,7 @@ export const declareStatus = (registry: Registry<object>, served?: ServedFacts):
       ...(found.automations === undefined ? {} : { automations: found.automations }),
       ...(skipped === undefined || skipped.length === 0 ? {} : { skipped }),
       ...(open === undefined ? {} : { noAccessPolicy: open }),
+      ...(peopleInfo === undefined ? {} : { people: peopleInfo }),
       ...(found.service === undefined ? {} : { service: found.service }),
     }, text);
   },

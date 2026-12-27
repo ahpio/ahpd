@@ -5,10 +5,20 @@ Give each person their own token and role, instead of one shared token.
 ## Turn it on
 
 ```json
-{ "users": "users.json" }
+{ "people": { "enabled": true, "file": "./users.json" } }
 ```
 
-or `--users <file>`. The path is relative to `config.json`'s folder.
+`file` is optional and defaults to `users.json` beside `config.json` (a relative path is resolved against `config.json`'s folder). Absent, or `"enabled": false`, means people are off.
+
+You can also pass `--users <file>` on the command line, which turns people on for that run and overrides `people.file` even when the config has people off.
+
+Legacy `"users": "./users.json"` still works as a deprecated alias for `"people": { "enabled": true, "file": "./users.json" }`, and `ahpd doctor` suggests rewriting it. Setting both `"users"` and `"people"` is refused at load.
+
+If people are enabled and the users file is missing or empty, the daemon starts with nobody in it: only the deployment token connects as root, and both startup and `ahpd status` report that no one has been added yet.
+
+`withoutConnectionToken: true` cannot be combined with `people.enabled: true` (or `--users`), because disabling the deployment token while requiring per-person sign-in locks out unauthenticated connections and leaves no root token (and locks out everyone when the directory is empty). Drop `withoutConnectionToken` and use `connectionTokenFile`, or add at least one person first (a nonempty users file already starts without a connection token).
+
+Turning `people` off remotely (`"enabled": false` or unsetting `people`) warns that every person loses access at the next restart and only the deployment token connects.
 
 ## Add a person
 

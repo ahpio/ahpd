@@ -147,6 +147,7 @@ export function apply(
     description: `Supervised services running on ${options.machine}.`,
     icon: 'server-process',
     instances: false,
+    acceptsFields: true,
     filters: [
       { field: 'status', type: 'enum' },
       { field: 'provenance', type: 'enum' },

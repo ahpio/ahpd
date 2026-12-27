@@ -19,8 +19,8 @@ import { dirname, resolve } from 'node:path';
 import { ArgumentError, CofoldError, check, type Field, type JsonSchema, type OptionSpec } from '@cofold/commands';
 import { childEnvPassProblems, isRecord, scopeOf, secretRef } from '@ahpd/sdk';
 import type { IssuerVerify, ManagedSettingsPermissions, ConfiguredMcpServer, PayOrder, PluginSpec, SessionSandboxPolicy, ShellEnv, StandingCheck } from '@ahpd/sdk';
-import type { Config, HttpSetting, RoutesSetting } from '../config.js';
-import { asSpec, configDir, configPath, eligibilityProblems, loadConfig, managedPermissionsProblems, shellEnvProblems } from '../config.js';
+import type { Config, ConfigOverride, HttpSetting, RoutesSetting } from '../config.js';
+import { asSpec, configDir, configPath, eligibilityProblems, loadConfig, managedPermissionsProblems, PEOPLE_OFF_NOTE, peopleFileOf, shellEnvProblems } from '../config.js';
 import { READY_TIMEOUT_MS } from '../daemon.js';
 import { ICON_LIMIT, ICON_TIMEOUT_MS } from '../icons.js';
 import { DEFAULT_CHECK_HOURS, DEFAULT_MARKETPLACES } from '../pluginlist.js';
@@ -679,7 +679,7 @@ const mcpServersField: MapSchema = {
   type: 'object',
   title: 'MCP servers',
   additionalProperties: mcpServerSchema as JsonSchema,
-  description: 'The MCP servers every session is offered, by the name a person gave them: a stdio server is a command an agent starts, and an http one is an endpoint it calls. An env or a header is a credential wherever it is, so each answers <set>; an env or a header may be {"$secret": "<name>"} instead, read from the vault when a session opens. An agent record that lists mcpServers is offered only the ones it names. A session adds the servers of its own client plugins over these. Set in the configuration file only.',
+  description: 'The MCP servers every session is offered, by the name a person gave them: a stdio server is a command an agent starts, and an http one is an endpoint it calls. An env or a header is a credential wherever it is, so each answers <set>; an env or a header may be {"$secret": "<name>"} instead, read from the vault when a session opens. Never put a secret in args; use env or {"$secret": "<name>"}. An agent record that lists mcpServers is offered only the ones it names. A session adds the servers of its own client plugins over these. Set in the configuration file only.',
 };
 
 /** Every flag a run takes, as the fields help and the parser read. */
@@ -749,8 +749,28 @@ export const serverFields = {
   },
   users: {
     type: 'string',
-    description: 'The people who may use this host.',
+    description: 'The people who may use this host. Turns people on for this run and overrides people.file.',
     cli: { value: 'FILE' },
+  },
+  people: {
+    type: 'object',
+    title: 'People',
+    properties: {
+      enabled: {
+        type: 'boolean',
+        title: 'Enabled',
+        description: `Whether people sign in with their own tokens and grants. ${PEOPLE_OFF_NOTE}`,
+      },
+      file: {
+        type: 'string',
+        title: 'Users file',
+        minLength: 1,
+        description: 'Where people, roles, teams and projects are kept. Defaults to users.json beside config.json.',
+      },
+    },
+    required: ['enabled'],
+    additionalProperties: false,
+    description: `Manage people, roles and per-person tokens on this host. ${PEOPLE_OFF_NOTE}`,
   },
   resource: {
     type: 'string',
@@ -1221,10 +1241,10 @@ export const serverFields = {
 } satisfies Record<string, Field>;
 
 /** The fields only the configuration file sets, which have no flag. */
-const FILE_ONLY = ['httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'sessionlessActionAsks', 'ripgrepPath'] as const;
+const FILE_ONLY = ['people', 'httpApi', 'modelApi', 'mcpTools', 'routes', 'usage', 'modelGateway', 'policies', 'service', 'mcpServers', 'shellEnv', 'childEnvPass', 'commandParser', 'tunnelHosts', 'onPath', 'daemonRecord', 'stopWaitMs', 'auditKeepMonths', 'sessionlessActionAsks', 'ripgrepPath'] as const;
 
 /** The flags that mean something only when typed, which the file does not set. */
-const TYPED_ONLY = ['stdio', 'configFile', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
+const TYPED_ONLY = ['stdio', 'configFile', 'users', 'noPlugins', 'noCwd', 'clientForwarding', 'pluginOptions'] as const;
 
 /** A copy of `fields` without the keys named. */
 const without = <T extends Record<string, Field>, K extends keyof T>(fields: T, keys: readonly K[]): Omit<T, K> =>
@@ -1477,9 +1497,30 @@ export const servedPluginWriteFields = {
  * grammar, and a `Domain` boundary rule with its host written as VS Code's
  * network filter normalizes one, are more than a schema pattern says.
  */
+/** Refusal when `withoutConnectionToken` is combined with `people.enabled: true` or `--users`. */
+export const WITHOUT_TOKEN_AND_PEOPLE =
+  'withoutConnectionToken cannot be used with people enabled (or --users): drop withoutConnectionToken and use connectionTokenFile, or add a person first (a people file with at least one person already starts without a connection token).';
+
+/**
+ * Check a configuration object against `configSchema` and semantic rules.
+ *
+ * Unknown keys warn and are ignored (except deprecated `users`, which is
+ * checked as a non-empty string when present without `people`). Simultaneous
+ * `users` and `people`, or `withoutConnectionToken: true` alongside enabled
+ * `people`, are refused.
+ */
 export function checkConfig(file: object, source: (key: string) => string): string[] {
   const warnings: string[] = [];
+  if (Object.hasOwn(file, 'users') && Object.hasOwn(file, 'people')) {
+    stop(`${source('users')} holds both users and people, and they name the same setting: remove users, the old name of people.`);
+  }
   for (const [key, value] of Object.entries(file)) {
+    if (key === 'users') {
+      if (typeof value !== 'string' || value === '') {
+        stop(`${source('users')}: users must be a non-empty string`);
+      }
+      continue;
+    }
     if (!Object.hasOwn(configSchema.properties, key)) {
       warnings.push(`${source(key)}: ${key} is not a setting ahpd knows; ignored`);
       continue;
@@ -1490,6 +1531,17 @@ export function checkConfig(file: object, source: (key: string) => string): stri
     catch (error) {
       stop(`${source(key)}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+  const raw = file as Record<string, unknown>;
+  const peopleObj = typeof raw['people'] === 'object' && raw['people'] !== null && !Array.isArray(raw['people'])
+    ? raw['people'] as Record<string, unknown>
+    : undefined;
+  if (peopleObj !== undefined && peopleObj['file'] !== undefined && (typeof peopleObj['file'] !== 'string' || peopleObj['file'].trim() === '')) {
+    stop(`${source('people')}: people.file must be a non-empty file path`);
+  }
+  const peopleOn = peopleObj?.['enabled'] === true || typeof raw['users'] === 'string';
+  if (raw['withoutConnectionToken'] === true && peopleOn) {
+    stop(`${source('people')}: ${WITHOUT_TOKEN_AND_PEOPLE}`);
   }
   const problems = proxyProblems((file as Config).modelGateway);
   if (problems.length > 0) stop(problems.map((one) => `${source('modelGateway')}: ${one}`).join('\n'));
@@ -1578,9 +1630,9 @@ export async function namedOptionsFrom(input: Readonly<Record<string, unknown>>)
  * than on the fields. The canonical input has already been checked against the
  * same fields.
  */
-export function optionsFrom(input: Readonly<Record<string, unknown>>): Options {
+export function optionsFrom(input: Readonly<Record<string, unknown>>, override?: ConfigOverride): Options {
   const configFile = input['configFile'] as string | undefined;
-  const loaded = loadConfig(configFile);
+  const loaded = loadConfig(configFile, override);
   const file = loaded.values;
   /** The file that set a key, which every sentence about that key names. */
   const source = (key: string): string => loaded.sourceOf(key) ?? configFile ?? configPath();
@@ -1696,7 +1748,9 @@ const noCwd = input['noCwd'] === true;
 
   const token = given('connectionToken');
   const tokenFile = given('connectionTokenFile');
-  const users = given('users');
+  const users = typeof input['users'] === 'string'
+    ? input['users']
+    : peopleFileOf(file, source('people'));
   const resource = given('resource');
   const origins = (given('origins') ?? []).map((entry) => originOf(entry, input['origins'] === undefined ? source('origins') : undefined));
   const issuer = given('issuer');
@@ -1727,6 +1781,9 @@ const noCwd = input['noCwd'] === true;
   const routes = routesOf(file.routes, source('routes'));
   const modelGateway = proxyConfiguration(given('modelGateway'));
 
+  const open = given('withoutConnectionToken') ?? false;
+  if (open && users !== undefined) stop(WITHOUT_TOKEN_AND_PEOPLE);
+
   return {
     port: given('port') ?? 9187,
     host: given('host') ?? '127.0.0.1',
@@ -1739,7 +1796,7 @@ const noCwd = input['noCwd'] === true;
     fileAccess: given('fileAccess') ?? 'controlled',
     ...(token === undefined ? {} : { token }),
     ...(tokenFile === undefined ? {} : { tokenFile }),
-    open: given('withoutConnectionToken') ?? false,
+    open,
     ...(configFile === undefined ? {} : { configFile }),
     ...(users === undefined ? {} : { users }),
     ...(resource === undefined ? {} : { resource }),
@@ -1842,7 +1899,7 @@ const CONNECTION_TOKEN = /^[0-9A-Za-z_-]+$/;
  * a file that is missing, unreadable, malformed or names nobody counts for
  * nothing.
  */
-const peopleIn = (path: string): number => {
+export const peopleIn = (path: string): number => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return 0;
@@ -1856,6 +1913,66 @@ const peopleIn = (path: string): number => {
   }
 };
 
+/** Whether `options` carries a credential that lets a listening start pass `secret()`. */
+export const hasCredential = (options: Options): boolean =>
+  options.open
+  || options.stdio
+  || options.token !== undefined
+  || options.tokenFile !== undefined
+  || (options.users !== undefined && peopleIn(options.users) > 0);
+
+/**
+ * Side-effect-free credential validation matching `secret(options)` and
+ * startup API gates (`httpApi`/`modelApi`), without creating a missing
+ * `connectionTokenFile` on disk.
+ */
+export function checkSecret(
+  options: Options,
+  { requireCredential = true }: { requireCredential?: boolean } = {},
+): void {
+  if (options.open) {
+    if (options.token !== undefined || options.tokenFile !== undefined) {
+      stop('--without-connection-token contradicts the token you also passed.');
+    }
+    if (options.users !== undefined) {
+      stop(WITHOUT_TOKEN_AND_PEOPLE);
+    }
+    if (!options.stdio) {
+      for (const key of ['httpApi', 'modelApi'] as const) {
+        if (options[key] !== undefined) {
+          stop(`${key} needs a credential: pass --connection-token, --connection-token-file or --users.`);
+        }
+      }
+    }
+    return;
+  }
+  if (options.token !== undefined && options.tokenFile !== undefined) {
+    stop('Pass --connection-token or --connection-token-file, not both.');
+  }
+  if (options.token !== undefined) {
+    if (options.token === '') stop('--connection-token was empty.');
+    if (!CONNECTION_TOKEN.test(options.token)) {
+      stop('The connection token from --connection-token does not adhere to the characters 0-9, a-z, A-Z, _, or -.');
+    }
+    return;
+  }
+  if (options.tokenFile !== undefined) {
+    if (existsSync(options.tokenFile)) {
+      const held = readFileSync(options.tokenFile, 'utf8').trim();
+      if (held === '') stop(`${options.tokenFile} is empty.`);
+      if (!CONNECTION_TOKEN.test(held)) {
+        stop(`The connection token in '${options.tokenFile}' does not adhere to the characters 0-9, a-z, A-Z, _, or -.`);
+      }
+    }
+    return;
+  }
+  if (options.stdio) return;
+  if (options.users !== undefined && peopleIn(options.users) > 0) return;
+  if (requireCredential) {
+    stop('Network startup requires --connection-token, --connection-token-file, or a nonempty --users file. For local development, explicitly pass --without-connection-token.');
+  }
+}
+
 /**
  * The secret this host will require, and where it came from.
  *
@@ -1867,6 +1984,9 @@ export function secret(options: Options): { token?: string; from: string } {
   if (options.open) {
     if (options.token !== undefined || options.tokenFile !== undefined) {
       stop('--without-connection-token contradicts the token you also passed.');
+    }
+    if (options.users !== undefined) {
+      stop(WITHOUT_TOKEN_AND_PEOPLE);
     }
     return { from: 'no token: any connection is accepted' };
   }

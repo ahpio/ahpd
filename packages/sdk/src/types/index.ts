@@ -73,9 +73,9 @@ export type {
 } from './connectors.js';
 export type { ChannelOperation, KindOperation, Operation, OperationScope, OperationStatus } from './kinds.js';
 export type {
-  ListDeclaration, ListDisplay, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOpen, ListOperation, ListOperationHandle, ListPlacement, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
+  ListDeclaration, ListDisplay, ListFieldRow, ListFields, ListFieldsHandle, ListFilter, ListFilterType, ListInstance, ListKind, ListKindHandle, ListOpen, ListOperation, ListOperationHandle, ListPlacement, ListProcess, ListProcesses, ListQuery, ListRelation, ListRow, ListRows,
   OperationCaller, ProcessLifecycle, ProcessReport, ProcessWork, RuntimeState, RuntimeStatus,
-  ServedList, ServedListDeclaration, ServedListKind, ServedListOperation,
+  ServedList, ServedListDeclaration, ServedListFields, ServedListKind, ServedListOperation,
 } from './lists.js';
 export type {
   ReportTunnel, ServedTunnelKind, Tunnel, TunnelKind, TunnelPurpose, TunnelReport, TunnelStatus, TunnelSystemContext,

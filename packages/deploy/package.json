@@ -81,6 +81,7 @@
       "lists": ["deployment", "release"],
       "kinds": ["deployment", "release"],
       "operations": ["deploy"],
+      "listFields": ["deployed", "deploying"],
       "triggerTypes": ["deploy"],
       "tools": [
         "deploy_list",
@@ -111,10 +112,10 @@
         },
         "strategies": {
           "type": "array",
-          "items": { "type": "string", "enum": ["git", "artifact"] },
+          "items": { "type": "string", "enum": ["git", "artifact", "image"] },
           "default": ["git", "artifact"],
           "rootOnly": true,
-          "description": "Enabled deploy fetch strategies. Root-only."
+          "description": "Enabled deploy fetch strategies. Default excludes image until root opts in. Root-only."
         },
         "kinds": {
           "type": "array",
@@ -153,6 +154,36 @@
               "items": { "type": "string" },
               "default": [],
               "description": "Allowed HTTPS URL prefixes for artifact downloads. Never allows http: or file:. Empty refuses all sources."
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "rootOnly": true,
+          "description": "OCI image strategy settings. Root-only, with file-only guards for binary path and rootful daemon opt-in.",
+          "properties": {
+            "runtime": {
+              "type": "string",
+              "enum": ["docker", "podman"],
+              "default": "docker",
+              "description": "Container runtime CLI resolved on PATH (docker or podman). Root-only."
+            },
+            "binary": {
+              "type": "string",
+              "readOnly": true,
+              "description": "Optional absolute path to the docker or podman executable. File-only in config.json."
+            },
+            "allowedImages": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": [],
+              "description": "Allowed fully-qualified registry/path prefixes matched by path segment (short names refused). Empty refuses all images. Root-only."
+            },
+            "allowRootfulDaemon": {
+              "type": "boolean",
+              "default": false,
+              "readOnly": true,
+              "description": "Allow pulling or rolling back through a rootful Docker/Podman daemon. File-only in config.json; rootless daemons work without this opt-in."
             }
           }
         },

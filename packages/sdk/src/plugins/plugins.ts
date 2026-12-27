@@ -26,7 +26,7 @@ import type { SessionStore } from '../types/sessions.js';
 import { servedList } from '../lists/channel.js';
 import { PROCESS_STOP, PROCESSES_SCHEME, servedProcesses } from '../lists/processes.js';
 import type { ServedTunnelKind } from '../types/tunnels.js';
-import type { ServedList, ServedListKind, ServedListOperation } from '../types/lists.js';
+import type { ServedList, ServedListFields, ServedListKind, ServedListOperation } from '../types/lists.js';
 import type { Owner, Usage } from '../types/usage.js';
 import type { ComputerPort } from '../types/computers.js';
 import { placeOf, readOwnFile, writeOwnFile } from '../machines/computers.js';
@@ -45,7 +45,7 @@ import { reason } from '../utils/values.js';
 import { onTeam } from '../channels/owners.js';
 import type { RelayAsk, RelayOutcome } from '../access/relay.js';
 import { mayRead as mayReadSecret, readSecret, scopeOf } from '../access/vault.js';
-import { checkAdapter, checkAgent, checkEngine, checkChannel, checkChatRequest, checkGrants, checkMethod, checkPort, checkResourceProvider, checkRoute, checkScheme, checkSessionRequest, checkTool, listedOperations, checkTriggerType, checkTunnelKind, checkList, checkListKind, checkListOperation, declared, miss, reservedName, type CheckedSchema } from './validate.js';
+import { checkAdapter, checkAgent, checkEngine, checkChannel, checkChatRequest, checkGrants, checkMethod, checkPort, checkResourceProvider, checkRoute, checkScheme, checkSessionRequest, checkTool, listedOperations, checkTriggerType, checkTunnelKind, checkList, checkListFields, checkListKind, checkListOperation, declared, miss, reservedName, type CheckedSchema } from './validate.js';
 import { checkView, VIEW_SURFACES } from './view.js';
 import { gapLine, schemaGaps } from './schemagaps.js';
 
@@ -792,6 +792,9 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
           problems.push(`plugin ${contribution.by} declares list ${name} with another ${member}; plugin ${held.by}'s stays`);
         }
       }
+      if (declaration.acceptsFields !== undefined && declaration.acceptsFields !== (held.acceptsFields === true)) {
+        problems.push(`plugin ${contribution.by} declares list ${name} with another acceptsFields; plugin ${held.by}'s stays`);
+      }
       for (const filter of declaration.filters ?? []) {
         if (!held.filters!.some((one) => one.field === filter.field)) held.filters!.push(filter);
       }
@@ -873,6 +876,69 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
       }
       added.onto = onto;
       (list.operations ??= []).push(added);
+    }
+  }
+  /*
+   * Read-only live fields plugins add onto lists. Only lists whose owning
+   * declaration opted in with `acceptsFields: true` accept them; any other
+   * registration is refused with a plugin warning. Collisions with a kind's
+   * own schema or an earlier plugin's added field are dropped with a warning.
+   */
+  for (const contribution of contributions) {
+    for (const added of contribution.listFields ?? []) {
+      const list = listOn.get(added.channel);
+      if (list === undefined) {
+        const line = `plugin ${added.by} adds fields (${Object.keys(added.schema).join(', ')}) to ${added.channel}, which no plugin declared as a list; they are left out`;
+        problems.push(line);
+        added.problem?.(line);
+        continue;
+      }
+      if (list.acceptsFields !== true) {
+        const line = `plugin ${added.by} adds fields (${Object.keys(added.schema).join(', ')}) to list ${list.name}, which does not opt into added fields (acceptsFields is not true); they are left out`;
+        problems.push(line);
+        added.problem?.(line);
+        continue;
+      }
+      const targetKinds = added.kinds ?? Object.keys(list.kinds);
+      const onto: Record<string, string[]> = {};
+      const schemas: Record<string, Record<string, Record<string, unknown>>> = {};
+      for (const kindName of targetKinds) {
+        const kind = list.kinds[kindName];
+        if (kind === undefined) continue;
+        const ownProps = kind.schema['properties'];
+        const ownKeys = typeof ownProps === 'object' && ownProps !== null && !Array.isArray(ownProps)
+          ? new Set(Object.keys(ownProps as Record<string, unknown>))
+          : new Set<string>();
+        const takenByOthers = new Set<string>();
+        for (const existing of list.fields ?? []) {
+          for (const field of existing.onto?.[kindName] ?? []) takenByOthers.add(field);
+        }
+        const accepted: string[] = [];
+        const acceptedSchemas: Record<string, Record<string, unknown>> = {};
+        for (const [field, propSchema] of Object.entries(added.schema)) {
+          if (ownKeys.has(field)) {
+            const line = `plugin ${added.by} adds field ${field} to kind ${kindName} of list ${list.name}, which kind ${kindName} already declares; it is dropped`;
+            problems.push(line);
+            added.problem?.(line);
+            continue;
+          }
+          if (takenByOthers.has(field)) {
+            const line = `plugin ${added.by} adds field ${field} to kind ${kindName} of list ${list.name}, which another plugin already added; the first stays`;
+            problems.push(line);
+            added.problem?.(line);
+            continue;
+          }
+          accepted.push(field);
+          acceptedSchemas[field] = Object.freeze({ ...propSchema, readOnly: true, 'x-ahpd-live': true });
+        }
+        if (accepted.length > 0) {
+          onto[kindName] = accepted;
+          schemas[kindName] = acceptedSchemas;
+        }
+      }
+      added.onto = onto;
+      added.schemas = schemas;
+      if (Object.keys(onto).length > 0) (list.fields ??= []).push(added);
     }
   }
   /*
@@ -2746,6 +2812,31 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
           const changed = served.processChanged;
           if (changed === undefined) throw new Error(miss(by, 'processChanged', process, 'said once a host is built over this plugin'));
           changed(process);
+        },
+      };
+    },
+    registerListFields(added) {
+      open();
+      const { channel, fields, checked } = checkListFields(added, by);
+      for (const field of fields) declared(by, options.contracts, 'listFields', field);
+      const held = contribution.listFields ??= [];
+      for (const field of fields) {
+        if (held.some((one) => one.channel === channel && Object.hasOwn(one.schema, field))) {
+          throw new Error(miss(by, 'registerListFields', field, `a field name no other registerListFields of this plugin on ${channel} uses`));
+        }
+      }
+      reportGaps(checked);
+      const served: ServedListFields = {
+        ...added,
+        channel,
+        by,
+        problem: (line) => { options.alert?.({ level: 'warning', text: line }); },
+      };
+      held.push(served);
+      return {
+        changed: (instance, id) => {
+          if (typeof id !== 'string' || id === '') throw new Error(miss(by, 'changed', 'the id', 'a row id'));
+          served.changed?.(instance, id);
         },
       };
     },

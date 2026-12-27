@@ -30,7 +30,7 @@ import type { MachineFileRead, MachinePlace, MachinePlaceAsked } from './compute
 import type { CollectionOptions, RecordCollection } from './records.js';
 import type { ResourceProvider } from './resources.js';
 import type { TunnelKind, ServedTunnelKind } from './tunnels.js';
-import type { ListDeclaration, ListKind, ListKindHandle, ListOperation, ListOperationHandle, ServedListDeclaration, ServedListKind, ServedListOperation } from './lists.js';
+import type { ListDeclaration, ListFields, ListFieldsHandle, ListKind, ListKindHandle, ListOperation, ListOperationHandle, ServedListDeclaration, ServedListFields, ServedListKind, ServedListOperation } from './lists.js';
 import type { Owner, UsageEntry } from './usage.js';
 import type { Grant, Principal } from './users.js';
 import type { SecretWork } from './vault.js';
@@ -2009,6 +2009,13 @@ export interface PluginHost extends PluginContext {
    */
   registerOperation(operation: ListOperation): ListOperationHandle;
   /**
+   * Attach read-only live fields onto rows of a list whose owner opted in with
+   * `acceptsFields: true`. On a list that has not opted in, the registration is
+   * refused with a plugin warning. The returned handle's `changed` refreshes a
+   * row for subscribers whenever its added fields change.
+   */
+  registerListFields(fields: ListFields): ListFieldsHandle;
+  /**
    * Subscribe to one of the host's own moments.
    *
    * The one method not named `register*`, because it contributes nothing to
@@ -2032,7 +2039,7 @@ export interface PluginLink {
  *
  * A key is the plural of the register method of that kind - `agents`, `tools`,
  * `channels`, `methods`, `routes`, `triggerTypes`, `adapters`, `engines`,
- * `tunnelKinds`, `lists`, `kinds`, `operations` - and its entries are the names the method may be called with.
+ * `tunnelKinds`, `lists`, `kinds`, `operations`, `listFields` - and its entries are the names the method may be called with.
  * `ports` holds the singleton ports a plugin sets, such as `vault`. A
  * registration its contracts do not list is refused.
  */
@@ -2320,6 +2327,8 @@ export interface Contribution {
   kinds?: Record<string, ServedListKind>;
   /** The operations this plugin added onto lists, keyed by `<channel> <id>`. Absent when it added none. */
   listOperations?: Record<string, ServedListOperation>;
+  /** The read-only live field sets this plugin added onto lists. Absent when it added none. */
+  listFields?: ServedListFields[];
   /** The commands this plugin serves, keyed by name. */
   methods: Record<string, ServedMethod>;
   /**
