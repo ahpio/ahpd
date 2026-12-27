@@ -55,7 +55,7 @@ interface Served {
 /** What the media server needs from the plugin. */
 export interface MediaDeps {
   now: () => number;
-  /** The daemon's public origin, as the last signed webhook named it. */
+  /** The daemon's public origin, as the last webhook an App Secret signed named it. */
   learnedOrigin(): string | undefined;
 }
 

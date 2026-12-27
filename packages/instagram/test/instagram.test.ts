@@ -164,6 +164,33 @@ describe('the webhook route', () => {
     await host.close();
   });
 
+  it('learns the media origin only from an entry an App Secret signed, never from a simulate connector\'s unsigned one', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'ahpd-ig-files-'));
+    writeFileSync(join(files, 'menu.pdf'), '%PDF-1.4');
+    const graph = fakeGraph((call) => (call.url.includes('/messages') ? { message_id: 'mid.o1' } : undefined));
+    const { host, adapter, connector, post } = await daemon({
+      'ig-sim': { accountId: '111', appSecret: 's-a', verifyToken: 'vt', token: 't', simulate: true },
+      'ig-live': { accountId: '222', appSecret: 's-b', verifyToken: 'vt', token: 't' },
+    }, { fetch: graph.fetch });
+    const served = async (): Promise<string> => {
+      await adapter.run!(connector('ig-live'), 'send_media', { to: 'u1', media: 'document', paths: ['menu.pdf'] }, { files });
+      return (JSON.parse(graph.calls.filter((one) => one.url.includes('/messages')).at(-1)!.body!) as { message: { attachment: { payload: { url: string } } } }).message.attachment.payload.url;
+    };
+
+    const forged = JSON.stringify({ entry: [messageEntry('111', 'mid.o-forged')] });
+    expect((await post(forged, null, { 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    await expect(served()).rejects.toThrow(/^unsupported: .*public https: address/);
+
+    const signed = JSON.stringify({ entry: [messageEntry('222', 'mid.o-signed')] });
+    expect((await post(signed, sign(signed, 's-b'), { 'x-forwarded-host': 'ahpd.example' })).status).toBe(200);
+    expect(await served()).toMatch(/^https:\/\/ahpd\.example\/plugins\/instagram\/media\//);
+
+    const again = JSON.stringify({ entry: [messageEntry('111', 'mid.o-forged-2')] });
+    expect((await post(again, null, { 'x-forwarded-host': 'evil.example' })).status).toBe(200);
+    expect(await served()).toMatch(/^https:\/\/ahpd\.example\//);
+    await host.close();
+  });
+
   it('fires comment and mention events, and sends an echo of an app reply with takeover', async () => {
     const graph = fakeGraph((call) => {
       if (call.url.includes('/me?')) return { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' };

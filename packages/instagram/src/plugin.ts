@@ -171,7 +171,7 @@ export interface PluginState {
   connectors: Map<string, InstagramConnectorConfig>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
-  /** The daemon's public origin, as the last webhook named it. */
+  /** The daemon's public origin, as the last webhook an App Secret signed named it. */
   learnedOrigin(): string | undefined;
   fire(cfg: InstagramConnectorConfig, event: string, data: Record<string, unknown>): void;
 }
@@ -846,12 +846,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     let body: unknown;
     try { body = JSON.parse(raw.toString('utf8')); }
     catch { body = undefined; }
-    const signs = (one: InstagramConnectorConfig): boolean =>
-      verifyMetaSignature(raw, signature, one.appSecret) || (one.simulate && signature === null);
+    const verified = (one: InstagramConnectorConfig): boolean => verifyMetaSignature(raw, signature, one.appSecret);
+    const signs = (one: InstagramConnectorConfig): boolean => verified(one) || (one.simulate && signature === null);
 
     // Each entry is checked with the secrets of its own account's connectors only.
     const entries = Array.isArray((body as Record<string, unknown> | undefined)?.['entry']) ? (body as { entry: unknown[] }).entry : [];
-    const accepted: { cfg: InstagramConnectorConfig; entry: unknown }[] = [];
+    const accepted: { cfg: InstagramConnectorConfig; entry: unknown; verified: boolean }[] = [];
     const refused = new Set<string>();
     const unknown = new Set<string>();
     for (const entry of entries) {
@@ -862,9 +862,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         unknown.add(id);
         continue;
       }
-      const cfg = serving.find(signs);
+      const cfg = serving.find(verified) ?? serving.find(signs);
       if (cfg === undefined) serving.forEach((one) => refused.add(one.id));
-      else accepted.push({ cfg, entry });
+      else accepted.push({ cfg, entry, verified: verified(cfg) });
     }
     const anySigned = accepted.length > 0 || (refused.size === 0 && all.some(signs));
     if (!anySigned) {
@@ -880,8 +880,9 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     for (const id of refused) {
       monitor.record({ status: '401 · Auth failed', detail: 'A delivery named this account, and this connector\'s App Secret did not sign it, so its events were dropped.' }, [id]);
     }
-    // Only a signed delivery says where the daemon is reached, so a forged header cannot move served media.
-    if (accepted.length > 0) origin = originOf(request, url) ?? origin;
+    // Only an entry an App Secret signed says where the daemon is reached, so a forged header cannot move served media.
+    // An entry taken unsigned because its connector is in simulate mode leaves the origin as it was.
+    if (accepted.some((one) => one.verified)) origin = originOf(request, url) ?? origin;
     for (const id of unknown) host.log.warn(`${INSTAGRAM} webhook: no connector serves account ${id}`);
 
     // The events are kept by id before the answer, and worked on after it, so Meta's retries stay rare.
