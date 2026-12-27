@@ -1,7 +1,7 @@
 ---
 title: A plugin makes its own delegation while the person is present
 domain: plugin
-status: planned
+status: built
 priority: high
 created: 2026-12-27
 revalidated: 2026-12-27
@@ -84,7 +84,7 @@ later: bot wake / machine secret read -> resolveRelay by (owner, plugin, subject
 | --- | --- | --- |
 | [01 - The host call](task-01-the-host-call.md) | done | - |
 | [02 - Bots delegate on save](task-02-bots-delegate-on-save.md) | done | 01 |
-| [03 - Machines delegate on create and start](task-03-machines-delegate-on-create-and-start.md) | todo | 01 |
+| [03 - Machines delegate on create and start](task-03-machines-delegate-on-create-and-start.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -94,16 +94,16 @@ later: bot wake / machine secret read -> resolveRelay by (owner, plugin, subject
 
 ## Resume state
 
-- **Done so far:** task 01 - `PluginHost.delegate` and `undelegate`, proofs on a plugin scheme's write and a session's machine. Task 02 - a bot's delegation on its owner's save and bot tool call, removed with the bot, and the wake's problem line.
-- **Next action:** [task-03-machines-delegate-on-create-and-start.md](task-03-machines-delegate-on-create-and-start.md).
+- **Done so far:** all three tasks, on 2026-12-27. [implemented.md](implemented.md) holds the checks and the departures.
+- **Next action:** PR review and merge, with `check` and `check-windows` green.
 - **Open questions:** none.
 - **Watch out for:** `x-ahpd/delegations/*` must still refuse plugin connections; the new call is the only way in, and only with a proof.
 
 ## Final verification checklist
 
-- [ ] A plugin without a valid proof for the owner cannot make a delegation, for any grant or subject.
-- [ ] A plugin cannot make a delegation for another plugin, or for a subject outside its own name.
-- [ ] A grant outside `session:create` and `vault:read` is refused.
-- [ ] On a host with people, a bot saved by its owner wakes into its private session, and deleting it removes the delegation.
-- [ ] On a host with people, a machine needing a `user:` secret starts, runs commands, and still reads the secret after a daemon restart, and destroying it removes the delegation.
+- [x] A plugin without a valid proof for the owner cannot make a delegation, for any grant or subject.
+- [x] A plugin cannot make a delegation for another plugin, or for a subject outside its own name.
+- [x] A grant outside `session:create` and `vault:read` is refused.
+- [x] On a host with people, a bot saved by its owner wakes into its private session, and deleting it removes the delegation.
+- [x] On a host with people, a machine needing a `user:` secret starts, runs commands, and still reads the secret after a daemon restart, and destroying it removes the delegation.
 - [ ] The sdk, server, bot and computer suites pass, with `check` and `check-windows` green.

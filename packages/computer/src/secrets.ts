@@ -200,6 +200,43 @@ export const madeAgain = async (
   return { env, owners, unread: failed };
 };
 
+/** One environment need whose winning value names a secret. */
+export interface NamedNow {
+  /** The need's name. */
+  need: string;
+  /** The secret its winning value names. */
+  name: string;
+  /** The variable it sets in the machine. */
+  variable: string;
+}
+
+/**
+ * The environment needs of these agents whose winning value is a reference now:
+ * the profile's value, else the option's, else the agent's own default - the
+ * same rule a create follows. Nothing is read; this says what would be.
+ *
+ * A need two agents declare is taken as the first declares it.
+ */
+export const namedNow = (
+  profile: Record<string, string | SecretRef> | undefined,
+  option: Record<string, string | SecretRef> | undefined,
+  agents: readonly string[],
+  needsOf: NeedsOf,
+): NamedNow[] => {
+  const found: NamedNow[] = [];
+  const seen = new Set<string>();
+  for (const agent of agents) {
+    for (const [need, declaredNeed] of Object.entries(needsOf(agent) ?? {})) {
+      if (!('name' in declaredNeed) || seen.has(need)) continue;
+      seen.add(need);
+      const winning = profile?.[need] ?? option?.[need] ?? declaredNeed.default;
+      const name = winning === undefined ? undefined : secretRef(winning);
+      if (name !== undefined) found.push({ need, name, variable: declaredNeed.name });
+    }
+  }
+  return found;
+};
+
 /**
  * A machine's vault-named variables, read again for the owner and team it was
  * made for, from the needs its agents declare now.
@@ -207,10 +244,8 @@ export const madeAgain = async (
  * What a daemon has to do for a machine with no needs recorded beside the
  * configuration, one made before they were: the values are never kept on disk,
  * so the reference is read again from the same place it was read at create.
- * Only an environment need is read,
- * and only where its winning value is a reference - the profile's value, else
- * the option's, else the agent's own default - which is the same rule the
- * create followed.
+ * Only an environment need is read, and only where its winning value is a
+ * reference - `namedNow` says which.
  *
  * Each one is read on its own, so a reference that cannot be read is answered
  * beside the ones that were rather than in place of them.
@@ -226,22 +261,17 @@ export const namedAgain = async (
   const env: Record<string, string> = {};
   const owners: Record<string, string[]> = {};
   const failed: Unread[] = [];
-  const seen = new Set<string>();
   for (const agent of agents) {
-    for (const [need, declaredNeed] of Object.entries(needsOf(agent) ?? {})) {
-      if (!('name' in declaredNeed)) continue;
-      owners[declaredNeed.name] = [...new Set([...owners[declaredNeed.name] ?? [], agent])];
-      if (seen.has(need)) continue;
-      seen.add(need);
-      const winning = profile?.[need] ?? option?.[need] ?? declaredNeed.default;
-      const name = winning === undefined ? undefined : secretRef(winning);
-      if (name === undefined) continue;
-      try {
-        env[declaredNeed.name] = await secret(name, work);
-      }
-      catch (error) {
-        failed.push({ need, name, variable: declaredNeed.name, said: unread(need, name, error) });
-      }
+    for (const declaredNeed of Object.values(needsOf(agent) ?? {})) {
+      if ('name' in declaredNeed) owners[declaredNeed.name] = [...new Set([...owners[declaredNeed.name] ?? [], agent])];
+    }
+  }
+  for (const { need, name, variable } of namedNow(profile, option, agents, needsOf)) {
+    try {
+      env[variable] = await secret(name, work);
+    }
+    catch (error) {
+      failed.push({ need, name, variable, said: unread(need, name, error) });
     }
   }
   for (const variable of Object.keys(owners)) {

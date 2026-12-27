@@ -1,6 +1,6 @@
 ---
 title: Machines delegate on create and start
-status: todo
+status: done
 depends:
   - task-01-the-host-call.md
 layer: "packages/computer"
