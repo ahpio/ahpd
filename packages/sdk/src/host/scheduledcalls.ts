@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { CALL_KEY, CALL_WAIT_DEFAULT, CALL_WAIT_MAX, callOf, isCallWait } from '../automations/calls.js';
 import { parseCron } from '../automations/cron.js';
 import { ONE_TIME_TRIGGER } from '../types/automations-next.js';
-import { actionToolName } from '../connectors/actions.js';
+import { actionToolName, sessionlessConnectorIds } from '../connectors/actions.js';
 import { bindingTarget } from '../connectors/bindings.js';
 import { filePersonRules, personOf } from '../access/personrules.js';
 import { matchesPermissionRule } from '../access/permissionrules.js';
@@ -82,11 +82,19 @@ export interface ScheduledCalls {
   at(session: string, chat: string, who: () => Owner | undefined): ScheduledCallsAt;
   /** Start one run of a scheduled call: what `beginAutomation` hands over. Answers no session. */
   begin(automation: string, call: ScheduledCall, wanted: StartSession): Promise<string>;
+  /**
+   * What is wrong with a call a client writes into a definition itself, with
+   * no session, for the owner the automation runs as, or nothing.
+   */
+  written(owner: Owner | undefined, call: ScheduledCall): string | undefined;
   /** Answer a run that waits for its owner. Answers whether a waiting run of `by`'s took it. */
   answer(run: string, by: Owner | undefined, allow: boolean): boolean;
   /** A run a client cancelled: a wait on it ends with no call. */
   cancelled(run: string): void;
 }
+
+/** The tools that schedule, list and cancel, which a scheduled call never calls. */
+const SCHEDULING_TOOLS = new Set(['schedule_tool_call', 'cancel_scheduled_tool_call', 'list_scheduled_tool_calls']);
 
 /** The most of a failure an event and a note keep. */
 const ERROR_LIMIT = 500;
@@ -257,12 +265,45 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
     }
   };
 
-  /** The adapter whose action tool `tool` is, when it is one. */
-  const adapterOfTool = (tool: string): string | undefined => {
+  /** The adapter and the action whose tool `tool` is, when it is one. */
+  const actionOfTool = (tool: string): { adapter: string; action: string } | undefined => {
     for (const adapter of Object.values(options.adapters ?? {})) {
-      if (adapter.capabilities.some((one) => one.type === 'action' && actionToolName(adapter.name, one.name) === tool)) return adapter.name;
+      const found = adapter.capabilities.find((one) => one.type === 'action' && actionToolName(adapter.name, one.name) === tool);
+      if (found !== undefined) return { adapter: adapter.name, action: found.name };
     }
     return undefined;
+  };
+  const adapterOfTool = (tool: string): string | undefined => actionOfTool(tool)?.adapter;
+
+  /**
+   * The checks every scheduled call gets, from `schedule_tool_call` or from a
+   * definition a client writes: not a scheduling tool, an owner who may act
+   * now, and a tool that owner is offered with no session. Answers the caller
+   * a run would be, or throws why not.
+   */
+  const sessionlessCaller = (owner: Owner | undefined, tool: string, absent: string): ToolCaller => {
+    if (SCHEDULING_TOOLS.has(tool)) throw new Error(`${tool} cannot be scheduled`);
+    const caller = callerOf(owner);
+    if (typeof caller === 'string') throw new Error(caller);
+    if (ctx.sessionlessTools(caller).every((one) => one.definition.name !== tool)) throw new Error(absent);
+    return caller;
+  };
+
+  /**
+   * A connector action written with no session names its connector by id, as
+   * a call with no session does, and the owner runs that action on it now.
+   * The id is what keeps the call on that connector and no other one, as the
+   * alias `pinnedInput` reads does for `schedule_tool_call`.
+   */
+  const refuseUnpinned = (caller: ToolCaller, tool: string, input: Record<string, unknown>): void => {
+    const found = actionOfTool(tool);
+    if (found === undefined || options.connectors === undefined) return;
+    const ids = sessionlessConnectorIds(options.connectors, caller, found.adapter, found.action);
+    const asked = input['connector'];
+    if (typeof asked !== 'string') {
+      throw new Error(`A scheduled ${tool} names connector, the id of one of: ${ids.join(', ') || 'none'}`);
+    }
+    if (!ids.includes(asked)) throw new Error(`${asked} is not a ${found.adapter} connector its owner may run ${tool} on`);
   };
 
   /**
@@ -322,17 +363,11 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
       if (store === undefined) throw new Error('This host keeps no automations, so it cannot schedule a call');
       const owner = who();
       const { tool } = asked;
-      if (tool === 'schedule_tool_call' || tool === 'cancel_scheduled_tool_call' || tool === 'list_scheduled_tool_calls') {
-        throw new Error(`${tool} cannot be scheduled`);
-      }
+      if (SCHEDULING_TOOLS.has(tool)) throw new Error(`${tool} cannot be scheduled`);
       // The session has the tool now, so scheduling it gives nobody more reach.
       const bound = ctx.boundTools(session, chat).find((one) => one.definition.name === tool && one.run !== undefined);
       if (bound === undefined) throw new Error(`${tool} is not a host tool this chat has`);
-      const caller = callerOf(owner);
-      if (typeof caller === 'string') throw new Error(caller);
-      if (ctx.sessionlessTools(caller).every((one) => one.definition.name !== tool)) {
-        throw new Error(`${tool} runs only inside a session, so it cannot be scheduled`);
-      }
+      sessionlessCaller(owner, tool, `${tool} runs only inside a session, so it cannot be scheduled`);
       const wait = asked.wait ?? CALL_WAIT_DEFAULT;
       if (!isCallWait(wait)) throw new Error(`wait is whole seconds from 0 to ${String(CALL_WAIT_MAX)} (24 hours)`);
       if ((asked.at === undefined) === (asked.cron === undefined)) throw new Error('Give either at, one time, or cron, a schedule');
@@ -383,6 +418,16 @@ export function createScheduledCalls(ctx: HostContext): ScheduledCalls {
 
   return {
     at,
+    written: (owner, call) => {
+      try {
+        const caller = sessionlessCaller(owner, call.tool, `${call.tool} is not a tool its owner may run with no session, so it cannot be scheduled`);
+        refuseUnpinned(caller, call.tool, call.input);
+        return undefined;
+      }
+      catch (error) {
+        return reason(error);
+      }
+    },
     begin: async (automation, call, wanted) => {
       const run = String(bag(wanted.origin)['run'] ?? '');
       if (run === '') throw new Error(`${automation} started a call with no run`);

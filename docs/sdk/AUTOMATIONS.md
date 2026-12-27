@@ -148,6 +148,16 @@ An automation may call one host tool instead of starting a session. Its definiti
 
 Its triggers are the ones every automation takes, a `oneTime` trigger or a cron `schedule`, so the store keeps it on disk, fires it, catches it up after a restart, lists it and removes it. An agent makes one with the `schedule_tool_call` tool, as [TOOLS.md](TOOLS.md#scheduled-tool-calls) says. A client may write one as it writes any automation, and a `call` that is not an object with a `tool` and an object `input`, or whose `wait` is not whole seconds from 0 to 86400, is refused.
 
+A create or an update that adds or changes a `call` gets the checks `schedule_tool_call` gets, for the automation's owner:
+
+- The writer holds `mcp:call`, the grant a call with no session needs at `/mcp`. A host with no users file checks no grant.
+- On an update, the writer is the automation's owner. Another person who may edit the automation can change the rest of it, and the call stays as it was.
+- The tool is not `schedule_tool_call`, `list_scheduled_tool_calls` or `cancel_scheduled_tool_call`.
+- The owner may act on this host now, and is offered the tool with no session.
+- A connector action names `connector` by its id, and the owner may run the action on that connector now. A written call has no session, so it has no alias to keep.
+
+A refused write leaves the automation as it was, and the refusal says which check failed. An update that leaves the `call` as it was is not checked again.
+
 A run of it makes no session. The host calls the tool as the automation's owner, through the same door a call with no session takes, so the tool's own checks run again: a connector action checks the owner's right to read the connector. The run then reads the permission rules, the owner's own and the host's:
 
 | What the rules say | What the run does |
