@@ -12,9 +12,10 @@ Current progress and pending items only, as of 2026-12-27. *Outside this reposit
 - **0.18.0 is released**, from the tag `v0.18.0` on `1d02c099c` on 2026-12-23 (#793, release run 51284406886). npm serves the 16 packages at `latest: 0.18.0`. Softov chose to release it with no rc.2. #777 to #791 merged after rc.1, among them the first `@ahpd/messaging`, `@ahpd/whatsapp` and `@ahpd/flow`, so no rc carried them. [pending/release.md](../pending/release.md) has the steps.
 - **ahpw 0.12.0 is released**, from `v0.12.0` on 2026-12-23 (run 51296708391). npm serves `@ahpd/web` at `latest: 0.12.0`.
 - 0.17.0 went out without the working day, the ahpapp check or the part check's steps 2 and 3. 0.18.0 went out with no rc day. Whether those checks ran since is not recorded here.
-- Everything merged after `v0.18.0`, #795 to #823, is on main only and in no rc. Softov chose on 2026-12-27 to keep the notes as a draft in [pending/release.md](../pending/release.md) until the rc commit moves them to `docs/updates/v0_19.md`.
-- `@ahpd/services` and `@ahpd/deploy` are new packages, at `0.18.0` in their manifests, but `PUBLISHED` in [release.yml](../../.github/workflows/release.yml) does not name them and npm has neither name. Their first release needs the placeholder and trusted publisher steps the messaging plugins took, in [pending/release.md](../pending/release.md). CLAUDE.md's package list lacks them too.
-- Since #797, two plugins break on a host with people. `@ahpd/computer` reads `user:` and `team:` secrets with no proof, and a new bot's private session needs a standing delegation that nothing makes. [pending/release.md](../pending/release.md#0-19-0) has both, and the `advancedTools` drop the 0.18 notes promised for 0.19.
+- Everything merged after `v0.18.0`, #795 to #827, is on main only and in no rc. Softov chose on 2026-12-27 to keep the notes as a draft in [pending/release-0-19-notes.md](../pending/release-0-19-notes.md) until the rc commit moves them to `docs/updates/v0_19.md`. The draft covers #795 to #827.
+- `@ahpd/services`, `@ahpd/deploy` (#827) and `@ahpd/instagram` (#826) are in `PUBLISHED`, but npm has none of the three names. Before the rc tag, Softov publishes a placeholder of each and adds its trusted publisher, as for the messaging plugins, in [pending/release.md](../pending/release.md#0-19-0).
+- #825 fixed what #797 broke on a host with people: a plugin makes its own delegation with `host.delegate`, only with the person's live proof. A bot's owner saving it makes its `session:create` delegation, and a machine's owner making or starting it makes its `vault:read` one. Machines with no person present and bots owned by a team or a project still wait, in the plan's `deferred.md`.
+- `advancedTools` stays in 0.19 and goes in 0.20 (Softov, 2026-12-27).
 - The drop of `advancedTools` and `--advanced-tools` is set for 0.19 (#776). Both still work in 0.18.
 - The fork `@ahpio/sandbox-runtime` is `0.0.84` under `latest`, pinned in `packages/computer` (#765, #767). Upstream issue anthropics/sandbox-runtime#921 is a flaky proxy test seen once on macOS, not ours to fix.
 - The ahpd part runs pi 1.10.0, where CI ran 1.9.1, as [the-ahpd-part-runs-dependencies-ci-did-not-test.md](../problems/the-ahpd-part-runs-dependencies-ci-did-not-test.md) says.
@@ -91,6 +92,7 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
   - `@ahpd/deploy` (#813, #814), live deploy fields on service rows (#818), and the `image` strategy (#819);
   - the shared config writer (#815, #816), and the people switch (#817);
   - the handoff (#820), `systemd-system` with `LoadCredential=` (#821), and `process-compose` (#822, #823).
+- #824 to #827 after that: the handoff and the 0.19 notes draft (#824), plugin delegations for bots and computer (#825), and publishing services and deploy (#827). #825 and #827 also gave the deploy image tests room for a slow Windows shard.
 - Holes found in review and fixed before merge:
   - #810: a newline in a unit field injected `ExecStartPre=`.
   - #815: the HTTP config route could unset `users` or change the token file with only `config:write`.
@@ -99,7 +101,7 @@ The last comparison with VS Code's agent host was VS Code main at `9f04a0193e28`
   - #819: the rootless check and the pull could reach two different Docker daemons.
   - #821: `Group=docker` and unchecked `[Unit]` and `[Install]` keys reached root through the helper, and credential writes followed symlinks.
   - #822: `apply` sent a body real process-compose refuses, and adding one new row could start other rows nobody asked for.
-- Another session runs an Instagram connector build in the `ig-*` worktrees, on the union branch `feat/instagram`. Its state is not in this handoff.
+- Another session built the Instagram connector, merged as #826. Its live checks wait in [pending/instagram-connector-checks.md](../pending/instagram-connector-checks.md).
 
 ## 2026-12-17 to 2026-12-20
 
