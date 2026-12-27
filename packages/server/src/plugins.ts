@@ -31,7 +31,7 @@ import { pathToFileURL } from 'node:url';
 import { check, type JsonSchema } from '@cofold/commands';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import { alertList, childEnvironment, checkIcons, holds, loggerOf, foldHostOptions, frozenCopy, gapLine, grantProblem, grantsRequiredBy, isRecord, isRecordSlug, pluginHost, readSecret, reason, RECORD_SLUG, runtime, schemaGaps, sdkVersion, secretRef, viewDataAt, withViewData } from '@ahpd/sdk';
-import type { Agent, AgentOwner, Alert, AlertList, Catalogs, ComputerPort, InstallAnswer, Contribution, FoldedOptions, Grant, Host, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Vault, ViewSurface } from '@ahpd/sdk';
+import type { Agent, AgentOwner, Alert, AlertList, Catalogs, ComputerPort, InstallAnswer, Contribution, FoldedOptions, Grant, Host, HostOptions, Icon, Loaded, LogLevel, NodeRegistry, Plugin, PluginContext, PluginContracts, PluginHost, PluginLink, PluginManifest, PluginSpec, PluginView, RecordStore, Route, SessionStore, Usage, Users, Vault, ViewSurface } from '@ahpd/sdk';
 import { SET } from './commands/config.js';
 import { fetchIcons, ICON_LIMIT, resolveIcons } from './icons.js';
 import type { IconBounds } from './icons.js';
@@ -1058,6 +1058,11 @@ export interface LoadOneOptions {
   owners?: Host['actingFor'];
   /** Resolve and verify a plugin relay claim, the host's own `resolveRelay`. */
   resolveRelay?: Host['resolveRelay'];
+  /**
+   * The users directory's delegation calls, where a plugin's `delegate` and
+   * `undelegate` keep their records. Absent on a host with no users.
+   */
+  delegations?: Pick<Users, 'delegations' | 'addDelegation' | 'removeDelegation'>;
   /** The host's `sessionlessTools`, read when a plugin asks `toolsFor`. Absent, no tools. */
   tools?: Host['sessionlessTools'];
   /**
@@ -1832,6 +1837,7 @@ export async function loadOne(resolved: Resolved, options: LoadOneOptions, impor
     ...(options.computers === undefined ? {} : { computers: options.computers }),
     ...(options.owners === undefined ? {} : { owners: options.owners }),
     ...(options.resolveRelay === undefined ? {} : { resolveRelay: options.resolveRelay }),
+    ...(options.delegations === undefined ? {} : { delegations: options.delegations }),
     ...(options.tools === undefined ? {} : { tools: options.tools }),
     ...(options.vault === undefined ? {} : { vault: options.vault }),
     ...(options.vaultBindingAllows === undefined ? {} : { vaultBindingAllows: options.vaultBindingAllows }),
@@ -2596,6 +2602,8 @@ export const pluginSet = (options: LoadOptions): PluginSet => {
       ...(options.acceptsToken === undefined ? {} : { acceptsToken: options.acceptsToken }),
       ...(options.owners === undefined ? {} : { owners: options.owners }),
       ...(options.resolveRelay === undefined ? {} : { resolveRelay: options.resolveRelay }),
+      // The directory the daemon was built over, the one `resolveRelay` reads delegations from.
+      ...(options.base.users === undefined ? {} : { delegations: options.base.users }),
       ...(options.tools === undefined ? {} : { tools: options.tools }),
       ...(options.base.nodes === undefined ? {} : { nodes: options.base.nodes }),
       sessions: () => hosted.then((host) => host.sessions),

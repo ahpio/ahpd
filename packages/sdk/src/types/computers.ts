@@ -302,6 +302,16 @@ export interface MachineSource {
    */
   keeper?: string;
   /**
+   * A short-lived relay proof minted for the plugin that serves this port and
+   * `owner`, when the person is creating the session now.
+   *
+   * What the plugin hands `PluginHost.delegate` to leave a standing delegation
+   * for the machine while that person is here. Absent for a session nobody is
+   * present for - an automation's, a restored one - and for an owner who is
+   * not a person.
+   */
+  proof?: string;
+  /**
    * Say one step of making the machine, for a client that follows the create.
    *
    * A step is a wait a person would notice, in the words the client shows:

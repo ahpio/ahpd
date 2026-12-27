@@ -33,14 +33,16 @@ const flagParam = (command: string, params: Record<string, unknown>, name: strin
  * - `remove` `{ id }` deletes it.
  *
  * Each runs the provider's own `write` or `delete`, whose rules are the
- * plugin's, and the catalogue hears both. `put` needs `bot:put` and `remove`
+ * plugin's, and the catalogue hears both. `put` hands the write the proof the
+ * host minted for the caller, so the owner saving their bot leaves the
+ * delegation it wakes with. `put` needs `bot:put` and `remove`
  * needs `bot:delete`. Both answer `{}`.
  */
 export const botMethods = (provider: Pick<BotProvider, 'write' | 'delete'>): Record<string, PluginMethod> => ({
   [PUT]: {
     grant: 'bot:put',
     describe: () => ({ title: 'Put a bot', description: 'Makes or edits one bot.' }),
-    handle: async (params, reader, client, owner) => {
+    handle: async (params, reader, client, owner, proof) => {
       const id = idParam(PUT, params);
       const record = params.record;
       if (typeof record !== 'object' || record === null || Array.isArray(record)) {
@@ -54,7 +56,7 @@ export const botMethods = (provider: Pick<BotProvider, 'write' | 'delete'>): Rec
         encoding: 'utf-8',
         ...(createOnly === true ? { createOnly } : {}),
         ...(ifMatch === undefined ? {} : { ifMatch }),
-      }, owner, client, reader);
+      }, owner, client, reader, proof);
       return {};
     },
   },

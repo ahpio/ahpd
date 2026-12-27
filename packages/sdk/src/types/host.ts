@@ -393,6 +393,14 @@ export interface HostOptions {
    */
   resourceProviders?: Record<string, ResourceProvider>;
   /**
+   * Which plugin serves each scheme in `resourceProviders`, by scheme.
+   *
+   * The fold fills it, and a scheme the daemon serves has no entry. A write
+   * to a plugin's scheme carries a relay proof minted for that plugin and the
+   * writer, and this is how the host knows whose name to mint it in.
+   */
+  resourceProviderBy?: Record<string, string>;
+  /**
    * The grants plugins and the daemon registered, by subject.
    *
    * The fold fills this from `registerGrants`. It is the list a client draws a
@@ -683,6 +691,14 @@ export interface HostOptions {
    * depending on the package that made it.
    */
   computers?: ComputerPort;
+  /**
+   * Which plugin set `computers`, filled by the fold.
+   *
+   * A machine made for a session a person is creating carries a relay proof
+   * minted in this plugin's name, as a served method's does. Absent where the
+   * daemon or nobody set the port, and then no proof is minted.
+   */
+  computersBy?: string;
   /**
    * Where this host's model gateway answers on this host, as
    * `http://127.0.0.1:<port>`, or nothing while it serves no model API.

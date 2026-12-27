@@ -653,8 +653,10 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     const deployer = user('alice', ['service:get', 'service:deploy', 'deployment:get', 'release:get']);
     const viewer = user('viewer', ['service:get']);
     const procChan = folded.options.channels!['x-ahpd-processes'] as ServedChannel;
+    // By the clock rather than a count of polls: a Windows timer ticks about
+    // every 15 ms and a busy runner adds more, so a fixed count ran out there.
     const waitProcess = async (uri: string) => {
-      for (let i = 0; i < 200; i += 1) {
+      for (const until = Date.now() + 15_000; Date.now() < until;) {
         const snap = await procChan.channel.snapshot(uri, undefined, 'w') as { process?: { lifecycle?: string } };
         if (snap.process?.lifecycle && snap.process.lifecycle !== 'running') return;
         await new Promise((r) => setTimeout(r, 15));
@@ -776,7 +778,7 @@ describe('image deploy lifecycle: isolated auth, {image} steps, local tags, prun
     await waitProcess(started2.process);
     expect(rt.readState().local['ahpd-deploy/web:current']).toBe(SHA_V2);
     expect(readlinkSync(join(dir, 'deploy', 'web', 'current'))).toContain(createDeployStore(dir).currentRelease('web')!.folder);
-  });
+  }, 60_000);
 
   it('untags stale per-release tags on prune (preserving pinned/previous/current), rolls back offline, refuses missing local images, and switches back on expand-only check failure', async () => {
     const rt = createFakeRuntime({

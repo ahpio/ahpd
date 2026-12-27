@@ -57,7 +57,7 @@ export type {
 export type {
   Automation, AutomationDeletion, AutomationDeletionReceipt, AutomationEntry, AutomationRun, AutomationStore, RunEnding, StartSession,
 } from './automations.js';
-export type { Delegation, Grant, IssuerVerify, Me, MintedToken, Named, Principal, Role, TokenRecord, UserFile, UserRecord, Users, Verb } from './users.js';
+export type { DelegableGrant, DelegateAsk, Delegation, Grant, IssuerVerify, Me, MintedToken, Named, Principal, Role, TokenRecord, UserFile, UserRecord, Users, Verb } from './users.js';
 export type { Audit, AuditActor, AuditFilter, AuditPage, AuditRecord, AuditSelf, AuditVia } from './audit.js';
 export type { ComputerTime, Cost, ModelCall, ModelUse, Owner, Usage, UsageBase, UsageEntry, UsageGroup, UsageKey, UsageTotal } from './usage.js';
 export type {

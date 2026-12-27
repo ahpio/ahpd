@@ -30,7 +30,7 @@ import type { ServedList, ServedListFields, ServedListKind, ServedListOperation 
 import type { Owner, Usage } from '../types/usage.js';
 import type { ComputerPort } from '../types/computers.js';
 import { placeOf, readOwnFile, writeOwnFile } from '../machines/computers.js';
-import type { Grant, Principal } from '../types/users.js';
+import type { DelegableGrant, DelegateAsk, Delegation, Grant, Principal, Users } from '../types/users.js';
 import type { Vault } from '../types/vault.js';
 import type { Catalogs } from '../i18n.js';
 import { idOf, schemeOf } from '../sessions/catalog.js';
@@ -1094,6 +1094,9 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
   for (const [key, value] of set) {
     (options as unknown as Record<string, unknown>)[key] = value;
   }
+  // Whose the machine port is, so a machine made for a session carries a proof in its name.
+  const computersBy = owner.get('computers');
+  if (set.has('computers') && computersBy !== undefined && computersBy !== 'the daemon') options.computersBy = computersBy;
 
   /*
    * The session settings, keyed by name and never merged over one another.
@@ -1206,6 +1209,13 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
   }
 
   if (Object.keys(resourceProviders).length > 0) options.resourceProviders = resourceProviders;
+  // Whose each scheme is, so a write to one carries a proof in that plugin's name.
+  const resourceProviderBy: Record<string, string> = { ...base.resourceProviderBy };
+  for (const scheme of Object.keys(resourceProviders)) {
+    const holder = schemes.get(scheme.toLowerCase());
+    if (holder !== undefined && holder !== 'the daemon') resourceProviderBy[scheme] = holder;
+  }
+  if (Object.keys(resourceProviderBy).length > 0) options.resourceProviderBy = resourceProviderBy;
   if (Object.keys(channels).length > 0) options.channels = channels;
   if (Object.keys(adapters).length > 0) options.adapters = adapters;
   if (Object.keys(methods).length > 0) options.methods = methods;
@@ -1468,6 +1478,12 @@ export interface HostRecordingOptions {
    */
   resolveRelay?: (ask: RelayAsk) => Promise<RelayOutcome>;
   /**
+   * Where a plugin's `delegate` and `undelegate` keep their records: the users
+   * directory's own delegation calls. `delegate` checks the plugin's proof
+   * through `resolveRelay` first. Absent, a host with users refuses both.
+   */
+  delegations?: Pick<Users, 'delegations' | 'addDelegation' | 'removeDelegation'>;
+  /**
    * Where a plugin's `personKey` is minted, read when it is called.
    *
    * The daemon keeps the key in its own memory and answers it at the door as
@@ -1665,6 +1681,89 @@ const toolsForOwner = async (
   if ('root' in acting) return tools({ root: true, ...via });
   if (acting.principal.standing?.() === false) return [];
   return tools({ principal: acting.principal, ...via });
+};
+
+/**
+ * The grants a plugin may give itself through `delegate`. A wider grant is the
+ * person's own to add through `x-ahpd/delegations/add`, which no plugin reaches.
+ */
+const DELEGABLE_GRANTS: ReadonlySet<string> = new Set<DelegableGrant>(['session:create', 'vault:read']);
+
+/**
+ * `PluginHost.delegate` for plugin `by`: a standing delegation made only while
+ * the person is present, shown by the per-call proof the host minted for this
+ * plugin and that person.
+ *
+ * Each check runs before anything is read or written, and each refusal says
+ * which one failed. The proof is checked through `resolveRelay` with no
+ * subject and no delegation id, so the only way it answers yes is the proof
+ * itself: an existing delegation cannot stand in for the person being here.
+ */
+const delegateFor = async (
+  by: string,
+  hasUsers: boolean,
+  options: HostRecordingOptions,
+  ask: DelegateAsk,
+): Promise<Delegation | undefined> => {
+  if (!hasUsers) return undefined;
+  const { owner, proof, subject, grants } = ask ?? ({} as Partial<DelegateAsk>);
+  if (typeof owner !== 'string' || !owner.startsWith('user:') || owner.length <= 'user:'.length) {
+    throw new Error(`plugin ${by} cannot delegate: the owner must be a person, user:<id>`);
+  }
+  if (typeof subject !== 'string' || !subject.startsWith(`${by}:`) || subject.length <= by.length + 1) {
+    throw new Error(`plugin ${by} cannot delegate: the subject must be one of its own, ${by}:<id>`);
+  }
+  if (!Array.isArray(grants) || grants.length === 0) {
+    throw new Error(`plugin ${by} cannot delegate: it needs at least one grant`);
+  }
+  // By index rather than by value, so an `undefined` in the list is refused too.
+  const outside = grants.findIndex((grant) => typeof grant !== 'string' || !DELEGABLE_GRANTS.has(grant));
+  if (outside !== -1) {
+    throw new Error(`plugin ${by} cannot delegate ${String(grants[outside])}: a plugin may delegate only ${[...DELEGABLE_GRANTS].join(' and ')}`);
+  }
+  if (typeof proof !== 'string' || proof === '') {
+    throw new Error(`plugin ${by} cannot delegate for ${owner}: it holds no proof that ${owner} is present`);
+  }
+  if (options.resolveRelay === undefined) {
+    throw new Error(`plugin ${by} cannot delegate for ${owner}: this host cannot verify relay proofs`);
+  }
+  const verified = await options.resolveRelay({ plugin: by, owner, proof });
+  if (!verified.ok || verified.relay.mode !== 'proof' || verified.relay.owner !== owner) {
+    throw new Error(`plugin ${by} cannot delegate for ${owner}: ${verified.ok ? 'the proof is not a per-call proof' : verified.reason}`);
+  }
+  const store = options.delegations;
+  if (store?.delegations === undefined || store.addDelegation === undefined) {
+    throw new Error(`plugin ${by} cannot delegate for ${owner}: this host's users directory does not store standing delegations`);
+  }
+  const wanted = [...new Set(grants)];
+  const held = await store.delegations({ owner, plugin: by, subject });
+  const covering = held.find((one) => one.owner === owner && one.plugin === by && one.subject === subject
+    && wanted.every((grant) => holds(new Set(one.grants), grant)));
+  if (covering !== undefined) return covering;
+  return await store.addDelegation({ owner, plugin: by, subject, grants: wanted });
+};
+
+/**
+ * `PluginHost.undelegate` for plugin `by`: every delegation of this plugin's
+ * with that subject, whoever owns it. Nothing on a host with no users.
+ */
+const undelegateFor = async (by: string, hasUsers: boolean, options: HostRecordingOptions, subject: string): Promise<number> => {
+  if (!hasUsers) return 0;
+  if (typeof subject !== 'string' || subject === '') {
+    throw new Error(`plugin ${by} cannot undelegate: the subject must be a non-empty string`);
+  }
+  const store = options.delegations;
+  if (store?.delegations === undefined || store.removeDelegation === undefined) {
+    throw new Error(`plugin ${by} cannot undelegate ${subject}: this host's users directory does not store standing delegations`);
+  }
+  let removed = 0;
+  for (const one of await store.delegations({ plugin: by, subject })) {
+    // The filter is the store's; the check is ours, so a store that answers
+    // loosely still never hands another plugin's delegation to this one.
+    if (one.plugin !== by || one.subject !== subject) continue;
+    if (await store.removeDelegation(one.id)) removed += 1;
+  }
+  return removed;
 };
 
 /**
@@ -2104,6 +2203,10 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
      * nobody for a key to name and nothing a plugin can do with one.
      */
     personKey: async (person) => await options.personKey?.(person),
+    // Both read the users flag the loader was given, so a host with nobody to
+    // relay for keeps no record a relay check would never read.
+    delegate: async (ask) => await delegateFor(by, given.hasUsers === true, options, ask),
+    undelegate: async (subject) => await undelegateFor(by, given.hasUsers === true, options, subject),
     acceptsToken: async (token) => (await options.acceptsToken?.(token)) === true,
     sessionKept: (uri) => recorded(uri),
     /*

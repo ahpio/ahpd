@@ -79,7 +79,14 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
       await seams.create(uri, bot.id, bot.owner);
     }
     catch (error) {
-      seams.problem(`${bot.id} has no private session, so its wake was dropped: ${reason(error)}`);
+      /*
+       * A bot wakes as its owner through a standing delegation, made when the
+       * owner saves it. One made before there were delegations has none until
+       * then, and this line is where the operator learns what to do about it.
+       */
+      const said = reason(error);
+      const hint = /delegation/.test(said) ? `; ${bot.owner} should save ${bot.id} once so it can wake on its own` : '';
+      seams.problem(`${bot.id} has no private session, so its wake was dropped: ${said}${hint}`);
       return undefined;
     }
     known.set(bot.id, uri);
