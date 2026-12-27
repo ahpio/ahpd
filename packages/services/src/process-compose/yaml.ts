@@ -59,6 +59,23 @@ const PC_TO_DEP_COND: Record<string, ServiceDependency['condition']> = {
   process_completed_successfully: 'completed',
 };
 
+/** Go `types.RestartPolicy` int enum values used by `process-compose` JSON API (`POST /process`). */
+const RESTART_POLICY_TO_JSON_ENUM: Record<string, number> = {
+  no: 0,
+  always: 1,
+  on_failure: 2,
+  exit_on_failure: 3,
+};
+
+/** Go `types.ProcessCondition` int enum values used by `process-compose` JSON API (`POST /process`). */
+const DEP_CONDITION_TO_JSON_ENUM: Record<string, number> = {
+  process_completed: 0,
+  process_completed_successfully: 1,
+  process_healthy: 2,
+  process_started: 3,
+  process_log_ready: 4,
+};
+
 /** Keys under `processes.<name>` managed by `@ahpd/services`. */
 export const MANAGED_COMPOSE_KEYS = new Set([
   'command',
@@ -660,18 +677,147 @@ export const removeProcessFromYaml = (
   return doc.toString({ lineWidth: 0 });
 };
 
+const mapProbeToJson = (raw: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  if (isRecord(raw['exec'])) {
+    const ex: Record<string, unknown> = {};
+    if (typeof raw['exec']['command'] === 'string') ex['command'] = raw['exec']['command'];
+    if (typeof raw['exec']['working_dir'] === 'string') ex['workingDir'] = raw['exec']['working_dir'];
+    out['exec'] = ex;
+  }
+  if (isRecord(raw['http_get'])) {
+    const hg = raw['http_get'];
+    const httpGet: Record<string, unknown> = {};
+    if (typeof hg['host'] === 'string') httpGet['host'] = hg['host'];
+    if (typeof hg['path'] === 'string') httpGet['path'] = hg['path'];
+    if (typeof hg['scheme'] === 'string') httpGet['scheme'] = hg['scheme'];
+    if (typeof hg['port'] === 'number' || typeof hg['port'] === 'string') {
+      httpGet['port'] = String(hg['port']);
+      const num = Number(hg['port']);
+      if (Number.isInteger(num) && num >= 1 && num <= 65535) httpGet['numPort'] = num;
+    }
+    if (isRecord(hg['headers'])) httpGet['headers'] = hg['headers'];
+    if (typeof hg['status_code'] === 'number') httpGet['statusCode'] = hg['status_code'];
+    out['httpGet'] = httpGet;
+  }
+  if (typeof raw['initial_delay_seconds'] === 'number') out['initialDelay'] = raw['initial_delay_seconds'];
+  if (typeof raw['period_seconds'] === 'number') out['periodSeconds'] = raw['period_seconds'];
+  if (typeof raw['timeout_seconds'] === 'number') out['timeoutSeconds'] = raw['timeout_seconds'];
+  if (typeof raw['success_threshold'] === 'number') out['successThreshold'] = raw['success_threshold'];
+  if (typeof raw['failure_threshold'] === 'number') out['failureThreshold'] = raw['failure_threshold'];
+  return out;
+};
+
 /**
- * Build the single-process `ProcessConfig` JSON body for `POST /process` from a
- * saved YAML process entry, stripping any `x-*` YAML extension keys.
+ * Build the single-process `types.ProcessConfig` JSON body for `POST /process`
+ * from a saved YAML process entry using explicit YAML-to-JSON camelCase mapping
+ * matching `F1bonacc1/process-compose` (`src/types/process.go` and `src/health/probe.go`).
+ *
+ * - Always sets `name`, `replicaName` (required by `ProjectRunner.UpdateProcess`),
+ *   and `replicas` (defaulting to `1` so `UpdateProcess` never calls `ScaleProcess(name, 0)`).
+ * - Never sends `executable` or `args` (filled in by the server via `assignExecutableAndArgs`).
+ * - Converts Go `RestartPolicy` and `ProcessCondition` enums to their JSON integers.
  */
 export const buildProcessConfigPayload = (
   name: string,
   rawEntry: Record<string, unknown>,
 ): Record<string, unknown> => {
-  const payload: Record<string, unknown> = { name };
-  for (const [k, v] of Object.entries(rawEntry)) {
-    if (k.startsWith('x-')) continue;
-    payload[k] = v;
+  const replicas = typeof rawEntry['replicas'] === 'number' && rawEntry['replicas'] >= 1
+    ? rawEntry['replicas']
+    : 1;
+  const payload: Record<string, unknown> = {
+    name,
+    replicaName: name,
+    replicas,
+  };
+
+  if (typeof rawEntry['command'] === 'string') payload['command'] = rawEntry['command'];
+  if (Array.isArray(rawEntry['entrypoint'])) payload['entrypoint'] = rawEntry['entrypoint'];
+  if (typeof rawEntry['working_dir'] === 'string') payload['workingDir'] = rawEntry['working_dir'];
+  if (Array.isArray(rawEntry['environment'])) {
+    payload['environment'] = rawEntry['environment'].map((e) => String(e));
+  } else if (isRecord(rawEntry['environment'])) {
+    payload['environment'] = Object.entries(rawEntry['environment']).map(([k, v]) => `${k}=${String(v)}`);
   }
+  if (typeof rawEntry['env_file'] === 'string') payload['envFile'] = rawEntry['env_file'];
+  if (typeof rawEntry['disabled'] === 'boolean') payload['disabled'] = rawEntry['disabled'];
+  if (typeof rawEntry['is_daemon'] === 'boolean') payload['isDaemon'] = rawEntry['is_daemon'];
+  if (typeof rawEntry['is_foreground'] === 'boolean') payload['isForeground'] = rawEntry['is_foreground'];
+  if (typeof rawEntry['is_tty'] === 'boolean') payload['isTty'] = rawEntry['is_tty'];
+  if (typeof rawEntry['is_elevated'] === 'boolean') payload['isElevated'] = rawEntry['is_elevated'];
+  if (typeof rawEntry['is_interactive'] === 'boolean') payload['isInteractive'] = rawEntry['is_interactive'];
+  if (typeof rawEntry['is_disabled'] === 'string') payload['isDisabled'] = rawEntry['is_disabled'];
+  if (typeof rawEntry['is_dotenv_disabled'] === 'boolean') payload['disableDotEnv'] = rawEntry['is_dotenv_disabled'];
+  if (typeof rawEntry['is_template_disabled'] === 'boolean') payload['disableCommandRendering'] = rawEntry['is_template_disabled'];
+  if (typeof rawEntry['launch_timeout_seconds'] === 'number') payload['launchTimeout'] = rawEntry['launch_timeout_seconds'];
+  if (typeof rawEntry['log_location'] === 'string') payload['logLocation'] = rawEntry['log_location'];
+  if (typeof rawEntry['truncate_log'] === 'boolean') payload['truncateLog'] = rawEntry['truncate_log'];
+  if (typeof rawEntry['disable_ansi_colors'] === 'boolean') payload['disableAnsiColors'] = rawEntry['disable_ansi_colors'];
+  if (typeof rawEntry['disable_stderr_color'] === 'boolean') payload['disableStderrColor'] = rawEntry['disable_stderr_color'];
+  if (typeof rawEntry['ready_log_line'] === 'string') payload['readyLogLine'] = rawEntry['ready_log_line'];
+  if (typeof rawEntry['color'] === 'string' || typeof rawEntry['color'] === 'number') payload['color'] = String(rawEntry['color']);
+  if (typeof rawEntry['description'] === 'string') payload['description'] = rawEntry['description'];
+  if (rawEntry['namespace'] !== undefined) payload['namespace'] = rawEntry['namespace'];
+  if (isRecord(rawEntry['vars'])) payload['vars'] = rawEntry['vars'];
+  if (Array.isArray(rawEntry['success_exit_codes'])) payload['successExitCodes'] = rawEntry['success_exit_codes'];
+
+  if (isRecord(rawEntry['availability'])) {
+    const av = rawEntry['availability'];
+    const rp: Record<string, unknown> = {};
+    if (typeof av['restart'] === 'string' && av['restart'] in RESTART_POLICY_TO_JSON_ENUM) {
+      rp['restart'] = RESTART_POLICY_TO_JSON_ENUM[av['restart']];
+    } else if (typeof av['restart'] === 'number') {
+      rp['restart'] = av['restart'];
+    }
+    if (typeof av['backoff_seconds'] === 'number') rp['backoffSeconds'] = av['backoff_seconds'];
+    if (typeof av['max_restarts'] === 'number') rp['maxRestarts'] = av['max_restarts'];
+    if (typeof av['exit_on_end'] === 'boolean') rp['exitOnEnd'] = av['exit_on_end'];
+    if (typeof av['exit_on_skipped'] === 'boolean') rp['exitOnSkipped'] = av['exit_on_skipped'];
+    payload['restartPolicy'] = rp;
+  }
+
+  if (isRecord(rawEntry['depends_on'])) {
+    const deps: Record<string, { condition: number }> = {};
+    for (const [depName, depCfg] of Object.entries(rawEntry['depends_on'])) {
+      const condRaw = isRecord(depCfg) ? depCfg['condition'] : 'process_started';
+      const condNum = typeof condRaw === 'number'
+        ? condRaw
+        : (typeof condRaw === 'string' && condRaw in DEP_CONDITION_TO_JSON_ENUM
+          ? DEP_CONDITION_TO_JSON_ENUM[condRaw]!
+          : DEP_CONDITION_TO_JSON_ENUM['process_started']!);
+      deps[depName] = { condition: condNum };
+    }
+    payload['dependsOn'] = deps;
+  }
+
+  if (isRecord(rawEntry['readiness_probe'])) {
+    payload['readinessProbe'] = mapProbeToJson(rawEntry['readiness_probe']);
+  }
+  if (isRecord(rawEntry['liveness_probe'])) {
+    payload['livenessProbe'] = mapProbeToJson(rawEntry['liveness_probe']);
+  }
+
+  if (isRecord(rawEntry['shutdown'])) {
+    const sh = rawEntry['shutdown'];
+    const shutDownParams: Record<string, unknown> = {};
+    if (typeof sh['command'] === 'string') shutDownParams['shutDownCommand'] = sh['command'];
+    if (typeof sh['timeout_seconds'] === 'number') shutDownParams['shutDownTimeout'] = sh['timeout_seconds'];
+    if (typeof sh['signal'] === 'number') shutDownParams['signal'] = sh['signal'];
+    if (typeof sh['parent_only'] === 'boolean') shutDownParams['parentOnly'] = sh['parent_only'];
+    if (typeof sh['send_keys'] === 'string') shutDownParams['sendKeys'] = sh['send_keys'];
+    payload['shutDownParams'] = shutDownParams;
+  }
+
+  if (isRecord(rawEntry['schedule'])) {
+    const sc = rawEntry['schedule'];
+    const sched: Record<string, unknown> = {};
+    if (typeof sc['cron'] === 'string') sched['cron'] = sc['cron'];
+    if (typeof sc['timezone'] === 'string') sched['timezone'] = sc['timezone'];
+    if (typeof sc['interval'] === 'string') sched['interval'] = sc['interval'];
+    if (typeof sc['run_on_start'] === 'boolean') sched['runOnStart'] = sc['run_on_start'];
+    if (typeof sc['max_concurrent'] === 'number') sched['maxConcurrent'] = sc['max_concurrent'];
+    payload['schedule'] = sched;
+  }
+
   return payload;
 };

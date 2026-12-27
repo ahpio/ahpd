@@ -345,9 +345,10 @@ export function createProcessComposeClient(cfg: ProcessComposeClientOptions): Pr
     },
 
     async projectUpdate(files: readonly string[]): Promise<void> {
-      // Pass `--token-file <path>` (never the secret value) and `-U <socket>` (Unix socket only).
+      // Pass `--token-file <path>` (never the secret value) and `--use-uds --unix-socket <socket>` (Unix socket only).
       const args = [
-        '-U', socket,
+        '--use-uds',
+        '--unix-socket', socket,
         ...(tokenFile === undefined ? [] : ['--token-file', tokenFile]),
         'project', 'update',
         ...files.flatMap((f) => ['-f', f]),

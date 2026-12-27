@@ -566,9 +566,10 @@ export function createProcessComposeKind(cfg: ProcessComposeKindOptions): Servic
       }
 
       if (verb === 'restart') {
-        // Per-row `POST /process` if pendingApply, then `POST /process/restart/<name>` — never calls `project update`.
+        // Per-row `POST /process` already stops and re-runs the process; when pendingApply ran an update, skip `POST /process/restart` to avoid restarting twice.
         if (row.pendingApply === true) {
           await applySingleRow(c, row.id);
+          return;
         }
         await c.restartProcess(row.id);
         persistAppliedRevision(row.id, row.revision);
@@ -580,7 +581,14 @@ export function createProcessComposeKind(cfg: ProcessComposeKindOptions): Servic
         const known = live.find((p) => p.name === row.id);
         if (known !== undefined) {
           if (row.pendingApply === true) {
+            // `POST /process` updates and runs the process; only call `/process/start` if it is not yet running.
             await applySingleRow(c, row.id);
+            const afterApply = await c.listProcesses();
+            const afterApplyRow = afterApply.find((p) => p.name === row.id);
+            if (afterApplyRow === undefined || (afterApplyRow.status.toLowerCase() !== 'running' && afterApplyRow.is_running !== true)) {
+              await c.startProcess(row.id);
+            }
+            return;
           }
           await c.startProcess(row.id);
           persistAppliedRevision(row.id, row.revision);
@@ -594,22 +602,26 @@ export function createProcessComposeKind(cfg: ProcessComposeKindOptions): Servic
           throw new RpcError(CONFLICT, mismatch);
         }
 
-        // 2. Refuse `project update` while ANY other row in `file` has `pendingApply` or unaccepted drift.
+        // 2. Refuse `project update` while ANY other row in `file` has `pendingApply`, unaccepted drift, or is unregistered (saved, never started).
+        const liveNames = new Set(live.map((p) => p.name));
         const ownedRows = [...readOwnedEntries().values()].map(buildOwnedRow);
         const blockingPending: string[] = [];
         const blockingDrifted: string[] = [];
+        const blockingUnregistered: string[] = [];
         for (const sibling of ownedRows) {
           if (sibling.id === row.id) continue;
           if (sibling.pendingApply === true) blockingPending.push(sibling.id);
           if (sibling.drift.drifted === true) blockingDrifted.push(sibling.id);
+          if (!liveNames.has(sibling.id)) blockingUnregistered.push(sibling.id);
         }
-        if (blockingPending.length > 0 || blockingDrifted.length > 0) {
+        if (blockingPending.length > 0 || blockingDrifted.length > 0 || blockingUnregistered.length > 0) {
           const parts: string[] = [];
           if (blockingPending.length > 0) parts.push(`pendingApply: ${blockingPending.join(', ')}`);
           if (blockingDrifted.length > 0) parts.push(`unaccepted drift: ${blockingDrifted.join(', ')}`);
+          if (blockingUnregistered.length > 0) parts.push(`never-started: ${blockingUnregistered.join(', ')}`);
           throw new RpcError(
             CONFLICT,
-            `cannot register new process "${row.id}" via project update while sibling rows have unapplied or drifted edits (${parts.join('; ')}); apply or accept those rows first`,
+            `cannot register new process "${row.id}" via project update while sibling rows have unapplied, drifted, or never-started edits (${parts.join('; ')}); apply, accept, or remove those rows first`,
           );
         }
 

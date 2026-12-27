@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,9 @@ import {
 import type { Grant, LoaderContext, Principal, ServedChannel, Vault } from '@ahpd/sdk';
 import {
   apply,
+  compareSemver,
   MIN_PROCESS_COMPOSE_VERSION,
+  parseSemver,
   readComposeYaml,
   validateComposeSocket,
   validateProcessComposeRecord,
@@ -111,17 +114,43 @@ async function startMockPcServer(opts: {
         return;
       }
       if (req.method === 'POST' && url === '/process') {
-        const cfg = parsedBody as { name?: string };
-        if (typeof cfg?.name === 'string') {
-          const prev = processes.get(cfg.name);
-          processes.set(cfg.name, {
-            name: cfg.name,
-            status: prev?.status ?? 'Running',
-            is_running: prev?.is_running ?? true,
-            pid: prev?.pid ?? 4242,
-            restarts: prev?.restarts ?? 0,
-          });
+        const cfg = parsedBody as Record<string, unknown> | undefined;
+        // Mirror real process-compose (`ProjectRunner.UpdateProcess` in `src/app/project_runner.go` + `src/types/process.go`):
+        // - Requires `replicaName` matching an existing process.
+        // - Refuses snake_case YAML keys (`availability`, `shutdown`, `working_dir`, `*_seconds`, etc.) and server-filled `executable`/`args`.
+        const replicaName = typeof cfg?.['replicaName'] === 'string' ? cfg['replicaName'] : '';
+        if (replicaName === '' || !processes.has(replicaName)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `no such process: ${replicaName}` }));
+          return;
         }
+        const badKeys: string[] = [];
+        const forbiddenTop = new Set(['availability', 'shutdown', 'executable', 'args']);
+        const scanKeys = (obj: unknown, parentKey?: string): void => {
+          if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return;
+          for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+            if (parentKey === undefined && forbiddenTop.has(k)) badKeys.push(k);
+            // User-keyed maps (`dependsOn`, `vars`, `headers`) may contain underscores in user names, so check their values only.
+            if (parentKey !== 'dependsOn' && parentKey !== 'vars' && parentKey !== 'headers') {
+              if (k.includes('_')) badKeys.push(k);
+            }
+            scanKeys(v, k);
+          }
+        };
+        scanKeys(cfg);
+        if (badKeys.length > 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `invalid snake_case or server-managed keys in ProcessConfig JSON: ${badKeys.join(', ')}` }));
+          return;
+        }
+        const prev = processes.get(replicaName)!;
+        processes.set(replicaName, {
+          name: replicaName,
+          status: 'Running',
+          is_running: true,
+          pid: (prev.pid ?? 4242) + 1,
+          restarts: prev.restarts ?? 0,
+        });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true }));
         return;
@@ -519,7 +548,7 @@ processes:
     }, admin, 'c1')).rejects.toThrow(/pendingApply: web/i);
     expect(cliCalls.some((c) => c.includes('project') && c.includes('update'))).toBe(false);
 
-    // 4. Run `apply` on `web`: uses per-row `POST /process` ONLY (never `project update`)!
+    // 4. Run `apply` on `web`: uses per-row `POST /process` ONLY (never `project update`) with camelCase ProcessConfig + replicaName!
     pc.requests.length = 0;
     cliCalls.length = 0;
     await op.handle({
@@ -529,9 +558,40 @@ processes:
     }, admin, 'c1');
     const postProc = pc.requests.find((r) => r.method === 'POST' && r.url === '/process');
     expect(postProc).toBeDefined();
-    expect((postProc!.body as { name: string }).name).toBe('web');
+    const postBody = postProc!.body as Record<string, unknown>;
+    expect(postBody['name']).toBe('web');
+    expect(postBody['replicaName']).toBe('web');
+    expect(postBody['replicas']).toBe(1);
+    expect(postBody['executable']).toBeUndefined();
+    expect(postBody['args']).toBeUndefined();
+    expect((postBody['restartPolicy'] as Record<string, unknown>)['restart']).toBe(2); // on_failure
+    expect((postBody['restartPolicy'] as Record<string, unknown>)['backoffSeconds']).toBe(2);
+    expect(((postBody['dependsOn'] as Record<string, { condition: number }>)['postgres'])?.condition).toBe(2); // process_healthy
+    expect((postBody['shutDownParams'] as Record<string, unknown>)['shutDownTimeout']).toBe(15);
+    expect(((postBody['readinessProbe'] as Record<string, Record<string, unknown>>)['httpGet'])?.['port']).toBe('3000');
     expect(postProc!.token).toBe(secretToken);
     expect(cliCalls.some((c) => c.includes('project') && c.includes('update'))).toBe(false);
+
+    // 4b. Create a SECOND never-started row `fresh2` -> starting `fresh` MUST refuse naming never-started `fresh2`!
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/create',
+      input: { name: 'fresh2', exec: { argv: ['/usr/bin/node', '/srv/fresh2.js'] } },
+    }, admin, 'c1');
+    cliCalls.length = 0;
+    await expect(op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/start',
+      target: { id: 'fresh' },
+    }, admin, 'c1')).rejects.toThrow(/never-started: fresh2/i);
+    expect(cliCalls.some((c) => c.includes('project') && c.includes('update'))).toBe(false);
+
+    // Remove `fresh2` so `fresh` can proceed once `worker` drift is tested.
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/remove',
+      target: { id: 'fresh2' },
+    }, admin, 'c1');
 
     // 5. Hand-edit `worker` on disk to create unaccepted drift -> starting `fresh` MUST refuse naming `worker`!
     const driftedYaml = readFileSync(managedFile, 'utf8').replace('/srv/worker/index.js', '/srv/worker/v2.js');
@@ -562,7 +622,7 @@ processes:
     expect(cliCalls.some((c) => c.includes('project') && c.includes('update'))).toBe(true);
     expect(pc.processes.get('fresh')?.status).toBe('Running');
 
-    // 6. Edit `web` again and call `restart`: calls per-row `POST /process` + `POST /process/restart/web` (never `project update`)!
+    // 6. Edit `web` again and call `restart` while `pendingApply`: calls per-row `POST /process` ONLY and SKIPS `POST /process/restart/web` (no double restart)!
     await op.handle({
       channel: 'x-ahpd-services://',
       operationId: 'process-compose/configure',
@@ -577,8 +637,18 @@ processes:
       target: { id: 'web' },
     }, admin, 'c1');
     expect(pc.requests.some((r) => r.method === 'POST' && r.url === '/process')).toBe(true);
-    expect(pc.requests.some((r) => r.method === 'POST' && r.url === '/process/restart/web')).toBe(true);
+    expect(pc.requests.some((r) => r.method === 'POST' && r.url === '/process/restart/web')).toBe(false);
     expect(cliCalls.some((c) => c.includes('project') && c.includes('update'))).toBe(false);
+
+    // Calling `restart` when NOT `pendingApply` calls `POST /process/restart/web` directly (and NOT `POST /process`).
+    pc.requests.length = 0;
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/restart',
+      target: { id: 'web' },
+    }, admin, 'c1');
+    expect(pc.requests.some((r) => r.method === 'POST' && r.url === '/process')).toBe(false);
+    expect(pc.requests.some((r) => r.method === 'POST' && r.url === '/process/restart/web')).toBe(true);
 
     // 7. Logs over Unix socket with X-PC-Token-Key.
     const logRes = await op.handle({
@@ -687,4 +757,256 @@ processes:
     }, rootPrincipal, 'c1');
     expect(existsSync(join(dir, 'services', 'process-compose', 'app.json'))).toBe(true);
   });
+});
+
+/** Detect a real `process-compose` >= 1.124.0 binary (via `PROCESS_COMPOSE_BIN` or `PATH`). */
+const detectRealProcessCompose = (): string | undefined => {
+  if (process.platform === 'win32') return undefined;
+  const candidate = process.env['PROCESS_COMPOSE_BIN'] || 'process-compose';
+  const res = spawnSync(candidate, ['version'], { encoding: 'utf8', shell: false });
+  if (res.error || res.status !== 0) return undefined;
+  const parsed = parseSemver(`${res.stdout}\n${res.stderr}`);
+  const min = parseSemver(MIN_PROCESS_COMPOSE_VERSION)!;
+  if (parsed === undefined || compareSemver(parsed, min) < 0) return undefined;
+  return candidate;
+};
+
+const REAL_PC_BIN = detectRealProcessCompose();
+
+describe('process-compose real binary integration (>= 1.124.0)', () => {
+  it.skipIf(REAL_PC_BIN === undefined)('runs checkSupervisor, per-row POST /process apply and restart, logs, and guarded project update against real process-compose', async () => {
+    const bin = REAL_PC_BIN!;
+    const managedFile = join(dir, 'real-pc.yaml');
+    const socketPath = join(dir, 'real-pc.sock');
+    const tokenFile = join(dir, 'real-pc.token');
+    const secretToken = 'real-pc-integration-token-at-least-20-chars';
+    writeFileSync(tokenFile, `${secretToken}\n`, { mode: 0o600 });
+
+    const nodeBin = process.execPath;
+    writeFileSync(managedFile, `version: "0.5"
+processes:
+  web:
+    command: ${nodeBin} -e "console.log('WEB_TAG=' + (process.env.TAG || 'v1')); setInterval(() => {}, 10000)"
+    environment:
+      - TAG=v1
+    availability:
+      restart: on_failure
+      backoff_seconds: 1
+      max_restarts: 3
+    shutdown:
+      signal: 15
+      timeout_seconds: 5
+  worker:
+    command: ${nodeBin} -e "console.log('WORKER_PID=' + process.pid); setInterval(() => {}, 10000)"
+`, { mode: 0o600 });
+
+    const child = spawn(bin, [
+      '--use-uds',
+      '--unix-socket', socketPath,
+      '--token-file', tokenFile,
+      '--tui=false',
+      '-f', managedFile,
+    ], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+    });
+    closers.push(async () => {
+      if (child.exitCode === null) {
+        child.kill('SIGTERM');
+        await new Promise<void>((resolveExit) => {
+          const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            resolveExit();
+          }, 5000);
+          child.once('exit', () => {
+            clearTimeout(timer);
+            resolveExit();
+          });
+        });
+      }
+    });
+
+    // Wait for Unix socket to come up.
+    const deadline = Date.now() + 10_000;
+    while (!existsSync(socketPath) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(existsSync(socketPath)).toBe(true);
+
+    const ctx: LoaderContext = {
+      path: dir,
+      paths: [dir],
+      version: sdkVersion(),
+      hostName: 'vps',
+      configDir: dir,
+      log: loggerOf(() => {}),
+      say: () => {},
+    };
+    const p = pluginHost('services', ctx, { grants: ['operation:invoke'] });
+    apply(p.host, {
+      kinds: ['process-compose'],
+      allowedUsers: ['ahpd'],
+      remoteCommands: true,
+      plainEnv: ['TAG'],
+      processCompose: {
+        file: managedFile,
+        socket: socketPath,
+        tokenFile,
+        ...(bin.startsWith('/') ? { binary: bin } : {}),
+      },
+    }, {
+      platform: 'linux',
+      currentOsUser: 'ahpd',
+    });
+    const folded = foldHostOptions(
+      { path: dir, agents: [], grants: { operation: { operations: ['invoke'] } } },
+      [p.contribution],
+    );
+    expect(folded.problems).toEqual([]);
+    closers.push(async () => { for (const c of folded.options.closers ?? []) await c.close(); });
+
+    const chan = folded.options.channels!['x-ahpd-services'] as ServedChannel;
+    const op = invokeOperation({ channels: () => pluginOperationChannels(folded.options.channels), check: () => {} });
+    const admin = user('alice', ['service:get', 'service:put', 'service:delete', 'service:command', 'service:configure', 'service:control', 'service:logs']);
+
+    // Wait until both `web` and `worker` report running.
+    let workerPidBefore = 0;
+    const readyDeadline = Date.now() + 10_000;
+    while (Date.now() < readyDeadline) {
+      const snap = await chan.channel.snapshot('x-ahpd-services://', admin, 'c1') as {
+        records: { id: string; record: Record<string, unknown> }[];
+      };
+      const w = snap.records.find((r) => r.id === 'web');
+      const wk = snap.records.find((r) => r.id === 'worker');
+      if (w?.record['status'] === 'running' && wk?.record['status'] === 'running' && typeof wk.record['pid'] === 'number' && wk.record['pid'] > 0) {
+        workerPidBefore = wk.record['pid'] as number;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(workerPidBefore).toBeGreaterThan(0);
+
+    // Adopt both `web` and `worker`.
+    const initEntries = readComposeYaml(readFileSync(managedFile, 'utf8'));
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/accept',
+      target: { id: 'web' },
+      input: { ifVersion: initEntries.get('web')!.revision },
+    }, admin, 'c1');
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/accept',
+      target: { id: 'worker' },
+      input: { ifVersion: initEntries.get('worker')!.revision },
+    }, admin, 'c1');
+
+    // Edit `web` (change plainEnv TAG=v2 + restart/stop settings) -> pendingApply without interrupting!
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/configure',
+      target: { id: 'web' },
+      input: {
+        plainEnv: { TAG: 'v2' },
+        restart: { policy: 'on_failure', backoffSeconds: 2, maxRestarts: 4 },
+        stop: { signal: 'SIGTERM', timeoutSeconds: 8 },
+      },
+    }, admin, 'c1');
+
+    // Apply `web` via real `POST /process` (camelCase ProcessConfig + replicaName).
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/apply',
+      target: { id: 'web' },
+    }, admin, 'c1');
+
+    // Verify `web` logs show `WEB_TAG=v2` AND `worker` kept the EXACT same PID (untouched!).
+    let sawV2 = false;
+    const logDeadline = Date.now() + 8_000;
+    while (Date.now() < logDeadline) {
+      const logRes = await op.handle({
+        channel: 'x-ahpd-services://',
+        operationId: 'process-compose/logs',
+        target: { id: 'web' },
+        input: { lines: 50 },
+      }, admin, 'c1') as { process: string };
+      await new Promise((r) => setTimeout(r, 100));
+      const procChan = folded.options.channels!['x-ahpd-processes'] as ServedChannel;
+      const logSnap = await procChan.channel.snapshot(logRes.process, admin, 'c1') as { process?: { log?: string[] } };
+      if ((logSnap.process?.log ?? []).some((l) => l.includes('WEB_TAG=v2'))) {
+        sawV2 = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(sawV2).toBe(true);
+
+    const snapAfterApply = await chan.channel.snapshot('x-ahpd-services://', admin, 'c1') as {
+      records: { id: string; record: Record<string, unknown> }[];
+    };
+    expect(snapAfterApply.records.find((r) => r.id === 'worker')?.record['pid']).toBe(workerPidBefore);
+
+    // Edit `web` again (TAG=v3) and run `restart` (pendingApply -> single POST /process, no double restart).
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/configure',
+      target: { id: 'web' },
+      input: { plainEnv: { TAG: 'v3' } },
+    }, admin, 'c1');
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/restart',
+      target: { id: 'web' },
+    }, admin, 'c1');
+
+    let sawV3 = false;
+    const v3Deadline = Date.now() + 8_000;
+    while (Date.now() < v3Deadline) {
+      const logRes = await op.handle({
+        channel: 'x-ahpd-services://',
+        operationId: 'process-compose/logs',
+        target: { id: 'web' },
+        input: { lines: 50 },
+      }, admin, 'c1') as { process: string };
+      await new Promise((r) => setTimeout(r, 100));
+      const procChan = folded.options.channels!['x-ahpd-processes'] as ServedChannel;
+      const logSnap = await procChan.channel.snapshot(logRes.process, admin, 'c1') as { process?: { log?: string[] } };
+      if ((logSnap.process?.log ?? []).some((l) => l.includes('WEB_TAG=v3'))) {
+        sawV3 = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(sawV3).toBe(true);
+    expect(snapAfterApply.records.find((r) => r.id === 'worker')?.record['pid']).toBe(workerPidBefore);
+
+    // Create and start a brand-new row `fresh` via guarded `project update` -> starts and runs!
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/create',
+      input: {
+        name: 'fresh',
+        exec: { argv: [nodeBin, '-e', "console.log('FRESH_OK'); setInterval(() => {}, 10000)"] },
+      },
+    }, admin, 'c1');
+    await op.handle({
+      channel: 'x-ahpd-services://',
+      operationId: 'process-compose/start',
+      target: { id: 'fresh' },
+    }, admin, 'c1');
+
+    let freshRunning = false;
+    const freshDeadline = Date.now() + 8_000;
+    while (Date.now() < freshDeadline) {
+      const snap = await chan.channel.snapshot('x-ahpd-services://', admin, 'c1') as {
+        records: { id: string; record: Record<string, unknown> }[];
+      };
+      if (snap.records.find((r) => r.id === 'fresh')?.record['status'] === 'running') {
+        freshRunning = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(freshRunning).toBe(true);
+  }, 30_000);
 });
