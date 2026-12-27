@@ -28,4 +28,4 @@ The routes port serves it whatever `routes.allow` names.
 
 ## Left for later
 
-- A browser session the host keeps itself, such as a cookie. See the open question in [plan.md](plan.md).
+- None. A browser session the host keeps itself, such as a cookie, is not built: see [the decision](../../../decisions/the-host-sets-no-cookie-for-a-redirect-sign-in.md).

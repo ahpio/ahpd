@@ -57,6 +57,7 @@ browser -> GET /plugins/connectors/callback -> callback: state checks -> browser
 | A refusal ends the sign-in unexchanged, and its page names nobody | (defaulted: a state in another person's browser was carried there) | 01 |
 | A session that cannot be read answers `500` and keeps the state | (defaulted: closed rather than open, and the starter may try again) | 01 |
 | The deployment's own token, a plugin and a team key are no person's session | (defaulted: only a person signs in to a browser) | 01 |
+| The host sets no cookie, and a browser with no host session rests on the state | Softov, 2026-12-27: "leave as it is. note on decision for now." See [the decision](../../../decisions/the-host-sets-no-cookie-for-a-redirect-sign-in.md) | - |
 
 ## Proposed architecture
 
@@ -80,8 +81,7 @@ browser -> GET /plugins/connectors/callback -> callback: state checks -> browser
 
 - **Done so far:** task 01, 2026-12-26. See [implemented.md](implemented.md).
 - **Next action:** none.
-- **Open questions:**
-  1. Should the host keep a browser session, such as a cookie set at sign-in? - proposed: ask Softov, since it opens a new way in.
+- **Open questions:** none. The cookie question is answered by [the decision](../../../decisions/the-host-sets-no-cookie-for-a-redirect-sign-in.md).
 - **Watch out for:** `browserSession` answers an owner, and the callback compares it with the starter's owner, not with the reader's id.
 
 ## Final verification checklist
