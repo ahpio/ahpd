@@ -112,6 +112,9 @@ export async function probe(
             // The wire id this row stands for, which a result names when it
             // reports the model's limits. Absent on a CLI that does not say.
             ...(str(model.resolvedModel) === undefined ? {} : { resolvedModel: str(model.resolvedModel) as string }),
+            // Every Claude model takes an image, and the CLI's list has no field
+            // that says so, so a client would otherwise refuse one.
+            supportsVision: true,
             ...thinkingFor(list(model.supportedEffortLevels).filter((one): one is string => typeof one === 'string')),
           };
         })

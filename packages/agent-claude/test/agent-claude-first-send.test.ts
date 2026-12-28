@@ -178,7 +178,7 @@ it("lists the agent's own and its disk scan until its first CLI answers", async 
 
   session.sendMessage('t1', 'hello');
   await settle();
-  expect(session.models()).toEqual([{ id: 'sonnet', name: 'Sonnet' }]);
+  expect(session.models()).toEqual([{ id: 'sonnet', name: 'Sonnet', supportsVision: true }]);
   await session.close();
 });
 
