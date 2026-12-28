@@ -46,6 +46,8 @@ const people: Record<string, { grants: Grant[] }> = {
   cy: { grants: ['session:*', 'chat:*', 'agent:*', 'connector:list', 'approval:answer'] as Grant[] },
   // Reads sessions, and no connector.
   dee: { grants: ['session:*', 'chat:*', 'agent:*', 'mcp:call'] as Grant[] },
+  // Answers in her own sessions alone: no `session:others`.
+  eve: { grants: ['session:read', 'session:write', 'session:create', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[] },
 };
 
 const directory = (): Users => ({
@@ -389,7 +391,7 @@ describe('a call over the channel', () => {
     await expect(ana.mcp(channel, 'tools/call', { name: 'mail_nothing', arguments: {} })).rejects.toMatchObject({ code: -32602 });
   });
 
-  it('asks where the agent\'s call would ask, and runs once the caller allows it', async () => {
+  it('asks on the approvals list alone where the agent\'s call would ask, with the options its confirmation offers', async () => {
     const { put, as } = await world();
     await put('mine', 'user:ana');
     const ana = await as('ana');
@@ -399,19 +401,46 @@ describe('a call over the channel', () => {
     await settle();
     const [item] = await ana.approvals();
     expect(item).toMatchObject({ source: 'channel', tool: 'mail_send', session: 'ahp-session:/ana', owner: 'user:ana', connector: 'mine' });
+    expect(item?.options).toEqual([
+      { id: 'allow-once', label: 'Allow Once', kind: 'approve' },
+      { id: 'allow-session', label: 'Allow in this Session', kind: 'approve' },
+      { id: 'skip', label: 'Skip', kind: 'deny' },
+    ]);
+    // Nothing waits in the chat: no turn holds the call.
+    expect((await ana.state('ahp-session:/ana')).inputNeeded ?? []).toEqual([]);
     expect(ran).toEqual([]);
-    await ana.answer(String(item?.id), true);
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-once' } });
     expect(await call).toEqual({ content: [{ type: 'text', text: 'send done' }] });
 
+    // Skip refuses.
     const refused = ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'y' } });
     await settle();
     const [next] = await ana.approvals();
-    await ana.answer(String(next?.id), false);
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: next?.id, approved: true, option: 'skip' } });
     await expect(refused).rejects.toMatchObject({ code: -32009 });
     expect(ran).toHaveLength(1);
   });
 
-  it('asks every time for a destructive action, whatever Allow All says', async () => {
+  it('keeps Allow in this Session as the chat keeps it, so the next call runs with no question', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start('ahp-session:/ana');
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    const call = ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } });
+    await settle();
+    const [item] = await ana.approvals();
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-session' } });
+    await call;
+    await settle();
+    expect((await ana.state('ahp-session:/ana')).config?.values?.permissions ?? (await ana.state('ahp-session:/ana')).config?.permissions)
+      .toMatchObject({ allow: ['mail_send'] });
+    expect(await ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'y' } })).toEqual({ content: [{ type: 'text', text: 'send done' }] });
+    expect(await ana.approvals()).toEqual([]);
+    expect(ran).toHaveLength(2);
+  });
+
+  it('asks every time for a destructive action, whatever Allow All says, with no grant to keep', async () => {
     const { put, as } = await world();
     await put('mine', 'user:ana');
     const ana = await as('ana');
@@ -421,7 +450,8 @@ describe('a call over the channel', () => {
     await settle();
     const [item] = await ana.approvals();
     expect(item).toMatchObject({ source: 'channel', tool: 'mail_purge' });
-    await ana.answer(String(item?.id), true);
+    expect(item?.options.map((one: Bag) => one.id)).toEqual(['allow-once', 'skip']);
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-once' } });
     expect(await call).toEqual({ content: [{ type: 'text', text: 'purge done' }] });
   });
 
@@ -436,23 +466,29 @@ describe('a call over the channel', () => {
     expect(ran).toHaveLength(1);
   });
 
-  it('asks a caller who does not own the session even under its Allow All', async () => {
-    const { put, as } = await world();
+  it('is answered by whoever answers in the session, and still runs as the caller', async () => {
+    const { put, as, audited } = await world();
     await put('shared', 'host');
     const ana = await as('ana');
     await ana.start('ahp-session:/ana', { autoApprove: 'autoApprove' });
     const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/shared'));
+    const eve = await as('eve');
     const bo = await as('bo');
+    // Bo is no owner, so the session's Allow All does not answer his call.
     const call = bo.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } });
     await settle();
-    // The question is the caller's, since the call acts as them.
-    expect(await ana.approvals()).toEqual([]);
-    const [item] = await bo.approvals();
-    expect(item).toMatchObject({ owner: 'user:bo', session: 'ahp-session:/ana' });
-    await bo.answer(String(item?.id), true);
+    // The session's owner sees it, and so does Bo, who may answer in every session; Eve may not.
+    const [item] = await ana.approvals();
+    expect(item).toMatchObject({ source: 'channel', owner: 'user:ana', session: 'ahp-session:/ana' });
+    expect((await bo.approvals()).map((one) => one.id)).toEqual([item?.id]);
+    expect(await eve.approvals()).toEqual([]);
+    await expect(eve.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-once' } })).rejects.toBeDefined();
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-once' } });
     await call;
     expect(ran[0]?.reader).toBe('bo');
-    expect(ran[0]?.call?.caller).toMatchObject({ via: 'channel', person: 'bo', session: 'ahp-session:/ana' });
+    expect(ran[0]?.call?.caller).toEqual({ via: 'channel', owner: 'user:bo', person: 'bo', session: 'ahp-session:/ana' });
+    await settle();
+    expect(audited.at(-1)).toMatchObject({ via: 'channel', actor: { owner: 'user:bo', person: 'bo' }, session: 'ahp-session:/ana' });
   });
 });
 

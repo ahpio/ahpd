@@ -31,7 +31,9 @@ import type { Peer } from '../types/rpc.js';
  *   about.
  * - a person's call of a connector's tool over a session's `mcp://` channel,
  *   as an MCP App's View makes one, that the agent's call of it would ask
- *   about. The person who called answers it, since the call acts as them.
+ *   about. It waits here alone, since no turn holds it, and the people who
+ *   answer in the session answer it, with the options the agent's
+ *   confirmation of the tool offers.
  *
  * The last three wait here with `wait`: the item stays until its owner answers,
  * the wait runs out, or the caller stops waiting. The first answer wins, from
@@ -127,6 +129,13 @@ export interface WaitAsked {
   signal?: AbortSignal;
   /** Offers Always, and keeps its grant when a person picks it. */
   always?: () => void;
+  /**
+   * The options the item offers in place of Allow, Always and Deny, as a
+   * session's confirmation of the same call would offer them.
+   */
+  options?: ApprovalOption[];
+  /** Told the option an approval picked and who picked it, before the wait ends. */
+  approved?: (option: string | undefined, who: Asker) => void;
   /** Whether the rules allow the call now, read again after a grant. */
   allowed?: () => boolean;
 }
@@ -137,6 +146,7 @@ interface Held {
   /** A sessionless item's end. */
   done?: (answer: WaitAnswer) => void;
   always?: () => void;
+  approved?: (option: string | undefined, who: Asker) => void;
   allowed?: () => boolean;
 }
 
@@ -247,8 +257,8 @@ export function createApprovals(ctx: HostContext): Approvals {
    * connection, as every grant there. Otherwise the person holds
    * `approval:answer`, and:
    *
-   * - a session's item is theirs to answer where a client of theirs could send
-   *   the chat's answer: `chat:answer`, and the session is theirs, they act
+   * - a session's item, and a call over its `mcp://` channel, is theirs to
+   *   answer where a client of theirs could send the chat's answer: `chat:answer`, and the session is theirs, they act
    *   for it, they are a member, or they hold `session:others`.
    * - a sessionless item is its owner's. One owned by no person, the host or
    *   a plugin, is answered by a holder of `*:*` alone.
@@ -258,7 +268,8 @@ export function createApprovals(ctx: HostContext): Approvals {
     const principal = who.principal;
     if (principal === undefined || principal.standing?.() === false) return false;
     if (!principal.can(APPROVAL_GRANT)) return false;
-    if (item.source === 'session') {
+    // A channel's call is asked as the agent's call in its session is, so the same people answer it.
+    if (item.source === 'session' || item.source === 'channel') {
       const chat = item.chat ?? item.session ?? '';
       const session = item.session ?? '';
       const may = (grant: Grant): boolean => principal.can(grant) || ownAgentExcused(ctx, principal, chat, grant);
@@ -378,8 +389,14 @@ export function createApprovals(ctx: HostContext): Approvals {
     const one = held.get(id);
     if (one?.done === undefined) return `${id} is not waiting`;
     if (!mayAnswer(who, one.item)) return `${id} is not waiting`;
-    const picked: WaitAnswer = answer.approved !== true ? 'deny' : answer.option === 'always' && one.always !== undefined ? 'always' : 'allow';
+    // An option that refuses refuses, whatever `approved` says.
+    const refuses = (one.item.options ?? []).some((option) => option.id === answer.option && option.kind === 'deny');
+    const picked: WaitAnswer = answer.approved !== true || refuses ? 'deny' : answer.option === 'always' && one.always !== undefined ? 'always' : 'allow';
     drop(id, 'answered');
+    if (picked !== 'deny') {
+      try { one.approved?.(answer.option, who); }
+      catch { /* the grant is the answer's side, and the call still goes */ }
+    }
     if (picked === 'always') {
       one.always?.();
       one.done(picked);
@@ -436,7 +453,7 @@ export function createApprovals(ctx: HostContext): Approvals {
         ...(asked.connector === undefined ? {} : { connector: asked.connector }),
         ...(label === undefined ? {} : { connectorLabel: label }),
         ...(asked.input === undefined ? {} : { input: asked.input }),
-        options: sessionlessOptions(asked.always !== undefined),
+        options: asked.options ?? sessionlessOptions(asked.always !== undefined),
         since: new Date(now).toISOString(),
         until: new Date(now + asked.seconds * 1000).toISOString(),
       };
@@ -464,6 +481,7 @@ export function createApprovals(ctx: HostContext): Approvals {
           done: finish,
           ...(asked.always === undefined ? {} : { always: asked.always }),
           ...(asked.allowed === undefined ? {} : { allowed: asked.allowed }),
+          ...(asked.approved === undefined ? {} : { approved: asked.approved }),
         });
         said(item, 'waiting');
       });

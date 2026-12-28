@@ -1335,7 +1335,12 @@ the `member` role holds. A call is the caller's own:
   A deny rule refuses it. An allow rule, a grant kept for the session, or Allow All lets it run.
   Allow All counts only for a caller who owns the session or acts for it.
   A destructive action and a tool `eligibleForAutoApproval` names `false` ask every time.
-- A call that asks waits on the approvals list for the person who called, for up to 30 minutes, as *Waiting for a person* says.
+- A call that asks waits on the approvals list alone, for up to 30 minutes: no turn holds it, so the chat shows nothing.
+  The people who answer in the session answer it, as *Waiting for a person* says, and the session's owner owns the item.
+  `@ahpd/push` tells the owner's devices, and opens the session from the notice.
+  It offers the options the agent's confirmation of the tool offers: Allow Once, Allow in this Session and Skip.
+  A destructive action and a tool the operator's rule asks about offer Allow Once and Skip alone.
+  Allow in this Session adds the tool's name to the session's `permissions`, as the chat keeps it, so the next call runs.
 - It runs with the caller's grants on the connector, and its audit record has `via: "channel"`, the caller and the session.
 
 The agent is told nothing of a call. With the daemon key `connectorCallNotes`
@@ -1369,8 +1374,8 @@ An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input
 
 | Item | Who sees and answers it |
 | --- | --- |
-| A session's | Whoever may answer in its chat: `chat:answer`, and the session's owner, a person it acts for, a member, or a holder of `session:others` |
-| A sessionless one owned by a person, a channel's call among them | That person |
+| A session's, and a call over its `mcp://` channel | Whoever may answer in its chat: `chat:answer`, and the session's owner, a person it acts for, a member, or a holder of `session:others` |
+| A sessionless one owned by a person | That person |
 | A sessionless one owned by the host or a plugin | A holder of `*:*` |
 
 One item has one answer. The first answer wins, from the chat, the list, or `x-ahpd/answerScheduledCall` for a scheduled run, and the item goes everywhere at once. An answer to a session's item from the list is the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted`, sent as the person who answers, so a grant it picks, such as Allow in this Session, is kept as the chat keeps it and answers every other waiting item it now covers. Always on a scheduled call adds `Mcp(host/<tool>)` to its owner's allow rules and lets every waiting run of the tool go. A plugin's call offers Allow and Deny alone, because the operator's ask-every-time rule asked.

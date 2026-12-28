@@ -354,6 +354,63 @@ export const settledMessage = async (
  * worker's chat, which is read-only, a session being started again, and the
  * switch that acts on the action once both are known.
  */
+/**
+ * Keep the grant an approval picked, as VS Code's host keeps one: a "for Me"
+ * grant's rules in the rules of the person who answered; an "Always Allow"
+ * grant's rules in the host's `permissions`, where the one who answered may
+ * write them; and any other in the session's `permissions`, said on the
+ * session and handed to every chat's backend. Shared by a chat's answer and
+ * an answer on the approvals list to a call over a session's `mcp://` channel.
+ * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/sessionPermissions.ts#L612-L650
+ */
+export function keepGrant(
+  ctx: HostContext,
+  session: string,
+  grant: { scope: string; rules: string[] },
+  who: Pick<Connection, 'principal' | 'root'>,
+): void {
+  const { decided, dispatch, kept, rootConfig, sessions } = ctx;
+  const owning = sessions.get(session);
+  if (owning === undefined) return;
+  // A person's grant goes to the rules of the person who answered, on a
+  // host with users and a folder to keep them in, and nowhere else.
+  if (grant.scope === 'person') {
+    const person = who.principal === undefined || who.principal.plugin !== undefined ? undefined : who.principal.id;
+    const folder = ctx.options.personPermissionsDir;
+    if (ctx.options.users === undefined || folder === undefined || person === undefined) return;
+    filePersonRules(folder).grant(person, grant.rules);
+    ctx.pendingCheck.run();
+    return;
+  }
+  /*
+   * The host's rules apply to every session, so on a host with users only
+   * a person with `config:permissions` writes them; anyone else's host
+   * grant is kept in this session, as one for the session.
+   */
+  const writesHost = !heldToGrants(who, ctx.options.users !== undefined)
+    || who.principal?.can('config:permissions') === true;
+  if (grant.scope === 'host' && writesHost) {
+    const permissions = withGrant(rootConfig.permissions, grant.rules);
+    if (permissions === undefined) return;
+    rootConfig.permissions = permissions;
+    dispatch(ROOT, { type: 'root/configChanged', config: { permissions } });
+    // Kept for the next start, as VS Code's host persists the root config
+    // a change of its own makes.
+    // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentConfigurationService.ts#L1275-L1282
+    ctx.persistRootConfig();
+    ctx.pendingCheck.run();
+    return;
+  }
+  const permissions = withGrant(owning.config.permissions, grant.rules);
+  if (permissions === undefined) return;
+  owning.config.permissions = permissions;
+  kept.setConfig(idOf(session), { ...kept.config(idOf(session)), permissions });
+  decided.set(session, { ...decided.get(session), permissions });
+  dispatch(session, { type: 'session/configChanged', config: { permissions } });
+  for (const chat of owning.chats.values()) void Promise.resolve(chat.setConfig?.('permissions', permissions));
+  ctx.pendingCheck.run();
+}
+
 export function chatAction(
   ctx: HostContext,
   conn: ConnectionContext,
@@ -2548,43 +2605,7 @@ export function chatAction(
       const grant = call === undefined || call.status !== 'running' ? undefined
         : grantOf(call, typeof action.selectedOptionId === 'string' ? action.selectedOptionId : undefined);
       if (owning === undefined || grant === undefined) break;
-      // A person's grant goes to the rules of the person who answered, on a
-      // host with users and a folder to keep them in, and nowhere else.
-      if (grant.scope === 'person') {
-        const person = personOf(ownerFor(connection));
-        const folder = ctx.options.personPermissionsDir;
-        if (ctx.options.users === undefined || folder === undefined || person === undefined) break;
-        filePersonRules(folder).grant(person, grant.rules);
-        ctx.pendingCheck.run();
-        break;
-      }
-      /*
-       * The host's rules apply to every session, so on a host with users only
-       * a person with `config:permissions` writes them; anyone else's host
-       * grant is kept in this session, as one for the session.
-       */
-      const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)
-        || connection.principal?.can('config:permissions') === true;
-      if (grant.scope === 'host' && writesHost) {
-        const permissions = withGrant(ctx.rootConfig.permissions, grant.rules);
-        if (permissions === undefined) break;
-        ctx.rootConfig.permissions = permissions;
-        dispatch(ROOT, { type: 'root/configChanged', config: { permissions } });
-        // Kept for the next start, as VS Code's host persists the root config
-        // a change of its own makes.
-        // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentConfigurationService.ts#L1275-L1282
-        ctx.persistRootConfig();
-        ctx.pendingCheck.run();
-        break;
-      }
-      const permissions = withGrant(owning.config.permissions, grant.rules);
-      if (permissions === undefined) break;
-      owning.config.permissions = permissions;
-      kept.setConfig(idOf(session.uri), { ...kept.config(idOf(session.uri)), permissions });
-      decided.set(session.uri, { ...decided.get(session.uri), permissions });
-      dispatch(session.uri, { type: 'session/configChanged', config: { permissions } });
-      for (const chat of owning.chats.values()) void Promise.resolve(chat.setConfig?.('permissions', permissions));
-      ctx.pendingCheck.run();
+      keepGrant(ctx, session.uri, grant, connection);
       break;
     }
     case 'chat/inputCompleted': {

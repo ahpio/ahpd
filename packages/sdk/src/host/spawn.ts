@@ -116,9 +116,11 @@ export interface Spawn {
    * a rule refuses it, `allow` where a rule or the session's Allow All lets it
    * run, and `ask` for the rest. `callerOwns` says whether the caller owns
    * the session or acts for it, as a turn's sender must for Allow All to
-   * answer.
+   * answer. `options` are the ones the agent's confirmation of the tool would
+   * offer: Allow Once and Skip alone where a managed rule or a destructive
+   * action asks, and Allow in this Session between them otherwise.
    */
-  hostToolCallAsks(session: string, tool: string, destructive: boolean, callerOwns: boolean): 'allow' | 'ask' | 'deny';
+  hostToolCallAsks(session: string, tool: string, destructive: boolean, callerOwns: boolean): { decision: 'allow' | 'ask' | 'deny'; options: Bag[] };
   /**
    * The backend that runs a worker chat: the backend of the session's chat
    * whose call started it, through any workers between, or the session's lead
@@ -758,7 +760,7 @@ export function createSpawn(ctx: HostContext): Spawn {
    * session's or the host's Allow All lets it run; Allow All only for a
    * caller who owns the session, as for a turn's sender.
    */
-  const hostToolCallAsks = (session: string, tool: string, destructive: boolean, callerOwns: boolean): 'allow' | 'ask' | 'deny' => {
+  const hostToolCallAsks = (session: string, tool: string, destructive: boolean, callerOwns: boolean): { decision: 'allow' | 'ask' | 'deny'; options: Bag[] } => {
     const owning = sessions.get(session);
     const ownSettings = personSettingsOf(session);
     const setting = (key: string): unknown => (Object.hasOwn(ownSettings, key) ? ownSettings[key] : ctx.rootConfig[key]);
@@ -779,12 +781,14 @@ export function createSpawn(ctx: HostContext): Spawn {
     };
     const checked = options.managedRules !== 'handed';
     const managedSays = checked ? managedDecision(managedSettings, approval, []) : undefined;
-    if (managedSays === 'deny' || isDeniedByPermissions(approval, [])) return 'deny';
     const eligible = !checked || (!asksForTool(options.eligibleForAutoApproval, `host/${tool}`)
       && !asksByEffect(options.eligibleForAutoApproval, `host/${tool}`, destructive));
-    if (managedSays === 'ask' || !eligible) return 'ask';
+    const managed = managedSays === 'ask' || !eligible;
+    const offered = confirmationOptions({ ...approval, ...(managed ? { managedApprovalRequired: true } : {}) }, undefined, undefined).options;
+    if (managedSays === 'deny' || isDeniedByPermissions(approval, [])) return { decision: 'deny', options: offered };
+    if (managed) return { decision: 'ask', options: offered };
     const personApproves = options.users === undefined || callerOwns;
-    return personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask';
+    return { decision: personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask', options: offered };
   };
 
   const toolReady = (session: string, chat: string, given: Bag, backend: () => Session | undefined): Bag | undefined => {

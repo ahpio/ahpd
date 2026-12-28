@@ -18,8 +18,9 @@
  *
  * A call over the channel is a person's, not the agent's: it needs `mcp:call`
  * and a read of the session and the connector, it asks where the agent's call
- * of the same tool would ask, it runs with the caller's grants, and its audit
- * record names the caller and the session.
+ * of the same tool would ask, on the approvals list, of the people who answer
+ * in the session, it runs with the caller's grants, and its audit record names
+ * the caller and the session.
  */
 
 import { CALL_WAIT_DEFAULT } from '../automations/calls.js';
@@ -28,8 +29,11 @@ import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { readsConnector } from '../connectors/channel.js';
 import { INVALID_PARAMS, METHOD_NOT_FOUND, RpcError } from '../rpc.js';
 import { idOf } from '../sessions/catalog.js';
-import { bag, ownerOfPrincipal, reason } from '../utils/values.js';
+import { bag, reason } from '../utils/values.js';
+import { parsePermissionGrantOptionId } from '../access/permissionrules.js';
 import { accessLine, actorOfConnection } from './accesslines.js';
+import { keepGrant } from './chatactions.js';
+import { ALLOW_SESSION_OPTION_ID } from './permissions.js';
 import { heldToGrants } from './gate.js';
 import type { ActionCall, ConnectorRef, ServedAdapter } from '../types/connectors.js';
 import type { Bag } from '../types/common.js';
@@ -265,12 +269,14 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     /*
      * Asked as the agent's call of the same tool is asked: a deny refuses, an
      * allow rule, a kept grant or Allow All runs it, and the rest waits on the
-     * approvals list for the person who called, since the call acts as them.
+     * approvals list alone, since no turn holds it. The people who answer in
+     * the session answer it, with the options the agent's confirmation of the
+     * tool offers, and a grant one of them picks is kept as the chat keeps it.
      */
-    const decision = ctx.hostToolCallAsks(session, name, destructive, callerOwns);
-    if (decision === 'deny') refuse(connection, method, `A permission rule refuses ${name}`, 'permissions');
-    if (decision === 'ask') {
-      const owner = connection.principal === undefined ? undefined : ownerOfPrincipal(connection.principal);
+    const asked = ctx.hostToolCallAsks(session, name, destructive, callerOwns);
+    if (asked.decision === 'deny') refuse(connection, method, `A permission rule refuses ${name}`, 'permissions');
+    if (asked.decision === 'ask') {
+      const owner = ctx.kept.owner(sessionId);
       const { answer } = ctx.approvals.wait({
         source: 'channel',
         tool: name,
@@ -280,6 +286,15 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
         input: JSON.stringify(input),
         title: `Run ${found.capability.title}`,
         seconds: CALL_WAIT_DEFAULT,
+        options: asked.options.flatMap((one) => (typeof one.id === 'string' && (one.kind === 'approve' || one.kind === 'deny')
+          ? [{ id: one.id, label: String(one.label ?? one.id), kind: one.kind }]
+          : [])),
+        approved: (option, who) => {
+          const grant = option === undefined ? undefined
+            : parsePermissionGrantOptionId(option) ?? (option === ALLOW_SESSION_OPTION_ID ? { scope: 'session' as const, rules: [name] } : undefined);
+          if (grant !== undefined) keepGrant(ctx, session, grant, who);
+        },
+        allowed: () => ctx.hostToolCallAsks(session, name, destructive, callerOwns).decision === 'allow',
       });
       const said = await answer;
       if (said !== 'allow' && said !== 'always') {
