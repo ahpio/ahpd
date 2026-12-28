@@ -14,6 +14,7 @@ refs:
   - "[code://packages/messaging/src/contacts.ts](../../packages/messaging/src/contacts.ts) - contacts list and operations on x-ahpd-contacts"
   - "[code://packages/messaging/src/conversations-list.ts](../../packages/messaging/src/conversations-list.ts) - conversations list on x-ahpd-conversations"
   - "[code://packages/messaging/src/channel.ts](../../packages/messaging/src/channel.ts) - flat thread channel x-ahpd-messages and messaging RPC methods"
+  - "[code://packages/messaging/src/raw.ts](../../packages/messaging/src/raw.ts) - the raw payloads a message keeps, and the `raw` option"
   - "[code://packages/messaging/src/tools.ts](../../packages/messaging/src/tools.ts) - host tools for replies, templates, reactions, handoffs, and contacts"
   - "[code://packages/whatsapp/src/adapter.ts](../../packages/whatsapp/src/adapter.ts) - WhatsApp Business Cloud API connector and MCP actions"
   - "[code://packages/whatsapp/src/webhook.ts](../../packages/whatsapp/src/webhook.ts) - signed Meta webhook ingestion and interactive choice parsing"
@@ -136,6 +137,16 @@ WHEN a bot replies with `post_message` and `chat` set to `conversation://<id>`
 THEN `@ahpd/bot` delegates to the `bot.postTarget` contributor in `@ahpd/messaging`, which verifies the bot is the active responder and sends the message through the platform driver.
 WHEN a bot or agent calls `conversation_handoff` with a `team`, `person`, `flow`, or `bot` target
 THEN the host transfers the conversation without asking for confirmation unless a deny or eligibility rule blocks it.
+
+### A message shows what its platform sent
+
+WHEN a platform plugin hands `raw` with a `message`, `echo`, `status` or `reaction` event, or in what its `send` answers
+THEN `@ahpd/messaging` keeps it with the message, by its `raw` option: `keep`, `maxBytes` and `maxAgeDays`.
+A payload over `maxBytes` is kept cut, as its JSON text, and marked `cut`. A message keeps at most 20 payloads.
+WHEN a client calls `x-ahpd/messaging/raw` with `{ conversation, messageId }`
+THEN a reader who may read the conversation gets `{ messageId, entries }`, and anyone else gets "not found".
+`@ahpd/whatsapp` and `@ahpd/instagram` hand the webhook entry narrowed to the one item, and the body of Meta's answer to a send.
+No request header, token or URL that carries one is kept.
 
 ### A plugin list declares its shortcut placement
 

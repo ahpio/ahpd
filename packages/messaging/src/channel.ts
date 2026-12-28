@@ -298,6 +298,25 @@ export function messagingMethods(hub: MessagingHub, store: MessagingStore): Reco
         };
       },
     },
+    /**
+     * What the platform exchanged for one message: `{ conversation, messageId }` answers
+     * `{ messageId, entries }`, each entry the vendor's payload as it sent it, or its JSON cut to
+     * the cap with `cut`. A reader who may read the conversation may read this; a message they
+     * may not read is not found, the same as one that is not there.
+     */
+    'x-ahpd/messaging/raw': {
+      grant: 'messaging:view',
+      authorize: async (_params, reader) => reader.can('session:read') === true,
+      handle: async (params, reader) => {
+        const conversation = String(params['conversation'] ?? params['session'] ?? '').trim();
+        const messageId = String(params['messageId'] ?? params['turn'] ?? '').trim();
+        if (conversation === '' || messageId === '') throw new Error('conversation and messageId are required');
+        const conv = await hub.findConversation(conversation);
+        const found = conv === undefined || !canReadConversation(conv, reader) ? undefined : await hub.readRaw(conv, messageId);
+        if (found === undefined) throw new Error(`Message ${messageId} not found`);
+        return { messageId: found.message.id, entries: found.entries };
+      },
+    },
     'x-ahpd/messaging/sendMedia': {
       grant: 'messaging:manage',
       authorize: async (_params, reader) => reader.can('session:write') === true,

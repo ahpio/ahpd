@@ -14,6 +14,8 @@ export { MESSAGES_CHANNEL, messagesChannel, messageToFlatRecord, messagingMethod
 export { conversationIdOf, conversationUriOf, createMessagingHub, MESSAGING_META_KEY, responderParticipantOf } from './hub.js';
 export type { ApprovalRequest, MessagingHub, MessagingHubEvents } from './hub.js';
 export { createMessagingStore, shouldAdvanceStatus } from './store.js';
+export { RAW_DEFAULTS, RAW_ENTRIES_PER_MESSAGE, rawEntryOf, rawOptionsOf } from './raw.js';
+export type { RawDirection, RawEntry, RawEventKind, RawKeep, RawOptions, RawRecord } from './raw.js';
 export type { MessagingStore } from './store.js';
 export { messagingTools } from './tools.js';
 export type {

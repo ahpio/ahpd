@@ -710,7 +710,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     if (runtime !== undefined) await runtime.ingest(event);
   };
 
-  const ingestMessage = async (cfg: InstagramConnectorConfig, event: Extract<InboundEvent, { kind: 'message' }>, story: 'mention' | 'reply' | undefined): Promise<void> => {
+  const ingestMessage = async (cfg: InstagramConnectorConfig, event: Extract<InboundEvent, { kind: 'message' }>, story: 'mention' | 'reply' | undefined, storyId?: string): Promise<void> => {
     const profile = event.senderName === undefined ? await profileOf(cfg, event.senderId) : {};
     const named: Extract<InboundEvent, { kind: 'message' }> = {
       ...event,
@@ -730,13 +730,12 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
       timestamp: event.timestamp,
     });
     if (story !== undefined) {
-      const storyInfo = (event.raw?.['story'] ?? {}) as Record<string, unknown>;
       fire(cfg, story === 'mention' ? 'story_mention' : 'story_reply', {
         messageId: event.externalId,
         from: event.senderId,
         ...(named.senderUsername === undefined ? {} : { username: named.senderUsername }),
         text: event.text,
-        ...(typeof storyInfo['id'] === 'string' ? { storyId: storyInfo['id'] } : {}),
+        ...(storyId === undefined ? {} : { storyId }),
         ...(event.media?.url === undefined ? {} : { url: event.media.url }),
       });
     }
@@ -747,7 +746,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   const act = async (cfg: InstagramConnectorConfig, item: WebhookItem): Promise<void> => {
     switch (item.type) {
       case 'message':
-        await ingestMessage(cfg, item.event, item.story);
+        await ingestMessage(cfg, item.event, item.story, item.storyId);
         return;
       case 'echo': {
         // Meta can deliver the echo of a send before the send answers; it waits for the send.
@@ -777,14 +776,15 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
           ...(item.media === undefined ? {} : { media: item.media }),
           senderName: 'Instagram app',
           takeover: cfg.echoTakeover,
+          raw: item.raw,
         });
         return;
       }
       case 'reaction':
-        await ingest({ kind: 'reaction', platform: INSTAGRAM, connectorId: cfg.id, chatId: item.chatId, senderId: item.senderId, targetExternalId: await keptIdOf(cfg.id, item.mid), emoji: item.emoji, timestamp: item.at });
+        await ingest({ kind: 'reaction', platform: INSTAGRAM, connectorId: cfg.id, chatId: item.chatId, senderId: item.senderId, targetExternalId: await keptIdOf(cfg.id, item.mid), emoji: item.emoji, timestamp: item.at, raw: item.raw });
         return;
       case 'read':
-        await ingest({ kind: 'status', platform: INSTAGRAM, connectorId: cfg.id, externalId: await keptIdOf(cfg.id, item.mid), status: 'read', timestamp: item.at });
+        await ingest({ kind: 'status', platform: INSTAGRAM, connectorId: cfg.id, externalId: await keptIdOf(cfg.id, item.mid), status: 'read', timestamp: item.at, raw: item.raw });
         return;
       case 'standby':
         held.add(`${cfg.id}\u0000${item.chatId}`);

@@ -6,6 +6,8 @@ import type { ConnectorOwner, PluginHost } from '@ahpd/sdk';
 import { MESSAGING_PLATFORM_SLOT, MESSAGING_RESPONDER_SLOT } from './contract.js';
 import type { InboundEvent, MessagingPlatform, MessagingResponder, OutboundMessage, PlatformAddress, PlatformCapabilities, ResponderMediaInfo } from './contract.js';
 import { createMediaStore, mediaUriOf } from './media.js';
+import { freshEntries, keepsRaw, RAW_DEFAULTS, rawEntryOf } from './raw.js';
+import type { RawDirection, RawEntry, RawEventKind } from './raw.js';
 import type { MediaStore, StoredMediaMeta } from './media.js';
 import type { MessagingStore } from './store.js';
 import type { ContactRecord, ConversationMode, ConversationRecord, MessageMedia, MessageRecord, MessagingOptions, PendingLinkCode, PersonLink } from './types.js';
@@ -157,6 +159,14 @@ export interface MessagingHub {
     replyTo?: string;
   }): Promise<MessageRecord>;
   readMedia(id: string): Promise<{ meta: StoredMediaMeta; bytes: Uint8Array } | undefined>;
+  /**
+   * The payloads kept for a message of a conversation, younger than the age limit; the message is
+   * found by its id, turn id or external id. Undefined when the message is not in the conversation.
+   * The caller checks the reader may read the conversation.
+   */
+  readRaw(conversation: ConversationRecord, messageId: string): Promise<{ message: MessageRecord; entries: RawEntry[] } | undefined>;
+  /** Drop the payloads older than the `raw.maxAgeDays` option; nothing when it is unset. */
+  pruneRaw(): Promise<number>;
   take(conversationIdOrUri: string, assignee: string): Promise<ConversationRecord>;
   release(conversationIdOrUri: string, target: 'waiting' | 'flow' | 'bot', responder?: string, team?: string): Promise<ConversationRecord>;
   assign(conversationIdOrUri: string, assignee: string): Promise<ConversationRecord>;
@@ -204,6 +214,21 @@ export function createMessagingHub(
 
   let pluginConn: Awaited<ReturnType<PluginHost['connect']>> | undefined;
   let pluginConnReady: Promise<ReturnType<PluginHost['connect']>> | undefined;
+  const rawOptions = options.raw ?? RAW_DEFAULTS;
+
+  /** Keep a payload the platform exchanged for a message, when the `raw` option keeps that way. */
+  const keepRaw = async (message: MessageRecord, payload: unknown, direction: RawDirection, event: RawEventKind): Promise<void> => {
+    if (payload === undefined || !keepsRaw(rawOptions, direction)) return;
+    const entry = rawEntryOf(payload, direction, event, rawOptions.maxBytes);
+    if (entry === undefined) return;
+    try {
+      await store.appendRaw(message, entry);
+    }
+    catch (error) {
+      host.log.warn(`messaging: could not keep the raw payload of message ${message.id}: ${reason(error)}`);
+    }
+  };
+
   const conn = async (): Promise<ReturnType<PluginHost['connect']>> => {
     if (pluginConnReady !== undefined) return await pluginConnReady;
     pluginConnReady = (async () => {
@@ -426,6 +451,7 @@ export function createMessagingHub(
         timestamp: now,
       };
       await store.saveMessage(record);
+      await keepRaw(record, sent.raw, 'outgoing', 'send');
       events.onMessageChanged(record);
 
       const updated: ConversationRecord = {
@@ -754,6 +780,7 @@ export function createMessagingHub(
       timestamp: event.timestamp,
     };
     await store.saveMessage(msgRecord);
+    await keepRaw(msgRecord, event.raw, 'incoming', 'message');
     events.onMessageChanged(msgRecord);
     await dispatchToResponder(conv, contact, { msgRecord, event });
   };
@@ -818,7 +845,12 @@ export function createMessagingHub(
    * flow or the bot stops, as when a host person takes the conversation.
    */
   const ingestEcho = async (event: Extract<InboundEvent, { kind: 'echo' }>): Promise<void> => {
-    if (await store.findMessageByExternal(event.connectorId, event.externalId) !== undefined) return;
+    const held = await store.findMessageByExternal(event.connectorId, event.externalId);
+    if (held !== undefined) {
+      // The echo of a message already held, such as one ahpd sent: its payload joins that message's.
+      await keepRaw(held, event.raw, 'incoming', 'echo');
+      return;
+    }
     if (!await store.markSeen(event.connectorId, event.externalId)) return;
     let conv = await store.findConversationByExternal(event.connectorId, event.chatId);
     if (conv === undefined) {
@@ -857,6 +889,7 @@ export function createMessagingHub(
       timestamp: event.timestamp,
     };
     await store.saveMessage(record);
+    await keepRaw(record, event.raw, 'incoming', 'echo');
     events.onMessageChanged(record);
     const preview = event.text !== '' ? event.text : (media === undefined ? '' : mediaPreviewLabel(media.type));
     const updated: ConversationRecord = {
@@ -872,13 +905,19 @@ export function createMessagingHub(
   const ingestNow = async (event: InboundEvent): Promise<void> => {
     if (event.kind === 'status') {
       const updated = await store.updateMessageStatus(event.connectorId, event.externalId, event.status, event.error);
-      if (updated !== undefined) events.onMessageChanged(updated);
+      if (updated !== undefined) {
+        await keepRaw(updated, event.raw, 'incoming', 'status');
+        events.onMessageChanged(updated);
+      }
       return;
     }
 
     if (event.kind === 'reaction') {
       const updated = await store.updateMessageReaction(event.connectorId, event.targetExternalId, event.senderId, event.emoji);
-      if (updated !== undefined) events.onMessageChanged(updated);
+      if (updated !== undefined) {
+        await keepRaw(updated, event.raw, 'incoming', 'reaction');
+        events.onMessageChanged(updated);
+      }
       return;
     }
 
@@ -1053,6 +1092,7 @@ export function createMessagingHub(
       timestamp: event.timestamp,
     };
     await store.saveMessage(msgRecord);
+    await keepRaw(msgRecord, event.raw, 'incoming', 'message');
     events.onMessageChanged(msgRecord);
 
     // Fire automation trigger
@@ -1374,6 +1414,7 @@ export function createMessagingHub(
           status: 'sent',
         };
         await store.saveMessage(updated);
+        await keepRaw(updated, sent.raw, 'outgoing', 'send');
         events.onMessageChanged(updated);
         return updated;
       }
@@ -1464,6 +1505,7 @@ export function createMessagingHub(
           timestamp: now,
         };
         await store.saveMessage(record);
+        await keepRaw(record, sent.raw, 'outgoing', 'send');
         events.onMessageChanged(record);
 
         const updated: ConversationRecord = {
@@ -1479,5 +1521,15 @@ export function createMessagingHub(
     },
 
     readMedia: async (id) => await mediaStore.read(id),
+
+    readRaw: async (conversation, messageId) => {
+      const messages = await store.listMessages(conversation.id);
+      const message = messages.find((one) => one.id === messageId || one.turnId === messageId || (one.externalId !== '' && one.externalId === messageId));
+      if (message === undefined) return undefined;
+      const held = await store.getRaw(message.id);
+      return { message, entries: freshEntries(held?.entries ?? [], rawOptions.maxAgeDays) };
+    },
+
+    pruneRaw: async () => (rawOptions.maxAgeDays === undefined ? 0 : await store.pruneRaw(rawOptions.maxAgeDays)),
   };
 }

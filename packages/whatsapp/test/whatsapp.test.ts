@@ -923,3 +923,24 @@ it('registers only what its manifest\'s contracts declare', () => {
   const held = pluginHost('whatsapp', context, { records: async () => memoryRecords(), contracts: manifest.ahpd.contracts });
   expect(() => { applyWhatsApp(held.host, {}); }).not.toThrow();
 });
+
+it('hands each event the webhook entry narrowed to its own message, reaction or status, with its contact', () => {
+  const connector = sampleConfig();
+  const maria = { user_id: 'BR.maria', wa_id: '5511999990000', profile: { name: 'Maria' } };
+  const joao = { user_id: 'BR.joao', wa_id: '5511888880000', profile: { name: 'Joao' } };
+  const reaction = { id: 'wamid.r', from: '5511999990000', from_user_id: 'BR.maria', timestamp: '1700000001', type: 'reaction', reaction: { message_id: 'wamid.out', emoji: '👍' } };
+  const text = { id: 'wamid.t', from: '5511888880000', from_user_id: 'BR.joao', timestamp: '1700000002', type: 'text', text: { body: 'oi' } };
+  const status = { id: 'wamid.out', status: 'read', timestamp: '1700000003', recipient_id: '5511999990000' };
+  const metadata = { phone_number_id: connector.phoneNumberId, display_phone_number: '15550001' };
+  const parsed = parseMetaWebhook({
+    object: 'whatsapp_business_account',
+    entry: [{ id: 'waba-1', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata, contacts: [maria, joao], messages: [reaction, text], statuses: [status] } }] }],
+  }, () => connector);
+  const raw = Object.fromEntries(parsed.events.map((one) => [one.kind, (one as { raw?: unknown }).raw]));
+  const entryWith = (value: Record<string, unknown>) => ({ id: 'waba-1', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata, ...value } }] });
+  expect(raw).toEqual({
+    status: entryWith({ contacts: [maria], statuses: [status] }),
+    reaction: entryWith({ contacts: [maria], messages: [reaction] }),
+    message: entryWith({ contacts: [joao], messages: [text] }),
+  });
+});
