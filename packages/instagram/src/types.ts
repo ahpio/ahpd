@@ -133,7 +133,8 @@ export type MessageEvent = {
   choiceKey?: string;
   choiceLabel?: string;
   media?: { id?: string; url?: string; mime?: string; filename?: string; caption?: string };
-  raw?: Record<string, unknown>;
+  /** The webhook entry that carried this message, narrowed to it, for messaging's raw view. */
+  raw?: unknown;
 };
 
 export type EchoEvent = {
@@ -148,13 +149,14 @@ export type EchoEvent = {
   media?: { id?: string; url?: string; mime?: string; filename?: string; caption?: string };
   senderName?: string;
   takeover?: boolean;
+  raw?: unknown;
 };
 
 export type InboundEvent =
   | MessageEvent
   | EchoEvent
-  | { kind: 'status'; platform: string; connectorId: string; externalId: string; status: DeliveryStatus; timestamp: string; error?: string }
-  | { kind: 'reaction'; platform: string; connectorId: string; chatId: string; senderId: string; targetExternalId: string; emoji: string; timestamp: string };
+  | { kind: 'status'; platform: string; connectorId: string; externalId: string; status: DeliveryStatus; timestamp: string; error?: string; raw?: unknown }
+  | { kind: 'reaction'; platform: string; connectorId: string; chatId: string; senderId: string; targetExternalId: string; emoji: string; timestamp: string; raw?: unknown };
 
 export interface MessagingRuntime {
   ingest(event: InboundEvent): Promise<void>;

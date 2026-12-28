@@ -64,6 +64,50 @@
     "links": [{ "title": "Repository", "url": "https://github.com/ahpio/ahpd" }],
     "grants": ["session:create", "session:read", "session:write", "session:state", "chat:create", "chat:turns", "chat:send"],
     "callerGrants": ["messaging:view", "messaging:manage"],
+    "optionsSchema": {
+      "type": "object",
+      "properties": {
+        "linkCodeTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 600,
+          "description": "Seconds a code to link a person's messaging account stays valid."
+        },
+        "defaultResponder": {
+          "type": "string",
+          "description": "The responder of a connector that names none, such as flow://welcome or bot://support. The waiting queue when empty."
+        },
+        "raw": {
+          "type": "object",
+          "title": "Raw payloads",
+          "description": "What each message keeps of what its platform exchanged for it, for the raw view of the inbox. Whoever can read a conversation can read its raw payloads. No request header or token is kept.",
+          "properties": {
+            "keep": {
+              "type": "string",
+              "enum": ["off", "incoming", "all"],
+              "default": "all",
+              "enumDescriptions": {
+                "off": "Keep none.",
+                "incoming": "Keep what the platform sends: the webhook entry of a message, an echo, a status or a reaction.",
+                "all": "Keep what the platform sends, and the body of its answer to each send."
+              },
+              "description": "Which payloads are kept."
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 256,
+              "default": 16384,
+              "description": "The most bytes one payload keeps, as JSON. A larger payload is kept cut, and marked as cut."
+            },
+            "maxAgeDays": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Days a payload is kept. The message stays when its payloads are dropped. Kept forever when unset."
+            }
+          }
+        }
+      }
+    },
     "contracts": {
       "grants": ["messaging"],
       "lists": ["contact", "conversation"],
@@ -80,6 +124,7 @@
         "x-ahpd/messaging/read",
         "x-ahpd/messaging/messageAction",
         "x-ahpd/messaging/media",
+        "x-ahpd/messaging/raw",
         "x-ahpd/messaging/sendMedia",
         "x-ahpd/messaging/link",
         "x-ahpd/messaging/send-template",

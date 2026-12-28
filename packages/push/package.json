@@ -80,7 +80,7 @@
     "contracts": {
       "channels": ["x-ahpd-push"],
       "resourceProviders": ["push"],
-      "methods": ["x-ahpd/push/put", "x-ahpd/push/remove"],
+      "methods": ["x-ahpd/push/put", "x-ahpd/push/remove", "x-ahpd/push/settings"],
       "closers": ["the receipt reads and the completed notices still to come"]
     },
     "optionsSchema": {

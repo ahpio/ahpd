@@ -275,6 +275,65 @@ describe('the parser', () => {
   });
 });
 
+describe('the raw payloads it hands messaging', () => {
+  it('hands each item the entry as Meta sent it, narrowed to that item', () => {
+    const cfg = cfgOf({ accountId: '111' });
+    const entry = {
+      id: '111',
+      time: 1_766_000_000_000,
+      messaging: [
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 1, message: { mid: 'mid.1', text: 'hi', reply_to: { story: { id: 'st-1', url: 'https://cdn/st' } } } },
+        { sender: { id: 'u2' }, recipient: { id: '111' }, timestamp: 2, message: { mid: 'mid.2', text: 'not yours' } },
+        { sender: { id: '111' }, recipient: { id: 'u1' }, timestamp: 3, message: { mid: 'mid.3', text: 'from the app', is_echo: true } },
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 4, reaction: { mid: 'mid.3', action: 'react', emoji: '❤' } },
+        { sender: { id: 'u1' }, recipient: { id: '111' }, timestamp: 5, read: { mid: 'mid.3' } },
+      ],
+      changes: [{ field: 'comments', value: { id: 'c1', text: 'nice' } }],
+    };
+    const items = parseEntry(cfg, entry);
+    const rawOf = (one: (typeof items)[number]): unknown => (one.type === 'message' ? one.event.raw : 'raw' in one ? one.raw : undefined);
+    expect(items.slice(0, 5).map((one) => rawOf(one))).toEqual(entry.messaging.map((item) => ({ id: '111', time: 1_766_000_000_000, messaging: [item] })));
+    const first = items[0]!;
+    expect(first.type === 'message' && first.storyId).toBe('st-1');
+    expect(rawOf(items[5]!)).toBeUndefined();
+  });
+
+  it('hands the answer of a send, and the echo, reaction and read with theirs, and never the token', async () => {
+    const graph = fakeGraph((call) => {
+      if (call.url.includes('/me?')) return { id: 'app-1', user_id: '111', username: 'shop', account_type: 'BUSINESS' };
+      if (call.url.endsWith('/111/messages')) return { recipient_id: 'igsid-1', message_id: 'mid.own' };
+      return undefined;
+    });
+    const { host, adapter, connector, post, settle, ingested, driver } = await daemon({
+      'ig-a': { accountId: '111', appSecret: 's-a', verifyToken: 'vt-a', token: 'tok-secret-a' },
+    }, { fetch: graph.fetch });
+    expect(await adapter.check!(connector('ig-a'))).toMatchObject({ result: 'ok' });
+    const sent = await driver.send('ig-a', { chatId: 'igsid-1' }, { kind: 'text', text: 'from ahpd' }) as { externalId: string; raw?: unknown };
+    expect(sent.raw).toEqual({ recipient_id: 'igsid-1', message_id: 'mid.own' });
+    expect(graph.calls.at(-1)?.auth).toBe('Bearer tok-secret-a');
+
+    const items = [
+      { sender: { id: '111' }, recipient: { id: 'igsid-1' }, timestamp: 1, message: { mid: 'mid.app', text: 'from the app', is_echo: true } },
+      { sender: { id: 'igsid-1' }, recipient: { id: '111' }, timestamp: 2, reaction: { mid: 'mid.app', action: 'react', emoji: '❤' } },
+      { sender: { id: 'igsid-1' }, recipient: { id: '111' }, timestamp: 3, read: { mid: 'mid.app' } },
+      { sender: { id: 'igsid-1' }, recipient: { id: '111' }, timestamp: 4, message: { mid: 'mid.in', text: 'hello' } },
+    ];
+    const body = JSON.stringify({ object: 'instagram', entry: [{ id: '111', time: 9, messaging: items }] });
+    expect((await post(body, sign(body, 's-a'))).status).toBe(200);
+    await settle();
+    const byKind = Object.fromEntries(ingested.map((one) => [one.kind, one.raw]));
+    expect(byKind).toEqual({
+      echo: { id: '111', time: 9, messaging: [items[0]] },
+      reaction: { id: '111', time: 9, messaging: [items[1]] },
+      status: { id: '111', time: 9, messaging: [items[2]] },
+      message: { id: '111', time: 9, messaging: [items[3]] },
+    });
+    const handed = JSON.stringify([sent.raw, ...ingested.map((one) => one.raw)]);
+    for (const secret of ['tok-secret-a', 's-a"', 'vt-a', 'Bearer', 'access_token']) expect(handed).not.toContain(secret);
+    await host.close();
+  });
+});
+
 describe('the Graph client', () => {
   it('maps Meta errors to the brief codes', () => {
     expect(mapGraphError(400, { message: 'x', code: 10, subcode: 2534022 }).code).toBe('window_closed');

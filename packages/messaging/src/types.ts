@@ -1,5 +1,6 @@
 import type { ConnectorOwner } from '@ahpd/sdk';
 import type { DeliveryStatus } from './contract.js';
+import type { RawOptions } from './raw.js';
 
 /** Conversation lifecycle mode. */
 export type ConversationMode = 'flow' | 'bot' | 'waiting' | 'person' | 'closed';
@@ -137,4 +138,6 @@ export interface MessagingOptions {
   linkCodeTtlSeconds?: number;
   /** Default responder URI when a connector does not specify one. */
   defaultResponder?: string;
+  /** What each message keeps of what its platform exchanged for it, for the raw view. */
+  raw?: RawOptions;
 }

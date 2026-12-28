@@ -42,6 +42,33 @@ const asObj = (value: unknown): Record<string, unknown> | undefined =>
 const asStr = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
 
+/**
+ * The webhook entry as Meta sent it, narrowed to one item of one change: the status or the message
+ * an event is about, with the contact that names its sender. One entry can batch items of other
+ * chats, which a reader of this message may not read, so those are left out; nothing else changes.
+ */
+export const entryFor = (
+  entry: Record<string, unknown>,
+  change: Record<string, unknown>,
+  value: Record<string, unknown>,
+  list: 'messages' | 'statuses',
+  item: unknown,
+  ids: readonly (string | undefined)[] = [],
+): Record<string, unknown> => {
+  const { messages: _messages, statuses: _statuses, contacts, ...rest } = value;
+  const named = new Set(ids.filter((one): one is string => one !== undefined));
+  const contact = Array.isArray(contacts)
+    ? contacts.filter((one) => {
+        const c = asObj(one);
+        return c !== undefined && (named.has(asStr(c['wa_id']) ?? '') || named.has(asStr(c['user_id']) ?? ''));
+      })
+    : [];
+  return {
+    ...entry,
+    changes: [{ ...change, value: { ...rest, ...(contact.length === 0 ? {} : { contacts: contact }), [list]: [item] } }],
+  };
+};
+
 export interface ParsedWebhook {
   events: InboundEvent[];
   problems: string[];
@@ -166,6 +193,7 @@ export const parseMetaWebhook = (
               status: rawState as DeliveryStatus,
               timestamp: isoFromUnix(st['timestamp']),
               ...(errorMsg === undefined ? {} : { error: errorMsg }),
+              raw: entryFor(entry, change, value, 'statuses', rawStatus, [asStr(st['recipient_id']), asStr(st['recipient_user_id'])]),
             });
           }
         }
@@ -205,6 +233,7 @@ export const parseMetaWebhook = (
                   targetExternalId,
                   emoji: typeof reaction?.['emoji'] === 'string' ? reaction['emoji'] : '',
                   timestamp,
+                  raw: entryFor(entry, change, value, 'messages', rawMsg, [phone, bsuid]),
                 });
               }
               continue;
@@ -318,7 +347,7 @@ export const parseMetaWebhook = (
               ...(choiceLabel === undefined ? {} : { choiceLabel }),
               ...(media === undefined ? {} : { media }),
               ...(location === undefined ? {} : { location }),
-              raw: msg,
+              raw: entryFor(entry, change, value, 'messages', rawMsg, [phone, bsuid]),
             });
           }
         }

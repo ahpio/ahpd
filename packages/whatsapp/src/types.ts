@@ -111,7 +111,8 @@ export type InboundEvent =
     choiceLabel?: string;
     media?: { id?: string; url?: string; mime?: string; filename?: string; caption?: string };
     location?: { lat: number; lng: number; name?: string; address?: string };
-    raw?: Record<string, unknown>;
+    /** The webhook entry that carried this message, narrowed to it, for messaging's raw view. */
+    raw?: unknown;
   }
   | {
     kind: 'status';
@@ -121,6 +122,7 @@ export type InboundEvent =
     status: DeliveryStatus;
     timestamp: string;
     error?: string;
+    raw?: unknown;
   }
   | {
     kind: 'reaction';
@@ -131,6 +133,7 @@ export type InboundEvent =
     targetExternalId: string;
     emoji: string;
     timestamp: string;
+    raw?: unknown;
   }
   | {
     kind: 'group_update';
