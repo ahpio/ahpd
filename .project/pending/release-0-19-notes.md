@@ -4,7 +4,7 @@ title: Draft notes for ahpd 0.19
 
 # Draft notes for ahpd 0.19
 
-The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, with `title: ahpd 0.19` and the date in its front matter, and dates the section. Drafted on 2026-12-27 from #795 to #823 against `v0.18.0`. [release.md](release.md#0-19-0) has what the rc needs first.
+The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, with `title: ahpd 0.19` and the date in its front matter, and dates the section. Drafted on 2026-12-27 from #795 to #823 against `v0.18.0`, with #825, #826, #829, #831 and #834 added on 2026-12-28. [release.md](release.md#0-19-0) has what the rc needs first.
 
 ## The notes
 
@@ -18,6 +18,7 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 > - [Vault](#vault): `ahpd vault exec` starts a program with its secrets while the daemon is stopped.
 > - [Messaging](#messaging): `@ahpd/instagram`, Instagram direct messages, comments, media and insights in the same inbox as WhatsApp, and each WhatsApp and Instagram connector shows its account.
 > - [Actions and approvals](#actions-and-approvals): one list of what waits for a person, connector actions that say their effect, an audit of every action call, tool calls on a schedule, and connectors that sign in by redirect.
+> - [Connectors](#connectors): a session switches its connectors on and off as MCP servers, a model tells them apart by their account, and `ahpd connector` has a command for each operation.
 > - [Plugins and SDK](#plugins-and-sdk): verified relays and `dlg_` delegations, runtime kinds that outlive the host, operations for each row, grants narrowed to rows, secrets on list rows, `readOnly` and `rootOnly` options, and `registerListFields`.
 
 ### 0.19.0 - unreleased
@@ -48,6 +49,8 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - A connector's or an agent's view has two surfaces, `main` and `webhook`. WhatsApp's Webhook activity moved from `main` to `webhook`, and `main` now shows the account.
 - Writing `_meta.ahpd.call` into an automation through `automation/createRequested` or `automation/updateRequested` needs `mcp:call`, and an update that changes the call is refused unless it comes from the automation's owner.
 - Every built-in role holds the new grants `audit:self` and `approval:answer`.
+- A session's connectors are on by default: a new person's session gets the action tools of every connector its owner may read. Set `sessionDefault: "off"` on a connector to leave it off until someone switches it on.
+- A connector operation id is now `connector/<verb>`, and `put` is split into `connector/create` and `connector/update`.
 - `advancedTools` and `--advanced-tools` still turn the computer tools on in 0.19. The 0.18 notes said 0.19 would drop them; that moved to 0.20. Write the plugin option `tools` of `@ahpd/computer` instead.
 
 #### Services
@@ -108,6 +111,20 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - `schedule_tool_call` runs a tool at a time or on a cron schedule with no session, as the automation store's own kind. It runs, asks or fails by the owner's and the host's rules.
 - An adapter's `signIn` may have `flow: 'redirect'`, the OAuth 2.0 authorization code flow with PKCE. `/plugins/connectors/callback` is always served, takes a state once within ten minutes, and refuses a browser signed in as another person. The host refreshes a redirect token before it expires.
 
+#### Connectors
+
+- A session lists each connector its owner may read in its `customizations`, as an MCP server with a switch. Only a connector that runs at least one action is listed. On binds the connector and offers its action tools; off takes them away, while the session runs too. A switch holds for the session, its folder or every session. Bots, webhooks and flows keep their own bindings. See [A session switches its connectors](../plugins/PLUGINS.md).
+- `connectorSwitchNotes`, `false` by default, tells the agent in one line when a connector is switched on or off.
+- A connector's check may name its account: WhatsApp's is its number and verified name, Instagram's is `@username`. The account shows on the switch, and the model reads it in each action tool's `connector` choice, with the connector's title and state.
+- `list_connectors` is a new read-only tool, offered to a session that binds a connector. It lists each one with its alias, title, adapter, account, state and tools.
+- After a restart, a session that has not run lists the MCP servers it will be handed, the GitHub server among them, as stopped. Its backend's own list replaces them once it runs.
+- `ahpd connector` has a command for each connector operation, at the terminal and under `/api/connector/`. `create` and `update` take `--from-file` with JSON or YAML, `--set KEY=VALUE` and `--secret FIELD`. `signin` is offered only for an adapter that signs in.
+- Each connector row has its own Edit and Sign in operations. `x-ahpd/operationForm` answers one operation's form for its caller.
+
+#### Agents
+
+- A model in `@ahpd/agent-claude`'s list says `supportsVision`: the CLI's own models take an image, and a fetched model takes one when its endpoint says so.
+
 #### Plugins and SDK
 
 - `invoke`, `start` and `stop` of a list kind, and an operation added with `registerOperation`, get a `caller` as their last argument. It is a frozen `OperationCaller` with the owner, roles, memberships and `can`, and with the actor, subject, delegation and proof of a relay. A process records `startedBy`.
@@ -121,6 +138,8 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - Live list updates now filter each reader's rows the way snapshots do.
 
 ## Claims to check before the rc
+
+- #829: VS Code drawing the connector switches on its MCP Servers page is read from its code, not seen live. See [connector-switch-checks.md](connector-switch-checks.md).
 
 - The rc commit raises each heading here by one level: `### 0.19.0` becomes `## 0.19.0`, and each `####` becomes `###`.
 - #815: `GET /config` needed `config:write` in 0.18, as `declareConfig` at `v0.18.0` says (checked on 2026-12-27). That a non-root WebSocket write of `paths`, `port`, `host`, `httpApi`, `modelApi`, `routes`, `rootOwner`, `wire` and `mcpServers` worked in 0.18 is still not checked on a running 0.18.
