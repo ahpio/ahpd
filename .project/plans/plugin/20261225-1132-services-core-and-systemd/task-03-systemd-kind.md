@@ -5,7 +5,7 @@ depends:
   - task-02-services-core.md
 layer: "services systemd"
 refs:
-  - "[briefs/the-host-keeps-a-machines-services.md](../../../briefs/the-host-keeps-a-machines-services.md) - systemd kind specification"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: systemd kind specification
   - "[code://packages/server/src/service.ts](../../../../packages/server/src/service.ts) - `systemctl --user` command conventions"
 ---
 

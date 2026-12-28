@@ -5,7 +5,7 @@ depends:
   - task-01-sdk-rowkey-followups.md
 layer: "services core"
 refs:
-  - "[briefs/the-host-keeps-a-machines-services.md](../../../briefs/the-host-keeps-a-machines-services.md) - services core design"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: services core design
   - "[code://packages/messaging/package.json](../../../../packages/messaging/package.json) - first-party plugin manifest pattern"
   - "[code://packages/messaging/src/plugin.ts](../../../../packages/messaging/src/plugin.ts) - plugin registration pattern"
 ---

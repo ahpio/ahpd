@@ -9,7 +9,7 @@ requires:
   - plans/plugin/20261225-1108-list-create-rowkey-and-mismatch/plan.md
 refs:
   - git://ed38d0391 - ahpd main after PR #809 merged
-  - "[briefs/the-host-keeps-a-machines-services.md](../../../briefs/the-host-keeps-a-machines-services.md) - services and deploy brief"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: services and deploy brief
   - "[code://packages/sdk/src/lists/channel.ts#L1120-L1200](../../../../packages/sdk/src/lists/channel.ts#L1120-L1200) - `listChannel` create, secrets, and mismatch warning"
   - "[code://packages/sdk/src/types/lists.ts#L224-L360](../../../../packages/sdk/src/types/lists.ts#L224-L360) - `ListKind` hooks"
   - "[code://packages/server/src/service.ts#L1-L180](../../../../packages/server/src/service.ts#L1-L180) - `systemctl --user` conventions"

@@ -10,7 +10,7 @@ requires:
   - plans/plugin/20261225-1438-root-only-plugin-options/plan.md
 refs:
   - git://3d0def204 - ahpd main after PR #810 merged
-  - "[briefs/the-host-keeps-a-machines-services.md](../../../briefs/the-host-keeps-a-machines-services.md) - services and deploy brief"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: services and deploy brief
   - "[code://packages/services/src/systemd/units.ts#L280-L435](../../../../packages/services/src/systemd/units.ts#L280-L435) - systemd WorkingDirectory specifier handling from PR #810"
   - "[code://packages/services/src/systemd/index.ts#L1-L328](../../../../packages/services/src/systemd/index.ts#L1-L328) - reference ServiceKindAdapter implementation"
   - "[code://packages/services/src/core/register.ts#L60-L280](../../../../packages/services/src/core/register.ts#L60-L280) - generic ServiceKindAdapter registration and live fields"

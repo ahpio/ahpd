@@ -9,7 +9,7 @@ requires:
   - plans/plugin/20261225-2347-deploy-plugin/plan.md
   - plans/plugin/20261226-2044-deploy-image-strategy/plan.md
 refs:
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L170-L270](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L170-L270) - services brief covering systemd and LoadCredential"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L170-L270: services brief covering systemd and LoadCredential
   - "[code://packages/services/package.json#L85-L202](../../../../packages/services/package.json#L85-L202) - services manifest optionsSchema and contracts"
   - "[code://packages/services/src/core/policy.ts#L285-L320](../../../../packages/services/src/core/policy.ts#L285-L320) - validateCapabilities user and allowedUsers checks"
   - "[code://packages/services/src/core/register.ts#L365-L620](../../../../packages/services/src/core/register.ts#L365-L620) - operation dispatch, remoteCommands, and allowedUsers guard"

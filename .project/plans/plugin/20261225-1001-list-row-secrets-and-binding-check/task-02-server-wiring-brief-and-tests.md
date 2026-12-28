@@ -7,7 +7,7 @@ layer: "server, tests, and briefs"
 refs:
   - "[code://packages/server/src/plugins.ts](../../../../packages/server/src/plugins.ts) - `LoadOneOptions`, `LoadOptions`, and `pluginHost` call"
   - "[code://packages/server/src/commands/run.ts](../../../../packages/server/src/commands/run.ts) - `holding` load options"
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md](../../../../.project/briefs/the-host-keeps-a-machines-services.md) - services record table"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: services record table
 ---
 
 ## Objective

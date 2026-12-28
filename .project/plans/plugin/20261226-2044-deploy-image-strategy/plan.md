@@ -9,7 +9,7 @@ requires:
   - plans/plugin/20261225-2347-deploy-plugin/plan.md
   - plans/plugin/20261226-1505-service-deployed-live-fields/plan.md
 refs:
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L275-L315](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L275-L315) - deploy brief section naming image strategy"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L275-L315: deploy brief section naming image strategy
   - "[code://.project/plans/plugin/20261225-2347-deploy-plugin/deferred.md](../../../../.project/plans/plugin/20261225-2347-deploy-plugin/deferred.md) - deferred image strategy entry"
   - "[code://packages/deploy/src/types.ts#L1-L185](../../../../packages/deploy/src/types.ts#L1-L185) - DeployStrategy, DeployDeclaration, ReleaseRecord, and DeployOptions"
   - "[code://packages/deploy/src/options.ts#L305-L620](../../../../packages/deploy/src/options.ts#L305-L620) - strategy allowlists, allowedUsers guard, and deploy declaration validation"

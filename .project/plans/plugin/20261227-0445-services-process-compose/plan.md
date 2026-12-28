@@ -9,7 +9,7 @@ requires:
   - plans/plugin/20261225-2347-deploy-plugin/plan.md
   - plans/plugin/20261226-2314-systemd-cross-user-credentials/plan.md
 refs:
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L267-L290](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L267-L290) - process-compose kind brief and recorded Softov decisions"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L267-L290: process-compose kind brief and recorded Softov decisions
   - "[code://packages/services/package.json#L65-L238](../../../../packages/services/package.json#L65-L238) - services manifest contracts and optionsSchema"
   - "[code://packages/services/src/plugin.ts#L120-L280](../../../../packages/services/src/plugin.ts#L120-L280) - opt-in kind registration pattern"
   - "[code://packages/services/src/launchd/index.ts#L1-L250](../../../../packages/services/src/launchd/index.ts#L1-L250) - apply-and-restart pendingApply, sidecar, and allowedUsers guard pattern"
