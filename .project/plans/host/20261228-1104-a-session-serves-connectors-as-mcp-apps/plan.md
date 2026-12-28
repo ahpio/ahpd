@@ -1,7 +1,7 @@
 ---
 title: A session serves its connectors as MCP Apps
 domain: host
-status: built
+status: active
 priority: medium
 created: 2026-12-28
 revalidated: 2026-12-28
@@ -77,9 +77,10 @@ client resourceRead connectors://a/b -> page provider (authorize: readsConnector
 | `mcpApp` is on every connector entry; `channel` only while the connector is on in the session and ready | (defaulted: the specification lets a host clear `channel` outside `ready`) | 02 |
 | The session's state holds a connector's `channel` and `mcpApp`; the snapshot and each action drop them for a connection whose client did not declare `mcpApps` | (defaulted: one state for every subscriber, and the guide's SHOULD kept on the wire, as `projectActionForClient` already rewrites per connection) | 02 |
 | A backend's MCP server is said as its backend reports it, `channel` included, to every client | (defaulted: AHP's test cases 161, 235 and 237 expect a host to pass it through; Part 2 decides) | 02 |
-| A client that did not declare `mcpApps` is answered `-32601` on a channel | (defaulted: the channel is not advertised to it) | 02 |
+| A client that did not declare `mcpApps` is answered `-32601` on a channel | Softov, 2026-12-28: "Refusing clients without mcpApps: keep as built." | 02 |
+| Every `member` keeps `mcp:call`, so a member who reads a connector and a session may call its tools | Softov, 2026-12-28: "mcp:call for members: keep." | 03 |
+| A call that asks waits in the session's confirmation and on the approvals list, answered by whoever answers in the session, with the agent's options | Softov, 2026-12-28: "asks EXACTLY as the agent's call of the same tool asks" | 03 |
 | A channel that is not open answers `-32008`; a read of a connector that is not there is refused as one the reader may not read | (defaulted: a read tells nothing of a connector the reader may not know of) | 01, 02 |
-| A call's question waits on the approvals list for the person who called, with source `channel`, for 30 minutes | (defaulted: the call acts as the caller, and a call with no turn has no chat to ask in) | 03 |
 | Allow All of the session or the host counts only for a caller who owns the session or acts for it | (defaulted: as a turn's sender must, in `approvesFor`) | 03 |
 | An action that ran and failed answers `isError: true`; a refusal before the run is a JSON-RPC error | (defaulted: MCP's split of a tool's error and a protocol error) | 03 |
 | The audit record's `via` is `channel` | (defaulted: the record tells a person's call from the agent's) | 03 |
@@ -106,15 +107,17 @@ client resourceRead connectors://a/b -> page provider (authorize: readsConnector
 
 - Every `member` holds `mcp:call`, so every member who reads a connector and a session may call its tools from a client.
 - A call that asks holds its request open for up to 30 minutes, while the approvals list waits.
+- The session's confirmation lives in a chat's active turn.
+  A call from a client has no turn and no tool call there.
 - The question reads the `Mcp(host/<tool>)` rules of the agent's call; a rule that names the tool by its backend's own name does not match.
 
 ## Resume state
 
 - **Done so far:** every task, 2026-12-28.
+- **Blocked:** the code still asks the caller on the approvals list, source `channel`; Softov's answer of 2026-12-28 replaces that, and waits on the open question.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
 - **Open questions:**
-  1. Who answers a channel call's question: the person who called, or the session's owner - proposed: the person who called, as built.
-  2. Whether a client that did not declare `mcpApps` may still call the channel - proposed: no, as built.
+  1. A session's confirmation is a tool call part in a chat's active turn, keyed by `turnId` and `toolCallId`. A channel's call has neither - proposed: Softov picks where the call is put, as *Risks and tradeoffs* says.
 - **Watch out for:** the session's state holds `channel`; only the two projections keep it from a client without `mcpApps`.
 
 ## Final verification checklist
