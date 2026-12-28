@@ -259,6 +259,18 @@ export function createApprovals(ctx: HostContext): Approvals {
     return principal.can('*:*');
   };
 
+  /**
+   * What a person reads for a sessionless item's connector: its account, else
+   * its title. A session's item names an alias, which only its session reads
+   * as a connector, so it gets none.
+   */
+  const connectorLabel = (item: ApprovalItem): string | undefined => {
+    if (item.source === 'session' || item.connector === undefined) return undefined;
+    const ref = options.connectors?.refs().find((one) => one.id === item.connector);
+    if (ref?.account !== undefined && ref.account !== '') return ref.account;
+    return ref?.title === undefined || ref.title === '' ? undefined : ref.title;
+  };
+
   /** Say one change on the root, to each connection that may answer the item, and as an event. */
   const said = (item: ApprovalItem, state: ApprovalEvent['state']): void => {
     const params = state === 'waiting'
@@ -280,6 +292,8 @@ export function createApprovals(ctx: HostContext): Approvals {
       ...(item.tool === undefined ? {} : { tool: item.tool }),
       ...(item.connector === undefined ? {} : { connector: item.connector }),
     };
+    const label = connectorLabel(item);
+    if (label !== undefined) event.connectorLabel = label;
     void ctx.fire(event);
   };
 

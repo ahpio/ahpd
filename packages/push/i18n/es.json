@@ -31,6 +31,9 @@
     "scheduledCall.notification.title": "Llamada programada: {0}",
     "approval.notification.title": "Aprobación: {0}",
     "approval.notification.waiting": "Esperando tu respuesta.",
+    "approval.notification.titleWithConnector": "Aprobación: {0} · {1}",
+    "approval.notification.waitingHost": "Esperando una respuesta (host).",
+    "approval.notification.waitingPlugin": "Esperando una respuesta (plugin {0}).",
     "scheduledCall.notification.completed": "Llamada completada.",
     "scheduledCall.notification.failed": "La llamada falló."
   }

@@ -1887,7 +1887,7 @@ does not stop the next handler or the action it observed.
 | `authenticated` | `client`, `resource` |
 | `automation_fire` | `automation`, `run` |
 | `scheduled_call` | `automation`, `run`, `tool`, `owner` where the automation names one, and `state`: `asking` with `until`, when the rules ask the owner about a scheduled tool call and the run waits, or `completed`, or `failed` with `error`. Never the call's input or answer |
-| `approval` | `id`, `state` (`waiting`, `answered` or `withdrawn`), `source` (`session`, `plugin` or `scheduled`), `kind` (`tool` or `question`), and where they apply `owner`, `session`, `chat`, `plugin`, `automation`, `run`, `tool`, `connector`. One event per item and change, wherever it was answered, as [Waiting for a person](#waiting-for-a-person) says. Never the call's input |
+| `approval` | `id`, `state` (`waiting`, `answered` or `withdrawn`), `source` (`session`, `plugin` or `scheduled`), `kind` (`tool` or `question`), and where they apply `owner`, `session`, `chat`, `plugin`, `automation`, `run`, `tool`, `connector`, and `connectorLabel`, a sessionless item's connector as a person reads it: its account, else its title. One event per item and change, wherever it was answered, as [Waiting for a person](#waiting-for-a-person) says. Never the call's input |
 | `resource_write` | `uri` |
 | `users_changed` | nothing |
 | `terminal_open` | `terminal`, `cwd` |

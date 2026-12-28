@@ -134,12 +134,15 @@ The plugin watches each session's status as VS Code's sessions window reads it: 
 
 The host keeps one list of what waits for a person and raises `approval` as each item starts to wait and as it is answered or withdrawn. The plugin tells the owner's `person` devices once per item, when it starts to wait, for a scheduled tool call that asks and for a plugin's call, such as a flow's, that a rule asks about: on a daemon where people sign in, the devices the owner registered, and on a daemon where nobody signs in, every `person` device. An item the host or a plugin owns is told only to the people who watch, as *Watching the host's approvals* says.
 
+The connector is its account as its last check named it, such as `+55 67 99999-6777 · Shop` for WhatsApp or `@shop` for Instagram.
+A connector with no account is named by its title, and one the host does not know by its id.
+
 A session's tool confirmation or question is an item too, and gets no notice of its own: its session moving into needing input is its notice. A retry of a notice stops once its item is answered or withdrawn, from the list, the chat or anywhere else. A notice already shown is not taken back; its `data.approval` names the item so an app can drop it when the item goes.
 
 | | |
 | --- | --- |
-| Title | `Approval: <tool>` |
-| Body | `Waiting for your answer.` |
+| Title | `Approval: <tool> · <connector>`, or `Approval: <tool>` for a call that names no connector |
+| Body | `Waiting for your answer.` on the owner's devices; for a watcher, `Waiting for an answer (host).` or `Waiting for an answer (plugin <name>).` |
 | Data | `{ approval: <id>, kind: 'needsInput' }`, with `uri: <run>` and `automation` for a scheduled call |
 
 ### Watching the host's approvals
@@ -148,8 +151,8 @@ A holder of `*:*` may already see and answer an item the host or a plugin owns. 
 
 - The plugin reads `*:*` again at each notice, so a watcher who loses it hears nothing more, and hears again if they get it back.
 - Only an item the host or a plugin owns is watched. A person's item reaches its owner alone.
-- A device hears one notice per item, also when it is reached both as the owner's and as a watcher's.
-- The notice is the one in the table above. It names the tool and never the call's input, and its retries stop once the item is answered or withdrawn.
+- A device hears one notice per item, also when it is reached both as the owner's and as a watcher's. Such a device reads the owner's body.
+- A watcher's body says whose the item is, the host's or a plugin's, as the table in *When a call waits for an answer* shows. It names the tool and the connector and never the call's input, and its retries stop once the item is answered or withdrawn.
 
 ## When a scheduled tool call is told
 

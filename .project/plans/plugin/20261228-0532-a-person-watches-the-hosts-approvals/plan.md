@@ -9,12 +9,16 @@ requires:
   - plans/host/20261226-1150-one-list-of-what-waits-for-a-person/plan.md
 changes:
   - specs/push-notifications.md
+  - specs/host-tools.md
 refs:
   - "[code://packages/push/src/plugin.ts#L380-L435](../../../../packages/push/src/plugin.ts#L380-L435) - `watcherDevices` and the `approval` notice, which now adds the watchers' devices"
   - "[code://packages/push/src/watch.ts](../../../../packages/push/src/watch.ts) - the switch, its store and `x-ahpd/push/settings`"
   - "[code://packages/push/src/channel.ts](../../../../packages/push/src/channel.ts) - `x-ahpd/push/put`, the pattern the new command follows"
   - "[code://packages/push/src/provider.ts](../../../../packages/push/src/provider.ts) - `deviceStore`, the pattern the switch store follows"
   - "[code://packages/sdk/src/plugins/plugins.ts#L1641-L1660](../../../../packages/sdk/src/plugins/plugins.ts#L1641-L1660) - `ownerGrantsOf`, the host API that answers whether a person holds `*:*` now"
+  - "[code://packages/sdk/src/host/approvals.ts](../../../../packages/sdk/src/host/approvals.ts) - `connectorLabel`, the connector an `approval` event names as a person reads it"
+  - "[code://packages/sdk/src/connectors/actions.ts#L104-L117](../../../../packages/sdk/src/connectors/actions.ts#L104-L117) - `bindingLine`, which names a connector by its account as the label does"
+  - "https://github.com/ahpio/ahpw/blob/main/src/shell/notify/push.ts - ahpw's push commands, where the watch switch goes"
   - "[code://packages/sdk/src/host/owners.ts#L123-L127](../../../../packages/sdk/src/host/owners.ts#L123-L127) - `actingFor`, which answers `root:` and `plugin:` owners as the host"
 ---
 
@@ -62,6 +66,14 @@ owner devices + watcher devices -> one entry per device -> deliver
 | The root connection may watch too; its devices already hear the host's own items | (defaulted: the host answers `root:` as holding everything) | 01 |
 | A person who gets `*:*` back hears again, since the switch stays on | (defaulted: the check at each send reads the grant as it is now) | 01 |
 | On a host with no users the switch is refused, because every device already hears every item | (defaulted: nothing is left to watch there) | 01 |
+| Every approval notice names the connector as well as the tool: `Approval: <tool> · <connector>` | Softov, 2026-12-28 | 02 |
+| The connector is its account label where its check named one, else its title, else its id; never the call's input | Softov, 2026-12-28 | 02 |
+| The host adds the label to the `approval` event as `connectorLabel`, from the item's connector | Softov, 2026-12-28: "add it to the `approval` event from the item" | 02 |
+| A watcher's body says whose the item is: `Waiting for an answer (host).` or `Waiting for an answer (plugin <name>).` | Softov, 2026-12-28 | 02 |
+| A device that owns and watches an item reads the owner's `Waiting for your answer.`, once | Softov, 2026-12-28 | 02 |
+| A session's item names an alias, so its event carries no `connectorLabel` | (defaulted: push sends no notice for a session's item) | 02 |
+| ahpw shows a watch switch beside its push commands, only where `mayWatch` is true, through `x-ahpd/push/settings` | Softov, 2026-12-28 | 03 |
+| ahpw's switch is a palette command, as its push commands are, and shows whether or not the tab pushes | (defaulted: the push settings in ahpw are palette commands, and watching is a person's setting) | 03 |
 
 ## Proposed architecture
 
@@ -76,6 +88,8 @@ owner devices + watcher devices -> one entry per device -> deliver
 | Task | Status | Depends on |
 | --- | --- | --- |
 | [01 - a watcher hears the host's items](task-01-a-watcher-hears-the-hosts-items.md) | done | - |
+| [02 - a notice names the connector and the owner](task-02-a-notice-names-connector-and-owner.md) | done | 01 |
+| [03 - ahpw has the watch switch](task-03-ahpw-has-the-watch-switch.md) | done | 01 |
 
 ## Risks and tradeoffs
 
@@ -84,11 +98,9 @@ owner devices + watcher devices -> one entry per device -> deliver
 
 ## Resume state
 
-- **Done so far:** task 01, 2026-12-28. See [implemented.md](implemented.md).
+- **Done so far:** tasks 01, 02 and 03, 2026-12-28. See [implemented.md](implemented.md).
 - **Next action:** none.
-- **Open questions:**
-  1. The approval notice names the tool and not the connector. Should every approval notice name the connector too? - proposed: keep today's words until Softov says.
-  2. Should a watched notice say the item is the host's, not the watcher's own? - proposed: keep the same words.
+- **Open questions:** none.
 - **Watch out for:** the `*:*` check runs at each send, so never cache it at opt-in.
 
 ## Final verification checklist
@@ -96,3 +108,5 @@ owner devices + watcher devices -> one entry per device -> deliver
 - [x] `pnpm vitest run packages/push` passes, with the watching cases.
 - [x] `pnpm vitest run packages/sdk/test/approvals.test.ts` passes.
 - [x] `pnpm typecheck` passes.
+- [x] `pnpm i18n` passes.
+- [x] ahpw's `pnpm typecheck`, `pnpm test` and `pnpm build` pass.
