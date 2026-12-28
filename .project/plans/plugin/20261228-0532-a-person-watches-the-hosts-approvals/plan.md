@@ -75,7 +75,7 @@ owner devices + watcher devices -> one entry per device -> deliver
 | Every device that gets the notice gets the label, also an owner who may not read the connector | Softov, 2026-12-28 | 02 |
 | The label may pass through Expo and the Web Push services in the notice | Softov, 2026-12-28 | 02 |
 | The items `x-ahpd/approvals/list` returns carry `connectorLabel` too, to whoever sees the item | Softov, 2026-12-28 | 02 |
-| ahpw's approvals list shows the label beside the tool | Softov, 2026-12-28 | 03 |
+| ahpw's approvals list shows the label beside the tool, once ahpw has such a list | Softov, 2026-12-28 | - |
 | ahpw shows a watch switch beside its push commands, only where `mayWatch` is true, through `x-ahpd/push/settings` | Softov, 2026-12-28 | 03 |
 | ahpw's switch is a palette command, as its push commands are, and shows whether or not the tab pushes | (defaulted: the push settings in ahpw are palette commands, and watching is a person's setting) | 03 |
 
@@ -104,7 +104,8 @@ owner devices + watcher devices -> one entry per device -> deliver
 
 - **Done so far:** tasks 01, 02 and 03, 2026-12-28. See [implemented.md](implemented.md).
 - **Next action:** none.
-- **Open questions:** none.
+- **Open questions:**
+  1. ahpw has no view of `x-ahpd/approvals/list`. Should it get one, with the label beside the tool? - proposed: ask Softov.
 - **Watch out for:** the `*:*` check runs at each send, so never cache it at opt-in.
 
 ## Final verification checklist
