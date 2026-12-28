@@ -398,7 +398,14 @@ export interface ApprovalEvent {
   automation?: string;
   run?: string;
   tool?: string;
+  /** The connector the call names: an id for a sessionless item, an alias for a session's. */
   connector?: string;
+  /**
+   * What a person reads for a sessionless item's connector: the account its
+   * adapter's last check named, else its title. Absent where the host knows
+   * neither, or the item is a session's.
+   */
+  connectorLabel?: string;
 }
 
 /** A write a client made through this host's resource store. */

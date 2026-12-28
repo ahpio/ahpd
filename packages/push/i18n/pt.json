@@ -31,6 +31,9 @@
     "scheduledCall.notification.title": "Chamada agendada: {0}",
     "approval.notification.title": "Aprovação: {0}",
     "approval.notification.waiting": "Aguardando sua resposta.",
+    "approval.notification.titleWithConnector": "Aprovação: {0} · {1}",
+    "approval.notification.waitingHost": "Aguardando uma resposta (host).",
+    "approval.notification.waitingPlugin": "Aguardando uma resposta (plugin {0}).",
     "scheduledCall.notification.completed": "Chamada concluída.",
     "scheduledCall.notification.failed": "A chamada falhou."
   }

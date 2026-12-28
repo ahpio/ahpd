@@ -287,8 +287,11 @@ export const apply: Plugin['apply'] = (host, options) => {
    * and backticks made plain quotes, as VS Code makes an OS toast's text.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/sessions/contrib/sessions/browser/sessionsWindowNotifier.ts#L196-L198
    */
-  const say = (key: string, english: string, lang: string | undefined, value: string): string =>
-    translated(['messages', key], english, lang, host.i18n).replace('{0}', () => value).replaceAll('`', '\'');
+  const say = (key: string, english: string, lang: string | undefined, value: string, second = ''): string =>
+    translated(['messages', key], english, lang, host.i18n)
+      .replace('{0}', () => value)
+      .replace('{1}', () => second)
+      .replaceAll('`', '\'');
 
   /**
    * Tell a session's devices it reached `status`, if it is still there.
@@ -394,15 +397,27 @@ export const apply: Plugin['apply'] = (host, options) => {
   const waiting = new Set<string>();
 
   /**
+   * A watcher's body, which says whose item it is: the host's, or the plugin
+   * the owner names (Softov 2026-12-28).
+   */
+  const watchedBody = (owner: Owner | undefined, lang: string | undefined): string => (owner?.startsWith('plugin:') === true
+    ? say('approval.notification.waitingPlugin', 'Waiting for an answer (plugin {0}).', lang, owner.slice('plugin:'.length))
+    : say('approval.notification.waitingHost', 'Waiting for an answer (host).', lang, ''));
+
+  /**
    * One notice per item on the host's list of approvals, when it starts to
    * wait, to its owner's devices: a scheduled call's and a plugin's call's.
    * A session's item is the session's to tell, which its move into needing
    * input already does, so it gets no second notice. An item the host or a
    * plugin owns also goes to the people who watch, each device once however
    * many ways it is reached. A retry stops once the
-   * item is answered or withdrawn, wherever that happened. The notice names
-   * the tool, and the item's id rides in `data` so a client can open it or
-   * drop it; it never carries the call's input.
+   * item is answered or withdrawn, wherever that happened.
+   *
+   * The title names the tool and, where the call names one, the connector: its
+   * account or title as the host says it, else its id. The body says whose the
+   * item is: the owner's devices read `Waiting for your answer.`, and a device
+   * reached only as a watcher's reads whose it is. The item's id rides in
+   * `data` so a client can open it or drop it; it never carries the call's input.
    */
   host.on('approval', async (event) => {
     if (event.state !== 'waiting') {
@@ -411,12 +426,22 @@ export const apply: Plugin['apply'] = (host, options) => {
     }
     if (event.source === 'session') return;
     waiting.add(event.id);
-    const reachable = [...new Map([...ownerDevices(event.owner), ...await watcherDevices(event.owner)].map((one) => [one.id, one])).values()];
+    const owned = ownerDevices(event.owner);
+    const ownedIds = new Set(owned.map((one) => one.id));
+    const watching = (await watcherDevices(event.owner)).filter((one) => !ownedIds.has(one.id));
+    const reachable = [...new Map([...owned, ...watching].map((one) => [one.id, one])).values()];
     if (reachable.length === 0) return;
+    // A device reached only as a watcher's, by the record `deliver` hands back.
+    const watcherOnly = new Set<Device>(reachable.filter((one) => !ownedIds.has(one.id)).map((one) => one.device));
     const tool = event.tool ?? '';
+    const connector = event.connectorLabel ?? event.connector;
     const shown = (device: Device): { title: string; body: string } => ({
-      title: say('approval.notification.title', 'Approval: {0}', device.lang, tool),
-      body: say('approval.notification.waiting', 'Waiting for your answer.', device.lang, ''),
+      title: connector === undefined || connector === ''
+        ? say('approval.notification.title', 'Approval: {0}', device.lang, tool)
+        : say('approval.notification.titleWithConnector', 'Approval: {0} · {1}', device.lang, tool, connector),
+      body: watcherOnly.has(device)
+        ? watchedBody(event.owner, device.lang)
+        : say('approval.notification.waiting', 'Waiting for your answer.', device.lang, ''),
     });
     const data = {
       approval: event.id,

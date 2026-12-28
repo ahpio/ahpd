@@ -70,6 +70,11 @@ WHEN the host raises `approval` with `waiting` for a scheduled call or a plugin'
 THEN the owner's `person` devices get one notice, `Approval: <tool>`, with the item's id in `data.approval`
 AND a retry stops once the item is answered or withdrawn.
 
+WHEN the call names a connector
+THEN the title is `Approval: <tool> · <connector>`, from the event's `connectorLabel`, else its `connector`
+AND `connectorLabel` is the connector's account as its last check named it, else its title
+AND the notice never carries the call's input.
+
 WHEN the item is a session's
 THEN push sends no notice for it, because the session's move into `needsInput` is its notice.
 
@@ -85,6 +90,10 @@ AND a person without `*:*` is refused `-32009`, and a read or `watch: false` nee
 WHEN the host raises `approval` with `waiting` for an item whose owner is `root:` or `plugin:`
 THEN each watcher who holds `*:*` now gets the notice on their `person` devices
 AND a device gets one notice per item, also when it is the owner's device too.
+
+WHEN a device hears the item only as a watcher's
+THEN its body is `Waiting for an answer (host).` or `Waiting for an answer (plugin <name>).`
+AND a device that is also the owner's reads `Waiting for your answer.` once.
 
 WHEN the item's owner is a person, or the item is a session's
 THEN no watcher gets a notice for it.

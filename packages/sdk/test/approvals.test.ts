@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHost } from '../src/host.js';
+import { createApprovals } from '../src/host/approvals.js';
 import { ROOT } from '../src/host/channels.js';
 import { fileResources } from '../src/resources/resources.js';
 import { echo } from '../../../examples/echo/agent.js';
@@ -19,7 +20,9 @@ import { clearFolder } from '../../../tools/holders.ts';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { directory, RECORD } from './users-gate-helpers.js';
 import type { Bag } from './users-gate-helpers.js';
+import type { HostContext } from '../src/host/context.js';
 import type { Agent, Start } from '../src/types/agent.js';
+import type { ConnectorRef } from '../src/types/connectors.js';
 import type { ApprovalEvent } from '../src/types/events.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { Peer } from '../src/types/rpc.js';
@@ -275,5 +278,47 @@ describe('who sees an item', () => {
     } finally {
       await world.made.close();
     }
+  });
+});
+
+/*
+ * A sessionless item's event names its connector as a person reads it: the
+ * account its last check named, else its title (Softov 2026-12-28).
+ */
+describe('the connector an item\'s event names', () => {
+  const refs: ConnectorRef[] = [
+    { id: 'wpb', adapter: 'whatsapp', owner: 'host', title: 'WPB', account: '+55 67 99999-6777 · Shop' },
+    { id: 'insta', adapter: 'instagram', owner: 'host', title: 'Insta' },
+    { id: 'bare', adapter: 'instagram', owner: 'host' },
+  ];
+  const events: ApprovalEvent[] = [];
+  const approvals = createApprovals({
+    options: { connectors: { refs: () => refs, run: async () => '' } },
+    broadcast: () => undefined,
+    fire: async (event: ApprovalEvent) => { events.push(event); },
+  } as unknown as HostContext);
+  const waited = (connector: string | undefined): ApprovalEvent | undefined => {
+    events.length = 0;
+    const stop = new AbortController();
+    void approvals.wait({ source: 'plugin', tool: 'send_message', plugin: 'flow', ...(connector === undefined ? {} : { connector }), seconds: 60, signal: stop.signal });
+    stop.abort();
+    return events.find((one) => one.state === 'waiting');
+  };
+
+  it('is the account where the check named one, else the title, else nothing', () => {
+    expect(waited('wpb')).toMatchObject({ connector: 'wpb', connectorLabel: '+55 67 99999-6777 · Shop' });
+    expect(waited('insta')).toMatchObject({ connector: 'insta', connectorLabel: 'Insta' });
+    expect(waited('bare')?.connectorLabel).toBeUndefined();
+    expect(waited('gone')).toMatchObject({ connector: 'gone' });
+    expect(waited('gone')?.connectorLabel).toBeUndefined();
+    expect(waited(undefined)?.connector).toBeUndefined();
+  });
+
+  it('is on the item the list shows, as on its event', () => {
+    const stop = new AbortController();
+    void approvals.wait({ source: 'scheduled', tool: 'send_message', connector: 'wpb', seconds: 60, signal: stop.signal });
+    const [item] = approvals.list({} as never);
+    stop.abort();
+    expect(item).toMatchObject({ connector: 'wpb', connectorLabel: '+55 67 99999-6777 · Shop' });
   });
 });

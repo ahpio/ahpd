@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apply } from '../src/plugin.js';
 import { ENDPOINT } from '../src/send.js';
+import pt from '../i18n/pt.json' with { type: 'json' };
 import type { EventHandler, EventName, HostEventOf } from '../../sdk/src/types/events.js';
 import type { PluginHost, PluginMethod } from '../../sdk/src/types/plugin.js';
 import type { Owner } from '../../sdk/src/types/usage.js';
@@ -284,7 +285,8 @@ it('tells the owner once of a plugin\'s call that waits, and nothing of a sessio
   await world.fire({ type: 'approval', id: 'approval:3', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'social_delete_comment' });
   await settle();
   const told = world.sent as unknown as { to: string; title: string; data: Record<string, string> }[];
-  expect(told.map((one) => [one.to, one.title])).toEqual([['ExponentPushToken[ana]', 'Approval: social_delete_comment']]);
+  // A connector the host names no account or title for is named by its id.
+  expect(told.map((one) => [one.to, one.title])).toEqual([['ExponentPushToken[ana]', 'Approval: social_delete_comment · acct']]);
   expect(told[0]?.data).toEqual({ approval: 'approval:2', kind: 'needsInput' });
 });
 
@@ -412,9 +414,47 @@ it('names the tool in a watcher\'s notice and never the call\'s input, and adds 
   } as HostEventOf<'approval'>);
   await world.fire({ type: 'approval', id: 'toolConfirmation:x', state: 'waiting', source: 'session', kind: 'tool', owner: 'root:host', session: 'ahp-session:/s', tool: 'do_it' });
   await settle();
-  expect(told(world).map((one) => [one.to, one.title, one.body])).toEqual([['ExponentPushToken[ana]', 'Approval: mail_send', 'Waiting for your answer.']]);
+  expect(told(world).map((one) => [one.to, one.title, one.body])).toEqual([['ExponentPushToken[ana]', 'Approval: mail_send · acct', 'Waiting for an answer (host).']]);
   expect(told(world)[0]?.data).toEqual({ approval: 'approval:h', kind: 'needsInput' });
   expect(JSON.stringify(world.sent)).not.toContain('secret@example.com');
+});
+
+it('names the connector by its account, else its title, in the owner\'s and the watcher\'s language', async () => {
+  const world = await up({
+    'phone-ana': { token: 'ExponentPushToken[ana]', platform: 'ios', owner: 'user:ana', lang: 'pt' },
+    'phone-bo': { token: 'ExponentPushToken[bo]', platform: 'ios', owner: 'user:bo' },
+  }, new Map(), true);
+  (world.host as { i18n?: unknown }).i18n = { pt };
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  await settings(world, 'user:ana', { watch: true });
+  await world.fire({ type: 'approval', id: 'approval:b', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'user:bo', plugin: 'flow', tool: 'send_message', connector: 'wpb', connectorLabel: '+55 67 99999-6777 · Shop' });
+  await world.fire({ type: 'approval', id: 'approval:p', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'plugin:flow', plugin: 'flow', tool: 'reply_comment', connector: 'insta', connectorLabel: '@shop' });
+  await world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'scheduled', kind: 'tool', owner: 'root:host', tool: 'mail_send' });
+  await settle();
+  expect(told(world).map((one) => [one.to, one.title, one.body])).toEqual([
+    ['ExponentPushToken[bo]', 'Approval: send_message · +55 67 99999-6777 · Shop', 'Waiting for your answer.'],
+    ['ExponentPushToken[ana]', 'Aprovação: reply_comment · @shop', 'Aguardando uma resposta (plugin flow).'],
+    ['ExponentPushToken[ana]', 'Aprovação: mail_send', 'Aguardando uma resposta (host).'],
+  ]);
+});
+
+it('says whose item it is to a watcher, and the owner\'s words once to a device that owns and watches', async () => {
+  const world = await up({
+    'phone-root': { token: 'ExponentPushToken[root]', platform: 'ios', owner: 'root:host' },
+    'phone-ana': { token: 'ExponentPushToken[ana]', platform: 'ios', owner: 'user:ana' },
+  }, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  await settings(world, 'root:host', { watch: true });
+  await settings(world, 'user:ana', { watch: true });
+  await world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'mail_send' });
+  await world.fire({ type: 'approval', id: 'approval:p', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'plugin:flow', plugin: 'flow', tool: 'mail_send' });
+  await settle();
+  expect(told(world).map((one) => [one.to, one.data['approval'], one.body])).toEqual([
+    ['ExponentPushToken[root]', 'approval:h', 'Waiting for your answer.'],
+    ['ExponentPushToken[ana]', 'approval:h', 'Waiting for an answer (host).'],
+    ['ExponentPushToken[root]', 'approval:p', 'Waiting for an answer (plugin flow).'],
+    ['ExponentPushToken[ana]', 'approval:p', 'Waiting for an answer (plugin flow).'],
+  ]);
 });
 
 it('on a host with no people, hears every item already, so the switch is refused', async () => {
