@@ -83,8 +83,9 @@ describe('what the harness offers', () => {
     // and leaves a picker that offers nothing - which is what it did.
     // `provider` is required on `SessionModelInfo` and was simply absent: a
     // backend answers `{ id, name }` because it has one provider, and this is
-    // the only place that knows which.
-    expect(root.agents[0]?.models).toEqual([{ id: 'sonnet', name: 'Sonnet', provider: 'claude' }]);
+    // the only place that knows which. Every Claude model takes an image, so
+    // it says so.
+    expect(root.agents[0]?.models).toEqual([{ id: 'sonnet', name: 'Sonnet', provider: 'claude', supportsVision: true }]);
 
     // Not asserted here: `root/agentsChanged`. The boot probe learns the
     // models before any client has connected, so the change is dispatched to
