@@ -255,6 +255,12 @@ export interface Tooling {
    */
   connectorCustomizationsOf(uri: string): Bag[];
   /**
+   * Keep a note for a session's next turn that a person called one of its
+   * connectors' tools, by the tool's name alone, where the root key
+   * `connectorCallNotes` says so.
+   */
+  noteConnectorCall(uri: string, tool: string): void;
+  /**
    * Take a client's switch of one connector, if the id names one; `keeps` says
    * whether the sender may write a folder or a global decision. `false` for an
    * id that names no connector.
@@ -4136,7 +4142,9 @@ export function createTooling(ctx: HostContext): Tooling {
 
   return {
     strategyOf, sessionBindings, shapedDefinition,
-    connectorCustomizationsOf: switches.customizationsOf, toggleConnector: switches.toggle, connectorsMoved: switches.moved, toolDefinitions, serverToolsMoved,
+    connectorCustomizationsOf: switches.customizationsOf,
+    noteConnectorCall: (uri, tool) => { if (ctx.connectorCallNotes) switches.note(uri, `A person called the connector tool ${tool} in this session.`); },
+    toggleConnector: switches.toggle, connectorsMoved: switches.moved, toolDefinitions, serverToolsMoved,
     clientTools, clientPluginsOf, toggleClientPlugin, customizationUnder, workingDirectoryOf, withEntries, tellOff, forgetTold, recordCustomizationEnablement, publishSessionCustomizations,
     retool, pluginsSettled, chatMeant, renameChat, renameSession, snapshotDefaultChatTitle, toolContext, sessionlessContext,
     pluginsFor, pluginsMoved, mcpFor, deniedMcpServers,

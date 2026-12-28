@@ -883,6 +883,9 @@ export function createRoot(ctx: HostContext): Root {
     if (touched.has('connectorSwitchNotes')) {
       ctx.connectorSwitchNotes = held['connectorSwitchNotes'] === true;
     }
+    if (touched.has('connectorCallNotes')) {
+      ctx.connectorCallNotes = held['connectorCallNotes'] === true;
+    }
     if (touched.has('backendBackgroundWork')) {
       const value = held['backendBackgroundWork'];
       ctx.backendBackgroundWork = value === 'say' ? 'say' : 'drop';

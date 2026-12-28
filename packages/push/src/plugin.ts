@@ -406,7 +406,8 @@ export const apply: Plugin['apply'] = (host, options) => {
 
   /**
    * One notice per item on the host's list of approvals, when it starts to
-   * wait, to its owner's devices: a scheduled call's and a plugin's call's.
+   * wait, to its owner's devices: a scheduled call's, a plugin's call's, and
+   * a call over a session's `mcp://` channel, whose owner is the session's.
    * A session's item is the session's to tell, which its move into needing
    * input already does, so it gets no second notice. An item the host or a
    * plugin owns also goes to the people who watch, each device once however
@@ -447,6 +448,8 @@ export const apply: Plugin['apply'] = (host, options) => {
       approval: event.id,
       kind: 'needsInput',
       ...(event.run === undefined ? {} : { uri: event.run }),
+      // A call over a session's `mcp://` channel opens the session it was made in.
+      ...(event.source === 'channel' && event.session !== undefined ? { uri: event.session } : {}),
       ...(event.automation === undefined ? {} : { automation: event.automation }),
     };
     await deliver(reachable, shown, data, event.id, 'high', () => waiting.has(event.id))

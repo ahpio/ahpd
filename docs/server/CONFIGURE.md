@@ -132,6 +132,7 @@ An unknown key is logged and ignored:
 | `turnSenders` | `--turn-senders` | `said` | `kept` keeps each turn's sender on the host and says it in no action, as VS Code does |
 | `steerReadBack` | `--steer-read-back` | `inTurn` | `ownTurn` reads a steering message back after a restart as VS Code does; `inTurn` keeps it in the turn it steered, as shown live |
 | `connectorSwitchNotes` | `--connector-switch-notes` | `false` | `true` tells the agent on its next turn which connectors were switched on or off in its session; off, only the tools it is offered change. See [A session switches its connectors](../plugins/PLUGINS.md#a-session-switches-its-connectors) |
+| `connectorCallNotes` | `--connector-call-notes` | `false` | `true` tells the agent on its next turn that a person called a connector's tool in its session from a client, by the tool's name and nothing of its input. See [A client reads a connector and calls its tools](../plugins/PLUGINS.md#a-client-reads-a-connector-and-calls-its-tools) |
 | `backendBackgroundWork` | `--backend-background-work` | `drop` | `say` says a backend's own background work actions as the host's, as VS Code does |
 | `agentOrchestrationLimitsScope` | `--agent-orchestration-limits-scope` | `sessionTree` | `session` keeps the session tools' counts per session, as VS Code does |
 | `silentClients` | `--silent-clients` | `close` | `keep` keeps a client that stays silent after a ping, logging it once, where `close` closes it as VS Code does |

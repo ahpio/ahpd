@@ -46,8 +46,8 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/automations.ts', "if (!mayUseAgentFor(acting, ownershipOf(options.agentOwners?.(), wanted.provider), { hasDirectory: options.users !== undefined })) {", 'grant', "mayUseAgent for a run an agent's runsIn sends into its own session, which asks heldToGrants"],
   ['host/chatactions.ts', 'const keeps = store !== undefined && (!heldToGrants(connection, ctx.options.users !== undefined)', 'grant', 'keeping a decision, through heldToGrants'],
   ['host/chatactions.ts', "if (allowsAll && heldToGrants(connection, ctx.options.users !== undefined) && connection.principal?.can('session:configure') !== true", 'grant', 'Allow All, through heldToGrants'],
-  ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) break;', 'identity', "where a person's rules are kept"],
-  ['host/chatactions.ts', 'const writesHost = !heldToGrants(connection, ctx.options.users !== undefined)', 'grant', "writing the host's rules, through heldToGrants"],
+  ['host/chatactions.ts', 'if (ctx.options.users === undefined || folder === undefined || person === undefined) return;', 'identity', "where a person's rules are kept, in keepGrant"],
+  ['host/chatactions.ts', 'const writesHost = !heldToGrants(who, ctx.options.users !== undefined)', 'grant', "writing the host's rules, through heldToGrants, in keepGrant"],
   ['host/defaultagent.ts', 'mayUseAgentFor(acting, ownershipOf(ctx.options.agentOwners?.(), provider), { hasDirectory: ctx.options.users !== undefined });', 'grant', 'mayUseAgent, which asks heldToGrants'],
   ['host/forwarding.ts', 'if (ctx.options.users === undefined) return true;', 'grant', "whose clients serve a session's forwarding, an owner rule; with no directory there is no second person"],
   ['host/forwarding.ts', 'if (ctx.options.users === undefined) return true;', 'grant', "whether a chat's owner has a client to forward from, an owner rule"],
@@ -103,6 +103,8 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/approvals.ts', 'if (!heldToGrants(who, options.users !== undefined)) return true;', 'grant', 'who may answer an item on the list, through heldToGrants'],
   ['host/approvals.ts', 'if (options.users === undefined) return true;', 'grant', "the session-owner rule for a session's item, a directory rule; with no directory there is no second person"],
   ['host/spawn.ts', 'if (acting === undefined && options.users !== undefined) {', 'identity', "a model gateway token for a session whose owner the users file does not name"],
+  ['host/spawn.ts', 'const personApproves = options.users === undefined || callerOwns;', 'grant', "whether Allow All answers a person's call over a session's mcp:// channel, as approvesFor reads a turn's sender; with no directory there is no second person"],
+  ['host/mcpchannel.ts', 'const gated = heldToGrants(connection, options.users !== undefined);', 'grant', "whether a call over a session's mcp:// channel is held to the caller's grants, through heldToGrants"],
 ];
 
 const SRC = join(import.meta.dirname, '..', 'src');

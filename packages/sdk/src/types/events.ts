@@ -387,7 +387,7 @@ export interface ApprovalEvent {
   /** Put on the list, answered, or withdrawn: its wait ran out, its turn ended, its caller stopped. */
   state: 'waiting' | 'answered' | 'withdrawn';
   /** Where the item comes from. */
-  source: 'session' | 'plugin' | 'scheduled';
+  source: 'session' | 'plugin' | 'scheduled' | 'channel';
   /** A tool call or a question. */
   kind: 'tool' | 'question';
   /** Whose the source is. */

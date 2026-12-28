@@ -8,6 +8,7 @@ import { NEEDS, ownIn } from './gate.js';
 import { buildResourceWatchChannelUri, schemeOf } from './channels.js';
 import { AGENT_CLIENT_SCHEME } from './clienturi.js';
 import { TOOL_RESULT_RESOURCE_SCHEME } from '../resources/toolresults.js';
+import { CONNECTOR_PAGE_SCHEME } from './mcpchannel.js';
 import { bounded, outsideFolders, reaches, wayDown } from './reach.js';
 import { accessLine, actorOfConnection } from './accesslines.js';
 import type { Entry, WriteMode } from '../types/resources.js';
@@ -71,7 +72,9 @@ const CONFLICT = -32011;
     if (scheme === '' || scheme === 'file') return options.resources;
     if (scheme === AGENT_CLIENT_SCHEME) return clientResources;
     if (scheme === TOOL_RESULT_RESOURCE_SCHEME) return ctx.toolResults.provider;
-    const provider = options.resourceProviders?.[scheme];
+    // A plugin's scheme first, then a connector's page, which the host serves itself.
+    const provider = options.resourceProviders?.[scheme]
+      ?? (scheme === CONNECTOR_PAGE_SCHEME ? ctx.connectorChannel.page() : undefined);
     // A scheme nobody serves: the host has nothing for it, which is
     // NotFound, as VS Code's host answers a resource its file system cannot
     // serve.

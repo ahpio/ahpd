@@ -99,6 +99,7 @@ import { TOOL_RESULT_RESOURCE_LIMIT, toolResultResources } from './resources/too
 import { localPath, uriOf } from './resources/fileuri.js';
 import { createLifecycle } from './host/lifecycle.js';
 import { createTooling } from './host/tooling.js';
+import { createConnectorChannel, customizationsWithoutApps, mcpChannelOf } from './host/mcpchannel.js';
 import { createAsking } from './host/asking.js';
 import { createClientForwarding, FORWARDING_CLOSE, FORWARDING_DATA } from './host/forwarding.js';
 import { createShellAuthentication } from './host/shellauth.js';
@@ -813,6 +814,22 @@ export function createHost(options: HostOptions): Host {
    * every delivery, as VS Code's host projects an action for a client.
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/protocolServerHandler.ts#L4375
    */
+  /**
+   * A session's action with no connector's `channel` or `mcpApp` in it, for a
+   * client that did not declare `mcpApps`. A connector is said whole, so only
+   * the two actions that carry an entry are read.
+   */
+  const withoutAppsFor = <E extends { action: Record<string, unknown> }>(envelope: E): E => {
+    const { action } = envelope;
+    if (action.type === 'session/customizationsChanged') {
+      return { ...envelope, action: { ...action, customizations: customizationsWithoutApps(action.customizations) } };
+    }
+    if (action.type === 'session/customizationUpdated') {
+      const [one] = customizationsWithoutApps([action.customization]) as unknown[];
+      return { ...envelope, action: { ...action, customization: one } };
+    }
+    return envelope;
+  };
   const projectActionForClient = <E extends { channel: string; action: Record<string, unknown>; origin?: Origin | undefined; audience?: PublishOptions }>(
     connection: Connection,
     given: E,
@@ -855,6 +872,14 @@ export function createHost(options: HostOptions): Host {
       && !isActionKnownToVersion(action as unknown as StateAction, connection.protocolVersion)) return undefined;
     if (!isRootChannel(envelope.channel)) {
       if (!visible(connection, envelope.channel)) return undefined;
+      /*
+       * A connector's `channel` and `mcpApp` go to a connection whose
+       * client declared `mcpApps`, and to no other, as AHP's MCP guide has a
+       * host populate them. The session's state holds them for every client,
+       * so a client that did not declare it reads its entries without them.
+       * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md
+       */
+      if (!ctx.declaresMcpApps(connection.clientId)) envelope = withoutAppsFor(envelope);
       if (connection.legacyChatUris !== true) return envelope;
       const session = envelope.channel;
       if (action.type === 'session/chatAdded') return chatShown(connection, bag(action.summary).resource, session) ? envelope : undefined;
@@ -1799,6 +1824,7 @@ export function createHost(options: HostOptions): Host {
   });
   const ctx = {
     options, dir, known, lastSeen, baselineDebt, clearBaselineDebt, waitsOver, locales, clientNames, clientVersions, clientInfos, localeOf: (clientId: string) => locales.get(clientId),
+    declaresMcpApps: (clientId: string): boolean => clientInfos.get(clientId)?.capabilities?.includes('mcpApps') === true,
     catalogsOf: (key: string, provider: string): readonly (Catalogs | undefined)[] => [
       options.sessionConfig !== undefined && Object.hasOwn(options.sessionConfig, key)
         ? options.catalogs?.sessionConfig?.[key]
@@ -1934,6 +1960,7 @@ export function createHost(options: HostOptions): Host {
   ctx.background = createBackground(ctx);
   Object.assign(ctx, createLifecycle(ctx));
   Object.assign(ctx, createTooling(ctx));
+  ctx.connectorChannel = createConnectorChannel(ctx);
   Object.assign(ctx, createTerminals(ctx));
   // Under its own name rather than spread flat, because `of` and `forgetSession`
   // are words other areas could reach for.
@@ -2917,6 +2944,24 @@ export function createHost(options: HostOptions): Host {
               if (!conn.handshook) return undefined;
               notify(request.params);
               return undefined;
+            }
+            /*
+             * A request on an `mcp://` channel is MCP, routed by the channel
+             * it names rather than by its method, as AHP's side channel is.
+             * After the handshake, as every other request; the channel asks
+             * the gate about the session it serves itself.
+             * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
+             */
+            const mcpChannel = mcpChannelOf(request.params);
+            if (mcpChannel !== undefined) {
+              if (!conn.handshook) throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${request.method}`);
+              return await ctx.connectorChannel.handle(
+                connection,
+                mcpChannel,
+                request.method,
+                (request.params ?? {}) as Record<string, unknown>,
+                (session) => admit('subscribe', { channel: session }),
+              );
             }
             /*
              * A protocol handler first, and then an `x-` command the daemon or a

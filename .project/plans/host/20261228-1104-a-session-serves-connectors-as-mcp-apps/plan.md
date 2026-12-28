@@ -1,0 +1,129 @@
+---
+title: A session serves its connectors as MCP Apps
+domain: host
+status: built
+priority: medium
+created: 2026-12-28
+revalidated: 2026-12-28
+requires:
+  - plans/host/20261227-0504-a-connector-is-switched-in-a-session/plan.md
+refs:
+  - git://3b0ec380b - the last commit that holds the brief `a-session-serves-mcp-apps.md`, which this plan covers
+  - "[code://packages/sdk/src/host/connectorswitches.ts#L230-L270](../../../../packages/sdk/src/host/connectorswitches.ts#L230-L270) - `customizationOf`, which now carries `channel` and `mcpApp`"
+  - "[code://packages/sdk/src/host/mcpchannel.ts](../../../../packages/sdk/src/host/mcpchannel.ts) - the page, the channel URI, the strip for a client without `mcpApps`, and the channel's two methods"
+  - "[code://packages/sdk/src/connectors/actions.ts#L148-L275](../../../../packages/sdk/src/connectors/actions.ts#L148-L275) - `actionsOf` and `connectorTool`, the tools the agent is offered for one connector"
+  - "[code://packages/sdk/src/connectors/channel.ts#L362-L369](../../../../packages/sdk/src/connectors/channel.ts#L362-L369) - `readsConnector`, the rule the switches list a connector by"
+  - "[code://packages/sdk/src/host/spawn.ts#L761-L790](../../../../packages/sdk/src/host/spawn.ts#L761-L790) - `hostToolCallAsks`, the agent's question read for a call no backend asks about"
+  - "[code://packages/sdk/src/host/approvals.ts](../../../../packages/sdk/src/host/approvals.ts) - the approvals list, where a channel's call waits"
+  - "[code://packages/sdk/src/host/chatactions.ts](../../../../packages/sdk/src/host/chatactions.ts) - `keepGrant`, the grant a chat's answer keeps, shared with the list"
+  - "[code://packages/sdk/src/host.ts#L818-L835](../../../../packages/sdk/src/host.ts#L818-L835) - `withoutAppsFor`, the action a client without `mcpApps` reads"
+  - "[code://packages/sdk/src/host/routing.ts#L306-L330](../../../../packages/sdk/src/host/routing.ts#L306-L330) - `projectSnapshot`, the snapshot a client without `mcpApps` reads"
+  - "[code://packages/sdk/src/host/handshake.ts#L467](../../../../packages/sdk/src/host/handshake.ts#L467) - the capabilities kept by client id, which `declaresMcpApps` reads"
+  - "[code://packages/sdk/src/access/users.ts#L39](../../../../packages/sdk/src/access/users.ts#L39) - the `member` role holds `mcp:call`"
+  - https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md - the `mcp://` channel and its capability sets
+  - https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md - the MCP Apps section: a host sends `channel` and `mcpApp` to a client that declared `mcpApps`
+  - https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/platform/agentHost/browser/agentHostProtocolClient.ts - `handleMcpRequest` puts `channel` in a request's params
+  - https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/workbench/contrib/chat/browser/aiCustomization/toolsListWidget.ts#L482 - a tool under a connected server is drawn with no switch
+---
+
+## Goal
+
+A connector a session lists works in a client as VS Code's own MCP servers do.
+Its path opens a page, its tools are listed, and an App's View can call them.
+A call from a client is the person's own call, asked and audited as such.
+
+## Reconnaissance
+
+### Searches performed
+
+- `rg "handleMcpRequest" vscode/src/vs/platform/agentHost` - VS Code sends an MCP request with `channel` in its params, and reads `channel` on the entry.
+- `rg "notServed" packages/sdk/src` - a read of a scheme with no provider is refused in `resourcemethods.ts` and in `tooling.ts`.
+- `rg "projectActionForClient|projectSnapshot" packages/sdk/src` - the two places an envelope and a snapshot are rewritten for one connection.
+- `rg "sessionlessActionAsks|approvals.wait" packages/sdk/src` - a call with no turn waits on the approvals list.
+
+### Runtime path
+
+```
+client initialize (capabilities.mcpApps) -> clientInfos by client id -> declaresMcpApps
+switches -> customizationOf: channel + mcpApp -> session state -> strip per connection
+client request { channel: mcp://... } -> host handle -> connectorChannel.handle
+  -> session gate (subscribe) -> readsConnector -> entry carries this channel
+  -> tools/list: actionsOf + connectorTool
+  -> tools/call: mcp:call -> hostToolCallAsks -> approvals.wait -> connectors.run as the caller -> audit
+client resourceRead connectors://a/b -> page provider (authorize: readsConnector) -> Markdown
+```
+
+### Gaps
+
+- A read of `connectors://` was refused: nothing served the scheme.
+- No `mcp://` channel was served, so VS Code showed *No tools*.
+- `capabilities.mcpApps` was kept for the client row and read nowhere else.
+
+## Answers
+
+| What | Source | Task |
+| --- | --- | --- |
+| Part 1 is the connectors, which ahpd serves itself; the backends' servers are a plan for each backend | Softov, 2026-12-28, in the brief: "Part 1, connectors. ahpd serves these itself." | 01 |
+| A read of `connectors://<adapter>/<id>` answers a short page: adapter, title, account, state and actions with their effect | Softov, 2026-12-28, in the brief: "A read of `connectors://<adapter>/<id>` answers a short page: adapter, account, state and actions." | 01 |
+| Only a person who may read the connector reads its page, by the switches' rule | Softov, 2026-12-28, in the brief: "Only a person who can read that connector gets it, the same people who see the switch." | 01 |
+| A connector's entry carries `channel` and `mcpApp.capabilities.serverTools` for a client that declared `mcpApps` | Softov, 2026-12-28, in the brief | 02 |
+| `tools/list` lists the connector's action tools, as the agent is offered them | Softov, 2026-12-28, in the brief | 02 |
+| A call needs a read of the connector and the session, and `mcp:call` | Softov, 2026-12-28: "The caller may read the connector and the session, and holds `mcp:call`." | 03 |
+| A call asks as the agent's call asks: the rules, the session's confirmation and the approvals list; a destructive action always asks | Softov, 2026-12-28: "It asks as the agent's call asks: the session's confirmation and the approvals list." | 03 |
+| A call acts as the caller, and the audit names the caller and the session | Softov, 2026-12-28: "It acts as the caller, and the audit names the caller and the session." | 03 |
+| The agent is told of a call only where the root key `connectorCallNotes` says so; it is off by default, and the note names the tool alone | Softov, 2026-12-28: "The agent is told of it only where a root option turns that on; it is off by default." | 03 |
+| A connector switched off in a session has no channel, and a call on it is refused | Softov, 2026-12-28: "A tool of a connector turned off in a session is no longer offered there." | 02 |
+| No protocol is made for one tool's switch; it stays an open point | Softov, 2026-12-28: "Do NOT invent protocol for it; leave it as the brief's open point." | - |
+| The channel URI is `mcp://connectors/<session in base64url>/<adapter>/<id>` | (defaulted: opaque, stable for the session and the connector, and read back with no table) | 02 |
+| `mcpApp` is on every connector entry; `channel` only while the connector is on in the session and ready | (defaulted: the specification lets a host clear `channel` outside `ready`) | 02 |
+| The session's state holds a connector's `channel` and `mcpApp`; the snapshot and each action drop them for a connection whose client did not declare `mcpApps` | (defaulted: one state for every subscriber, and the guide's SHOULD kept on the wire, as `projectActionForClient` already rewrites per connection) | 02 |
+| A backend's MCP server is said as its backend reports it, `channel` included, to every client | (defaulted: AHP's test cases 161, 235 and 237 expect a host to pass it through; Part 2 decides) | 02 |
+| A client that did not declare `mcpApps` is answered `-32601` on a channel | Softov, 2026-12-28: "Refusing clients without mcpApps: keep as built." | 02 |
+| Every `member` keeps `mcp:call`, so a member who reads a connector and a session may call its tools | Softov, 2026-12-28: "mcp:call for members: keep." | 03 |
+| A call that asks waits on the approvals list alone, with no turn and no protocol change | Softov, 2026-12-28: "waits on the approvals list ONLY (not in the chat, no turn, no protocol change)" | 03 |
+| The session's owner and whoever may answer in the session answer it; the item's owner is the session's owner, and push follows the rules of every item | Softov, 2026-12-28: "answerable by the session's owner and anyone who can answer in that session today" | 03 |
+| It offers the options the agent's confirmation of the tool offers, and Allow in this Session keeps the grant the chat keeps; a destructive action offers no grant | Softov, 2026-12-28: "offers the same options the agent's confirmation of that tool would offer, including Always where it applies" | 03 |
+| The grant is the tool's name in the session's `permissions`, as `grantOf` keeps the call's tool name | (defaulted: [code://packages/sdk/src/host/permissions.ts#L741](../../../../packages/sdk/src/host/permissions.ts#L741)) | 03 |
+| A channel that is not open answers `-32008`; a read of a connector that is not there is refused as one the reader may not read | (defaulted: a read tells nothing of a connector the reader may not know of) | 01, 02 |
+| Allow All of the session or the host counts only for a caller who owns the session or acts for it | (defaulted: as a turn's sender must, in `approvesFor`) | 03 |
+| An action that ran and failed answers `isError: true`; a refusal before the run is a JSON-RPC error | (defaulted: MCP's split of a tool's error and a protocol error) | 03 |
+| The audit record's `via` is `channel` | (defaulted: the record tells a person's call from the agent's) | 03 |
+| `connectorCallNotes` is a boolean, a flag too, `config:change`, and taken while the daemon runs | (defaulted: as `connectorSwitchNotes`) | 03 |
+
+## Proposed architecture
+
+- **Data flow** - the switches add `channel` and `mcpApp` to each connector's entry; the projection drops them for a client without `mcpApps`.
+- **Event flow** - a switch, a state change or a new connector publishes the session again, which moves `channel`.
+- **State flow** - `mcpApps` is read from the capabilities the handshake keeps by client id; nothing new is stored.
+- **Layer responsibilities** - `packages/sdk`: the page, the channel, the projection, the question and the note · `packages/server`: the root key.
+- **Source-of-truth files** - [`code://packages/sdk/src/host/mcpchannel.ts`](../../../../packages/sdk/src/host/mcpchannel.ts)
+
+## Tasks
+
+| Task | Status | Depends on |
+| --- | --- | --- |
+| [01 - A connector's page is read](task-01-a-connector-page-is-read.md) | done | - |
+| [02 - The channel lists a connector's tools](task-02-the-channel-lists-tools.md) | done | - |
+| [03 - A call asks and acts as the caller](task-03-a-call-acts-as-the-caller.md) | done | 02 |
+| [04 - The docs say how](task-04-the-docs-say-how.md) | done | 03 |
+
+## Risks and tradeoffs
+
+- Every `member` holds `mcp:call`, so every member who reads a connector and a session may call its tools from a client.
+- A call that asks holds its request open for up to 30 minutes, while the approvals list waits.
+- The session's confirmation lives in a chat's active turn, so a channel's call waits on the approvals list alone.
+- A grant the agent's call kept under its backend's tool name does not answer a channel's call, which reads the tool's own name.
+- The question reads the `Mcp(host/<tool>)` rules of the agent's call; a rule that names the tool by its backend's own name does not match.
+
+## Resume state
+
+- **Done so far:** every task, 2026-12-28, with Softov's answers of the same day.
+- **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
+- **Open questions:** none.
+- **Watch out for:** the session's state holds `channel`; only the two projections keep it from a client without `mcpApps`.
+
+## Final verification checklist
+
+- [x] `pnpm typecheck`, `pnpm i18n` and the related tests pass.
+- [x] The full `pnpm test` runs; see [implemented.md](implemented.md).
+- [ ] Softov's VS Code check in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).

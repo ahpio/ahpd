@@ -290,6 +290,15 @@ it('tells the owner once of a plugin\'s call that waits, and nothing of a sessio
   expect(told[0]?.data).toEqual({ approval: 'approval:2', kind: 'needsInput' });
 });
 
+it('tells the session\'s owner once of a call over its mcp:// channel that waits, and opens the session', async () => {
+  const world = await up(PHONES, new Map(), true);
+  await world.fire({ type: 'approval', id: 'approval:4', state: 'waiting', source: 'channel', kind: 'tool', owner: 'user:ana', session: 'ahp-session:/s', tool: 'mail_send', connector: 'mine' });
+  await settle();
+  const told = world.sent as unknown as { to: string; title: string; body: string; data: Record<string, string> }[];
+  expect(told.map((one) => [one.to, one.title, one.body])).toEqual([['ExponentPushToken[ana]', 'Approval: mail_send · mine', 'Waiting for your answer.']]);
+  expect(told[0]?.data).toEqual({ approval: 'approval:4', uri: 'ahp-session:/s', kind: 'needsInput' });
+});
+
 it('tells nobody of a scheduled call with no owner on a host with people', async () => {
   const world = await up(PHONES, new Map(), true);
   await world.fire({ type: 'scheduled_call', automation: 'ahp-automation:/call-1', run: 'ahp-automation-run:/r1', tool: 'mail_send', state: 'completed' });

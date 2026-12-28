@@ -15,11 +15,12 @@ import type { ActionEffect } from './connectors.js';
  *
  * `session` is a tool a session's agent called, `mcp` a tool a person called
  * at `/mcp`, and `plugin` a tool a plugin ran through `toolsFor`, as a flow
- * does. `automation` and `bot` are kept for the paths that name themselves
+ * does. `channel` is a tool a person called in a session over its `mcp://`
+ * channel, as an MCP App's View does. `automation` and `bot` are kept for the paths that name themselves
  * that way. `host` is a call made by the host itself, with no caller behind it.
  * A value this version does not know is kept as it is.
  */
-export type AuditVia = 'session' | 'mcp' | 'plugin' | 'automation' | 'bot' | 'host' | (string & {});
+export type AuditVia = 'session' | 'mcp' | 'channel' | 'plugin' | 'automation' | 'bot' | 'host' | (string & {});
 
 /** Whose work one act was. */
 export interface AuditActor {

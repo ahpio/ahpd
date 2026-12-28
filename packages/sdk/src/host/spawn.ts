@@ -111,6 +111,17 @@ export interface Spawn {
    */
   unstartedMcpServers(uri: string, reported: readonly Bag[]): Bag[];
   /**
+   * What a person's call of one of this host's tools in a session would be
+   * answered with, read as the agent's call of the same tool is: `deny` where
+   * a rule refuses it, `allow` where a rule or the session's Allow All lets it
+   * run, and `ask` for the rest. `callerOwns` says whether the caller owns
+   * the session or acts for it, as a turn's sender must for Allow All to
+   * answer. `options` are the ones the agent's confirmation of the tool would
+   * offer: Allow Once and Skip alone where a managed rule or a destructive
+   * action asks, and Allow in this Session between them otherwise.
+   */
+  hostToolCallAsks(session: string, tool: string, destructive: boolean, callerOwns: boolean): { decision: 'allow' | 'ask' | 'deny'; options: Bag[] };
+  /**
    * The backend that runs a worker chat: the backend of the session's chat
    * whose call started it, through any workers between, or the session's lead
    * where that chat is not held. A worker of a chat that is not the default
@@ -276,6 +287,7 @@ export function createSpawn(ctx: HostContext): Spawn {
   const personRules = options.users === undefined || options.personPermissionsDir === undefined ? undefined : filePersonRules(options.personPermissionsDir);
   ctx.steerReadBack = options.steerReadBack ?? 'inTurn';
   ctx.connectorSwitchNotes = options.connectorSwitchNotes ?? false;
+  ctx.connectorCallNotes = options.connectorCallNotes ?? false;
   ctx.backendBackgroundWork = options.backendBackgroundWork ?? 'drop';
 
   /*
@@ -735,6 +747,48 @@ export function createSpawn(ctx: HostContext): Spawn {
       globalAutoApprove: ctx.rootConfig.globalAutoApproveEnabled === true,
       sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && owning?.config.autoApprove === 'autoApprove',
     };
+  };
+
+  /**
+   * A call of a host tool that no backend asks about, as `toolReady` would
+   * answer the agent's call of it: an MCP call of the tool on the `host`
+   * server, read against the session's rules, its owner's and the host's.
+   *
+   * A managed deny or a deny rule refuses. The operator's ask-every-time
+   * rule, a destructive action and a managed ask ask, whatever Allow All
+   * says. Otherwise an allow rule, a grant kept for the session, or the
+   * session's or the host's Allow All lets it run; Allow All only for a
+   * caller who owns the session, as for a turn's sender.
+   */
+  const hostToolCallAsks = (session: string, tool: string, destructive: boolean, callerOwns: boolean): { decision: 'allow' | 'ask' | 'deny'; options: Bag[] } => {
+    const owning = sessions.get(session);
+    const ownSettings = personSettingsOf(session);
+    const setting = (key: string): unknown => (Object.hasOwn(ownSettings, key) ? ownSettings[key] : ctx.rootConfig[key]);
+    const managedSettings = options.managedSettingsPermissions;
+    const folders = (owning === undefined ? [] : ctx.leadOf(owning)?.workingDirectories() ?? []).map(localPath).filter((one) => one !== '');
+    const approval: ToolApproval = {
+      request: { kind: 'mcp', toolName: tool, mcpServerName: 'host', mcpToolName: tool },
+      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
+      workingDirectories: folders,
+      attached: [],
+      globalAutoApprove: ctx.rootConfig.globalAutoApproveEnabled === true,
+      sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && owning?.config.autoApprove === 'autoApprove',
+      bypassLocked: managedSettings?.disableBypassPermissionsMode === 'disable',
+      terminalAutoApprove: false,
+      sensitive: [],
+      exists: existsSync,
+    };
+    const checked = options.managedRules !== 'handed';
+    const managedSays = checked ? managedDecision(managedSettings, approval, []) : undefined;
+    const eligible = !checked || (!asksForTool(options.eligibleForAutoApproval, `host/${tool}`)
+      && !asksByEffect(options.eligibleForAutoApproval, `host/${tool}`, destructive));
+    const managed = managedSays === 'ask' || !eligible;
+    const offered = confirmationOptions({ ...approval, ...(managed ? { managedApprovalRequired: true } : {}) }, undefined, undefined).options;
+    if (managedSays === 'deny' || isDeniedByPermissions(approval, [])) return { decision: 'deny', options: offered };
+    if (managed) return { decision: 'ask', options: offered };
+    const personApproves = options.users === undefined || callerOwns;
+    return { decision: personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask', options: offered };
   };
 
   const toolReady = (session: string, chat: string, given: Bag, backend: () => Session | undefined): Bag | undefined => {
@@ -2797,6 +2851,6 @@ export function createSpawn(ctx: HostContext): Spawn {
     unstamped, withWorkerUri, stampedCalls, withSender, withSenderSaid, asSentChat,
     sendSubagent, endedWorkers, raiseTurnEnd,
     openSubagent, mintSubagentChatUri, workerOf, workerLead, legacyChatUri, titleOf, persistChatTitle, persistSessionTitle, recordSessionProvider,
-    spawn, wirePlan, completePlan, unstartedMcpServers,
+    spawn, wirePlan, completePlan, unstartedMcpServers, hostToolCallAsks,
   };
 }

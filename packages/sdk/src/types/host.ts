@@ -1395,6 +1395,14 @@ export interface HostOptions {
    * while the daemon runs.
    */
   connectorSwitchNotes?: boolean;
+  /**
+   * Whether a session's next turn tells its agent that a person called one of
+   * its connectors' tools over the session's `mcp://` channel, as an MCP App's
+   * View does. The note names the tool and nothing of its input. `false`, the
+   * default, tells it nothing. A daemon's `connectorCallNotes` key is this
+   * option, and it takes hold while the daemon runs.
+   */
+  connectorCallNotes?: boolean;
   /** The clock sleep and wakes read. A test supplies its own so a timeout can be reached without waiting for it. */
   now?(): Date;
   /**
