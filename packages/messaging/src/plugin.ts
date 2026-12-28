@@ -11,6 +11,7 @@ import { BOT_POST_TARGET_SLOT } from './contract.js';
 import type { BotPostTarget } from './contract.js';
 import { createMessagingHub } from './hub.js';
 import { createMediaStore, MEDIA_SCHEME, mediaResourceProvider } from './media.js';
+import { RAW_DEFAULTS, rawOptionsOf } from './raw.js';
 import { createMessagingStore } from './store.js';
 import { messagingTools } from './tools.js';
 import type { MessagingOptions } from './types.js';
@@ -19,13 +20,18 @@ export const name = 'messaging';
 export const title = 'Messaging';
 export const defaults: MessagingOptions = {
   linkCodeTtlSeconds: 600,
+  raw: RAW_DEFAULTS,
 };
+
+/** How often payloads past `raw.maxAgeDays` are dropped. */
+const RAW_PRUNE_EVERY_MS = 3_600_000;
 
 export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}): void {
   const options: MessagingOptions = {
     ...defaults,
     ...(typeof rawOptions['linkCodeTtlSeconds'] === 'number' ? { linkCodeTtlSeconds: rawOptions['linkCodeTtlSeconds'] } : {}),
     ...(typeof rawOptions['defaultResponder'] === 'string' ? { defaultResponder: rawOptions['defaultResponder'] } : {}),
+    raw: rawOptionsOf(rawOptions['raw']),
   };
 
   // Claim `contact:<id>` as a participant kind this plugin answers for.
@@ -42,6 +48,7 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
     messages: host.records('messaging-messages'),
     dedupe: host.records('messaging-dedupe'),
     links: host.records('messaging-links'),
+    raw: host.records('messaging-raw'),
   });
 
   const mediaStore = createMediaStore(join(host.configDir, 'messaging-media'));
@@ -144,8 +151,19 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
   host.on('listening', boot);
   const bootTimer = setTimeout(boot, 0);
 
+  // Drop payloads past `raw.maxAgeDays` once at start and every hour; the messages stay.
+  const pruneRaw = (): void => {
+    hub.pruneRaw().catch((error: unknown) => {
+      host.log.warn(`messaging: could not drop old raw payloads: ${reason(error)}`);
+    });
+  };
+  const pruneTimer = options.raw?.maxAgeDays === undefined ? undefined : setInterval(pruneRaw, RAW_PRUNE_EVERY_MS);
+  pruneTimer?.unref?.();
+  if (pruneTimer !== undefined) host.on('listening', pruneRaw);
+
   host.registerClose(async () => {
     clearTimeout(bootTimer);
+    if (pruneTimer !== undefined) clearInterval(pruneTimer);
     await hub.close();
   });
 }

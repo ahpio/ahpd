@@ -74,10 +74,10 @@ export interface HeardComment {
 
 /** One thing a delivery holds, for one connector, with the key it is deduplicated by. */
 export type WebhookItem =
-  | { type: 'message'; key: string; event: MessageEvent; story?: 'mention' | 'reply' }
-  | { type: 'echo'; key: string; mid: string; chatId: string; text: string; messageType: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'system'; media?: { id?: string; url?: string }; at: string }
-  | { type: 'reaction'; key: string; chatId: string; senderId: string; mid: string; emoji: string; at: string }
-  | { type: 'read'; key: string; mid: string; at: string }
+  | { type: 'message'; key: string; event: MessageEvent; story?: 'mention' | 'reply'; storyId?: string }
+  | { type: 'echo'; key: string; mid: string; chatId: string; text: string; messageType: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'system'; media?: { id?: string; url?: string }; at: string; raw: Record<string, unknown> }
+  | { type: 'reaction'; key: string; chatId: string; senderId: string; mid: string; emoji: string; at: string; raw: Record<string, unknown> }
+  | { type: 'read'; key: string; mid: string; at: string; raw: Record<string, unknown> }
   | { type: 'standby'; key: string; chatId: string }
   | { type: 'handover'; key: string; chatId: string; toUs: boolean }
   | { type: 'comment'; key: string; comment: HeardComment; live: boolean }
@@ -109,10 +109,21 @@ const attachmentKind = (type: string): { kind: MessageKind; label: string } => {
 const isOwn = (cfg: InstagramConnectorConfig, id: string | undefined): boolean =>
   id !== undefined && (id === cfg.accountId || id === cfg.appUserId || id === cfg.pageId);
 
+/**
+ * The entry as Meta sent it, narrowed to one of its `messaging` items: the one an event is about.
+ * One entry can batch items of other chats, which a reader of this message may not read, so those
+ * are left out; nothing else changes. Messaging keeps it for the message's raw view.
+ */
+export const entryFor = (entry: Record<string, unknown>, item: unknown): Record<string, unknown> => {
+  const { messaging: _messaging, standby: _standby, changes: _changes, ...rest } = entry;
+  return { ...rest, messaging: [item] };
+};
+
 /** One `messaging` or `standby` item as the plugin's items. */
-const messagingItems = (cfg: InstagramConnectorConfig, raw: unknown, standby: boolean): WebhookItem[] => {
+const messagingItems = (cfg: InstagramConnectorConfig, entry: Record<string, unknown>, raw: unknown, standby: boolean): WebhookItem[] => {
   const one = asObj(raw);
   if (one === undefined) return [];
+  const vendor = (): Record<string, unknown> => entryFor(entry, raw);
   const senderId = asStr(asObj(one['sender'])?.['id']);
   const recipientId = asStr(asObj(one['recipient'])?.['id']);
   const at = isoOf(one['timestamp']);
@@ -135,13 +146,13 @@ const messagingItems = (cfg: InstagramConnectorConfig, raw: unknown, standby: bo
     const mid = asStr(reaction['mid']);
     if (mid === undefined || senderId === undefined) return [];
     const emoji = reaction['action'] === 'unreact' ? '' : (asStr(reaction['emoji']) ?? asStr(reaction['reaction']) ?? '❤️');
-    return [{ type: 'reaction', key: `r:${mid}:${senderId}:${emoji}:${at}`, chatId, senderId, mid, emoji, at }];
+    return [{ type: 'reaction', key: `r:${mid}:${senderId}:${emoji}:${at}`, chatId, senderId, mid, emoji, at, raw: vendor() }];
   }
 
   const read = asObj(one['read']);
   if (read !== undefined) {
     const mid = asStr(read['mid']);
-    return mid === undefined ? [] : [{ type: 'read', key: `s:${mid}`, mid, at }];
+    return mid === undefined ? [] : [{ type: 'read', key: `s:${mid}`, mid, at, raw: vendor() }];
   }
 
   const postback = asObj(one['postback']);
@@ -152,7 +163,7 @@ const messagingItems = (cfg: InstagramConnectorConfig, raw: unknown, standby: bo
     return [{
       type: 'message',
       key: `m:${mid}`,
-      event: base(cfg, mid, at, chatId, senderId, title, 'choice', payload === undefined ? {} : { choiceKey: payload, choiceLabel: title }),
+      event: base(cfg, mid, at, chatId, senderId, title, 'choice', { ...(payload === undefined ? {} : { choiceKey: payload, choiceLabel: title }), raw: vendor() }),
     }];
   }
 
@@ -178,6 +189,7 @@ const messagingItems = (cfg: InstagramConnectorConfig, raw: unknown, standby: bo
       messageType: echoKind,
       ...(firstUrl === undefined ? {} : { media: { url: firstUrl } }),
       at,
+      raw: vendor(),
     }];
   }
 
@@ -190,12 +202,14 @@ const messagingItems = (cfg: InstagramConnectorConfig, raw: unknown, standby: bo
     ...(asStr(replyTo?.['mid']) === undefined ? {} : { replyToExternalId: asStr(replyTo?.['mid'])! }),
     // An attachment's CDN URL is both its id and its URL, so messaging downloads it before it expires.
     ...(firstUrl === undefined || shape.kind === 'text' ? {} : { media: { id: firstUrl, url: firstUrl } }),
-    ...(story === undefined ? {} : { raw: { story: { id: asStr(story['id']), url: asStr(story['url']) } } }),
+    raw: vendor(),
   };
   const kind: MessageKind = quick !== undefined ? 'choice' : shape.kind;
   const item: WebhookItem = { type: 'message', key: `m:${mid}`, event: base(cfg, mid, at, chatId, senderId, body, kind, extra) };
   if (firstType === 'story_mention') item.story = 'mention';
   else if (story !== undefined) item.story = 'reply';
+  const storyId = asStr(story?.['id']);
+  if (storyId !== undefined) item.storyId = storyId;
   return [item];
 };
 
@@ -269,8 +283,8 @@ export const parseEntry = (cfg: InstagramConnectorConfig, rawEntry: unknown): We
   if (entry === undefined) return [];
   const at = isoOf(entry['time']);
   return [
-    ...asList(entry['messaging']).flatMap((one) => messagingItems(cfg, one, false)),
-    ...asList(entry['standby']).flatMap((one) => messagingItems(cfg, one, true)),
+    ...asList(entry['messaging']).flatMap((one) => messagingItems(cfg, entry, one, false)),
+    ...asList(entry['standby']).flatMap((one) => messagingItems(cfg, entry, one, true)),
     ...asList(entry['changes']).flatMap((one) => changeItems(one, at)),
   ];
 };

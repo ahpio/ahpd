@@ -161,9 +161,17 @@ export interface TemplateListFilter {
   limit?: number;
 }
 
+/** A message sent: its id, the body sent, and the body Meta answered, which simulate mode has none of. */
+export interface SentMessage {
+  externalId: string;
+  payload: Record<string, unknown>;
+  response?: Record<string, unknown>;
+}
+
 export interface GraphClient {
-  sendMessage(config: WhatsAppConnectorConfig, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string; payload: Record<string, unknown> }>;
-  sendRawMessage(config: WhatsAppConnectorConfig, payload: Record<string, unknown>): Promise<{ externalId: string; payload: Record<string, unknown> }>;
+  /** `payload` is what was sent; `response` is the body Meta answered, absent in simulate mode. */
+  sendMessage(config: WhatsAppConnectorConfig, to: PlatformAddress, message: OutboundMessage): Promise<SentMessage>;
+  sendRawMessage(config: WhatsAppConnectorConfig, payload: Record<string, unknown>): Promise<SentMessage>;
   react(config: WhatsAppConnectorConfig, to: PlatformAddress, targetExternalId: string, emoji: string): Promise<void>;
   markRead(config: WhatsAppConnectorConfig, messageId: string, typing?: boolean): Promise<void>;
   getMediaUrl(config: WhatsAppConnectorConfig, mediaId: string): Promise<Record<string, unknown>>;
@@ -213,7 +221,7 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
   const sendRawMessage = async (
     config: WhatsAppConnectorConfig,
     payload: Record<string, unknown>,
-  ): Promise<{ externalId: string; payload: Record<string, unknown> }> => {
+  ): Promise<SentMessage> => {
     if (config.simulate) {
       return { externalId: `wamid.sim.${randomUUID()}`, payload };
     }
@@ -223,7 +231,7 @@ export function createGraphClient(fetchImpl: FetchLike = fetch): GraphClient {
     });
     const messages = Array.isArray(res['messages']) ? res['messages'] as Record<string, unknown>[] : [];
     const externalId = typeof messages[0]?.['id'] === 'string' ? messages[0]['id'] : `wamid.${randomUUID()}`;
-    return { externalId, payload };
+    return { externalId, payload, response: res };
   };
 
   return {

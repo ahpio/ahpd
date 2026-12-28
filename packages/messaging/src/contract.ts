@@ -110,7 +110,12 @@ export type InboundEvent =
     choiceLabel?: string;
     media?: { id?: string; url?: string; mime?: string; filename?: string; caption?: string };
     location?: { lat: number; lng: number; name?: string; address?: string };
-    raw?: Record<string, unknown>;
+    /**
+     * The vendor's payload for this event, as it sent it, such as the webhook entry that carried it.
+     * `@ahpd/messaging` keeps it for the message's raw view, by its `raw` option. Narrow it to what
+     * is about this message, and never put request headers, tokens or URLs that carry one in it.
+     */
+    raw?: unknown;
   }
   | {
     kind: 'status';
@@ -120,6 +125,8 @@ export type InboundEvent =
     status: DeliveryStatus;
     timestamp: string;
     error?: string;
+    /** The vendor's payload for this status, kept with the message it names; see `raw` on `message`. */
+    raw?: unknown;
   }
   | {
     kind: 'reaction';
@@ -130,6 +137,8 @@ export type InboundEvent =
     targetExternalId: string;
     emoji: string;
     timestamp: string;
+    /** The vendor's payload for this reaction, kept with the message it names; see `raw` on `message`. */
+    raw?: unknown;
   }
   /**
    * A message the business account sent from outside ahpd, such as the vendor's own app, which the
@@ -153,6 +162,8 @@ export type InboundEvent =
     senderName?: string;
     /** Whether the echo pauses the conversation's flow or bot. */
     takeover?: boolean;
+    /** The vendor's payload for this echo, kept with the message; see `raw` on `message`. */
+    raw?: unknown;
   }
   | {
     kind: 'group_update';
@@ -179,8 +190,12 @@ export interface MessagingPlatform {
   readonly capabilities: PlatformCapabilities;
   /** Called once by `@ahpd/messaging` so the platform can push inbound events. */
   start(runtime: MessagingRuntime): void | Promise<void>;
-  /** Send a normalized outbound message through the given connector. */
-  send(connectorId: string, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string }>;
+  /**
+   * Send a normalized outbound message through the given connector. `raw` is the body of the
+   * vendor's answer, which `@ahpd/messaging` keeps for the message's raw view by its `raw` option:
+   * never the request, its headers, or a token.
+   */
+  send(connectorId: string, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string; raw?: unknown }>;
   /** Optional reaction support. */
   react?(connectorId: string, to: PlatformAddress, targetExternalId: string, emoji: string): Promise<void>;
   /** Optional read receipt + typing indicator. */

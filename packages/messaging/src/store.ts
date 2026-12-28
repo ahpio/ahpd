@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { RecordCollection, StoredRecord } from '@ahpd/sdk';
 import type { DeliveryStatus } from './contract.js';
+import { freshEntries, withEntry } from './raw.js';
+import type { RawEntry, RawRecord } from './raw.js';
 import type { ContactRecord, ConversationRecord, MessageRecord, PersonLink } from './types.js';
 
 /** Monotonic rank for delivery status transitions (`failed` is terminal). */
@@ -44,6 +46,13 @@ export interface MessagingStore {
 
   markSeen(connectorId: string, externalId: string): Promise<boolean>;
 
+  /** The payloads kept for a message, or undefined when none is. */
+  getRaw(messageId: string): Promise<RawRecord | undefined>;
+  /** Keep one more payload for a message. Does nothing when the store has no raw collection. */
+  appendRaw(message: MessageRecord, entry: RawEntry): Promise<void>;
+  /** Drop every payload older than `maxAgeDays`; a record left with none goes. Answers how many records changed. */
+  pruneRaw(maxAgeDays: number, now?: number): Promise<number>;
+
   listLinks(): Promise<PersonLink[]>;
   findLink(connectorId: string, externalUserId: string): Promise<PersonLink | undefined>;
   findLinksForPerson(person: string): Promise<PersonLink[]>;
@@ -57,6 +66,8 @@ interface Collections {
   messages: RecordCollection;
   dedupe: RecordCollection;
   links: RecordCollection;
+  /** The payloads kept for each message; without it none is kept. */
+  raw?: RecordCollection;
 }
 
 const fromStored = <T>(raw: StoredRecord | undefined): T | undefined => {
@@ -65,6 +76,9 @@ const fromStored = <T>(raw: StoredRecord | undefined): T | undefined => {
 };
 
 const toStored = (id: string, data: unknown): StoredRecord => ({ id, data });
+
+/** The key of a message's raw record, by the message's own id, which a retry keeps. */
+const rawKey = (messageId: string): string => recordSlug('r', [messageId]);
 
 export function createMessagingStore(collections: Collections): MessagingStore {
   const listAll = async <T>(col: RecordCollection): Promise<T[]> => {
@@ -105,6 +119,7 @@ export function createMessagingStore(collections: Collections): MessagingStore {
         const msg = fromStored<MessageRecord>(row);
         if (msg?.conversationId === id) {
           await collections.messages.remove(row.id);
+          await collections.raw?.remove(rawKey(msg.id));
         }
       }
       await collections.conversations.remove(id);
@@ -158,6 +173,37 @@ export function createMessagingStore(collections: Collections): MessagingStore {
       if (already !== undefined) return false;
       await collections.dedupe.put({ id: key, seenAt: new Date().toISOString() });
       return true;
+    },
+
+    getRaw: async (messageId) => {
+      if (collections.raw === undefined) return undefined;
+      return fromStored<RawRecord>(await collections.raw.get(rawKey(messageId)));
+    },
+    appendRaw: async (message, entry) => {
+      if (collections.raw === undefined) return;
+      const key = rawKey(message.id);
+      const held = fromStored<RawRecord>(await collections.raw.get(key));
+      const record: RawRecord = {
+        id: key,
+        messageId: message.id,
+        conversationId: message.conversationId,
+        entries: withEntry(held?.entries ?? [], entry),
+      };
+      await collections.raw.put(toStored(key, record));
+    },
+    pruneRaw: async (maxAgeDays, now = Date.now()) => {
+      if (collections.raw === undefined) return 0;
+      let changed = 0;
+      for (const row of await collections.raw.list()) {
+        const held = fromStored<RawRecord>(row);
+        if (held === undefined) continue;
+        const kept = freshEntries(held.entries, maxAgeDays, now);
+        if (kept.length === held.entries.length) continue;
+        changed += 1;
+        if (kept.length === 0) await collections.raw.remove(row.id);
+        else await collections.raw.put(toStored(row.id, { ...held, entries: kept }));
+      }
+      return changed;
     },
 
     listLinks: () => listAll<PersonLink>(collections.links),

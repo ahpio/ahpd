@@ -300,7 +300,8 @@ export function apply(host: PluginHost, rawOptions: Record<string, unknown> = {}
         timestamp: new Date().toISOString(),
         payload: sent.payload,
       });
-      return { externalId: sent.externalId };
+      // The body Meta answered, for the message's raw view; the request and its token are not handed.
+      return { externalId: sent.externalId, ...(sent.response === undefined ? {} : { raw: sent.response }) };
     },
     react: async (connectorId: string, to: PlatformAddress, targetExternalId: string, emoji: string) => {
       const cfg = connectors.get(connectorId);

@@ -144,7 +144,7 @@ export const createDriver = (deps: DriverDeps) => ({
   platform: INSTAGRAM,
   capabilities: INSTAGRAM_CAPABILITIES,
   start: (runtime: MessagingRuntime) => { deps.started(runtime); },
-  send: async (connectorId: string, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string }> => {
+  send: async (connectorId: string, to: PlatformAddress, message: OutboundMessage): Promise<{ externalId: string; raw?: unknown }> => {
     const cfg = deps.config(connectorId);
     if (deps.heldByInbox(connectorId, to.chatId)) {
       throw new InstagramError('unsupported', "Meta's inbox holds this conversation; ahpd answers again once the inbox passes it back");
@@ -155,7 +155,8 @@ export const createDriver = (deps: DriverDeps) => ({
       const answer = await deps.graph.request(cfg, sendPathOf(cfg), { method: 'POST', json: body, limit });
       const answered = typeof answer['message_id'] === 'string' ? answer['message_id'] : '';
       if (answered === '') throw new InstagramError('meta_error', 'Meta answered no message id');
-      return { externalId: await deps.sent(connectorId, to.chatId, answered, message, body) };
+      // The body Meta answered goes with it, for the message's raw view; the request and its token do not.
+      return { externalId: await deps.sent(connectorId, to.chatId, answered, message, body), raw: answer };
     });
   },
   react: async (connectorId: string, to: PlatformAddress, targetExternalId: string, emoji: string): Promise<void> => {

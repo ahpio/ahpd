@@ -21,7 +21,7 @@ ahpd restart
 
 Update, remove and one-run flags such as `--plugin` are in [Plugins](https://github.com/ahpio/ahpd/blob/main/docs/server/PLUGINS.md).
 
-The plugin has no options. Install a platform plugin, and [`@ahpd/flow`](https://www.npmjs.com/package/@ahpd/flow) or [`@ahpd/bot`](https://www.npmjs.com/package/@ahpd/bot) to answer:
+Install a platform plugin, and [`@ahpd/flow`](https://www.npmjs.com/package/@ahpd/flow) or [`@ahpd/bot`](https://www.npmjs.com/package/@ahpd/bot) to answer:
 
 ```json
 { "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/flow" }] }
@@ -31,6 +31,20 @@ Each platform is one more plugin, and its contacts land in the same inbox:
 
 ```json
 { "plugins": [{ "name": "@ahpd/messaging" }, { "name": "@ahpd/whatsapp" }, { "name": "@ahpd/instagram" }, { "name": "@ahpd/flow" }] }
+```
+
+## Options
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `linkCodeTtlSeconds` | `600` | Seconds a code to link a person's phone stays valid |
+| `defaultResponder` | none | The responder of a connector that names none, such as `flow://welcome` |
+| `raw.keep` | `all` | Which payloads each message keeps for its raw view: `off`, `incoming` or `all` |
+| `raw.maxBytes` | `16384` | The most bytes one payload keeps, as JSON |
+| `raw.maxAgeDays` | none | Days a payload is kept. Kept forever when unset |
+
+```json
+{ "plugins": [{ "name": "@ahpd/messaging", "options": { "raw": { "keep": "incoming", "maxAgeDays": 30 } } }] }
 ```
 
 ## Conversations
@@ -76,6 +90,28 @@ That is quick replies where the platform has them and the options fit, else butt
 
 A reply the business sends from the vendor's own app, such as the Instagram app, comes back as an echo. Messaging keeps it as an outbound message from `app:<platform>`. When the platform plugin asks, the echo is also a takeover.
 A conversation a flow or a bot answers then passes to `app:<platform>`, and the flow or the bot stops answering. A person releases it from the inbox.
+
+## The raw view of a message
+
+Each message keeps what its platform exchanged for it, to debug with.
+For an incoming message, that is the webhook entry that carried it, with its ids.
+Its statuses, reactions and echoes add theirs, and the answer to a send adds its body.
+A webhook entry is kept narrowed to the one message it is about, and the rest of it as the platform sent it.
+One entry can hold other people's messages, which a reader of this one may not see.
+
+`raw.keep` says which payloads are kept. `incoming` keeps what the platform sends, and `all` also keeps the answers to sends.
+A payload over `raw.maxBytes` is kept cut, as its JSON text, and marked `cut`.
+`raw.maxAgeDays` drops payloads older than that, and the message stays.
+A payload is never rewritten, and no request header, token or URL that carries one is kept.
+
+`x-ahpd/messaging/raw` reads them, with `{ conversation, messageId }`, and answers `{ messageId, entries }`.
+Each entry has `at`, `direction` (`incoming` or `outgoing`), `event` (`message`, `echo`, `status`, `reaction` or `send`) and `bytes`.
+It has `payload` as the platform sent it, or `text` and `cut: true` when it was cut.
+A message with none kept answers no entries.
+Whoever may read the conversation may read its payloads, and to anyone else the message is not found.
+The thread on `x-ahpd-messages://<id>` does not carry them, so it stays small.
+
+A platform plugin hands a payload as `raw` on a `message`, `echo`, `status` or `reaction` event, and as `raw` in what `send` answers.
 
 ## Automations
 

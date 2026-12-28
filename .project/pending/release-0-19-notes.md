@@ -100,6 +100,7 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - Each WhatsApp and Instagram connector shows an Account view on its `main` surface: the picture, the name and what Meta says of the account. The picture is served as a resource, `whatsapp-picture://` or `instagram-picture://`, up to 256 KiB, which any signed-in person may read.
 - A view's `Image` takes a resource URI as well as an http(s) or `data:` URL, never `file:`. A client reads it with `resourceRead` and draws only a PNG, JPEG, GIF or WebP.
 - The SDK exports four helpers for messaging plugins: a path kept inside a folder, a signature check, a store of seen ids and a call counter.
+- A message in the inbox has a raw view: what its platform exchanged for it, such as Meta's webhook entry and its ids. `x-ahpd/messaging/raw` reads it for whoever may read the conversation. WhatsApp and Instagram hand the entry of each message, echo, reaction and status, and the answer to each send. The `raw` option of `@ahpd/messaging` says what is kept: `keep` (`all`, `incoming` or `off`), `maxBytes` (16 KiB, and a larger payload is kept cut) and `maxAgeDays`. No token or request header is kept. See [Messaging](../plugins/messaging.md).
 
 #### Actions and approvals
 
