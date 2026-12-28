@@ -6,10 +6,11 @@ import { WEB_PUSH_HOSTS, deviceStore, isWebPush, pushProvider } from './provider
 import { RETRY_WAITS, RETRY_WAITS_MS, waitsOf } from './retry.js';
 import { createSender } from './send.js';
 import { loadVapid } from './vapid.js';
+import { SETTINGS, holdsAll, settingsMethod, watchStore, watched } from './watch.js';
 import { createWebSender } from './webpush.js';
 import type { Device, DeviceStore, ExpoDevice, WebDevice } from './provider.js';
 import type { PushMessage } from './send.js';
-import type { Bag, Plugin, PluginPeer } from '@ahpd/sdk';
+import type { Bag, Owner, OwnerGrants, Plugin, PluginPeer } from '@ahpd/sdk';
 import type { LogLevel } from '@ahpd/sdk';
 
 /**
@@ -188,6 +189,10 @@ export const apply: Plugin['apply'] = (host, options) => {
     delete: async () => { throw new RpcError(AhpErrorCodes.NotFound, 'Remove a device with x-ahpd/push/remove'); },
   });
   for (const [command, method] of Object.entries(pushMethods(provider, devices.refresh))) host.registerMethod(command, method);
+  // Read at each question, so a host built before `ownerGrants` answers nobody.
+  const grantsOf = async (owner: Owner): Promise<OwnerGrants | 'host' | undefined> => await host.ownerGrants?.(owner);
+  const watchers = watchStore(host.configDir, (line: string) => { host.log(`${name}: ${line}`, 'warn'); });
+  host.registerMethod(SETTINGS, settingsMethod(watchers, host.hasUsers === true, grantsOf));
 
   const accessToken = options['accessToken'];
 
@@ -370,6 +375,21 @@ export const apply: Plugin['apply'] = (host, options) => {
     return [{ id, device }];
   });
 
+  /**
+   * The devices of the people who watch an item the host or a plugin owns,
+   * each holding `*:*` as the host answers now, not only when they turned the
+   * switch on. A host with no users has none: there every device already hears
+   * every item through `ownerDevices`.
+   */
+  const watcherDevices = async (owner: Owner | undefined): Promise<{ id: string; device: Device }[]> => {
+    if (host.hasUsers !== true || !watched(owner)) return [];
+    const found: { id: string; device: Device }[] = [];
+    for (const person of watchers.owners()) {
+      if (await holdsAll(grantsOf, person)) found.push(...ownerDevices(person));
+    }
+    return found;
+  };
+
   /** The items on the host's list that wait now, which a retry of their notice reads. */
   const waiting = new Set<string>();
 
@@ -377,7 +397,9 @@ export const apply: Plugin['apply'] = (host, options) => {
    * One notice per item on the host's list of approvals, when it starts to
    * wait, to its owner's devices: a scheduled call's and a plugin's call's.
    * A session's item is the session's to tell, which its move into needing
-   * input already does, so it gets no second notice. A retry stops once the
+   * input already does, so it gets no second notice. An item the host or a
+   * plugin owns also goes to the people who watch, each device once however
+   * many ways it is reached. A retry stops once the
    * item is answered or withdrawn, wherever that happened. The notice names
    * the tool, and the item's id rides in `data` so a client can open it or
    * drop it; it never carries the call's input.
@@ -389,7 +411,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     }
     if (event.source === 'session') return;
     waiting.add(event.id);
-    const reachable = ownerDevices(event.owner);
+    const reachable = [...new Map([...ownerDevices(event.owner), ...await watcherDevices(event.owner)].map((one) => [one.id, one])).values()];
     if (reachable.length === 0) return;
     const tool = event.tool ?? '';
     const shown = (device: Device): { title: string; body: string } => ({

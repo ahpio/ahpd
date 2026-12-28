@@ -105,6 +105,7 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 
 - One list holds every call and question on the host that waits for a person. That is a session's confirmations and questions, and a flow's, a plugin's or a scheduled call that asks. `x-ahpd/approvals/list` and `x-ahpd/approvals/answer` serve it, and the first answer from anywhere wins. A person answers their own items with `approval:answer`; an item the host or a plugin owns is answered by a holder of `*:*`.
 - A flow's call that asks waits silently, and the contact gets nothing until it is answered.
+- A holder of `*:*` may watch the items the host or a plugin owns. Each person turns it on with `x-ahpd/push/settings` `{ "watch": true }`, and it is off by default. Their phones and browsers then get each such item's notice once. The plugin checks `*:*` again at each notice. See [Watching the host's approvals](../plugins/push.md#watching-the-host-s-approvals).
 - An adapter's `action` capability may say `effect: 'read'`, `'write'` or `'destructive'`, which becomes the tool's hints.
 - An adapter's `actions(connector)` says which actions one connector runs, and the host offers and runs only those.
 - The host keeps an audit record of each connector action call. `x-ahpd/audit/list` reads every record under `audit:all`, and a person's own acts, their bots' and their scheduled calls' under `audit:self`.

@@ -70,7 +70,10 @@ const directory = (tokens: Record<string, Grant[]>): Users => ({
 /** A host with the push plugin and these people. */
 const made = async (tokens: Record<string, Grant[]>) => {
   const where = (loose ??= mkdtempSync(join(tmpdir(), 'ahpd-push-commands-')));
+  // The host answers `ownerGrants` from its own `actingFor`, as the daemon wires it.
+  let host: ReturnType<typeof createHost> | undefined;
   const { options, problems } = await loadPlugins([{ name: SOURCE, options: {}, grants: ['session:list'] }], {
+    owners: async (owner) => await host?.actingFor(owner),
     base: {
       path: where,
       agents: [{ ...echo({ path: where, pace: 0 }), provider: 'base', displayName: 'Base' }],
@@ -80,7 +83,8 @@ const made = async (tokens: Record<string, Grant[]>) => {
     configDir: where, cwd: REPO, log: () => {},
   });
   expect(problems).toEqual([]);
-  return createHost(options);
+  host = createHost(options);
+  return host;
 };
 
 type Host = Awaited<ReturnType<typeof made>>;
@@ -113,6 +117,7 @@ it('advertises the commands and the channel', async () => {
     expect(methods.filter((one) => one.method.startsWith('x-ahpd/push/'))).toEqual([
       expect.objectContaining({ method: 'x-ahpd/push/put', grant: 'push:put' }),
       expect.objectContaining({ method: 'x-ahpd/push/remove', grant: 'push:delete' }),
+      expect.objectContaining({ method: 'x-ahpd/push/settings', grant: 'push:put' }),
     ]);
     expect(ana.ready._meta?.['ahpd.channels']).toEqual(expect.arrayContaining([expect.objectContaining({ scheme: 'x-ahpd-push' })]));
   }
@@ -169,6 +174,28 @@ it('refuses another person\'s device through the commands, and everybody\'s thro
 
     // An admin may take it out, as a holder of *:* may any bot.
     expect(await admin.call('x-ahpd/push/remove', { id: 'shared' })).toEqual({});
+  }
+  finally {
+    await host.close();
+  }
+});
+
+// Softov 2026-12-28: watching is a holder of `*:*`'s own switch, and adds no access.
+it('lets each person read their push settings and turn watching off, and only a holder of *:* turn it on', async () => {
+  const host = await made({ ana: PERSON, guest: [], admin: ['*:*'] });
+  try {
+    const ana = await as(host, 'ana');
+    const guest = await as(host, 'guest');
+    const admin = await as(host, 'admin');
+    // A read and a turn-off need no grant; a turn-on needs *:*, push:put or not.
+    expect(await guest.call('x-ahpd/push/settings', {})).toEqual({ watch: false, mayWatch: false });
+    expect(await guest.call('x-ahpd/push/settings', { watch: false })).toEqual({ watch: false, mayWatch: false });
+    expect(await guest.call('x-ahpd/push/settings', { watch: true })).toBe(-32009);
+    expect(await ana.call('x-ahpd/push/settings', { watch: true })).toBe(-32009);
+    expect(await admin.call('x-ahpd/push/settings', { watch: true })).toEqual({ watch: true, mayWatch: true });
+    // Each person's switch is their own.
+    expect(await ana.call('x-ahpd/push/settings', {})).toEqual({ watch: false, mayWatch: false });
+    expect(await admin.call('x-ahpd/push/settings', {})).toEqual({ watch: true, mayWatch: true });
   }
   finally {
     await host.close();
