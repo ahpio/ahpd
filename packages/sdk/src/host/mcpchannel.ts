@@ -1,0 +1,316 @@
+/**
+ * A session's connectors as MCP servers a client reaches: each connector's
+ * page, and its tools over the session's `mcp://` channel.
+ *
+ * A connector is listed in a session as an `mcpServer` customization whose
+ * `uri` is `connectors://<adapter>/<id>` (`connectorswitches.ts`). A client
+ * draws that path and reads it, so a read of it answers a short page: the
+ * adapter, the title, the account, the state and the actions. Only a person
+ * who may read the connector gets it, by the rule the switches list it by.
+ *
+ * For a client that declared `capabilities.mcpApps`, the entry carries a
+ * `channel` and `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section
+ * has a host advertise a server's tools. The channel speaks MCP with no
+ * `initialize`, routed by the `channel` each request carries, and serves
+ * `tools/list` and `tools/call` alone; any other method is `-32601`.
+ * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
+ * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md
+ *
+ * A call over the channel is a person's, not the agent's: it needs `mcp:call`
+ * and a read of the session and the connector, it asks where the agent's call
+ * of the same tool would ask, it runs with the caller's grants, and its audit
+ * record names the caller and the session.
+ */
+
+import { CALL_WAIT_DEFAULT } from '../automations/calls.js';
+import { actionsOf, connectorTool } from '../connectors/actions.js';
+import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
+import { readsConnector } from '../connectors/channel.js';
+import { INVALID_PARAMS, METHOD_NOT_FOUND, RpcError } from '../rpc.js';
+import { idOf } from '../sessions/catalog.js';
+import { bag, ownerOfPrincipal, reason } from '../utils/values.js';
+import { accessLine, actorOfConnection } from './accesslines.js';
+import { heldToGrants } from './gate.js';
+import type { ActionCall, ConnectorRef, ServedAdapter } from '../types/connectors.js';
+import type { Bag } from '../types/common.js';
+import type { Connection } from '../types/host.js';
+import type { Read, ResourceProvider } from '../types/resources.js';
+import type { Grant, Principal } from '../types/users.js';
+import type { HostContext } from './context.js';
+
+/** The scheme every channel URI is under. */
+const MCP_SCHEME = 'mcp://';
+/** The authority a connector's channel goes by. */
+const CONNECTOR_AUTHORITY = 'connectors';
+/** The scheme a connector's page is read under, without its `://`. */
+export const CONNECTOR_PAGE_SCHEME = BINDINGS_SCHEME.slice(0, -'://'.length);
+
+/** `-32008`, the protocol's code for something that is not there. */
+const NOT_FOUND = -32008;
+/** `-32009`, for something this client may not reach. */
+const REFUSED = -32009;
+
+/** The grant a person's call of a host tool needs, as `/mcp` asks it. */
+const CALL_GRANT = 'mcp:call' as Grant;
+
+/** The methods `serverTools` serves. */
+const SERVED = new Set(['tools/list', 'tools/call']);
+
+const toBase64Url = (text: string): string => Buffer.from(text, 'utf8').toString('base64url');
+const fromBase64Url = (text: string): string | undefined => {
+  if (!/^[A-Za-z0-9_-]+$/u.test(text)) return undefined;
+  return Buffer.from(text, 'base64url').toString('utf8');
+};
+
+/**
+ * The channel one connector has in one session:
+ * `mcp://connectors/<session, base64url>/<adapter>/<id>`.
+ *
+ * Opaque to a client, and the same for as long as the session and the
+ * connector are, so a client that reads it again finds the one it had.
+ */
+export const connectorChannelUri = (session: string, ref: Pick<ConnectorRef, 'adapter' | 'id'>): string =>
+  `${MCP_SCHEME}${CONNECTOR_AUTHORITY}/${toBase64Url(session)}/${encodeURIComponent(ref.adapter)}/${encodeURIComponent(ref.id)}`;
+
+/** The session and the connector a channel URI names, or nothing for one this host did not make. */
+export const parseConnectorChannel = (uri: string): { session: string; adapter: string; id: string; target: string } | undefined => {
+  if (!uri.startsWith(`${MCP_SCHEME}${CONNECTOR_AUTHORITY}/`)) return undefined;
+  const parts = uri.slice(`${MCP_SCHEME}${CONNECTOR_AUTHORITY}/`.length).split('/');
+  if (parts.length !== 3) return undefined;
+  const [encoded, adapterPart, idPart] = parts as [string, string, string];
+  const session = fromBase64Url(encoded);
+  let adapter: string;
+  let id: string;
+  try {
+    adapter = decodeURIComponent(adapterPart);
+    id = decodeURIComponent(idPart);
+  }
+  catch { return undefined; }
+  if (session === undefined || session === '' || adapter === '' || id === '') return undefined;
+  return { session, adapter, id, target: `${BINDINGS_SCHEME}${adapter}/${id}` };
+};
+
+/** The `channel` a request names, when it names an `mcp://` one. */
+export const mcpChannelOf = (params: unknown): string | undefined => {
+  const named = bag(params).channel;
+  return typeof named === 'string' && named.toLowerCase().startsWith(MCP_SCHEME) ? named : undefined;
+};
+
+/** Whether an entry is a connector this host lists, whose `channel` and `mcpApp` are the host's own. */
+const isConnector = (entry: Bag): boolean =>
+  entry.type === 'mcpServer' && typeof entry.id === 'string' && entry.id.startsWith(BINDINGS_SCHEME);
+
+/** One connector's entry with neither `channel` nor `mcpApp`; any other entry as it is. */
+const withoutApp = (entry: Bag): Bag => {
+  if (!isConnector(entry)) return entry;
+  const { channel: _channel, mcpApp: _mcpApp, ...rest } = entry;
+  return rest;
+};
+
+/**
+ * A session's customizations as a client that did not declare `mcpApps`
+ * reads them: no `channel` and no `mcpApp` on a connector, as the guide's
+ * *Declaring support* has a host send them only to a client that did.
+ *
+ * Only the connectors, the entries this host adds both fields to. A
+ * backend's MCP server is said as its backend reports it, as AHP's own test
+ * cases expect of a host.
+ */
+export const customizationsWithoutApps = (customizations: unknown): unknown =>
+  (Array.isArray(customizations) ? customizations.map((one: unknown) => withoutApp(bag(one))) : customizations);
+
+/** A connector's state, in the words its page says. */
+const STATE_WORDS: Record<string, string> = {
+  ready: 'ready',
+  disabled: 'switched off',
+  failed: 'could not be opened',
+  invalid: 'its settings are not complete',
+  unauthorized: 'its provider refused its credential',
+  unavailable: 'no plugin serves its adapter',
+};
+
+/** One line of a page's table, with its `|` written so it does not end the cell. */
+const cell = (text: string): string => text.replace(/\r?\n/gu, ' ').replace(/\|/gu, '\\|');
+
+/**
+ * The page a read of `connectors://<adapter>/<id>` answers: what the
+ * connector is and the actions it runs, as Markdown.
+ */
+export const connectorPage = (ref: ConnectorRef, adapter: ServedAdapter | undefined, supports?: (id: string, action: string) => boolean): string => {
+  const title = ref.title === undefined || ref.title === '' ? ref.id : ref.title;
+  const lines = [
+    `# ${title}`,
+    '',
+    `- Adapter: ${adapter?.title === undefined ? ref.adapter : `${adapter.title} (${ref.adapter})`}`,
+    ...(ref.account === undefined ? [] : [`- Account: ${ref.account}`]),
+    `- State: ${STATE_WORDS[ref.state ?? 'ready'] ?? String(ref.state)}`,
+    '',
+    '## Actions',
+    '',
+  ];
+  const actions = actionsOf(adapter, ref.id, supports);
+  if (actions.length === 0) return [...lines, 'It runs no action.', ''].join('\n');
+  return [
+    ...lines,
+    '| Tool | What it does | Effect |',
+    '| --- | --- | --- |',
+    ...actions.map(({ name, capability }) => `| \`${name}\` | ${cell(capability.description)} | ${capability.effect ?? 'unstated'} |`),
+    '',
+  ].join('\n');
+};
+
+/** What the rest of the host reads of the connectors' channels. */
+export interface ConnectorChannel {
+  /** The provider of `connectors://` pages, or nothing on a host that serves no connector. */
+  page(): ResourceProvider | undefined;
+  /**
+   * Answer one request on an `mcp://` channel.
+   *
+   * `readsSession` is the gate's answer to whether this connection may read
+   * the session, as a subscribe to it is asked: it throws the refusal.
+   */
+  handle(connection: Connection, channel: string, method: string, params: Bag, readsSession: (session: string) => void | Promise<void>): Promise<unknown>;
+}
+
+export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
+  const { options } = ctx;
+
+  /** The connector one page or channel names, as the host knows it now. */
+  const refOf = (adapter: string, id: string): ConnectorRef | undefined =>
+    options.connectors?.refs().find((one) => one.adapter === adapter && one.id === id);
+
+  /** Whether a reader may see a connector: the rule a session's switches list it by. */
+  const mayRead = (ref: ConnectorRef, reader: Principal | undefined): boolean =>
+    reader === undefined || readsConnector(ref.owner, reader);
+
+  /** The adapter and id a page's URI names. */
+  const pageTarget = (uri: string): { adapter: string; id: string } | undefined => bindingTarget(uri);
+
+  let provider: ResourceProvider | undefined;
+  const page = (): ResourceProvider | undefined => {
+    if (options.connectors === undefined) return undefined;
+    provider ??= {
+      authorize: async (uri, reader) => {
+        const target = pageTarget(uri);
+        const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
+        return ref !== undefined && mayRead(ref, reader);
+      },
+      read: async (uri, wanted, reader): Promise<Read> => {
+        const target = pageTarget(uri);
+        const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
+        // One a reader may not see is refused as one that is not there is, so a
+        // read says nothing of a connector the reader may not know of.
+        if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
+        const text = connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+        return wanted === 'base64'
+          ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'text/markdown' }
+          : { data: text, encoding: 'utf-8', contentType: 'text/markdown' };
+      },
+      describe: () => ({ title: 'Connectors', description: 'A connector: its adapter, account, state and actions.' }),
+    };
+    return provider;
+  };
+
+  /** A refusal said in the access log as the gate says one, and thrown. */
+  const refuse = (connection: Connection, method: string, why: string, rule: string): never => {
+    accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'mcp', method, rule, reason: why });
+    throw new RpcError(REFUSED, why);
+  };
+
+  const handle = async (connection: Connection, channel: string, method: string, params: Bag, readsSession: (session: string) => void | Promise<void>): Promise<unknown> => {
+    const named = parseConnectorChannel(channel);
+    if (named === undefined) throw new RpcError(NOT_FOUND, `${channel} is not a channel of this host`);
+    // The one capability set a connector advertises is `serverTools`.
+    if (!SERVED.has(method)) throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}`);
+    if (!ctx.declaresMcpApps(connection.clientId)) {
+      throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}: this connection did not declare mcpApps`);
+    }
+    const { session, adapter, id, target } = named;
+    // The session first, as a subscribe to it is gated, so a channel tells
+    // nothing about a session this person may not read.
+    if (!ctx.sessions.has(session)) throw new RpcError(NOT_FOUND, `${channel} is not open: no such session`);
+    await readsSession(session);
+    const ref = refOf(adapter, id);
+    const gated = heldToGrants(connection, options.users !== undefined);
+    if (ref === undefined || (gated && (connection.principal === undefined || !readsConnector(ref.owner, connection.principal)))) {
+      refuse(connection, method, `${channel} is not a connector this person may read`, 'connector');
+    }
+    // Open while the connector is on in this session and ready, as its entry says.
+    const entry = ctx.connectorCustomizationsOf(session).find((one) => one.id === target);
+    if (entry?.channel !== channel) {
+      throw new RpcError(NOT_FOUND, `${channel} is not open: the connector is off or not ready in this session`);
+    }
+    const served = options.adapters?.[adapter];
+    const actions = actionsOf(served, id, options.connectors?.supports);
+    if (method === 'tools/list') {
+      return { tools: actions.map(({ name, capability }) => connectorTool(name, capability).definition) };
+    }
+
+    // `tools/call`: a person's call, which needs what a call at `/mcp` needs.
+    if (gated && connection.principal?.can(CALL_GRANT) !== true) {
+      refuse(connection, method, `${connection.principal?.id ?? 'This connection'} may not ${CALL_GRANT}`, 'grant');
+    }
+    const name = params.name;
+    if (typeof name !== 'string') throw new RpcError(INVALID_PARAMS, 'tools/call needs name, the tool to call');
+    const found = actions.find((one) => one.name === name);
+    if (found === undefined) throw new RpcError(INVALID_PARAMS, `Unknown tool: ${name}`);
+    const given = bag(params.arguments);
+    // The channel is one connector's, so a `connector` the arguments name is not the caller's to pick.
+    const { connector: _named, ...input } = given;
+    const { destructive } = connectorTool(found.name, found.capability);
+    const caller = ctx.ownerFor(connection);
+    const sessionId = idOf(session);
+    const callerOwns = caller !== undefined && (caller === ctx.kept.owner(sessionId) || caller === ctx.actingOwner(session));
+
+    /*
+     * Asked as the agent's call of the same tool is asked: a deny refuses, an
+     * allow rule, a kept grant or Allow All runs it, and the rest waits on the
+     * approvals list for the person who called, since the call acts as them.
+     */
+    const decision = ctx.hostToolCallAsks(session, name, destructive, callerOwns);
+    if (decision === 'deny') refuse(connection, method, `A permission rule refuses ${name}`, 'permissions');
+    if (decision === 'ask') {
+      const owner = connection.principal === undefined ? undefined : ownerOfPrincipal(connection.principal);
+      const { answer } = ctx.approvals.wait({
+        source: 'channel',
+        tool: name,
+        session,
+        ...(owner === undefined ? {} : { owner }),
+        connector: id,
+        input: JSON.stringify(input),
+        title: `Run ${found.capability.title}`,
+        seconds: CALL_WAIT_DEFAULT,
+      });
+      const said = await answer;
+      if (said !== 'allow' && said !== 'always') {
+        refuse(connection, method, said === 'deny' ? `${name} was refused` : `Nobody answered ${name}`, 'approval');
+      }
+    }
+
+    const person = connection.root === true ? 'host' : connection.principal?.id;
+    const files = ctx.kept.attachmentsDir?.(sessionId);
+    const call: ActionCall = {
+      caller: {
+        via: 'channel',
+        owner: caller ?? 'host',
+        ...(person === undefined ? {} : { person }),
+        session,
+      },
+      ...(files === undefined ? {} : { files }),
+    };
+    ctx.noteConnectorCall(session, name);
+    const run = options.connectors?.run;
+    if (run === undefined) throw new RpcError(NOT_FOUND, `${channel} is not open: this host runs no connector`);
+    try {
+      const answer = await run(id, connection.principal, found.capability.name, input, call);
+      const text = typeof answer === 'string' ? answer : JSON.stringify(answer) ?? 'Done.';
+      return { content: [{ type: 'text', text }] };
+    }
+    catch (error) {
+      // A call that ran and failed is the tool's own answer, as MCP says a tool's error.
+      return { content: [{ type: 'text', text: reason(error) }], isError: true };
+    }
+  };
+
+  return { page, handle };
+}

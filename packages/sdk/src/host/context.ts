@@ -251,6 +251,13 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * client's whole stay.
    */
   clientInfos: Map<string, { version?: string; title?: string; capabilities?: string[] }>;
+  /**
+   * Whether a client declared `capabilities.mcpApps` at its `initialize`: only
+   * such a client is sent an MCP server's `channel` and `mcpApp`, and served
+   * the `mcp://` channel. Read from what the handshake keeps by client id, so
+   * a `reconnect`, which carries no capabilities, keeps the answer.
+   */
+  declaresMcpApps(clientId: string): boolean;
   /** The last locale a client sent, or `undefined` when it sent none. */
   localeOf: (clientId: string) => string | undefined;
   /**
@@ -499,6 +506,15 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * daemon key that takes hold while the daemon runs.
    */
   connectorSwitchNotes: boolean;
+  /**
+   * Whether a session's next turn tells its agent that a person called a
+   * connector's tool over the session's `mcp://` channel, by the tool's name
+   * alone. Off, the agent is told nothing. A daemon key that takes hold while
+   * the daemon runs.
+   */
+  connectorCallNotes: boolean;
+  /** A session's connectors served over `mcp://` channels, and their pages. */
+  connectorChannel: import('./mcpchannel.js').ConnectorChannel;
   /**
    * What a backend's own background work actions come to: `drop`, the host
    * drawing every row, or `say`, VS Code's, the backend's action said as the

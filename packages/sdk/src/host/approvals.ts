@@ -29,8 +29,11 @@ import type { Peer } from '../types/rpc.js';
  * - a scheduled tool call whose rules ask at run time.
  * - a plugin's call through `toolsFor`, as a flow runs one, that a rule asks
  *   about.
+ * - a person's call of a connector's tool over a session's `mcp://` channel,
+ *   as an MCP App's View makes one, that the agent's call of it would ask
+ *   about. The person who called answers it, since the call acts as them.
  *
- * The last two wait here with `wait`: the item stays until its owner answers,
+ * The last three wait here with `wait`: the item stays until its owner answers,
  * the wait runs out, or the caller stops waiting. The first answer wins, from
  * the list, the chat or the alias a scheduled call keeps; any later answer is
  * refused as already answered.
@@ -52,7 +55,7 @@ const SETTLED_MS = 10 * 60 * 1000;
 const SETTLED_KEPT = 1000;
 
 /** Where an item comes from. */
-export type ApprovalSource = 'session' | 'plugin' | 'scheduled';
+export type ApprovalSource = 'session' | 'plugin' | 'scheduled' | 'channel';
 
 /** One choice an item offers, as a session's confirmation offers its options. */
 export interface ApprovalOption {
@@ -70,7 +73,7 @@ export interface ApprovalItem {
   source: ApprovalSource;
   /** Whose the source is: the session's owner, the call's owner. */
   owner?: Owner;
-  /** The session and chat, for a session's item. */
+  /** The session and chat, for a session's item; the session alone for a channel's. */
   session?: string;
   chat?: string;
   /** The plugin that made the call, for a plugin's item. */
@@ -110,6 +113,8 @@ export interface WaitAsked {
   source: Exclude<ApprovalSource, 'session'>;
   tool: string;
   owner?: Owner;
+  /** The session a channel's call was made in. */
+  session?: string;
   plugin?: string;
   automation?: string;
   run?: string;
@@ -422,6 +427,7 @@ export function createApprovals(ctx: HostContext): Approvals {
         kind: 'tool',
         source: asked.source,
         ...(asked.owner === undefined ? {} : { owner: asked.owner }),
+        ...(asked.session === undefined ? {} : { session: asked.session }),
         ...(asked.plugin === undefined ? {} : { plugin: asked.plugin }),
         ...(asked.automation === undefined ? {} : { automation: asked.automation }),
         ...(asked.run === undefined ? {} : { run: asked.run }),

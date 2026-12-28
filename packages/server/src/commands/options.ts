@@ -123,6 +123,8 @@ export interface Options {
   steerReadBack: 'inTurn' | 'ownTurn';
   /** Whether a session's next turn tells its agent which connectors were switched on or off. */
   connectorSwitchNotes: boolean;
+  /** Whether a session's next turn tells its agent that a person called a connector's tool. */
+  connectorCallNotes: boolean;
   /** What a backend's own background work actions come to. */
   backendBackgroundWork: 'drop' | 'say';
   /** What the session tools' counts are kept per. */
@@ -863,6 +865,11 @@ export const serverFields = {
     type: 'boolean',
     title: 'Connector switch notes',
     description: 'Tell the agent on its next turn when a connector is switched on or off in its session. Off by default: the tools it is offered change, and it is told nothing.',
+  },
+  connectorCallNotes: {
+    type: 'boolean',
+    title: 'Connector call notes',
+    description: 'Tell the agent on its next turn when a person called a connector\'s tool in its session from a client, by the tool\'s name and nothing of its input. Off by default: it is told nothing.',
   },
   backendBackgroundWork: {
     type: 'string',
@@ -1825,6 +1832,7 @@ const noCwd = input['noCwd'] === true;
     turnSenders: given('turnSenders') ?? 'said',
     steerReadBack: given('steerReadBack') ?? 'inTurn',
     connectorSwitchNotes: given('connectorSwitchNotes') ?? false,
+    connectorCallNotes: given('connectorCallNotes') ?? false,
     backendBackgroundWork: given('backendBackgroundWork') ?? 'drop',
     agentOrchestrationLimitsScope: given('agentOrchestrationLimitsScope') ?? 'sessionTree',
     archiveDirtyWorktree: given('archiveDirtyWorktree') ?? 'keep',

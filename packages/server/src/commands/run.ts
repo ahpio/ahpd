@@ -1708,6 +1708,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     turnSenders: options.turnSenders,
     steerReadBack: options.steerReadBack,
     connectorSwitchNotes: options.connectorSwitchNotes,
+    connectorCallNotes: options.connectorCallNotes,
     backendBackgroundWork: options.backendBackgroundWork,
     agentOrchestrationLimitsScope: options.agentOrchestrationLimitsScope,
     archiveDirtyWorktree: options.archiveDirtyWorktree,

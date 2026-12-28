@@ -139,11 +139,21 @@ export const toolsOf = (
   adapter: ServedAdapter | undefined,
   id: string,
   supports?: (id: string, action: string) => boolean,
-): string[] => adapter === undefined || typeof adapter.run !== 'function'
+): string[] => actionsOf(adapter, id, supports).map((one) => one.name);
+
+/**
+ * The actions one connector runs, each with the tool name it goes by: what
+ * `toolsOf` names, with the capability behind each name.
+ */
+export const actionsOf = (
+  adapter: ServedAdapter | undefined,
+  id: string,
+  supports?: (id: string, action: string) => boolean,
+): { name: string; capability: Capability }[] => adapter === undefined || typeof adapter.run !== 'function'
   ? []
   : adapter.capabilities
     .filter((one) => one.type === 'action' && supports?.(id, one.name) !== false)
-    .map((one) => actionToolName(adapter.name, one.name));
+    .map((capability) => ({ name: actionToolName(adapter.name, capability.name), capability }));
 
 /**
  * The aliases a session binds for one adapter, in the order they were declared.
@@ -239,6 +249,28 @@ const hintsOf = (capability: Capability): { annotations: NonNullable<ToolDefinit
     default:
       return { annotations: { ...base, readOnlyHint: false } };
   }
+};
+
+/**
+ * One action as a tool of one connector's own MCP server, as its `mcp://`
+ * channel lists it.
+ *
+ * The name, the description, the hints and the input the agent's tool has for
+ * a session that binds this connector alone: the channel is one connector's,
+ * so its schema has no `connector`.
+ */
+export const connectorTool = (name: string, capability: Capability): { definition: ToolDefinition; destructive: boolean } => {
+  const { annotations, effects } = hintsOf(capability);
+  return {
+    definition: {
+      name,
+      title: capability.title,
+      description: capability.description,
+      inputSchema: formOf(capability, []),
+      annotations,
+    },
+    destructive: effects?.destructive === true,
+  };
 };
 
 /** One tool, for one action of one adapter. */

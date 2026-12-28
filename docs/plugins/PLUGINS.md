@@ -774,7 +774,7 @@ host.registerAdapter({
   capability of an open connector. `connector` is the row `open` got, secrets
   read back; `input` is what the model passed, without the `connector` argument
   when it named one. `call.caller` says who made the call: `via` is the path
-  it came in through (`session`, `mcp` or `plugin`), `owner` whose work it is,
+  it came in through (`session`, `mcp`, `channel` or `plugin`), `owner` whose work it is,
   `person` who acted, `plugin` the plugin on `via: 'plugin'`, and `session`,
   `chat` and `toolCall` where a session made it. An adapter that acts later,
   as a publish job does, keeps it to know whom it acts for.
@@ -1258,6 +1258,8 @@ Each listed connector is one `mcpServer` customization:
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
 | `enablement` | The decisions, most specific first |
 | `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
+| `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready, for a client that declared `mcpApps` |
+| `mcpApp` | `{ capabilities: { serverTools: {} } }`, for a client that declared `mcpApps` |
 
 A switch is `session/customizationToggled` with the customization's id, and it
 has the three scopes every customization has:
@@ -1298,6 +1300,51 @@ added, removed, renamed, switched on or off, or its state changes. Every open
 session then lists its connectors again, and a session whose bound connectors
 moved is handed its tools again.
 
+#### A client reads a connector and calls its tools
+
+A connector's `uri` is a page the client may read. `resourceRead` of
+`connectors://<adapter>/<id>` answers Markdown with the connector's title, its
+adapter, its account, its state, and a table of its actions: each tool's name,
+what it does and its effect. A person who may read the connector by the rule in
+*A session switches its connectors* reads it. Anybody else is refused with
+`-32009`, and so is a read of a connector that is not there.
+
+A client that sends `capabilities: { mcpApps: {} }` at `initialize` reads a
+`channel` and an `mcpApp` on each connector, as AHP's
+[MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)
+section says. A client that did not send it reads neither field, in the
+session's snapshot and in every action. The channel is
+[AHP's `mcp://` channel](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md):
+an MCP request with the `channel` in its params, and no `initialize`.
+
+| Method | Answers |
+| --- | --- |
+| `tools/list` | `{ tools }`: the connector's action tools, with the name, description, input schema and hints the agent's tool has for this connector alone, so no `connector` property |
+| `tools/call` | `{ content: [{ type: "text", text }] }`, or the same with `isError: true` when the action ran and failed |
+| Any other | `-32601` |
+
+The channel is open while its `channel` is on the entry: the connector is on
+in the session and its state is ready. Off, or not ready, a request is refused
+with `-32008`. A client that did not declare `mcpApps` is answered `-32601`.
+
+Both methods need what a subscribe to the session needs, and a read of the
+connector by the switches' rule. `tools/call` needs `mcp:call` as well, which
+the `member` role holds. A call is the caller's own:
+
+- It asks where the agent's call of the same tool in the session would ask.
+  A deny rule refuses it. An allow rule, a grant kept for the session, or Allow All lets it run.
+  Allow All counts only for a caller who owns the session or acts for it.
+  A destructive action and a tool `eligibleForAutoApproval` names `false` ask every time.
+- A call that asks waits on the approvals list for the person who called, for up to 30 minutes, as *Waiting for a person* says.
+- It runs with the caller's grants on the connector, and its audit record has `via: "channel"`, the caller and the session.
+
+The agent is told nothing of a call. With the daemon key `connectorCallNotes`
+on, the session's next turn carries one line that names the tool, and nothing
+of its input. See [CONFIGURE.md](../server/CONFIGURE.md).
+
+VS Code lists a server's tools with no switch for one tool, and AHP has no
+message for one. A connector is switched as a whole.
+
 ### Waiting for a person
 
 The host keeps one list of what waits for a person:
@@ -1307,6 +1354,7 @@ The host keeps one list of what waits for a person:
 | A session | Each tool confirmation and each question its chats wait on | The session's `inputNeeded` id, such as `toolConfirmation:<chat>:<turn>:<call>` |
 | A scheduled tool call | A run whose rules ask its owner | `approval:<uuid>` |
 | A plugin's call through `toolsFor` | A call a rule asks about, under `sessionlessActionAsks: ask` | `approval:<uuid>` |
+| A person's call over a session's `mcp://` channel | A call the agent's call of the same tool would ask about | `approval:<uuid>` |
 
 A call at `/mcp` is never on the list. Its caller is a signed-in person whose own client asks them, so the call runs and is audited.
 
@@ -1322,7 +1370,7 @@ An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input
 | Item | Who sees and answers it |
 | --- | --- |
 | A session's | Whoever may answer in its chat: `chat:answer`, and the session's owner, a person it acts for, a member, or a holder of `session:others` |
-| A sessionless one owned by a person | That person |
+| A sessionless one owned by a person, a channel's call among them | That person |
 | A sessionless one owned by the host or a plugin | A holder of `*:*` |
 
 One item has one answer. The first answer wins, from the chat, the list, or `x-ahpd/answerScheduledCall` for a scheduled run, and the item goes everywhere at once. An answer to a session's item from the list is the chat's own `chat/toolCallConfirmed` or `chat/inputCompleted`, sent as the person who answers, so a grant it picks, such as Allow in this Session, is kept as the chat keeps it and answers every other waiting item it now covers. Always on a scheduled call adds `Mcp(host/<tool>)` to its owner's allow rules and lets every waiting run of the tool go. A plugin's call offers Allow and Deny alone, because the operator's ask-every-time rule asked.
@@ -1332,7 +1380,7 @@ A plugin's call waits `ToolCallFacts.wait` seconds: 1800 when absent, 86400 at m
 ### Audit records
 
 The host keeps one record of each connector action call, on every path: a
-session's tool, `/mcp`, and a plugin's `toolsFor`, as a flow runs one. A call
+session's tool, `/mcp`, a session's `mcp://` channel, and a plugin's `toolsFor`, as a flow runs one. A call
 the channel refuses before it runs is kept too. A record holds:
 
 | Field | What it is |
@@ -1340,7 +1388,7 @@ the channel refuses before it runs is kept too. A record holds:
 | `at` | When the call ended, as an ISO time |
 | `kind` | `action` |
 | `actor` | `{ owner?, person? }`: whose work it was, and the person who acted |
-| `via` | `session`, `mcp` or `plugin`; `host` for a call with no caller |
+| `via` | `session`, `mcp`, `channel` or `plugin`; `host` for a call with no caller |
 | `plugin` | The plugin that made the call, on `via: 'plugin'` |
 | `session`, `chat`, `toolCall` | Where a session made the call |
 | `connector`, `adapter`, `action` | What ran |

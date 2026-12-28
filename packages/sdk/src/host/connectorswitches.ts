@@ -20,6 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
+import { connectorChannelUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -86,6 +87,8 @@ export interface ConnectorSwitches {
   moved(): void;
   /** The notes a session's next turn carries, said once. */
   notesOf(uri: string): string[];
+  /** Keep one more note for a session's next turn. */
+  note(uri: string, text: string): void;
   /** Forget a session that is gone. */
   forget(uri: string): void;
 }
@@ -239,6 +242,18 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),
       ...(entries.length === 0 ? {} : { enablement: entries }),
+      /*
+       * Its tools over an `mcp://` channel, as AHP's MCP Apps section has a
+       * host serve a server's: `tools/list` and `tools/call`. The channel is
+       * there while the connector is on in this session and ready, as the
+       * specification lets a host clear it outside `ready`. A connection
+       * that did not declare `mcpApps` is sent neither field.
+       * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
+       */
+      ...(onIn(uri, one) && (one.ref.state === undefined || one.ref.state === 'ready')
+        ? { channel: connectorChannelUri(uri, one.ref) }
+        : {}),
+      mcpApp: { capabilities: { serverTools: {} } },
       _meta: {
         [SOURCE_KEY]: 'account',
         [DISPLAY_NAME_KEY]: name,
@@ -354,11 +369,15 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
     return held;
   };
 
+  const note = (uri: string, text: string): void => {
+    notes.set(uri, [...(notes.get(uri) ?? []), text]);
+  };
+
   const forget = (uri: string): void => {
     own.delete(uri);
     lastBound.delete(uri);
     notes.delete(uri);
   };
 
-  return { customizationsOf, bindingsOf, toggle, moved, notesOf, forget };
+  return { customizationsOf, bindingsOf, toggle, moved, notesOf, note, forget };
 }

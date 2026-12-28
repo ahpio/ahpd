@@ -10,6 +10,7 @@ import { idOf } from '../sessions/catalog.js';
 import { parseMcpServerLogsChannel } from './mcplogs.js';
 import { bounded, outsideFolders, reaches } from './reach.js';
 import { accessLine, actorOfConnection } from './accesslines.js';
+import { CONNECTOR_PAGE_SCHEME } from './mcpchannel.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
 
@@ -344,7 +345,9 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
       .filter((one): one is string => typeof one === 'string')
       .map((uri) => {
         const scheme = schemeOf(uri);
-        const authorize = scheme === '' ? undefined : ctx.options.resourceProviders?.[scheme]?.authorize;
+        const provider = scheme === '' ? undefined
+          : ctx.options.resourceProviders?.[scheme] ?? (scheme === CONNECTOR_PAGE_SCHEME ? ctx.connectorChannel.page() : undefined);
+        const authorize = provider?.authorize;
         return authorize === undefined ? undefined : { uri, scheme, authorize };
       })
       .filter((one) => one !== undefined);
