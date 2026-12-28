@@ -4,7 +4,7 @@ title: Draft notes for ahpd 0.19
 
 # Draft notes for ahpd 0.19
 
-The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, with `title: ahpd 0.19` and the date in its front matter, and dates the section. Drafted on 2026-12-27 from #795 to #823 against `v0.18.0`, with #825, #826, #829, #831 and #834 added on 2026-12-28. [release.md](release.md#0-19-0) has what the rc needs first.
+The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, with `title: ahpd 0.19` and the date in its front matter, and dates the section. Drafted on 2026-12-27 from #795 to #823 against `v0.18.0`. #825, #826, #829, #831 and #834 were added on 2026-12-28. [release.md](release.md#0-19-0) has what the rc needs first.
 
 ## The notes
 
@@ -17,8 +17,8 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 > - [Config](#config): one writer and one read view for HTTP and WebSocket, three key classes, masked URL credentials, and the `people` switch.
 > - [Vault](#vault): `ahpd vault exec` starts a program with its secrets while the daemon is stopped.
 > - [Messaging](#messaging): `@ahpd/instagram`, Instagram direct messages, comments, media and insights in the same inbox as WhatsApp, and each WhatsApp and Instagram connector shows its account.
-> - [Actions and approvals](#actions-and-approvals): one list of what waits for a person, connector actions that say their effect, an audit of every action call, tool calls on a schedule, and connectors that sign in by redirect.
-> - [Connectors](#connectors): a session switches its connectors on and off as MCP servers, a model tells them apart by their account, and `ahpd connector` has a command for each operation.
+> - [Actions and approvals](#actions-and-approvals): one list of what waits for a person, action effects, an audit of action calls, scheduled tool calls and redirect sign-in.
+> - [Connectors](#connectors): switches in a session, accounts a model can tell apart, and an `ahpd connector` command for each operation.
 > - [Plugins and SDK](#plugins-and-sdk): verified relays and `dlg_` delegations, runtime kinds that outlive the host, operations for each row, grants narrowed to rows, secrets on list rows, `readOnly` and `rootOnly` options, and `registerListFields`.
 
 ### 0.19.0 - unreleased
@@ -41,13 +41,13 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - A plugin author whose kind marks schema fields `secret: true` on a list: the host now moves those values into the vault before `invoke` runs, and the kind gets `{ "$secret": "<name>" }`. A `{ "$secret" }` or `{ "fromEnv" }` reference in a field that is not a secret is refused.
 - A plugin author whose kind reports `origin.row` on a process: give the full row key, `<instance>/<id>` on a list with instances and `<id>` otherwise. A malformed key logs a warning, and only an unnarrowed `<list>:get` grant sees the process.
 - `users_changed` also fires when something outside the daemon edits `users.tokens.json` or `users.delegations.json`.
-- A connector action called with no session, as a flow, an automation or another plugin calls one, now asks its owner where a session would ask, and waits on the approvals list. `sessionlessActionAsks: "run"` in `config.json` keeps the 0.18 behaviour; `refuse` refuses it.
-- A connector action that says `effect: 'destructive'`, such as deleting a post, asks every time with Allow Once and Skip, and a session's Allow All does not answer it. Root lets one run as any other tool by naming it `true` in `eligibleForAutoApproval`.
+- A connector action called with no session, as a flow calls one, now asks its owner where a session would ask. It waits on the approvals list. `sessionlessActionAsks: "run"` in `config.json` keeps the 0.18 behaviour, and `refuse` refuses it.
+- A connector action that says `effect: 'destructive'`, such as deleting a post, asks every time with Allow Once and Skip. A session's Allow All does not answer it. Root lets one run as any other tool by naming it `true` in `eligibleForAutoApproval`.
 - WhatsApp's `files` option is `session` by default: `send_file`, `upload_media` and `download_media` reach only the calling session's attachments. Set `folders` or `any` to keep a wider reach.
 - WhatsApp's `token`, `appSecret` and `verifyToken` move into the vault when a connector opens, and its record keeps `{ "$secret": "<name>" }`. A value that could not move reads as `<set>`.
 - `simulate_inbound` of WhatsApp and Instagram runs only on a connector in `simulate` mode, and a live connector does not offer it.
 - A connector's or an agent's view has two surfaces, `main` and `webhook`. WhatsApp's Webhook activity moved from `main` to `webhook`, and `main` now shows the account.
-- Writing `_meta.ahpd.call` into an automation through `automation/createRequested` or `automation/updateRequested` needs `mcp:call`, and an update that changes the call is refused unless it comes from the automation's owner.
+- Writing `_meta.ahpd.call` into an automation through `automation/createRequested` or `automation/updateRequested` needs `mcp:call`. Only the automation's owner may change the call.
 - Every built-in role holds the new grants `audit:self` and `approval:answer`.
 - A session's connectors are on by default: a new person's session gets the action tools of every connector its owner may read. Set `sessionDefault: "off"` on a connector to leave it off until someone switches it on.
 - A connector operation id is now `connector/<verb>`, and `put` is split into `connector/create` and `connector/update`.
@@ -96,14 +96,14 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 - `@ahpd/instagram` is new. An Instagram professional account is a connector, on Instagram Login, Facebook Login or Unified Login. Direct messages land in the messaging inbox beside WhatsApp, and a flow, a bot or a person answers them. Comments, mentions, media publishing, insights and live comments are actions. See [Instagram](../plugins/instagram.md).
 - Instagram Login and Facebook Login have not been checked live against Meta yet; Unified Login has.
 - A platform with a 24-hour window and no templates, such as Instagram, refuses `message_template` with `unsupported` and a reply outside the window with `window_closed`. A question with choices goes out as quick replies where the platform draws them.
-- A reply the business sends from the vendor's own app comes back as an echo from `app:<platform>`, and can take the conversation from its flow or its bot.
+- A reply the business sends from the vendor's own app comes back as an echo from `app:<platform>`. It can take the conversation from its flow or its bot.
 - Each WhatsApp and Instagram connector shows an Account view on its `main` surface: the picture, the name and what Meta says of the account. The picture is served as a resource, `whatsapp-picture://` or `instagram-picture://`, up to 256 KiB, which any signed-in person may read.
 - A view's `Image` takes a resource URI as well as an http(s) or `data:` URL, never `file:`. A client reads it with `resourceRead` and draws only a PNG, JPEG, GIF or WebP.
-- The SDK exports four helpers for messaging plugins: a path kept inside a folder, a webhook signature check, a seen-id store that drops a repeated event, and a call counter for a vendor's limit.
+- The SDK exports four helpers for messaging plugins: a path kept inside a folder, a signature check, a store of seen ids and a call counter.
 
 #### Actions and approvals
 
-- One list holds every call and question on the host that waits for a person: a session's confirmations and questions, a flow's or a plugin's call that asks, and a scheduled call that asks. `x-ahpd/approvals/list` and `x-ahpd/approvals/answer` serve it, and the first answer from anywhere wins. A person answers their own items with `approval:answer`; an item the host or a plugin owns is answered by a holder of `*:*`.
+- One list holds every call and question on the host that waits for a person. That is a session's confirmations and questions, and a flow's, a plugin's or a scheduled call that asks. `x-ahpd/approvals/list` and `x-ahpd/approvals/answer` serve it, and the first answer from anywhere wins. A person answers their own items with `approval:answer`; an item the host or a plugin owns is answered by a holder of `*:*`.
 - A flow's call that asks waits silently, and the contact gets nothing until it is answered.
 - An adapter's `action` capability may say `effect: 'read'`, `'write'` or `'destructive'`, which becomes the tool's hints.
 - An adapter's `actions(connector)` says which actions one connector runs, and the host offers and runs only those.
