@@ -20,7 +20,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 
 ## Verified
 
-- `packages/sdk/test/host-connector-mcp-channel.test.ts`: 14 cases, the rows of the plan's *Answers*.
+- `packages/sdk/test/host-connector-mcp-channel.test.ts`: 15 cases, the rows of the plan's *Answers*.
 - `pnpm typecheck`, `pnpm i18n` and `node tools/schema.mjs` pass, and 28 related test files pass.
 - The full `pnpm test`: 833 files and 13032 tests pass, 2 files and 72 tests skipped.
 - Not yet: Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).

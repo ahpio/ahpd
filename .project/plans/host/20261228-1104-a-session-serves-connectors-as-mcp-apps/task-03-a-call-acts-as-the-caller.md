@@ -17,7 +17,9 @@ It asks where the agent's call would ask, and the agent hears of it only under `
 ## Files
 
 - `UPDATE: packages/sdk/src/host/spawn.ts` - `hostToolCallAsks`, the agent's question for one host tool.
-- `UPDATE: packages/sdk/src/host/approvals.ts` - the `channel` source, with the session on the item.
+- `UPDATE: packages/sdk/src/host/approvals.ts` - the `channel` source, answered as a session's item, with the agent's options.
+- `UPDATE: packages/sdk/src/host/chatactions.ts` - `keepGrant`, shared by the chat and the list.
+- `UPDATE: packages/push/src/plugin.ts` - a channel's notice opens its session.
 - `UPDATE: packages/sdk/src/host/connectorswitches.ts` - `note`, one more line for the next turn.
 - `UPDATE: packages/sdk/src/host/tooling.ts` - `noteConnectorCall`.
 - `UPDATE: packages/sdk/src/host/root.ts` - `connectorCallNotes` taken while the daemon runs.
@@ -33,14 +35,16 @@ It asks where the agent's call would ask, and the agent hears of it only under `
 
 1. Refuse a caller without `mcp:call` on a host with people.
 2. Read the agent's question with `hostToolCallAsks`: deny refuses, allow runs, ask waits.
-3. Wait on the approvals list for the caller, with source `channel`.
-4. Run the action through `connectors.run` with the caller's principal and `via: 'channel'`.
-5. Keep a note for the next turn where `connectorCallNotes` is on.
+3. Wait on the approvals list with source `channel`, owned by the session's owner, with the agent's options.
+4. Keep the grant an answer picks with `keepGrant`, as the chat keeps it.
+5. Run the action through `connectors.run` with the caller's principal and `via: 'channel'`.
+6. Keep a note for the next turn where `connectorCallNotes` is on.
 
 ## Validation
 
 - `packages/sdk/test/host-connector-mcp-channel.test.ts`, *a call over the channel* and *the agent hears of a call*.
 - `packages/server/test/config-write-parity.test.ts` counts the new key.
+- `packages/push/test/plugin.test.ts` tells a channel's item to the session's owner.
 
 ## Resume
 
