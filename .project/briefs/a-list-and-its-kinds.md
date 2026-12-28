@@ -7,7 +7,7 @@ refs:
   - file:///github/ahp-review/briefs/resource-kinds/ - the earlier try this brief takes instances, relations, rows kept outside ahpd and runtime rows from
   - "[briefs/a-todo-app-is-the-first-agent-app.md](a-todo-app-is-the-first-agent-app.md) - the list no plugin owns, and `registerList`"
   - "[briefs/a-crm-is-the-second-example-kind.md](a-crm-is-the-second-example-kind.md) - kinds from several plugins in one list"
-  - "[briefs/the-host-keeps-a-machines-services.md](the-host-keeps-a-machines-services.md) - beorn's services and deploy, the second example"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: beorn's services and deploy, the second example
   - "[code://packages/sdk/src/types/tunnels.ts#L132-L201](../../packages/sdk/src/types/tunnels.ts#L132-L201) - `TunnelKind`, the one kind a plugin registers today"
   - "[code://packages/sdk/src/kinds/operations.ts](../../packages/sdk/src/kinds/operations.ts) - `x-ahpd/invokeOperation`, which runs a kind's operations"
 ---
@@ -293,7 +293,7 @@ A closed ticket lists no `answer`.
 
 A person sees the programs a machine runs, starts, stops and restarts them, and deploys a new version of one. The rows are processes with a state that nobody stores. This is the case for runtime rows, instances per machine, and a long operation.
 
-beorn proposed it on #474, from their `services` and `deploy` plugins for process-compose. [the-host-keeps-a-machines-services.md](the-host-keeps-a-machines-services.md) has what they built.
+beorn proposed it on #474, from their `services` and `deploy` plugins for process-compose. `briefs/the-host-keeps-a-machines-services.md` (deleted, last at `2d9c4e08c`) has what they built.
 
 ### The list
 

@@ -5,7 +5,7 @@ depends:
   - task-04-deploy-package-and-storage.md
 layer: "packages/deploy"
 refs:
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L276-L315](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L276-L315) - deploy pipeline steps, strategies, rollback, and outcomes"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L276-L315: deploy pipeline steps, strategies, rollback, and outcomes
   - "[code://packages/server/src/commands/vaultexec.ts#L1-L120](../../../../packages/server/src/commands/vaultexec.ts#L1-L120) - ahpd vault exec invocation for step secret references"
 ---
 

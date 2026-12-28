@@ -22,7 +22,7 @@ Current progress and pending items only, as of 2026-12-27. *Outside this reposit
 
 ## Done: services and deploy
 
-The services and deploy briefs ([the-host-keeps-a-machines-services.md](../briefs/the-host-keeps-a-machines-services.md)) are built through #823, except the `kubernetes` kind.
+The services and deploy briefs (`briefs/the-host-keeps-a-machines-services.md` (deleted, last at `2d9c4e08c`)) are built through #823, except the `kubernetes` kind.
 
 - An Agy (antigravity) builder session, `ahp-session:/d5f5b1d7-5ad2-4df0-938f-c0bb4f78f729` in the worktree `/github/ahpd.worktrees/d5f5b1d7`, built #818 to #823. A reviewer session, `ahp-session:/5197fb60-ff81-4051-835b-2a1db2094e21`, reviewed each PR and took every choice to Softov. On 2026-12-27 Softov moved development to the reviewer session and left the builder idle. Its branches are kept, because its worktree uses them.
 - The flow that worked:

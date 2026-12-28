@@ -12,7 +12,7 @@ refs:
   - "[code://packages/sdk/src/plugins/plugins.ts](../../../../packages/sdk/src/plugins/plugins.ts)"
   - "[code://packages/server/src/plugins.ts](../../../../packages/server/src/plugins.ts)"
   - "[code://packages/server/src/commands/run.ts](../../../../packages/server/src/commands/run.ts)"
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md](../../../../.project/briefs/the-host-keeps-a-machines-services.md)"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: the record table this plan updated
 ---
 
 Every plugin list with `secret: true` fields or `ListKind.secretPaths` moves secrets into the vault before `kind.invoke` runs.
@@ -29,7 +29,7 @@ Plugins query explicit bindings for their own lists through read-only `host.vaul
 - [`code://packages/sdk/src/plugins/validate.ts`](../../../../packages/sdk/src/plugins/validate.ts) - validated `secretPaths`, `mayReference`, and `rowKey` in `checkListKind`.
 - [`code://packages/sdk/src/plugins/plugins.ts`](../../../../packages/sdk/src/plugins/plugins.ts) - passed the folded vault getter to `servedList` and scoped `host.vaultBindingAllows` strictly to lists registered by the calling plugin.
 - [`code://packages/server/src/plugins.ts`](../../../../packages/server/src/plugins.ts) and [`code://packages/server/src/commands/run.ts`](../../../../packages/server/src/commands/run.ts) - wired `fileVaultBindings({ file: vaultBindingsPath() }).allows` into plugin loading.
-- [`code://.project/briefs/the-host-keeps-a-machines-services.md`](../../../../.project/briefs/the-host-keeps-a-machines-services.md) - updated the record table for `env` plus `plainEnv` and recorded services' own `fromEnv` and instance-owner limits.
+- `briefs/the-host-keeps-a-machines-services.md` (deleted, last at `2d9c4e08c`) - updated the record table for `env` plus `plainEnv` and recorded services' own `fromEnv` and instance-owner limits.
 
 ## Verified
 

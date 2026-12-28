@@ -18,7 +18,7 @@ refs:
   - "[code://packages/sdk/src/plugins/plugins.ts#L880-L920](../../../../packages/sdk/src/plugins/plugins.ts#L880-L920) - `servedList` call in `foldHostOptions` and `pluginHost`"
   - "[code://packages/server/src/plugins.ts#L1820-L1860](../../../../packages/server/src/plugins.ts#L1820-L1860) - `loadOne` wiring into `pluginHost`"
   - "[code://packages/server/src/commands/run.ts#L1985-L2020](../../../../packages/server/src/commands/run.ts#L1985-L2020) - `holding` load options and `fileVaultBindings`"
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L150-L185](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L150-L185) - services record table and secret rules"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L150-L185: services record table and secret rules
 ---
 
 ## Goal

@@ -8,7 +8,7 @@ revalidated: 2026-12-25
 requires:
   - plans/plugin/20261225-1404-services-launchd-kind/plan.md
 refs:
-  - "[code://.project/briefs/the-host-keeps-a-machines-services.md#L276-L315](../../../../.project/briefs/the-host-keeps-a-machines-services.md#L276-L315) - deploy strategies, folder layout, lists, rollback, and options"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md#L276-L315: deploy strategies, folder layout, lists, rollback, and options
   - "[code://packages/services/src/plugin.ts#L160-L200](../../../../packages/services/src/plugin.ts#L160-L200) - systemd prefix and launchd labelPrefix reading at plugin load"
   - "[code://packages/services/package.json#L130-L176](../../../../packages/services/package.json#L130-L176) - rootOnly optionsSchema for systemd and launchd prefixes"
   - "[code://packages/services/src/core/tools.ts](../../../../packages/services/src/core/tools.ts) - grouped agent tools in services"

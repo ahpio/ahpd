@@ -5,7 +5,7 @@ depends:
   - task-02-core-pending-apply.md
 layer: "services launchd"
 refs:
-  - "[briefs/the-host-keeps-a-machines-services.md](../../../briefs/the-host-keeps-a-machines-services.md) - launchd kind specification"
+  - git://2d9c4e08c - the last commit that holds briefs/the-host-keeps-a-machines-services.md: launchd kind specification
   - "[code://packages/server/src/service.ts#L140-L420](../../../../packages/server/src/service.ts#L140-L420) - existing launchctl and plist conventions"
   - "[code://packages/services/src/systemd/index.ts](../../../../packages/services/src/systemd/index.ts) - ServiceKindAdapter implementation reference"
   - "[code://packages/services/src/plugin.ts](../../../../packages/services/src/plugin.ts) - kind wiring in plugin apply"
