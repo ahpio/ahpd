@@ -125,7 +125,8 @@ AND the first answer wins, from the chat, `x-ahpd/approvals/answer`, or `x-ahpd/
 AND the item goes from the list and the session, and a later answer is refused as already answered.
 
 WHEN a sessionless item's call names a connector the host knows
-THEN the `approval` event carries `connectorLabel`, the connector's account as its last check named it, else its title
+THEN the item and its `approval` event carry `connectorLabel`, the connector's account as its last check named it, else its title
+AND `x-ahpd/approvals/list` shows it to whoever sees the item
 AND a session's item names an alias, so its event carries no `connectorLabel`.
 
 WHEN a session's item is answered from the list

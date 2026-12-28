@@ -72,6 +72,10 @@ owner devices + watcher devices -> one entry per device -> deliver
 | A watcher's body says whose the item is: `Waiting for an answer (host).` or `Waiting for an answer (plugin <name>).` | Softov, 2026-12-28 | 02 |
 | A device that owns and watches an item reads the owner's `Waiting for your answer.`, once | Softov, 2026-12-28 | 02 |
 | A session's item names an alias, so its event carries no `connectorLabel` | (defaulted: push sends no notice for a session's item) | 02 |
+| Every device that gets the notice gets the label, also an owner who may not read the connector | Softov, 2026-12-28 | 02 |
+| The label may pass through Expo and the Web Push services in the notice | Softov, 2026-12-28 | 02 |
+| The items `x-ahpd/approvals/list` returns carry `connectorLabel` too, to whoever sees the item | Softov, 2026-12-28 | 02 |
+| ahpw's approvals list shows the label beside the tool | Softov, 2026-12-28 | 03 |
 | ahpw shows a watch switch beside its push commands, only where `mayWatch` is true, through `x-ahpd/push/settings` | Softov, 2026-12-28 | 03 |
 | ahpw's switch is a palette command, as its push commands are, and shows whether or not the tab pushes | (defaulted: the push settings in ahpw are palette commands, and watching is a person's setting) | 03 |
 

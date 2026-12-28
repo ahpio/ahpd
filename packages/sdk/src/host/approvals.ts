@@ -84,6 +84,12 @@ export interface ApprovalItem {
   title?: string;
   /** The connector the call names, where it names one. */
   connector?: string;
+  /**
+   * What a person reads for a sessionless item's connector: the account its
+   * adapter's last check named, else its title, as the host knew it when the
+   * item started to wait. Absent where it knows neither, and on a session's item.
+   */
+  connectorLabel?: string;
   /** The input as a confirmation of the call shows it, as a JSON text. */
   input?: string;
   /** The choices a tool item offers. */
@@ -262,11 +268,11 @@ export function createApprovals(ctx: HostContext): Approvals {
   /**
    * What a person reads for a sessionless item's connector: its account, else
    * its title. A session's item names an alias, which only its session reads
-   * as a connector, so it gets none.
+   * as a connector, so `wait` alone asks this.
    */
-  const connectorLabel = (item: ApprovalItem): string | undefined => {
-    if (item.source === 'session' || item.connector === undefined) return undefined;
-    const ref = options.connectors?.refs().find((one) => one.id === item.connector);
+  const connectorLabel = (connector: string | undefined): string | undefined => {
+    if (connector === undefined) return undefined;
+    const ref = options.connectors?.refs().find((one) => one.id === connector);
     if (ref?.account !== undefined && ref.account !== '') return ref.account;
     return ref?.title === undefined || ref.title === '' ? undefined : ref.title;
   };
@@ -291,9 +297,8 @@ export function createApprovals(ctx: HostContext): Approvals {
       ...(item.run === undefined ? {} : { run: item.run }),
       ...(item.tool === undefined ? {} : { tool: item.tool }),
       ...(item.connector === undefined ? {} : { connector: item.connector }),
+      ...(item.connectorLabel === undefined ? {} : { connectorLabel: item.connectorLabel }),
     };
-    const label = connectorLabel(item);
-    if (label !== undefined) event.connectorLabel = label;
     void ctx.fire(event);
   };
 
@@ -411,6 +416,7 @@ export function createApprovals(ctx: HostContext): Approvals {
     wait: (asked) => {
       const id = `approval:${randomUUID()}`;
       const now = Date.now();
+      const label = connectorLabel(asked.connector);
       const item: ApprovalItem = {
         id,
         kind: 'tool',
@@ -422,6 +428,7 @@ export function createApprovals(ctx: HostContext): Approvals {
         tool: asked.tool,
         ...(asked.title === undefined ? {} : { title: asked.title }),
         ...(asked.connector === undefined ? {} : { connector: asked.connector }),
+        ...(label === undefined ? {} : { connectorLabel: label }),
         ...(asked.input === undefined ? {} : { input: asked.input }),
         options: sessionlessOptions(asked.always !== undefined),
         since: new Date(now).toISOString(),

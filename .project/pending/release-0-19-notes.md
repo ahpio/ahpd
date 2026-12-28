@@ -105,7 +105,7 @@ The rc commit moves everything under *The notes* to `docs/updates/v0_19.md`, wit
 #### Actions and approvals
 
 - One list holds every call and question on the host that waits for a person. That is a session's confirmations and questions, and a flow's, a plugin's or a scheduled call that asks. `x-ahpd/approvals/list` and `x-ahpd/approvals/answer` serve it, and the first answer from anywhere wins. A person answers their own items with `approval:answer`; an item the host or a plugin owns is answered by a holder of `*:*`.
-- Each approval notice names the connector as well as the tool, such as `Approval: send_message · @shop`. It is the connector's account, else its title, else its id. The `approval` event carries it as `connectorLabel`.
+- Each approval notice names the connector as well as the tool, such as `Approval: send_message · @shop`. It is the connector's account, else its title, else its id. The `approval` event and the items of `x-ahpd/approvals/list` carry it as `connectorLabel`.
 - A flow's call that asks waits silently, and the contact gets nothing until it is answered.
 - A holder of `*:*` may watch the items the host or a plugin owns. Each person turns it on with `x-ahpd/push/settings` `{ "watch": true }`, and it is off by default. Their phones and browsers then get each such item's notice once, which says whose item it is: `Waiting for an answer (host).` or `(plugin <name>)`. The plugin checks `*:*` again at each notice. In ahpw the palette offers the switch to a person who may watch. See [Watching the host's approvals](../plugins/push.md#watching-the-host-s-approvals).
 - An adapter's `action` capability may say `effect: 'read'`, `'write'` or `'destructive'`, which becomes the tool's hints.

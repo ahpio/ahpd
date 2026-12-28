@@ -313,4 +313,12 @@ describe('the connector an item\'s event names', () => {
     expect(waited('gone')?.connectorLabel).toBeUndefined();
     expect(waited(undefined)?.connector).toBeUndefined();
   });
+
+  it('is on the item the list shows, as on its event', () => {
+    const stop = new AbortController();
+    void approvals.wait({ source: 'scheduled', tool: 'send_message', connector: 'wpb', seconds: 60, signal: stop.signal });
+    const [item] = approvals.list({} as never);
+    stop.abort();
+    expect(item).toMatchObject({ connector: 'wpb', connectorLabel: '+55 67 99999-6777 · Shop' });
+  });
 });

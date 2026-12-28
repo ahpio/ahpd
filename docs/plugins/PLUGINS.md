@@ -1317,7 +1317,7 @@ A call at `/mcp` is never on the list. Its caller is a signed-in person whose ow
 
 Both need `approval:answer`, which every built-in role holds. Each change is said on the root channel as `x-ahpd/approvals/changed`, `{ item }` or `{ removed: { id, why } }`, to each connection that may answer the item, and to plugins as the `approval` event.
 
-An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input names, the `input` as a session's confirmation of the call shows it, its `options`, and `since`; a session's item carries `session` and `chat`, a question its `request`, a sessionless item `until`. It never carries a secret.
+An item carries its `source`, `kind`, `owner`, `tool`, the `connector` its input names, a sessionless item's `connectorLabel` (the connector's account, else its title), the `input` as a session's confirmation of the call shows it, its `options`, and `since`; a session's item carries `session` and `chat`, a question its `request`, a sessionless item `until`. It never carries a secret.
 
 | Item | Who sees and answers it |
 | --- | --- |

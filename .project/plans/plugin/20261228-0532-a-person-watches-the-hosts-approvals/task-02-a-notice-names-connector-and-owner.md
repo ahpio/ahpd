@@ -25,13 +25,13 @@ A device that hears an item only as a watcher's reads whose item it is.
 ## Steps
 
 1. Read the connector's ref by the item's id in `said`, for a sessionless item.
-2. Put its account, else its title, in the event as `connectorLabel`.
+2. Put its account, else its title, on the item and its event as `connectorLabel`.
 3. Title the notice `Approval: <tool> · <connector>`, from `connectorLabel`, else `connector`.
 4. Give a device reached only as a watcher's the body that names the host or the plugin.
 
 ## Validation
 
-- `packages/sdk/test/approvals.test.ts` holds the label: an account, a title, none.
+- `packages/sdk/test/approvals.test.ts` holds the label: an account, a title, none, and the item on the list.
 - `packages/push/test/plugin.test.ts` holds the connector in the title, the watcher's body in `pt`, and the owner's body once.
 - `pnpm vitest run packages/push packages/sdk/test/approvals.test.ts`, `pnpm typecheck` and `pnpm i18n` pass.
 

@@ -13,6 +13,7 @@ refs:
 
 ahpw's palette offers a person who may watch a switch beside its push commands.
 The switch reads and sets `x-ahpd/push/settings`.
+The approvals list shows each item's connector label beside its tool.
 
 ## Files
 
@@ -26,6 +27,7 @@ The switch reads and sets `x-ahpd/push/settings`.
 1. Read the settings when the host connects and when its offers change.
 2. Show the command only while the host answers `mayWatch: true`.
 3. Send `watch` with the other value, and keep the answer.
+4. Show `connectorLabel` beside the tool on an item of the approvals list.
 
 ## Validation
 
