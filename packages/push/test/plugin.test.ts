@@ -294,3 +294,158 @@ it('tells nobody of a scheduled call with no owner on a host with people', async
   await settle();
   expect(world.sent).toEqual([]);
 });
+
+/*
+ * Watching (Softov 2026-12-28): a holder of `*:*` turns on their own switch,
+ * and then hears the items the host or a plugin owns. The grant is read again
+ * at each send, a person-owned item is not watched, and a device hears one
+ * notice per item, which never carries the call's input.
+ */
+
+/** What the host answers each person may do: `*:*` for the names in `admins`, nothing else. */
+const grantsOf = (admins: Set<string>) => async (owner: Owner) => (owner.startsWith('root:')
+  ? 'host' as const
+  : { id: owner.slice('user:'.length), roles: [], memberships: [], can: (grant: string) => grant === '*:*' && admins.has(owner) });
+
+/** The plugin's own settings command, as the person `owner` sends it. */
+const settings = async (world: Node, owner: Owner | undefined, params: Record<string, unknown>): Promise<unknown> => {
+  const method = world.methods.get('x-ahpd/push/settings');
+  if (method === undefined) throw new Error('the plugin registered no x-ahpd/push/settings');
+  return await method.handle(params, undefined, 'app', owner);
+};
+
+/** A host-owned item, a plugin-owned item and a person-owned item, each waiting. */
+const items = async (world: Node): Promise<void> => {
+  await world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'social_delete_comment', connector: 'acct' });
+  await world.fire({ type: 'approval', id: 'approval:p', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'plugin:flow', plugin: 'flow', tool: 'mail_send' });
+  await world.fire({ type: 'approval', id: 'approval:b', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'user:bo', plugin: 'flow', tool: 'mail_send' });
+  await settle();
+};
+
+const told = (world: { sent: { to: string }[] }) =>
+  (world.sent as unknown as { to: string; title: string; body: string; data: Record<string, string> }[]);
+
+it('tells a watcher nothing until they turn the switch on, and nothing once they turn it off', async () => {
+  const world = await up(PHONES, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  expect(await settings(world, 'user:ana', {})).toEqual({ watch: false, mayWatch: true });
+  await items(world);
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[bo]']);
+
+  expect(await settings(world, 'user:ana', { watch: true })).toEqual({ watch: true, mayWatch: true });
+  world.sent.length = 0;
+  await items(world);
+  // The host's item and the plugin's reach Ana; Bo's own item reaches Bo alone.
+  expect(told(world).map((one) => [one.to, one.data['approval']])).toEqual([
+    ['ExponentPushToken[ana]', 'approval:h'],
+    ['ExponentPushToken[ana]', 'approval:p'],
+    ['ExponentPushToken[bo]', 'approval:b'],
+  ]);
+
+  expect(await settings(world, 'user:ana', { watch: false })).toEqual({ watch: false, mayWatch: true });
+  world.sent.length = 0;
+  await items(world);
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[bo]']);
+});
+
+it('keeps the switch in the configuration folder, so a restart keeps it', async () => {
+  const world = await up(PHONES, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  await settings(world, 'user:ana', { watch: true });
+  const again = node(world.host.configDir, new Map(), true);
+  again.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  apply(again.host, {});
+  expect(await settings(again, 'user:ana', {})).toEqual({ watch: true, mayWatch: true });
+});
+
+it('refuses the switch to a person without *:*, and lets them read it and turn it off', async () => {
+  const world = await up(PHONES, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set());
+  await expect(settings(world, 'user:bo', { watch: true })).rejects.toMatchObject({ code: -32009 });
+  expect(await settings(world, 'user:bo', {})).toEqual({ watch: false, mayWatch: false });
+  expect(await settings(world, 'user:bo', { watch: false })).toEqual({ watch: false, mayWatch: false });
+  await expect(settings(world, 'user:bo', { watch: 'yes' })).rejects.toMatchObject({ code: -32602 });
+  await expect(settings(world, 'plugin:flow', { watch: true })).rejects.toMatchObject({ code: -32009 });
+});
+
+it('reads *:* again at each send, so a watcher who loses it stops hearing and one who regains it hears again', async () => {
+  const world = await up(PHONES, new Map(), true);
+  const admins = new Set(['user:ana']);
+  world.host.ownerGrants = grantsOf(admins);
+  await settings(world, 'user:ana', { watch: true });
+  admins.delete('user:ana');
+  await items(world);
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[bo]']);
+  expect(await settings(world, 'user:ana', {})).toEqual({ watch: true, mayWatch: false });
+
+  // A host that cannot say what a person may do tells no watcher.
+  admins.add('user:ana');
+  delete (world.host as { ownerGrants?: unknown }).ownerGrants;
+  world.sent.length = 0;
+  await items(world);
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[bo]']);
+});
+
+it('sends a device one notice for an item it hears as its owner\'s and as a watcher\'s', async () => {
+  const world = await up({
+    'phone-root': { token: 'ExponentPushToken[root]', platform: 'ios', owner: 'root:host' },
+    'phone-ana': { token: 'ExponentPushToken[ana]', platform: 'ios', owner: 'user:ana' },
+    'phone-ana-app': { token: 'ExponentPushToken[ana-app]', platform: 'ios', owner: 'user:ana', audience: 'device' },
+  }, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  await settings(world, 'root:host', { watch: true });
+  await settings(world, 'user:ana', { watch: true });
+  await world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'social_delete_comment' });
+  await settle();
+  // The root device once, though it owns the item and watches; a device-only device not at all.
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[root]', 'ExponentPushToken[ana]']);
+});
+
+it('names the tool in a watcher\'s notice and never the call\'s input, and adds no notice for a session\'s item', async () => {
+  const world = await up(PHONES, new Map(), true);
+  world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+  await settings(world, 'user:ana', { watch: true });
+  await world.fire({
+    type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'mail_send', connector: 'acct',
+    // An event never carries input; one that did must not reach a device.
+    ...{ input: { to: 'secret@example.com' } },
+  } as HostEventOf<'approval'>);
+  await world.fire({ type: 'approval', id: 'toolConfirmation:x', state: 'waiting', source: 'session', kind: 'tool', owner: 'root:host', session: 'ahp-session:/s', tool: 'do_it' });
+  await settle();
+  expect(told(world).map((one) => [one.to, one.title, one.body])).toEqual([['ExponentPushToken[ana]', 'Approval: mail_send', 'Waiting for your answer.']]);
+  expect(told(world)[0]?.data).toEqual({ approval: 'approval:h', kind: 'needsInput' });
+  expect(JSON.stringify(world.sent)).not.toContain('secret@example.com');
+});
+
+it('on a host with no people, hears every item already, so the switch is refused', async () => {
+  const world = await up(PHONES, new Map(), false);
+  expect(await settings(world, undefined, {})).toEqual({ watch: false, mayWatch: false });
+  await expect(settings(world, undefined, { watch: true })).rejects.toMatchObject({ code: -32602 });
+  await world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'mail_send' });
+  await settle();
+  expect(world.sent.map((one) => one.to)).toEqual(['ExponentPushToken[ana]', 'ExponentPushToken[bo]', 'ExponentPushToken[none]']);
+});
+
+it('stops retrying a watcher\'s notice once the item is answered', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const dir = (loose ??= mkdtempSync(join(tmpdir(), 'ahpd-push-audience-')));
+    writeFileSync(join(dir, 'push-devices.json'), JSON.stringify(PHONES, null, 2));
+    let calls = 0;
+    vi.stubGlobal('fetch', (async () => { calls += 1; return new Response('busy', { status: 503 }); }) as unknown as typeof fetch);
+    const world = node(dir, new Map(), true);
+    world.host.ownerGrants = grantsOf(new Set(['user:ana']));
+    apply(world.host, { retryWaits: [1] });
+    await settings(world, 'user:ana', { watch: true });
+    const sending = world.fire({ type: 'approval', id: 'approval:h', state: 'waiting', source: 'plugin', kind: 'tool', owner: 'root:host', plugin: 'flow', tool: 'mail_send' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toBe(1);
+    await world.fire({ type: 'approval', id: 'approval:h', state: 'answered', source: 'plugin', kind: 'tool', owner: 'root:host', tool: 'mail_send' });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await sending;
+    expect(calls).toBe(1);
+  }
+  finally {
+    vi.useRealTimers();
+  }
+});

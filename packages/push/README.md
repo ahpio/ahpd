@@ -95,8 +95,11 @@ A device is its person's. A write or a delete of a device another person registe
 | --- | --- | --- |
 | `x-ahpd/push/put` | `{ id, record, createOnly?, ifMatch? }` | `push:put` |
 | `x-ahpd/push/remove` | `{ id }` | `push:delete` |
+| `x-ahpd/push/settings` | `{ watch? }` | none to read or turn off; `*:*` to turn on |
 
-Each runs the same write or delete as the resource call, with the same refusals. `record` is the body a write takes. Both answer `{}`.
+`put` and `remove` run the same write or delete as the resource call, with the same refusals. `record` is the body a write takes. Both answer `{}`.
+
+`settings` is the caller's own push settings, kept per person and not per device. It answers `{ watch, mayWatch }`: whether the caller watches, as *Watching the host's approvals* says, and whether they hold `*:*` now. `watch: true` turns watching on and is refused `-32009` without `*:*`. `watch: false` turns it off. On a daemon where nobody signs in, every device already hears every item, so it answers `{ watch: false, mayWatch: false }` and a set is refused `-32602`.
 
 `x-ahpd-push://` lists the caller's own devices as `{ records }`, each `{ id, record }` with the record a read answers, then `x-ahpd-push/added`, `x-ahpd-push/changed` and `x-ahpd-push/removed`. Every signed-in person may subscribe without a grant, and a holder of `push:read` sees only their own devices too. `resourceWrite` and `resourceDelete` on `push://devices` are refused from 0.16, and the message names the command.
 
@@ -129,7 +132,7 @@ The plugin watches each session's status as VS Code's sessions window reads it: 
 
 ## When a call waits for an answer
 
-The host keeps one list of what waits for a person and raises `approval` as each item starts to wait and as it is answered or withdrawn. The plugin tells the owner's `person` devices once per item, when it starts to wait, for a scheduled tool call that asks and for a plugin's call, such as a flow's, that a rule asks about: on a daemon where people sign in, the devices the owner registered, and on a daemon where nobody signs in, every `person` device. An item whose owner is no person, the host or a plugin, is told to nobody on a daemon where people sign in.
+The host keeps one list of what waits for a person and raises `approval` as each item starts to wait and as it is answered or withdrawn. The plugin tells the owner's `person` devices once per item, when it starts to wait, for a scheduled tool call that asks and for a plugin's call, such as a flow's, that a rule asks about: on a daemon where people sign in, the devices the owner registered, and on a daemon where nobody signs in, every `person` device. An item the host or a plugin owns is told only to the people who watch, as *Watching the host's approvals* says.
 
 A session's tool confirmation or question is an item too, and gets no notice of its own: its session moving into needing input is its notice. A retry of a notice stops once its item is answered or withdrawn, from the list, the chat or anywhere else. A notice already shown is not taken back; its `data.approval` names the item so an app can drop it when the item goes.
 
@@ -138,6 +141,15 @@ A session's tool confirmation or question is an item too, and gets no notice of 
 | Title | `Approval: <tool>` |
 | Body | `Waiting for your answer.` |
 | Data | `{ approval: <id>, kind: 'needsInput' }`, with `uri: <run>` and `automation` for a scheduled call |
+
+### Watching the host's approvals
+
+A holder of `*:*` may already see and answer an item the host or a plugin owns. Watching adds its notice to their own `person` devices, and no access. Each person turns it on with `x-ahpd/push/settings` `{ "watch": true }`, and it is off until they do. The switch is kept in `push-watch.json` beside the devices.
+
+- The plugin reads `*:*` again at each notice, so a watcher who loses it hears nothing more, and hears again if they get it back.
+- Only an item the host or a plugin owns is watched. A person's item reaches its owner alone.
+- A device hears one notice per item, also when it is reached both as the owner's and as a watcher's.
+- The notice is the one in the table above. It names the tool and never the call's input, and its retries stop once the item is answered or withdrawn.
 
 ## When a scheduled tool call is told
 

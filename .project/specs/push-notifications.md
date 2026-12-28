@@ -3,6 +3,7 @@ title: Push notifications
 status: current
 covers:
   - packages/push/src/plugin.ts
+  - packages/push/src/watch.ts
 refs:
   - "[code://packages/push/src/plugin.ts#L15-L37](../../packages/push/src/plugin.ts#L15-L37) - the notifier, as VS Code's sessions window notifier"
   - "[code://packages/push/src/plugin.ts#L93-L94](../../packages/push/src/plugin.ts#L93-L94) - `titleOf`, the fallback title `Session <id>`"
@@ -74,6 +75,22 @@ THEN push sends no notice for it, because the session's move into `needsInput` i
 
 WHEN a scheduled call ends
 THEN `scheduled_call` with `completed` or `failed` is told as before, and its `asking` state is told by the item alone.
+
+### A person watches the host's approvals
+
+WHEN a person sends `x-ahpd/push/settings` with `watch: true`
+THEN the switch is kept per person in `<configDir>/push-watch.json`, if they hold `*:*`
+AND a person without `*:*` is refused `-32009`, and a read or `watch: false` needs no grant.
+
+WHEN the host raises `approval` with `waiting` for an item whose owner is `root:` or `plugin:`
+THEN each watcher who holds `*:*` now gets the notice on their `person` devices
+AND a device gets one notice per item, also when it is the owner's device too.
+
+WHEN the item's owner is a person, or the item is a session's
+THEN no watcher gets a notice for it.
+
+WHEN the host has no users file
+THEN every device already hears every item, so `settings` answers `{ watch: false, mayWatch: false }` and refuses a set.
 
 ### What `session:list` is for
 
