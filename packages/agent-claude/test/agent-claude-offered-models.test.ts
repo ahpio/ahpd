@@ -67,6 +67,12 @@ it('offers the CLI\'s models where its own account is set up, and none where it 
   expect(await offered(NOBODY)).toEqual([]);
 });
 
+it('says the CLI\'s models take an image, which the CLI\'s own list does not say', async () => {
+  // A client refuses an image for a model not said to take one.
+  sdk.account = { apiKeySource: 'ANTHROPIC_API_KEY', apiProvider: 'firstParty' };
+  expect((await agentOf({}).probe?.())?.models.map((one) => one.supportsVision)).toEqual([true]);
+});
+
 it('offers a record\'s models where its own environment holds a key, the CLI holding no account', async () => {
   expect(await offered(NOBODY, { env: { ANTHROPIC_AUTH_TOKEN: 'sk-router' } })).toEqual(['sonnet']);
   expect(await offered(NOBODY, { env: { CLAUDE_CODE_USE_BEDROCK: '1' } })).toEqual(['sonnet']);

@@ -151,6 +151,29 @@ it('fetches an endpoint list and keeps the ids its pattern covers, with the key 
     .toEqual(['Space Bunny', 'anthropic/fable-5', 'openai/gpt-5']);
 });
 
+it('says a fetched model takes an image only when its endpoint says so', async () => {
+  const { get } = endpoint([
+    { id: 'anthropic', capabilities: { image_input: { supported: true } } },
+    { id: 'openrouter', architecture: { input_modalities: ['text', 'image'] } },
+    { id: 'openrouter-text', architecture: { input_modalities: ['text'] } },
+    { id: 'copilot', capabilities: { supports: { vision: false } } },
+    { id: 'ahp', supportsVision: true },
+    { id: 'silent' },
+  ]);
+  const models = await ownModels([{ id: 'written' }], [{ fetch: 'https://models.test/v1/models' }], () => {}, get);
+  expect(Object.fromEntries(models.map((one) => [one.id, one.supportsVision]))).toEqual({
+    written: undefined,
+    anthropic: true,
+    openrouter: true,
+    'openrouter-text': false,
+    copilot: false,
+    ahp: true,
+    silent: undefined,
+  });
+  // Not said at all, rather than said to be false.
+  expect(models.find((one) => one.id === 'silent')).not.toHaveProperty('supportsVision');
+});
+
 it('sends the key a record resolved to text, whether it was fromEnv or a secret', async () => {
   process.env.AHPD_MODELS_KEY = 'sk-from-the-environment';
   const { get, seen } = endpoint([{ id: 'deepseek/deepseek-chat' }]);

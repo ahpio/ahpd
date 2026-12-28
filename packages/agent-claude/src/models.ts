@@ -13,6 +13,12 @@ export interface OfferedModel {
   name: string;
   /** Per-model options, which only the CLI's own models carry. */
   configSchema?: Record<string, unknown>;
+  /**
+   * Whether the model takes an image. The CLI's own models do; a fetched one
+   * says so when its endpoint does, and a model nothing is said of leaves it
+   * out, which a client reads as no.
+   */
+  supportsVision?: boolean;
 }
 
 /**
@@ -150,6 +156,27 @@ export const tokenOf = (key: ModelKey | undefined): string | undefined => {
   return typeof key === 'string' ? key : process.env[key.fromEnv];
 };
 
+/**
+ * Whether one row of a fetched list says its model takes an image.
+ *
+ * Endpoints word it differently: Anthropic's `capabilities.image_input.supported`,
+ * OpenRouter's `architecture.input_modalities`, Copilot's
+ * `capabilities.supports.vision`, or AHP's own `supportsVision`. A row that
+ * says none of them is not guessed at.
+ */
+export const visionOf = (raw: unknown): boolean | undefined => {
+  const at = (value: unknown, key: string): unknown =>
+    (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined);
+  const said = [
+    at(raw, 'supportsVision'),
+    at(at(at(raw, 'capabilities'), 'image_input'), 'supported'),
+    at(at(at(raw, 'capabilities'), 'supports'), 'vision'),
+  ].find((one) => typeof one === 'boolean');
+  if (typeof said === 'boolean') return said;
+  const modalities = at(at(raw, 'architecture'), 'input_modalities');
+  return Array.isArray(modalities) ? modalities.includes('image') : undefined;
+};
+
 /** One source's models; nothing, and a line said, when the endpoint fails. */
 const fetched = async (
   entry: ModelSource,
@@ -166,7 +193,14 @@ const fetched = async (
     return (Array.isArray(body.data) ? body.data : [])
       .map((raw) => raw as { id?: unknown; name?: unknown })
       .filter((one): one is { id: string; name?: unknown } => typeof one.id === 'string' && keep(one.id))
-      .map((one) => ({ id: one.id, name: typeof one.name === 'string' && one.name !== '' ? one.name : one.id }));
+      .map((one) => {
+        const vision = visionOf(one);
+        return {
+          id: one.id,
+          name: typeof one.name === 'string' && one.name !== '' ? one.name : one.id,
+          ...(vision === undefined ? {} : { supportsVision: vision }),
+        };
+      });
   }
   catch (error) {
     // A fetch layer may quote what it was handed, so the token never reaches the

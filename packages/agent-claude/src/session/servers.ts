@@ -714,6 +714,9 @@ export function createServers(ctx: SessionContext): Servers {
         return {
           id: str(model.value) ?? '',
           name: str(model.displayName) ?? str(model.value) ?? '',
+          // Every Claude model takes an image, and the CLI's list has no field
+          // that says so, so a client would otherwise refuse one.
+          supportsVision: true,
           ...thinkingFor(list(model.supportedEffortLevels).filter((one): one is string => typeof one === 'string')),
         };
       })
