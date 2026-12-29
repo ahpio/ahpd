@@ -762,18 +762,20 @@ export function createSpawn(ctx: HostContext): Spawn {
    */
   const hostToolCallAsks = (session: string, tool: string, destructive: boolean, callerOwns: boolean): { decision: 'allow' | 'ask' | 'deny'; options: Bag[] } => {
     const owning = sessions.get(session);
+    // A session that is not running is read from its record, as its snapshot is.
+    const config: Bag = owning?.config ?? kept.config(idOf(session)) ?? {};
     const ownSettings = personSettingsOf(session);
     const setting = (key: string): unknown => (Object.hasOwn(ownSettings, key) ? ownSettings[key] : ctx.rootConfig[key]);
     const managedSettings = options.managedSettingsPermissions;
     const folders = (owning === undefined ? [] : ctx.leadOf(owning)?.workingDirectories() ?? []).map(localPath).filter((one) => one !== '');
     const approval: ToolApproval = {
       request: { kind: 'mcp', toolName: tool, mcpServerName: 'host', mcpToolName: tool },
-      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      rules: rulesSaid(permissionRulesOf(config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
       context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
       workingDirectories: folders,
       attached: [],
       globalAutoApprove: ctx.rootConfig.globalAutoApproveEnabled === true,
-      sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && owning?.config.autoApprove === 'autoApprove',
+      sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && config.autoApprove === 'autoApprove',
       bypassLocked: managedSettings?.disableBypassPermissionsMode === 'disable',
       terminalAutoApprove: false,
       sensitive: [],

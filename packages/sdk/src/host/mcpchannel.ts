@@ -8,9 +8,10 @@
  * adapter, the title, the account, the state and the actions. Only a person
  * who may read the connector gets it, by the rule the switches list it by.
  *
- * For a client that declared `capabilities.mcpApps`, the entry carries a
- * `channel` and `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section
- * has a host advertise a server's tools. The channel speaks MCP with no
+ * Every client is sent the entry's `channel` and
+ * `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section has a host
+ * advertise a server's tools, whether or not it declared `mcpApps`: VS Code
+ * declares none and draws the tools all the same. The channel speaks MCP with no
  * `initialize`, routed by the `channel` each request carries, and serves
  * `tools/list` and `tools/call` alone; any other method is `-32601`.
  * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
@@ -100,29 +101,6 @@ export const mcpChannelOf = (params: unknown): string | undefined => {
   return typeof named === 'string' && named.toLowerCase().startsWith(MCP_SCHEME) ? named : undefined;
 };
 
-/** Whether an entry is a connector this host lists, whose `channel` and `mcpApp` are the host's own. */
-const isConnector = (entry: Bag): boolean =>
-  entry.type === 'mcpServer' && typeof entry.id === 'string' && entry.id.startsWith(BINDINGS_SCHEME);
-
-/** One connector's entry with neither `channel` nor `mcpApp`; any other entry as it is. */
-const withoutApp = (entry: Bag): Bag => {
-  if (!isConnector(entry)) return entry;
-  const { channel: _channel, mcpApp: _mcpApp, ...rest } = entry;
-  return rest;
-};
-
-/**
- * A session's customizations as a client that did not declare `mcpApps`
- * reads them: no `channel` and no `mcpApp` on a connector, as the guide's
- * *Declaring support* has a host send them only to a client that did.
- *
- * Only the connectors, the entries this host adds both fields to. A
- * backend's MCP server is said as its backend reports it, as AHP's own test
- * cases expect of a host.
- */
-export const customizationsWithoutApps = (customizations: unknown): unknown =>
-  (Array.isArray(customizations) ? customizations.map((one: unknown) => withoutApp(bag(one))) : customizations);
-
 /** A connector's state, in the words its page says. */
 const STATE_WORDS: Record<string, string> = {
   ready: 'ready',
@@ -187,8 +165,30 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
   const mayRead = (ref: ConnectorRef, reader: Principal | undefined): boolean =>
     reader === undefined || readsConnector(ref.owner, reader);
 
+  /**
+   * Whether this host knows a session: running, listed in the catalogue, or
+   * recorded in the store, as a subscribe finds one. A session this host
+   * disposed is not one.
+   */
+  const knownSession = (session: string): boolean => {
+    if (ctx.sessions.has(session)) return true;
+    const id = idOf(session);
+    if (ctx.kept.marked?.(id) === true) return false;
+    return ctx.owners.has(session) || ctx.kept.provider(id) !== undefined;
+  };
+
   /** The adapter and id a page's URI names. */
   const pageTarget = (uri: string): { adapter: string; id: string } | undefined => bindingTarget(uri);
+
+  /** The page one URI names, as this reader may read it, or the refusal. */
+  const pageText = (uri: string, reader: Principal | undefined): string => {
+    const target = pageTarget(uri);
+    const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
+    // One a reader may not see is refused as one that is not there is, so a
+    // read says nothing of a connector the reader may not know of.
+    if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
+    return connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+  };
 
   let provider: ResourceProvider | undefined;
   const page = (): ResourceProvider | undefined => {
@@ -200,16 +200,22 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
         return ref !== undefined && mayRead(ref, reader);
       },
       read: async (uri, wanted, reader): Promise<Read> => {
-        const target = pageTarget(uri);
-        const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
-        // One a reader may not see is refused as one that is not there is, so a
-        // read says nothing of a connector the reader may not know of.
-        if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
-        const text = connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+        const text = pageText(uri, reader);
         return wanted === 'base64'
           ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'text/markdown' }
           : { data: text, encoding: 'utf-8', contentType: 'text/markdown' };
       },
+      /*
+       * What the page is without reading it: a file the size of its bytes, as
+       * VS Code stats a resource before it opens one. Refused as the read is.
+       * No time is said: the page is made at each read, and nothing records
+       * when what it says last moved.
+       */
+      resolve: async (uri, _followSymlinks, reader) => ({
+        uri,
+        type: 'file',
+        size: Buffer.byteLength(pageText(uri, reader), 'utf8'),
+      }),
       describe: () => ({ title: 'Connectors', description: 'A connector: its adapter, account, state and actions.' }),
     };
     return provider;
@@ -226,13 +232,12 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     if (named === undefined) throw new RpcError(NOT_FOUND, `${channel} is not a channel of this host`);
     // The one capability set a connector advertises is `serverTools`.
     if (!SERVED.has(method)) throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}`);
-    if (!ctx.declaresMcpApps(connection.clientId)) {
-      throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}: this connection did not declare mcpApps`);
-    }
     const { session, adapter, id, target } = named;
     // The session first, as a subscribe to it is gated, so a channel tells
-    // nothing about a session this person may not read.
-    if (!ctx.sessions.has(session)) throw new RpcError(NOT_FOUND, `${channel} is not open: no such session`);
+    // nothing about a session this person may not read. Any session the host
+    // knows, running or not, as a subscribe opens one that is idle: nothing
+    // here needs its agent.
+    if (!knownSession(session)) throw new RpcError(NOT_FOUND, `${channel} is not open: no such session`);
     await readsSession(session);
     const ref = refOf(adapter, id);
     const gated = heldToGrants(connection, options.users !== undefined);

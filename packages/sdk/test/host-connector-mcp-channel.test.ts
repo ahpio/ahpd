@@ -1,7 +1,8 @@
 /*
  * A session's connectors as MCP servers a client reaches: each connector's
  * page under `connectors://`, and its tools over the session's `mcp://`
- * channel, for a client that declared `mcpApps`.
+ * channel, for every client, whether or not it declared `mcpApps`, and for a
+ * session that is not running as for one that is.
  */
 
 import { mkdtempSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { connectorsChannel } from '../src/connectors/channel.js';
 import { createHost } from '../src/host.js';
 import { parseConnectorChannel } from '../src/host/mcpchannel.js';
 import { memoryEnablement } from '../src/plugins/enablement.js';
+import { memorySessions } from '../src/sessions/sessions.js';
 import { memoryRecords } from '../src/resources/records.js';
 import { holds } from '../src/access/users.js';
 import { echo } from '../../../examples/echo/agent.js';
@@ -114,11 +116,22 @@ const adapter: ServedAdapter = {
   },
 };
 
-async function world(over: Partial<HostOptions> = {}) {
+/** What a host started again keeps of the one before: its folder, its stores and its backend. */
+interface Kept {
+  dir: string;
+  collection: Awaited<ReturnType<Awaited<ReturnType<typeof memoryRecords>>['collection']>>;
+  sessions: ReturnType<typeof memorySessions>;
+  enablement: ReturnType<typeof memoryEnablement>;
+  plain: ReturnType<typeof echo>;
+}
+
+async function world(over: Partial<HostOptions> = {}, before?: Kept) {
   ran.splice(0);
-  const dir = mkdtempSync(join(tmpdir(), 'ahpd-mcpchannel-'));
-  dirs.push(dir);
-  const collection = await memoryRecords().collection('connectors', { format: 'json' });
+  const dir = before?.dir ?? mkdtempSync(join(tmpdir(), 'ahpd-mcpchannel-'));
+  if (before === undefined) dirs.push(dir);
+  const collection = before?.collection ?? await memoryRecords().collection('connectors', { format: 'json' });
+  const sessions = before?.sessions ?? memorySessions();
+  const enablement = before?.enablement ?? memoryEnablement();
   const audited: AuditRecord[] = [];
   let made: ReturnType<typeof createHost> | undefined;
   const connectors = connectorsChannel({
@@ -138,11 +151,14 @@ async function world(over: Partial<HostOptions> = {}) {
     return answer;
   };
   const told: string[][] = [];
-  const plain = echo({ path: dir, pace: 0 });
+  /** Each session the backend was asked to start or resume. */
+  const created: string[] = [];
+  const plain = before?.plain ?? echo({ path: dir, pace: 0 });
   const agent: Agent = {
     ...plain,
     provider: 'echo',
     create: (start) => {
+      created.push(start.uri);
       const session = plain.create(start);
       return {
         ...session,
@@ -159,11 +175,17 @@ async function world(over: Partial<HostOptions> = {}) {
     users: directory(),
     adapters: { mail: adapter },
     connectors: { refs: () => connectors.refs(), run, supports: connectors.supports },
-    enablement: memoryEnablement(),
+    enablement,
+    sessions,
     ...over,
   });
   made = host;
   hosts.push(host);
+  // A host started again opens the connectors its store holds, as the daemon does.
+  if (before !== undefined) {
+    await connectors.openAll();
+    await settle();
+  }
 
   const put = async (id: string, owner: string, extra: Bag = {}) => {
     await connectors.methods['x-ahpd/connectors/put']!.handle({ id, adapter: 'mail', owner, config: {}, ...extra }, undefined, 'daemon');
@@ -198,6 +220,7 @@ async function world(over: Partial<HostOptions> = {}) {
       await settle();
     };
     const read = (uri: string) => client.handle({ method: 'resourceRead', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
+    const resolve = (uri: string) => client.handle({ method: 'resourceResolve', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
     const mcp = (channel: string, method: string, params: Bag = {}) => client.handle({ method, params: { ...params, channel } }) as Promise<Bag>;
     const approvals = async (): Promise<Bag[]> =>
       ((await client.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
@@ -214,10 +237,11 @@ async function world(over: Partial<HostOptions> = {}) {
       await client.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/configChanged', config: change } } });
       await settle();
     };
-    return { client, start, state, entry, toggle, read, mcp, approvals, answer, send, config };
+    return { client, start, state, entry, toggle, read, resolve, mcp, approvals, answer, send, config };
   };
 
-  return { host, put, disable, as, told, audited };
+  const kept: Kept = { dir, collection, sessions, enablement, plain };
+  return { host, put, disable, as, told, audited, kept, created };
 }
 
 /** The channel an entry carries, which these cases expect to be there. */
@@ -254,10 +278,29 @@ describe('a read of a connector', () => {
     const root = await as('root');
     expect((await root.read('connectors://mail/mine')).data).toContain('# mine');
   });
+
+  it('resolves to a file the size of its page, for whoever may read it, as VS Code stats it before a read', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana', { title: 'Work Mail' });
+    const ana = await as('ana', false);
+    const page = await ana.read('connectors://mail/mine');
+    const resolved = await ana.resolve('connectors://mail/mine');
+    expect(resolved).toEqual({ uri: 'connectors://mail/mine', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+
+    // Refused as the read is: a person who may not read it, and one that is not there.
+    const bo = await as('bo');
+    await expect(bo.resolve('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
+    await expect(bo.resolve('connectors://mail/gone')).rejects.toMatchObject({ code: -32009 });
+    const dee = await as('dee');
+    await expect(dee.resolve('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
+    const root = await as('root');
+    expect(await root.resolve('connectors://mail/gone').catch((error: Bag) => error.code)).toBe(-32008);
+    expect((await root.resolve('connectors://mail/mine')).type).toBe('file');
+  });
 });
 
 describe('a connector\'s channel in a session', () => {
-  it('is on the entry for a client that declared mcpApps, and on no other', async () => {
+  it('is on the entry for every client, whether or not it declared mcpApps, and serves each', async () => {
     const { put, as } = await world();
     await put('mine', 'user:ana');
     const ana = await as('ana');
@@ -268,13 +311,24 @@ describe('a connector\'s channel in a session', () => {
       session: 'ahp-session:/ana', adapter: 'mail', id: 'mine', target: 'connectors://mail/mine',
     });
 
+    // VS Code declares no `mcpApps`, and is sent the channel and served its tools all the same.
     const plain = await as('ana', false);
     const seen = await plain.entry('ahp-session:/ana', 'connectors://mail/mine');
-    expect(seen).toBeDefined();
-    expect(seen?.channel).toBeUndefined();
-    expect(seen?.mcpApp).toBeUndefined();
-    // And a client that did not declare it is not served the channel.
-    await expect(plain.mcp(channelOf(entry), 'tools/list')).rejects.toMatchObject({ code: -32601 });
+    expect(seen?.channel).toBe(entry?.channel);
+    expect(seen?.mcpApp).toEqual({ capabilities: { serverTools: {} } });
+    expect((await plain.mcp(channelOf(seen), 'tools/list')).tools.map((one: Bag) => one.name)).toEqual(['mail_send', 'mail_purge']);
+  });
+
+  it('is said again on a switch to a client that did not declare mcpApps', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana', false);
+    await ana.start('ahp-session:/ana');
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    await ana.toggle('ahp-session:/ana', 'connectors://mail/mine', [{ kind: 'session', enabled: false }]);
+    expect((await ana.entry('ahp-session:/ana', 'connectors://mail/mine'))?.channel).toBeUndefined();
+    await ana.toggle('ahp-session:/ana', 'connectors://mail/mine', [{ kind: 'session', enabled: true }]);
+    expect((await ana.entry('ahp-session:/ana', 'connectors://mail/mine'))?.channel).toBe(channel);
   });
 
   it('is absent while the connector is not ready, and while it is off in the session', async () => {
@@ -489,6 +543,77 @@ describe('a call over the channel', () => {
     expect(ran[0]?.call?.caller).toEqual({ via: 'channel', owner: 'user:bo', person: 'bo', session: 'ahp-session:/ana' });
     await settle();
     expect(audited.at(-1)).toMatchObject({ via: 'channel', actor: { owner: 'user:bo', person: 'bo' }, session: 'ahp-session:/ana' });
+  });
+});
+
+describe('a session that is not running', () => {
+  /** A session of Ana's, made on one host and listed by the next, which has not started it. */
+  const restarted = async (config: Bag = {}) => {
+    const first = await world();
+    await first.put('mine', 'user:ana');
+    const ana = await first.as('ana');
+    await ana.start('ahp-session:/ana', config);
+    await ana.send('ahp-session:/ana', 'one');
+    hosts.splice(hosts.indexOf(first.host), 1);
+    await first.host.close();
+    const second = await world({}, first.kept);
+    return second;
+  };
+
+  it('lists the tools of its connector, with its agent left asleep', async () => {
+    const { as, created } = await restarted();
+    const ana = await as('ana', false);
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    expect((await ana.mcp(channel, 'tools/list')).tools.map((one: Bag) => one.name)).toEqual(['mail_send', 'mail_purge']);
+    expect(created).toEqual([]);
+  });
+
+  it('runs a call as the caller with no agent, by the Allow All its record keeps', async () => {
+    const { as, created, audited } = await restarted({ autoApprove: 'autoApprove' });
+    const ana = await as('ana', false);
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    expect(await ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } })).toEqual({ content: [{ type: 'text', text: 'send done' }] });
+    expect(ran[0]?.reader).toBe('ana');
+    expect(ran[0]?.call?.caller).toEqual({ via: 'channel', owner: 'user:ana', person: 'ana', session: 'ahp-session:/ana' });
+    await settle();
+    expect(audited.at(-1)).toMatchObject({ via: 'channel', actor: { owner: 'user:ana', person: 'ana' }, session: 'ahp-session:/ana' });
+    expect(created).toEqual([]);
+  });
+
+  it('asks, and keeps Allow in this Session in its record', async () => {
+    const { as, created } = await restarted();
+    const ana = await as('ana', false);
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    const call = ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } });
+    await settle();
+    const [item] = await ana.approvals();
+    expect(item).toMatchObject({ source: 'channel', tool: 'mail_send', session: 'ahp-session:/ana', owner: 'user:ana' });
+    await ana.client.handle({ method: 'x-ahpd/approvals/answer', params: { id: item?.id, approved: true, option: 'allow-session' } });
+    expect(await call).toEqual({ content: [{ type: 'text', text: 'send done' }] });
+    expect(await ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'y' } })).toEqual({ content: [{ type: 'text', text: 'send done' }] });
+    expect(await ana.approvals()).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  it('refuses a deny its record keeps, and a person who may not read it', async () => {
+    const { as } = await restarted({ autoApprove: 'autoApprove', permissions: { allow: [], deny: ['Mcp(host/mail_send)'] } });
+    const ana = await as('ana', false);
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    await expect(ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } })).rejects.toMatchObject({ code: -32009 });
+    // Eve may not read Ana's session; Dee reads it and no connector.
+    const eve = await as('eve');
+    await expect(eve.mcp(channel, 'tools/list')).rejects.toMatchObject({ code: -32009 });
+    const dee = await as('dee');
+    await expect(dee.mcp(channel, 'tools/list')).rejects.toMatchObject({ code: -32009 });
+    expect(ran).toEqual([]);
+  });
+
+  it('answers -32008 for a session this host does not know', async () => {
+    const { as, put } = await world();
+    await put('mine', 'user:ana');
+    const root = await as('root');
+    const channel = 'mcp://connectors/' + Buffer.from('ahp-session:/nobody', 'utf8').toString('base64url') + '/mail/mine';
+    await expect(root.mcp(channel, 'tools/list')).rejects.toMatchObject({ code: -32008 });
   });
 });
 

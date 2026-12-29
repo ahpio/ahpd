@@ -246,8 +246,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
        * Its tools over an `mcp://` channel, as AHP's MCP Apps section has a
        * host serve a server's: `tools/list` and `tools/call`. The channel is
        * there while the connector is on in this session and ready, as the
-       * specification lets a host clear it outside `ready`. A connection
-       * that did not declare `mcpApps` is sent neither field.
+       * specification lets a host clear it outside `ready`. Every client is
+       * sent both, whether or not it declared `mcpApps`, as VS Code's own
+       * host publishes them.
        * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
        */
       ...(onIn(uri, one) && (one.ref.state === undefined || one.ref.state === 'ready')

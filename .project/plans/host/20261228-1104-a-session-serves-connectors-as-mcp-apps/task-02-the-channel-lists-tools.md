@@ -38,3 +38,4 @@ A client that declared `mcpApps` reads a `channel` and an `mcpApp` on each conne
 ## Resume
 
 Done on 2026-12-28.
+Task 05 removed steps 2 and 3 on 2026-12-29, so every client reads both fields.

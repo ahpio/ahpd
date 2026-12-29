@@ -682,6 +682,7 @@ const CONFLICT = -32011;
       return await served(need(storeFor(uri), 'resourceResolve').resolve, 'resolve', uri)(
         uri,
         params.followSymlinks !== false,
+        connection.principal,
       );
     },
   } };

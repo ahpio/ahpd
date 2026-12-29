@@ -1308,12 +1308,16 @@ adapter, its account, its state, and a table of its actions: each tool's name,
 what it does and its effect. A person who may read the connector by the rule in
 *A session switches its connectors* reads it. Anybody else is refused with
 `-32009`, and so is a read of a connector that is not there.
+`resourceResolve` of the same URI answers a `file` with the size of the page,
+to the same people and refused the same way, because VS Code resolves a
+resource before it reads it. The page has no time of its own, so no `mtime` is
+said.
 
-A client that sends `capabilities: { mcpApps: {} }` at `initialize` reads a
-`channel` and an `mcpApp` on each connector, as AHP's
+Every client reads a `channel` and an `mcpApp` on each connector, as AHP's
 [MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)
-section says. A client that did not send it reads neither field, in the
-session's snapshot and in every action. The channel is
+section has a host advertise a server's tools, whether or not it sent
+`capabilities: { mcpApps: {} }` at `initialize`. VS Code sends none, and lists
+the tools all the same. The channel is
 [AHP's `mcp://` channel](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md):
 an MCP request with the `channel` in its params, and no `initialize`.
 
@@ -1325,7 +1329,10 @@ an MCP request with the `channel` in its params, and no `initialize`.
 
 The channel is open while its `channel` is on the entry: the connector is on
 in the session and its state is ready. Off, or not ready, a request is refused
-with `-32008`. A client that did not declare `mcpApps` is answered `-32601`.
+with `-32008`. A session that is not running is served as one that is: its
+owner, its bindings and its switches are read from its record, as its snapshot
+reads them, and nothing starts its agent. A session the host does not know is
+refused with `-32008`.
 
 Both methods need what a subscribe to the session needs, and a read of the
 connector by the switches' rule. `tools/call` needs `mcp:call` as well, which
