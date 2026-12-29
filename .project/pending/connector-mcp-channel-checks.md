@@ -6,7 +6,8 @@ plans:
 
 # Check a session's connectors as MCP Apps from VS Code
 
-The branch `feat/connector-mcp-channel` serves each connector's page and its tools over an `mcp://` channel.
+The branch `fix/connector-channel-vscode` serves each connector's page and its tools over an `mcp://` channel, to every client.
+VS Code declares no `mcpApps`, and is served all the same.
 You need the daemon with people, one connector of yours with a `write` action, and one with a `destructive` action.
 
 ## Set up
@@ -18,7 +19,7 @@ You need the daemon with people, one connector of yours with a `write` action, a
 ## The path
 
 1. See each connector with its path under its name, such as `/wpb`.
-2. Open the path. See a page with the adapter, the account, the state and the actions.
+2. Open the path, which ends in `.json`. See JSON with the adapter, the account, the state and the actions.
 3. Sign in as a second person who may not read that connector, and read its path through ahpc. See `-32009`.
 
 ## The tools
@@ -26,6 +27,12 @@ You need the daemon with people, one connector of yours with a `write` action, a
 1. Open the Tools list of a connector. See its action tools, and not *No tools*.
 2. Switch the connector off in the session. See its tools leave, and the list say *No tools*.
 3. Switch it on again. See the tools back.
+
+## A session that is not running
+
+1. Restart the daemon, and open a session from before the restart without sending it a message.
+2. Open the Tools list of a connector. See its action tools.
+3. Call a tool on the channel through ahpc. See it run, and see in `daemon.log` that no agent started.
 
 ## A call
 

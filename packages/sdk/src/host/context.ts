@@ -251,13 +251,6 @@ export interface HostContext extends ChatRecord, Routing, Relay, Changesets, Fac
    * client's whole stay.
    */
   clientInfos: Map<string, { version?: string; title?: string; capabilities?: string[] }>;
-  /**
-   * Whether a client declared `capabilities.mcpApps` at its `initialize`: only
-   * such a client is sent an MCP server's `channel` and `mcpApp`, and served
-   * the `mcp://` channel. Read from what the handshake keeps by client id, so
-   * a `reconnect`, which carries no capabilities, keeps the answer.
-   */
-  declaresMcpApps(clientId: string): boolean;
   /** The last locale a client sent, or `undefined` when it sent none. */
   localeOf: (clientId: string) => string | undefined;
   /**

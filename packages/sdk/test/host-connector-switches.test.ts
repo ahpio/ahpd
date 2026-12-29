@@ -274,10 +274,13 @@ describe('a session lists its connectors', () => {
     expect(await ana.listed('ahp-session:/ana')).toEqual([{
       type: 'mcpServer',
       id: 'connectors://mail/mine',
-      uri: 'connectors://mail/mine',
+      uri: 'connectors://mail/mine.json',
       name: 'Work Mail',
       icons: [{ src: 'data:image/png;base64,AA==' }],
       state: { kind: 'ready' },
+      // Its tools over the session's channel, sent to every client.
+      channel: expect.stringMatching(/^mcp:\/\/connectors\//u),
+      mcpApp: { capabilities: { serverTools: {} } },
       _meta: { 'agentHost.mcpServerSource': 'account', 'vscode.mcpServerDisplayName': 'Work Mail', 'ahpd.connectorAlias': 'work-mail' },
     }]);
   });

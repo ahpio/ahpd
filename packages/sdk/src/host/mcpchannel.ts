@@ -3,14 +3,15 @@
  * page, and its tools over the session's `mcp://` channel.
  *
  * A connector is listed in a session as an `mcpServer` customization whose
- * `uri` is `connectors://<adapter>/<id>` (`connectorswitches.ts`). A client
- * draws that path and reads it, so a read of it answers a short page: the
- * adapter, the title, the account, the state and the actions. Only a person
+ * `uri` is `connectors://<adapter>/<id>.json` (`connectorswitches.ts`). A
+ * client draws that path and reads it, so a read of it answers a short JSON
+ * page: the adapter, the title, the account, the state and the actions. Only a person
  * who may read the connector gets it, by the rule the switches list it by.
  *
- * For a client that declared `capabilities.mcpApps`, the entry carries a
- * `channel` and `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section
- * has a host advertise a server's tools. The channel speaks MCP with no
+ * Every client is sent the entry's `channel` and
+ * `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section has a host
+ * advertise a server's tools, whether or not it declared `mcpApps`: VS Code
+ * declares none and draws the tools all the same. The channel speaks MCP with no
  * `initialize`, routed by the `channel` each request carries, and serves
  * `tools/list` and `tools/call` alone; any other method is `-32601`.
  * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
@@ -100,67 +101,39 @@ export const mcpChannelOf = (params: unknown): string | undefined => {
   return typeof named === 'string' && named.toLowerCase().startsWith(MCP_SCHEME) ? named : undefined;
 };
 
-/** Whether an entry is a connector this host lists, whose `channel` and `mcpApp` are the host's own. */
-const isConnector = (entry: Bag): boolean =>
-  entry.type === 'mcpServer' && typeof entry.id === 'string' && entry.id.startsWith(BINDINGS_SCHEME);
-
-/** One connector's entry with neither `channel` nor `mcpApp`; any other entry as it is. */
-const withoutApp = (entry: Bag): Bag => {
-  if (!isConnector(entry)) return entry;
-  const { channel: _channel, mcpApp: _mcpApp, ...rest } = entry;
-  return rest;
-};
-
 /**
- * A session's customizations as a client that did not declare `mcpApps`
- * reads them: no `channel` and no `mcpApp` on a connector, as the guide's
- * *Declaring support* has a host send them only to a client that did.
- *
- * Only the connectors, the entries this host adds both fields to. A
- * backend's MCP server is said as its backend reports it, as AHP's own test
- * cases expect of a host.
+ * The extension of a connector's page, which names its format: a client such
+ * as VS Code picks how to show a file by its name, not by its content type.
+ * JSON for now; YAML or Markdown may come later, or be configurable.
  */
-export const customizationsWithoutApps = (customizations: unknown): unknown =>
-  (Array.isArray(customizations) ? customizations.map((one: unknown) => withoutApp(bag(one))) : customizations);
-
-/** A connector's state, in the words its page says. */
-const STATE_WORDS: Record<string, string> = {
-  ready: 'ready',
-  disabled: 'switched off',
-  failed: 'could not be opened',
-  invalid: 'its settings are not complete',
-  unauthorized: 'its provider refused its credential',
-  unavailable: 'no plugin serves its adapter',
-};
-
-/** One line of a page's table, with its `|` written so it does not end the cell. */
-const cell = (text: string): string => text.replace(/\r?\n/gu, ' ').replace(/\|/gu, '\\|');
+export const CONNECTOR_PAGE_EXTENSION = '.json';
 
 /**
- * The page a read of `connectors://<adapter>/<id>` answers: what the
- * connector is and the actions it runs, as Markdown.
+ * The URI a connector's entry names as its page: `connectors://<adapter>/<id>.json`.
+ * Its `id`, its bindings and its channel keep the plain `connectors://<adapter>/<id>`.
+ */
+export const connectorPageUri = (ref: Pick<ConnectorRef, 'adapter' | 'id'>): string =>
+  `${BINDINGS_SCHEME}${ref.adapter}/${ref.id}${CONNECTOR_PAGE_EXTENSION}`;
+
+/**
+ * The page a read of `connectors://<adapter>/<id>.json` answers: what the
+ * connector is and the actions it runs, as JSON.
  */
 export const connectorPage = (ref: ConnectorRef, adapter: ServedAdapter | undefined, supports?: (id: string, action: string) => boolean): string => {
-  const title = ref.title === undefined || ref.title === '' ? ref.id : ref.title;
-  const lines = [
-    `# ${title}`,
-    '',
-    `- Adapter: ${adapter?.title === undefined ? ref.adapter : `${adapter.title} (${ref.adapter})`}`,
-    ...(ref.account === undefined ? [] : [`- Account: ${ref.account}`]),
-    `- State: ${STATE_WORDS[ref.state ?? 'ready'] ?? String(ref.state)}`,
-    '',
-    '## Actions',
-    '',
-  ];
-  const actions = actionsOf(adapter, ref.id, supports);
-  if (actions.length === 0) return [...lines, 'It runs no action.', ''].join('\n');
-  return [
-    ...lines,
-    '| Tool | What it does | Effect |',
-    '| --- | --- | --- |',
-    ...actions.map(({ name, capability }) => `| \`${name}\` | ${cell(capability.description)} | ${capability.effect ?? 'unstated'} |`),
-    '',
-  ].join('\n');
+  const page = {
+    id: ref.id,
+    title: ref.title === undefined || ref.title === '' ? ref.id : ref.title,
+    adapter: ref.adapter,
+    ...(adapter?.title === undefined ? {} : { adapterTitle: adapter.title }),
+    ...(ref.account === undefined ? {} : { account: ref.account }),
+    state: ref.state ?? 'ready',
+    actions: actionsOf(adapter, ref.id, supports).map(({ name, capability }) => ({
+      name,
+      description: capability.description,
+      effect: capability.effect ?? 'unstated',
+    })),
+  };
+  return `${JSON.stringify(page, undefined, 2)}\n`;
 };
 
 /** What the rest of the host reads of the connectors' channels. */
@@ -187,8 +160,34 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
   const mayRead = (ref: ConnectorRef, reader: Principal | undefined): boolean =>
     reader === undefined || readsConnector(ref.owner, reader);
 
-  /** The adapter and id a page's URI names. */
-  const pageTarget = (uri: string): { adapter: string; id: string } | undefined => bindingTarget(uri);
+  /**
+   * Whether this host knows a session: running, listed in the catalogue, or
+   * recorded in the store, as a subscribe finds one. A session this host
+   * disposed is not one.
+   */
+  const knownSession = (session: string): boolean => {
+    if (ctx.sessions.has(session)) return true;
+    const id = idOf(session);
+    if (ctx.kept.marked?.(id) === true) return false;
+    return ctx.owners.has(session) || ctx.kept.provider(id) !== undefined;
+  };
+
+  /**
+   * The adapter and id a page's URI names: `<id>.json`, or the plain `<id>`
+   * a binding names, which answers the same page.
+   */
+  const pageTarget = (uri: string): { adapter: string; id: string } | undefined =>
+    bindingTarget(uri.endsWith(CONNECTOR_PAGE_EXTENSION) ? uri.slice(0, -CONNECTOR_PAGE_EXTENSION.length) : uri);
+
+  /** The page one URI names, as this reader may read it, or the refusal. */
+  const pageText = (uri: string, reader: Principal | undefined): string => {
+    const target = pageTarget(uri);
+    const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
+    // One a reader may not see is refused as one that is not there is, so a
+    // read says nothing of a connector the reader may not know of.
+    if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
+    return connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+  };
 
   let provider: ResourceProvider | undefined;
   const page = (): ResourceProvider | undefined => {
@@ -200,16 +199,22 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
         return ref !== undefined && mayRead(ref, reader);
       },
       read: async (uri, wanted, reader): Promise<Read> => {
-        const target = pageTarget(uri);
-        const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
-        // One a reader may not see is refused as one that is not there is, so a
-        // read says nothing of a connector the reader may not know of.
-        if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
-        const text = connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+        const text = pageText(uri, reader);
         return wanted === 'base64'
-          ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'text/markdown' }
-          : { data: text, encoding: 'utf-8', contentType: 'text/markdown' };
+          ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'application/json' }
+          : { data: text, encoding: 'utf-8', contentType: 'application/json' };
       },
+      /*
+       * What the page is without reading it: a file the size of its bytes, as
+       * VS Code stats a resource before it opens one. Refused as the read is.
+       * No time is said: the page is made at each read, and nothing records
+       * when what it says last moved.
+       */
+      resolve: async (uri, _followSymlinks, reader) => ({
+        uri,
+        type: 'file',
+        size: Buffer.byteLength(pageText(uri, reader), 'utf8'),
+      }),
       describe: () => ({ title: 'Connectors', description: 'A connector: its adapter, account, state and actions.' }),
     };
     return provider;
@@ -226,13 +231,12 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     if (named === undefined) throw new RpcError(NOT_FOUND, `${channel} is not a channel of this host`);
     // The one capability set a connector advertises is `serverTools`.
     if (!SERVED.has(method)) throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}`);
-    if (!ctx.declaresMcpApps(connection.clientId)) {
-      throw new RpcError(METHOD_NOT_FOUND, `Method not found: ${method}: this connection did not declare mcpApps`);
-    }
     const { session, adapter, id, target } = named;
     // The session first, as a subscribe to it is gated, so a channel tells
-    // nothing about a session this person may not read.
-    if (!ctx.sessions.has(session)) throw new RpcError(NOT_FOUND, `${channel} is not open: no such session`);
+    // nothing about a session this person may not read. Any session the host
+    // knows, running or not, as a subscribe opens one that is idle: nothing
+    // here needs its agent.
+    if (!knownSession(session)) throw new RpcError(NOT_FOUND, `${channel} is not open: no such session`);
     await readsSession(session);
     const ref = refOf(adapter, id);
     const gated = heldToGrants(connection, options.users !== undefined);

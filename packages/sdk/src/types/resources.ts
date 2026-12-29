@@ -306,8 +306,12 @@ export type ResourceProvider = Pick<ResourceStore, 'watch' | 'write' | 'delete' 
   read(uri: string, wanted?: string, reader?: Principal): Promise<Read>;
   /** One directory's entries, for a scheme that has directories. */
   list?(uri: string, reader?: Principal): Promise<Entry[]>;
-  /** What a URI is, without reading it, for a client that browses. */
-  resolve?(uri: string, followSymlinks?: boolean): Promise<Metadata>;
+  /**
+   * What a URI is, without reading it, for a client that browses or opens it.
+   *
+   * `reader` is whoever the connection is, as `read` is handed it.
+   */
+  resolve?(uri: string, followSymlinks?: boolean, reader?: Principal): Promise<Metadata>;
   /**
    * What this scheme is for, so a client can draw a screen before it asks one.
    *

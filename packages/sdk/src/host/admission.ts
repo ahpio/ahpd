@@ -277,10 +277,13 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
 
   /**
    * The operation a provider's `authorize` can excuse, by method: a read, a
-   * listing and a watch, which are all reads. Nothing that writes is here.
+   * resolve, a listing and a watch, which are all reads. A resolve says less
+   * of a URI than its read, and a client such as VS Code resolves a resource
+   * before it reads it. Nothing that writes is here.
    */
   const EXCUSED: Record<string, string> = {
     resourceRead: 'get',
+    resourceResolve: 'resolve',
     resourceList: 'list',
     createResourceWatch: 'watch',
     subscribe: 'watch',

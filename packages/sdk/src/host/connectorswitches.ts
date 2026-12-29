@@ -20,7 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
-import { connectorChannelUri } from './mcpchannel.js';
+import { connectorChannelUri, connectorPageUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -237,7 +237,8 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
     return {
       type: 'mcpServer',
       id: one.target,
-      uri: one.target,
+      // The page a client opens, named for its format; the id stays the binding value.
+      uri: connectorPageUri(one.ref),
       name,
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),
@@ -246,8 +247,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
        * Its tools over an `mcp://` channel, as AHP's MCP Apps section has a
        * host serve a server's: `tools/list` and `tools/call`. The channel is
        * there while the connector is on in this session and ready, as the
-       * specification lets a host clear it outside `ready`. A connection
-       * that did not declare `mcpApps` is sent neither field.
+       * specification lets a host clear it outside `ready`. Every client is
+       * sent both, whether or not it declared `mcpApps`, as VS Code's own
+       * host publishes them.
        * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
        */
       ...(onIn(uri, one) && (one.ref.state === undefined || one.ref.state === 'ready')

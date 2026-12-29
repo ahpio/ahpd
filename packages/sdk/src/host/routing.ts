@@ -9,7 +9,6 @@ import {
 } from './channels.js';
 import type { ChannelKind, Space } from './channels.js';
 import { type Home } from './gate.js';
-import { customizationsWithoutApps } from './mcpchannel.js';
 import type { NameKind } from './state.js';
 import type { HostContext } from './context.js';
 
@@ -310,16 +309,6 @@ export function createRouting(ctx: HostContext): Routing {
     if (connection.legacyChatUris === true && typeof state === 'object' && state !== null && Array.isArray((state as Bag).chats)) {
       const bag = state as Bag;
       snapshot.state = { ...bag, chats: (bag.chats as Bag[]).filter((chat) => chatShown(connection, chat.resource, meant)) };
-    }
-    /*
-     * A session's connectors keep their `channel` and `mcpApp` for a client
-     * that declared `mcpApps` alone, as the live actions do.
-     * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md
-     */
-    const held = snapshot.state;
-    if (!ctx.declaresMcpApps(connection.clientId) && typeof held === 'object' && held !== null && Array.isArray((held as Bag).customizations)) {
-      const bag = held as Bag;
-      snapshot.state = { ...bag, customizations: customizationsWithoutApps(bag.customizations) };
     }
     return meant;
   };

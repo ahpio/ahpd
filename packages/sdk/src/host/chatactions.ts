@@ -371,7 +371,6 @@ export function keepGrant(
 ): void {
   const { decided, dispatch, kept, rootConfig, sessions } = ctx;
   const owning = sessions.get(session);
-  if (owning === undefined) return;
   // A person's grant goes to the rules of the person who answered, on a
   // host with users and a folder to keep them in, and nowhere else.
   if (grant.scope === 'person') {
@@ -398,6 +397,20 @@ export function keepGrant(
     // a change of its own makes.
     // https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentConfigurationService.ts#L1275-L1282
     ctx.persistRootConfig();
+    ctx.pendingCheck.run();
+    return;
+  }
+  /*
+   * A session that is not running keeps it in its record, where it is read
+   * from when the session runs again, and says it to whoever holds its
+   * state: a channel's call is answered on a session nobody has woken.
+   */
+  if (owning === undefined) {
+    const stored = kept.config(idOf(session));
+    const permissions = withGrant(stored?.permissions, grant.rules);
+    if (permissions === undefined) return;
+    kept.setConfig(idOf(session), { ...stored, permissions });
+    if (ctx.stateOf(session) !== undefined) dispatch(session, { type: 'session/configChanged', config: { permissions } });
     ctx.pendingCheck.run();
     return;
   }

@@ -1252,7 +1252,8 @@ Each listed connector is one `mcpServer` customization:
 
 | Field | Value |
 | --- | --- |
-| `id`, `uri` | `connectors://<adapter>/<id>`, the value a binding holds |
+| `id` | `connectors://<adapter>/<id>`, the value a binding holds and the key of every decision |
+| `uri` | `connectors://<adapter>/<id>.json`, the connector's page |
 | `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
 | `icons` | The adapter's icons |
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
@@ -1303,17 +1304,36 @@ moved is handed its tools again.
 #### A client reads a connector and calls its tools
 
 A connector's `uri` is a page the client may read. `resourceRead` of
-`connectors://<adapter>/<id>` answers Markdown with the connector's title, its
-adapter, its account, its state, and a table of its actions: each tool's name,
-what it does and its effect. A person who may read the connector by the rule in
+`connectors://<adapter>/<id>.json` answers JSON, as `application/json`:
+
+```json
+{
+  "id": "mine",
+  "title": "Work Mail",
+  "adapter": "mail",
+  "adapterTitle": "Mail",
+  "account": "ana@example.com",
+  "state": "ready",
+  "actions": [{ "name": "mail_send", "description": "Sends one email.", "effect": "write" }]
+}
+```
+
+`state` is the connector's state, and each action's `effect` is `read`,
+`write`, `destructive` or `unstated`. The extension names the format, because
+VS Code picks how to show a file by its name. The plain
+`connectors://<adapter>/<id>` answers the same page. A person who may read the connector by the rule in
 *A session switches its connectors* reads it. Anybody else is refused with
 `-32009`, and so is a read of a connector that is not there.
+`resourceResolve` of the same URI answers a `file` with the size of the page,
+to the same people and refused the same way, because VS Code resolves a
+resource before it reads it. The page has no time of its own, so no `mtime` is
+said.
 
-A client that sends `capabilities: { mcpApps: {} }` at `initialize` reads a
-`channel` and an `mcpApp` on each connector, as AHP's
+Every client reads a `channel` and an `mcpApp` on each connector, as AHP's
 [MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)
-section says. A client that did not send it reads neither field, in the
-session's snapshot and in every action. The channel is
+section has a host advertise a server's tools, whether or not it sent
+`capabilities: { mcpApps: {} }` at `initialize`. VS Code sends none, and lists
+the tools all the same. The channel is
 [AHP's `mcp://` channel](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md):
 an MCP request with the `channel` in its params, and no `initialize`.
 
@@ -1325,7 +1345,10 @@ an MCP request with the `channel` in its params, and no `initialize`.
 
 The channel is open while its `channel` is on the entry: the connector is on
 in the session and its state is ready. Off, or not ready, a request is refused
-with `-32008`. A client that did not declare `mcpApps` is answered `-32601`.
+with `-32008`. A session that is not running is served as one that is: its
+owner, its bindings and its switches are read from its record, as its snapshot
+reads them, and nothing starts its agent. A session the host does not know is
+refused with `-32008`.
 
 Both methods need what a subscribe to the session needs, and a read of the
 connector by the switches' rule. `tools/call` needs `mcp:call` as well, which
