@@ -170,6 +170,33 @@ const ghAbsent = (error: unknown): boolean => (error as NodeJS.ErrnoException | 
 /** How a failed `gh` call says GitHub has nothing at the path. */
 const ghNothing = (error: unknown): boolean => /HTTP 404|Not Found \(HTTP 404\)/.test(String((error as Error | undefined)?.message ?? ''));
 
+/** The longest a failed `gh` call's line runs before it is cut. */
+const GH_FAILURE_LENGTH = 300;
+
+/**
+ * A failed `gh` call in one short line: the line that names GitHub's HTTP
+ * status when `gh` printed one, otherwise the first line it printed, or
+ * `fallback` when it printed nothing. A flag this `gh` does not know prints
+ * the whole usage text after the first line, and none of it is kept.
+ */
+export const ghFailureLine = (printed: string, fallback: string): string => {
+  const lines = printed.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
+  const line = lines.find((one) => /\(HTTP \d{3}\)/.test(one)) ?? lines[0] ?? fallback.split(/\r?\n/)[0]?.trim() ?? '';
+  return line.length > GH_FAILURE_LENGTH ? `${line.slice(0, GH_FAILURE_LENGTH - 1)}…` : line;
+};
+
+/**
+ * The `--jq` filter that prints every item of every page of a `gh api
+ * --paginate` read, one JSON text a line: the page itself when it is a list,
+ * or its `items` list when it is an object such as `{ total_count, check_runs }`.
+ */
+export const ghItemsFilter = (items: string): string =>
+  `(if type == "array" then .[] else .[${JSON.stringify(items)}][]? end) | tojson`;
+
+/** The items `gh api --paginate --jq ghItemsFilter(...)` printed, one JSON text a line. */
+export const ghItemsOf = (printed: string): unknown[] =>
+  printed.split(/\r?\n/).filter((line) => line.trim() !== '').map((line) => JSON.parse(line) as unknown);
+
 /** One job of a GitHub Actions workflow, as far as its checks' names and needs go. */
 interface WorkflowJob {
   /** The job's key under `jobs:`. */
@@ -382,7 +409,7 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
         '--limit', String(MOST), '--json', `${GH_FIELDS},headRepositoryOwner`,
       ], { cwd, timeout: 10_000, maxBuffer: 1 << 20, windowsHide: true }, (error, out, bad) => {
         if (error) {
-          refuse(new Error(bad.toString().trim() || error.message));
+          refuse(new Error(ghFailureLine(bad.toString(), error.message)));
           return;
         }
         const items = JSON.parse(out.toString()) as Record<string, unknown>[];
@@ -436,7 +463,7 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
     new Promise((answer, refuse) => {
       execFile('gh', ['pr', 'view', url, '--json', GH_FIELDS], { cwd, timeout: 10_000, maxBuffer: 1 << 20, windowsHide: true }, (error, out, bad) => {
         if (error) {
-          refuse(new Error(bad.toString().trim() || error.message));
+          refuse(new Error(ghFailureLine(bad.toString(), error.message)));
           return;
         }
         const item = JSON.parse(out.toString()) as Record<string, unknown>;
@@ -479,7 +506,7 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
         '--title', wanted.title, '--body', wanted.body, ...(wanted.draft ? ['--draft'] : []),
       ], { cwd, timeout: 30_000, maxBuffer: 1 << 20, windowsHide: true }, (error, out, bad) => {
         if (error) {
-          refuse(new Error(bad.toString().trim() || error.message));
+          refuse(new Error(ghFailureLine(bad.toString(), error.message)));
           return;
         }
         // `gh` prints the page it opened, and nothing else, on success.
@@ -512,12 +539,12 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
     return body.trim() === '' ? undefined : JSON.parse(body);
   };
 
-  /** `gh api`, answering what it printed. A failure keeps `gh`'s own words and exit kind. */
+  /** `gh api`, answering what it printed. A failure keeps `gh`'s own words, in one line, and its exit kind. */
   const ghApi = (args: string[], cwd: string, maxBuffer = 8 << 20): Promise<string> =>
     new Promise((answer, refuse) => {
       execFile('gh', args, { cwd, timeout: 60_000, maxBuffer, windowsHide: true }, (error, out, bad) => {
         if (error !== null) {
-          const failure = new Error(bad.toString().trim() || error.message) as NodeJS.ErrnoException;
+          const failure = new Error(ghFailureLine(bad.toString(), error.message)) as NodeJS.ErrnoException;
           failure.code = (error as NodeJS.ErrnoException).code;
           refuse(failure);
           return;
@@ -530,7 +557,7 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
    * `gh api -i`, answering the body with the `X-GitHub-SSO` header a refusal
    * may carry. `-i` makes `gh` print the status line and headers on a refused
    * request too, which a plain `gh api` swallows. A failure without that
-   * header keeps `gh`'s own words and exit kind.
+   * header keeps `gh`'s own words, in one line, and its exit kind.
    */
   const ghApiRead = (path: string, cwd: string): Promise<{ body: string; sso: string | undefined }> =>
     new Promise((answer, refuse) => {
@@ -541,7 +568,7 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
         const head = split >= 0 ? printed.slice(0, split) : printed;
         const sso = ssoPageOf(ssoHeaderOf(head));
         if (error !== null && sso === undefined) {
-          const failure = new Error(bad.toString().trim() || error.message) as NodeJS.ErrnoException;
+          const failure = new Error(ghFailureLine(bad.toString(), error.message)) as NodeJS.ErrnoException;
           failure.code = (error as NodeJS.ErrnoException).code;
           refuse(failure);
           return;
@@ -579,8 +606,8 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
   /**
    * Every page of one GitHub list read, or nothing when it could not be asked.
    *
-   * The token route follows `Link`, and `gh` slurps every page into one
-   * answer. A 404 and a machine with neither a token nor `gh` answer nothing.
+   * The token route follows `Link`, and `gh` pages itself, printing every
+   * item of every page on a line of its own. A 404 and a machine with neither a token nor `gh` answer nothing.
    */
   const readAllPages = async (
     path: string,
@@ -615,9 +642,14 @@ export function githubPullRequests(options: GithubPullRequestsOptions = {}): Pul
       return found;
     }
     try {
-      const out = await ghApi(['api', '--paginate', '--slurp', path], cwd);
-      const pages: unknown = out.trim() === '' ? [] : JSON.parse(out);
-      return arrayOf(pages).flatMap((page) => Array.isArray(page) ? page : isRecord(page) ? arrayOf(page[items]) : []);
+      /*
+       * Not `--slurp`, which only `gh` 2.48 and newer know. Without it,
+       * `--paginate` prints each page's JSON straight after the last, which
+       * no single `JSON.parse` reads, and newer `gh` merges list pages where
+       * older `gh` does not. A `--jq` filter runs on each page alone, in every
+       * `gh` that pages, so each item comes out as one line of its own.
+       */
+      return ghItemsOf(await ghApi(['api', '--paginate', path, '--jq', ghItemsFilter(items)], cwd));
     }
     catch (error) {
       if (ghAbsent(error) || ghNothing(error)) return undefined;

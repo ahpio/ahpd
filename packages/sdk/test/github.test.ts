@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { posix } from '../../../tools/posix.ts';
-import { githubPullRequests, GitHubSsoRefusal } from '../src/repo/github.js';
+import { ghFailureLine, ghItemsFilter, ghItemsOf, githubPullRequests, GitHubSsoRefusal } from '../src/repo/github.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -752,5 +752,74 @@ describe('what each fragment of a pull request reads', () => {
     await expect(port.reviewThreads?.(page, core, 'gho_x', '/tmp')).rejects.toMatchObject(refused);
     await expect(port.checks?.(page, core, 'gho_x', '/tmp')).rejects.toMatchObject(refused);
     await expect(port.mergeability?.(page, core, 'gho_x', '/tmp')).rejects.toMatchObject(refused);
+  });
+});
+
+/*
+ * Every page of a list read through `gh`, on any `gh` that pages.
+ *
+ * `--slurp` is `gh` 2.48 and newer, so the read pages with a `--jq` filter
+ * that prints each item of each page on a line of its own; these are the
+ * lines that filter prints.
+ */
+describe('a list read through gh, page by page', () => {
+  const page = 'https://github.com/softov/ahpd/pull/9';
+  const core = { url: page, number: 9, state: 'open' as const, title: 't', headSha: 'abc123', baseRef: 'main', headRef: 'fix/x', draft: false };
+  const runsAt = (n: number, count: number) => Array.from({ length: count }, (_, at) => ({
+    id: n * 100 + at, name: `job-${n}-${at}`, status: 'completed', conclusion: 'success',
+  }));
+
+  it('reads one item a line, across every page, with blank lines and CRLF between', () => {
+    const printed = [...runsAt(1, 3), ...runsAt(2, 2)].map((one) => JSON.stringify(one)).join('\r\n') + '\n\n';
+    expect(ghItemsOf(printed).map((one) => (one as { name: string }).name))
+      .toEqual(['job-1-0', 'job-1-1', 'job-1-2', 'job-2-0', 'job-2-1']);
+    // `tojson` prints a string item as JSON too, so it comes back a string, not raw text.
+    expect(ghItemsOf('"a b"\n42\nnull\n')).toEqual(['a b', 42, null]);
+    expect(ghItemsOf('')).toEqual([]);
+  });
+
+  it('asks for the items of a list page, or of the named list in an object page', () => {
+    expect(ghItemsFilter('check_runs')).toBe('(if type == "array" then .[] else .["check_runs"][]? end) | tojson');
+  });
+
+  // `fakeGh`-style scripts run under a POSIX shell, which Windows has not.
+  it.skipIf(!posix)('reads every check run gh pages, without --slurp', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ahpd-gh-pages-'));
+    made.push(dir);
+    const lines = [...runsAt(1, 100), ...runsAt(2, 100), ...runsAt(3, 50)].map((one) => JSON.stringify(one)).join('\n');
+    writeFileSync(join(dir, 'gh'), [
+      '#!/bin/sh',
+      `printf '%s\\n' "$*" >> "${dir}/asked"`,
+      'case " $* " in',
+      `  *" --paginate "*/check-runs*) cat <<'JSON'\n${lines}\nJSON\n  ;;`,
+      '  *" --paginate "*) ;;',
+      `  *) printf 'HTTP/2 404\\n\\n{"message": "Not Found"}\\n'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1;;`,
+      'esac',
+      '',
+    ].join('\n'));
+    chmodSync(join(dir, 'gh'), 0o755);
+    process.env.PATH = `${dir}:${process.env.PATH ?? ''}`;
+    const checks = await githubPullRequests().checks?.(page, core, undefined, dir);
+    expect(checks?.checks).toHaveLength(250);
+    expect(checks?.checks.at(-1)?.name).toBe('job-3-49');
+    const { readFileSync } = await import('node:fs');
+    const asked = readFileSync(join(dir, 'asked'), 'utf8').split('\n').filter((line) => line.includes('--paginate'));
+    expect(asked).toContain(`api --paginate repos/softov/ahpd/commits/abc123/check-runs?per_page=100 --jq ${ghItemsFilter('check_runs')}`);
+    expect(asked.join('\n')).not.toContain('--slurp');
+  });
+
+  it.skipIf(!posix)('a gh that fails says so in one short line, not its whole usage text', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ahpd-gh-usage-'));
+    made.push(dir);
+    writeFileSync(join(dir, 'gh'), "#!/bin/sh\nprintf 'unknown flag: --jq\\n\\nUsage:  gh api <endpoint> [flags]\\n\\nFlags:\\n  -i, --include   Include HTTP response status line and headers in the output\\n' >&2\nexit 1\n");
+    chmodSync(join(dir, 'gh'), 0o755);
+    process.env.PATH = `${dir}:${process.env.PATH ?? ''}`;
+    await expect(githubPullRequests().checks?.(page, core, undefined, dir)).rejects.toThrow(/^unknown flag: --jq$/);
+  });
+
+  it('keeps the line naming the HTTP status, and cuts a long line', () => {
+    expect(ghFailureLine('{"message":"No commit"}\ngh: No commit found for SHA: 0 (HTTP 422)\n', 'exit 1')).toBe('gh: No commit found for SHA: 0 (HTTP 422)');
+    expect(ghFailureLine('', 'Command failed: gh api x\nmore')).toBe('Command failed: gh api x');
+    expect(ghFailureLine('x'.repeat(1000), '')).toHaveLength(300);
   });
 });
