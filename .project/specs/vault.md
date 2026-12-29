@@ -95,8 +95,10 @@ THEN the record keeps it.
 
 WHEN the reference names another secret
 THEN the update takes it only if the person may list that name, as *A served vault command is held to the name's scope* says
-AND the root connection and a host with no users name any
-AND a refusal names the secret and says why
+AND the connector's owner may list it by the same rule, the new owner where the update moves it
+AND a host connector takes a `host:` name alone, and a team's connector a name of that team alone
+AND the root connection and a host with no users are not asked as a person, and the owner still is
+AND a refusal names the secret, who may not read it, and why
 AND a connector's own secret that the reference replaces leaves the vault.
 
 ### A machine need names a secret

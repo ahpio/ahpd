@@ -7,8 +7,8 @@ layer: sdk
 refs:
   - "[code://packages/sdk/src/access/vault.ts#L139-L166](../../../../packages/sdk/src/access/vault.ts#L139-L166) - `vaultRefusal`, the rule `ahpd vault list` asks, shared"
   - "[code://packages/server/src/commands/vault.ts#L47-L88](../../../../packages/server/src/commands/vault.ts#L47-L88) - `mayWrite` and `mayList`, which now ask `vaultRefusal`"
-  - "[code://packages/sdk/src/connectors/channel.ts#L1501-L1513](../../../../packages/sdk/src/connectors/channel.ts#L1501-L1513) - `mayName`, the move's `allowReference` on an update"
-  - "[code://packages/sdk/src/connectors/channel.ts#L2707-L2779](../../../../packages/sdk/src/connectors/channel.ts#L2707-L2779) - `updated`, with a new reference and `replace`"
+  - "[code://packages/sdk/src/connectors/channel.ts#L1508-L1537](../../../../packages/sdk/src/connectors/channel.ts#L1508-L1537) - `mayName`, the move's `allowReference` on an update"
+  - "[code://packages/sdk/src/connectors/channel.ts#L2740-L2817](../../../../packages/sdk/src/connectors/channel.ts#L2740-L2817) - `updated`, with a new reference and `replace`"
   - "[code://packages/sdk/src/host/mcpchannel.ts](../../../../packages/sdk/src/host/mcpchannel.ts) - a save sends `replace: true`"
 ---
 

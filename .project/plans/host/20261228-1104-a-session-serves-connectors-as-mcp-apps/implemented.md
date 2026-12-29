@@ -26,7 +26,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - `packages/sdk/test/host-connector-mcp-channel.test.ts`: 22 cases, the rows of the plan's *Answers*.
 - `pnpm typecheck`, `pnpm i18n` and `node tools/schema.mjs` pass, and 28 related test files pass.
 - The full `pnpm test` after task 05: 833 files and 13041 tests pass, 2 files and 72 tests skipped.
-- After task 08: 28 cases in that file, with the settings file, a save of it in VS Code's sequence, references and `replace`.
+- After task 09: 29 cases in that file, with the settings file, a save of it in VS Code's sequence, references and `replace`.
 - Not yet: Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
 
 ## Departures from the plan
@@ -38,6 +38,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - Task 06 made the page JSON under `connectors://<adapter>/<id>.json`, so VS Code opens it as JSON rather than plain text.
 - Task 07 made the page the connector's settings file, after Softov's check in VS Code, and a save of it the connector's `connector/update`.
 - Task 08 let `connector/update` take a new `$secret` reference by the vault's rule, and a save clear what the file leaves out, through `replace`.
+- Task 09 asks a new reference of the connector's owner as well, the new owner where the update moves it.
 
 ## Left for later
 

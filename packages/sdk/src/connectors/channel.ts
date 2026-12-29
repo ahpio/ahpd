@@ -98,7 +98,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { INVALID_PARAMS, INTERNAL_ERROR, ownerRefusal, RpcError } from '../rpc.js';
 import { sameOwnerOrHost } from './fields.js';
-import { fromEnvRef, scopeOf, secretRef, vaultRefusal } from '../access/vault.js';
+import { fromEnvRef, scopeOf, secretRef, vaultRefusal, type VaultRefusal } from '../access/vault.js';
 import {
   CONNECTOR_SECRETS,
   DENIED,
@@ -456,6 +456,13 @@ export interface ConnectorsChannelOptions {
    * offered the host and the owner the record holds.
    */
   people?(): Promise<{ users: string[]; teams: string[] }>;
+  /**
+   * The person a `user:<id>` owner is, with their grants and teams, so a
+   * reference on their connector is asked of them as `ahpd vault` asks it.
+   * Absent, or nothing for one the host does not know, the owner is asked as
+   * a person with no grant: their own secrets alone.
+   */
+  principalOf?(owner: `user:${string}`): Promise<Principal | undefined>;
   /**
    * The adapters the plugins registered, read at each call.
    *
@@ -1500,15 +1507,33 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
 
   /**
    * Whether an update may put a reference to this vault name in a secret
-   * field: a name the person may see in the vault, as `ahpd vault` asks it.
-   * The root connection and a host with no users name any. A refusal says why.
+   * field. Both the person who sends it and the connector's owner, the new
+   * one where the update moves it, may read the name in the vault, as
+   * `ahpd vault` asks it. The root connection and a host with no users are
+   * not asked as a person. A host connector takes a `host:` secret alone, and
+   * a team's connector that team's alone. A refusal says who may not read it.
    */
-  const mayName = (reader: Principal | undefined, field: string, name: string): true | string => {
-    if (reader === undefined) return true;
-    const refusal = vaultRefusal(reader, name, 'read');
-    if (refusal === undefined) return true;
-    const why = 'grant' in refusal ? `it takes ${refusal.grant}` : refusal.reason;
-    return `config.${field} names ${name}, a secret ${reader.id} may not read in the vault: ${why}`;
+  const mayName = async (reader: Principal | undefined, owner: ConnectorOwner, field: string, name: string): Promise<true | string> => {
+    const refused = (who: string, why: string): string =>
+      `config.${field} names ${name}, a secret ${who} may not read in the vault: ${why}`;
+    const said = (refusal: VaultRefusal): string => ('grant' in refusal ? `it takes ${refusal.grant}` : refusal.reason);
+    if (reader !== undefined) {
+      const refusal = vaultRefusal(reader, name, 'read');
+      if (refusal !== undefined) return refused(reader.id, said(refusal));
+    }
+    const scope = scopeOf(name);
+    if (owner === 'host') {
+      return scope.scope === 'host' ? true : refused('the host, which owns this connector,', 'a host connector takes a host: secret alone');
+    }
+    if (owner.startsWith('team:')) {
+      const team = owner.slice('team:'.length);
+      return scope.scope === 'team' && scope.team === team ? true : refused(`${owner}, which owns this connector,`, `a team's connector takes a team:${team}/ secret alone`);
+    }
+    const id = owner.slice('user:'.length);
+    const person = await options.principalOf?.(owner as `user:${string}`)
+      ?? { id, roles: [], can: () => false };
+    const refusal = vaultRefusal(person, name, 'read');
+    return refusal === undefined ? true : refused(`${owner}, who owns this connector,`, said(refusal));
   };
 
   /**
@@ -1536,7 +1561,15 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       id,
       vault: options.vault(),
       problem,
-      ...(references ? { allowReference: (field: string, name: string) => mayName(reader, field, name) } : {}),
+      /*
+       * A reference the record holds stays where the owner does. Another is
+       * an update's to name, asked of the person and the owner; any other
+       * put refuses it.
+       */
+      allowReference: async (field: string, name: string) => {
+        if (!moving && secretRef(kept[field]) === name) return true;
+        return references ? await mayName(reader, owner, field, name) : false;
+      },
     });
     const record: StoredRecord = {
       id,
@@ -2728,11 +2761,16 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       throw new RpcError(INVALID_PARAMS, `${UPDATE_OP} takes replace as true or false`);
     }
     const replace = input.replace === true;
+    const beforeOwner = asOwner(before.owner);
     const adapter = options.adapters()[adapterName];
     const secrets = adapter === undefined ? [] : secretFields(adapter.schema);
     const kept: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(configOf(before))) {
-      kept[field] = secrets.includes(field) && fromEnvRef(value) === undefined ? '' : value;
+      // The connector's own secret is kept as `""`, which the move keeps; a
+      // reference to another secret is kept as itself, and asked again.
+      const named = secretRef(value);
+      const own = beforeOwner !== undefined && named === secretNameOf(CONNECTOR_SECRETS.subject, beforeOwner, before.id, field);
+      kept[field] = secrets.includes(field) && fromEnvRef(value) === undefined && (named === undefined || own) ? '' : value;
     }
     const sent: Record<string, unknown> = { ...(isRecord(input.config) ? input.config : {}) };
     const held = configOf(before);

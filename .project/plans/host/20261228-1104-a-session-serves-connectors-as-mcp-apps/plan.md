@@ -96,7 +96,16 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | A save is `connector/update`: the same gate, checks and records, so only a person who may update the connector saves it | Softov, 2026-12-29: "A write parses the file and applies it as `connector/update` would - the SAME gate" | 07 |
 | A secret field refuses a typed value, naming the vault; the reference the record holds passes | Softov, 2026-12-29: "a plain value there is refused with a message saying to put it in the vault and reference it. Unchanged references pass." | 07 |
 | `connector/update` takes a new `$secret` reference when the person may read that secret in the vault, from the file, the CLI and ahpw alike; another is refused, saying why | Softov, 2026-12-29: "Their own vault only": their own secrets, "root and admins may name any", by the vault's existing read rule | 08 |
-| The rule is `ahpd vault list`'s, shared as `vaultRefusal`: `host:` needs `config:read`, `team:` needs `team:write` and the team, `user:` is the person's own; root names any | (defaulted: Softov asked to reuse the vault's read rule; under it an admin names host secrets and their teams', and not another person's `user:` secret) | 08 |
+| The rule is `ahpd vault list`'s, shared as `vaultRefusal`: `host:` needs `config:read`, `team:` needs `team:write` and the team, `user:` is the person's own | Softov, 2026-12-29: "Admins: keep the vault rule as built." | 08 |
+| A new reference is readable by both the person who saves and the connector's owner, by `vaultRefusal`; the refusal names who may not read it | Softov, 2026-12-29: "A new `$secret` reference must be readable by BOTH the person saving and the connector's owner" | 09 |
+| A host connector takes a `host:` secret alone | Softov, 2026-12-29: "A host-owned connector (owner root/host) takes only host secrets." | 09 |
+| An update that moves the connector asks the new owner | Softov, 2026-12-29: "If the update also changes the owner, check against the new owner." | 09 |
+| A team's connector takes that team's secrets alone | (defaulted: a team holds no grant of its own, so it reads its own scope, as a host connector reads the host's) | 09 |
+| A `user:` owner is asked as the host knows them; with no users directory, as a person with no grant | (defaulted: [code://packages/server/src/commands/run.ts](../../../../packages/server/src/commands/run.ts) `principalOf` through `actingFor`) | 09 |
+| The root connection is not asked as a person, and the owner still is | (defaulted: root may read any secret, and the owner's rule is about the connector) | 09 |
+| A reference the record holds stays on any later put while the owner stays | (defaulted: an edit of another field, or a sign-in, must not drop a reference the record holds) | 09 |
+| `replace` stays a field of `connector/update`, shown in the CLI and ahpw's form | Softov, 2026-12-29: "`replace` stays visible in the CLI and ahpw's form." | 08 |
+| A reference that replaces the connector's own secret removes that secret from the vault | Softov, 2026-12-29: "Deleting the connector's own old secret from the vault: keep as built." | 08 |
 | A save clears what the file leaves out: a config field, the title, the tags and the session default; a required field left out is refused by name | Softov, 2026-12-29: "A save removes settings deleted from the file: the file is the whole config. A config field missing from the saved file is cleared, except a required field, which is refused with its name." | 08 |
 | The clearing is `connector/update`'s `replace`, which the file's save sends; without it an update keeps every field it is not sent, as the CLI's does | Softov, 2026-12-29: prefer "a flag on connector/update used only by the file write" so "the CLI's `connector update` partial semantics stay unchanged" | 08 |
 | A changed `id` or `adapter` is refused with why; a key the file does not take is refused by name, as `--from-file` refuses one | Softov, 2026-12-29: "Fields the file cannot change (id, adapter) are refused if changed, with a clear message. Unknown keys refused" | 07 |
@@ -134,6 +143,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | [06 - A connector's page is JSON](task-06-a-connector-page-is-json.md) | done | 05 |
 | [07 - A connector's page is its settings file](task-07-a-page-is-the-settings-file.md) | done | 06 |
 | [08 - A save names secrets and clears fields](task-08-a-save-names-secrets-and-clears.md) | done | 07 |
+| [09 - The owner reads a named secret](task-09-the-owner-reads-a-named-secret.md) | done | 08 |
 
 ## Risks and tradeoffs
 
@@ -146,12 +156,11 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 - A `resourceWrite` of `connectors://` is gated as `x-ahpd/invokeOperation`, not as `connectors:put`; a host that serves no such command gates it as any other scheme.
 - The `servers` wrapper is a trial: a client other than VS Code reads a file with one more level.
 - `replace` is a field of `connector/update`, so the CLI has `--replace` and ahpw's form shows it, off by default.
-- A reference is checked against the person who saves, not the connector's owner.
-  A person's secret on a host connector serves every session that uses it.
+- A reference the record holds is not asked again while the owner stays, so a grant lost later leaves it in place.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 08, 2026-12-29, with Softov's answers of that day.
+- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 09, 2026-12-29, with Softov's answers of that day.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md), with the edit and save of the settings file.
 - **Open questions:** none.
 - **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not; a toggle names the `id`.

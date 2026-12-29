@@ -151,6 +151,8 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       list: async () => [...secrets.keys()],
     }),
     check: () => undefined,
+    // The owner a reference is asked of, as the directory knows them.
+    principalOf: async (owner) => directory().verify(owner.slice('user:'.length)),
     onProblem: () => undefined,
     onRefs: () => { made?.connectorsMoved(); },
     audit: () => ({ append: async (record) => { audited.push(record); }, list: async () => ({ records: [] }) }),
@@ -454,10 +456,30 @@ describe('a save of a connector\'s settings file', () => {
     expect(await ada.write('connectors://mail/shared.json', sharedNaming('host:mail'))).toEqual({});
     expect((await collection.get('shared'))?.config).toMatchObject({ key: { $secret: 'host:mail' } });
     await expect(ada.write('connectors://mail/shared.json', sharedNaming('user:ana/mail'))).rejects.toThrow(/user:ana\/mail is ana's own secret/u);
-    // The root connection names any.
+    // A host connector takes a host secret alone, whoever saves it.
+    secrets.set('user:ada/mail', 'sk-ada');
+    await expect(ada.write('connectors://mail/shared.json', sharedNaming('user:ada/mail')))
+      .rejects.toThrow(/config\.key names user:ada\/mail, a secret the host, which owns this connector, may not read in the vault: a host connector takes a host: secret alone/u);
+    // The root connection is not asked as a person, and the owner still is.
     const root = await as('root');
-    expect(await root.write(URI, naming('user:ana/mail'))).toEqual({});
-    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:ana/mail' } });
+    expect(await root.write(URI, naming('user:gus/mail'))).toEqual({});
+    await expect(root.write(URI, naming('user:ana/mail')))
+      .rejects.toThrow(/a secret user:gus, who owns this connector, may not read in the vault: user:ana\/mail is ana's own secret/u);
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/mail' } });
+  });
+
+  it('asks a reference of the new owner where the update moves the connector', async () => {
+    const { put, as, collection, secrets } = await world();
+    secrets.set('user:gus/mail', 'sk-gus');
+    secrets.set('user:ana/mail', 'sk-ana');
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const root = await as('root');
+    const text = String((await root.read(URI)).data);
+    const moved = (name: string) => edited(text, (body) => ({ ...body, owner: 'user:ana', config: { ...body.config, key: { $secret: name } } }));
+    await expect(root.write(URI, moved('user:gus/mail'))).rejects.toThrow(/a secret user:ana, who owns this connector, may not read/u);
+    expect((await collection.get('mine'))?.owner).toBe('user:gus');
+    expect(await root.write(URI, moved('user:ana/mail'))).toEqual({});
+    expect(await collection.get('mine')).toMatchObject({ owner: 'user:ana', config: { key: { $secret: 'user:ana/mail' } } });
   });
 
   it('clears what the file leaves out, refuses a required field left out, and leaves connector/update partial', async () => {

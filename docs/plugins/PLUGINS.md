@@ -1368,9 +1368,10 @@ connector under it from then on.
 ##### A secret reference on an update
 
 `connector/update` takes a `$secret` reference in a secret field, from the
-settings file, the CLI and ahpw alike. The reference it holds keeps its value.
-Another one is taken when it names a secret the person may read in the vault,
-as `ahpd vault list` shows them:
+settings file, the CLI and ahpw alike. The reference it holds keeps its value
+while the owner stays. Another one is taken when both the person who sends it
+and the connector's owner may read it in the vault, as `ahpd vault list` shows
+them. An update that changes the owner asks the new one.
 
 | Name | Who may name it |
 | --- | --- |
@@ -1378,8 +1379,11 @@ as `ahpd vault list` shows them:
 | `team:<team>/<name>` | A person with `team:write` on that team |
 | `user:<id>/<name>` | That person alone |
 
-The root connection and a host with no users name any. A refusal names the
-secret and says why. A connector's own secret that a reference replaces
+A host connector takes a `host:` secret alone, and a team's connector a secret
+of that team alone. A person who owns a connector is asked with their own
+grants and teams. The root connection and a host with no users are not asked
+as a person, and the owner still is. A refusal names the secret, who may not
+read it, and why. A connector's own secret that a reference replaces
 leaves the vault. Without `replace`, an update keeps every field it is not
 sent.
 

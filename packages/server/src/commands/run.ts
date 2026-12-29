@@ -1158,6 +1158,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // The owners the root connection may name on a create or an edit.
     ...(users === undefined ? {} : {
       people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
+      // The owner a reference on their connector is asked of, as the host knows them.
+      principalOf: async (owner: `user:${string}`) => {
+        const acting = await actingFor(owner);
+        return acting !== undefined && 'principal' in acting ? acting.principal : undefined;
+      },
     }),
     adapters: () => adapters,
     // Where each action call is recorded: the daemon's files, or the store a
