@@ -176,10 +176,10 @@ it('registers the claude engine, its template and host-only field', async () => 
   // record's config is what this engine runs and nothing a second engine spells.
   const fields = Object.keys((engine?.schema.properties ?? {}) as Bag).sort();
   expect(fields).toEqual([
-    'autoAllowBashIfSandboxed', 'cliStart', 'computerConfigDir', 'dontAsk', 'enableTasks', 'env', 'extraArgs', 'fileMostBytes', 'hostTasks', 'hostTools', 'keepCliModels', 'keepFramed', 'logins', 'maxShellInitScript',
+    'agentProgressSummaries', 'autoAllowBashIfSandboxed', 'cliStart', 'computerConfigDir', 'dontAsk', 'enableTasks', 'env', 'extraArgs', 'fileMostBytes', 'hostTasks', 'hostTools', 'keepCliModels', 'keepFramed', 'logins', 'maxShellInitScript',
     'maxTerminalOutputBytes', 'modelSources', 'models', 'outputStyle', 'portFailures', 'ruleDepth', 'ruleMost', 'sandbox', 'stopEnds',
     'subagentStartTimeoutMs', 'subagentTitleMax', 'subagentsFrom', 'taskOutputFirstWaitMs', 'taskOutputLongestWaitMs', 'taskOutputQuietReads',
-    'thinking', 'usageReadMinutes', 'watchWaitMs',
+    'thinking', 'toolUseSummaries', 'usageReadMinutes', 'watchWaitMs',
   ]);
   for (const owned of ['name', 'description', 'icon', 'model']) expect(fields).not.toContain(owned);
 

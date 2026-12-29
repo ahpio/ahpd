@@ -1,5 +1,5 @@
 import type { Bag, OnWire } from '@ahpd/sdk';
-import { appendEscapedMarkdownInlineCode, bag, str, truncate } from '@ahpd/sdk';
+import { appendEscapedMarkdownInlineCode, bag, escapeMarkdownSyntaxTokens, str, truncate } from '@ahpd/sdk';
 import type { ChatInputAnswer, ChatInputQuestion, ChatInputRequest, StringOrMarkdown } from '@microsoft/agent-host-protocol';
 
 /**
@@ -265,6 +265,42 @@ export function writeOf(name: string, input: Bag): { path: string; apply: (curre
 }
 
 /**
+ * The tools whose input carries a `description` the model writes for the
+ * person: what the call does, in plain words, beside the command it runs.
+ * A `Task` or `Agent` call's description is its row's line already, and an
+ * MCP tool's `description` is a value it acts on, so neither is here.
+ */
+const DESCRIBED: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
+
+/**
+ * A call's `intention`: why it runs, as the model said it in the call's own
+ * `description`. A `Bash` row's line puts it in place of the verb, beside the
+ * command: see `shellLine`. Absent for any other tool, and for a call that
+ * said nothing.
+ */
+export function getClaudeIntention(name: string, input: Bag): string | undefined {
+  if (!DESCRIBED.has(name)) return undefined;
+  const said = filled(input.description)?.trim();
+  return said === undefined || said === '' ? undefined : said;
+}
+
+/**
+ * A `Bash` call's line: its intention in place of the verb, then the first
+ * line of its command, as VS Code's terminal row titles a call with an
+ * intention. Without one, VS Code's Claude line: the verb, then the command.
+ * The intention is the model's text, so its markdown is escaped.
+ * https://github.com/microsoft/vscode/blob/ad791506/src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/chatTerminalToolProgressPart.ts#L2138-L2155
+ * https://github.com/microsoft/vscode/blob/ad791506/src/vs/platform/agentHost/node/claude/claudeToolDisplay.ts#L375-L381
+ */
+function shellLine(verb: string, bare: string, input: Bag): StringOrMarkdown {
+  const intention = getClaudeIntention('Bash', input);
+  const first = filled(input.command)?.split('\n')[0];
+  const command = first === undefined ? undefined : appendEscapedMarkdownInlineCode(truncate(first, 80));
+  if (intention !== undefined) return md(command === undefined ? escapeMarkdownSyntaxTokens(intention) : `${escapeMarkdownSyntaxTokens(intention)} ${command}`);
+  return command === undefined ? bare : md(`${verb} ${command}`);
+}
+
+/**
  * The line a call's row draws while it runs, and on its confirmation card:
  * VS Code's `getClaudeInvocationMessage`.
  *
@@ -276,10 +312,7 @@ export function writeOf(name: string, input: Bag): { path: string; apply: (curre
 export function getClaudeInvocationMessage(name: string, displayName: string, input: Bag): StringOrMarkdown {
   const path = PATHS[name] === undefined ? undefined : filled(input[PATHS[name]]);
   switch (name) {
-    case 'Bash': {
-      const first = filled(input.command)?.split('\n')[0];
-      return first ? md(`Running ${appendEscapedMarkdownInlineCode(truncate(first, 80))}`) : 'Running shell command';
-    }
+    case 'Bash': return shellLine('Running', 'Running shell command', input);
     case 'BashOutput': return 'Reading shell output';
     case 'KillBash': return 'Kill shell command';
     case 'Read':
@@ -335,10 +368,7 @@ export function getClaudeInvocationMessage(name: string, displayName: string, in
 export function getClaudePastTenseMessage(name: string, displayName: string, input: Bag, success: boolean): StringOrMarkdown {
   if (!success) return `"${displayName}" failed`;
   switch (name) {
-    case 'Bash': {
-      const first = filled(input.command)?.split('\n')[0];
-      return first ? md(`Ran ${appendEscapedMarkdownInlineCode(truncate(first, 80))}`) : 'Ran shell command';
-    }
+    case 'Bash': return shellLine('Ran', 'Ran shell command', input);
     case 'BashOutput': return 'Read shell output';
     case 'WebFetch': {
       const url = filled(input.url);

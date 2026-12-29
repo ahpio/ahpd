@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { projectOf } from './catalog.js';
-import { getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, questionAnswers, questionRequest, titleOf } from './input.js';
+import { getClaudeIntention, getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, questionAnswers, questionRequest, titleOf } from './input.js';
 import { claudeToolDenialCode, getClaudeToolDisplayName, resultContent, toolMetaOf } from './kinds.js';
 import { ranOn } from './models.js';
 
@@ -953,10 +953,13 @@ function buildTurns(messages: unknown[], forkAnchorUuids?: Map<string, string>):
          * completed state requires, and gave its content blocks no `type` -
          * four defects in one object, none of them a compile error.
          */
+        const intention = getClaudeIntention(name, given);
         const call: Bag = {
           toolCallId: id,
           toolName: name,
           displayName,
+          // Why it ran, as the live call said it.
+          ...(intention !== undefined ? { intention } : {}),
           // Completed as its result says, once one is read; a call no result
           // was written for is read back cancelled at the end.
           status: 'completed',

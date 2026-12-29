@@ -4,7 +4,7 @@ import type { Bag, PendingConfirmation, Session } from '@ahpd/sdk';
 import { CLAUDE_CLIENT_MCP_SERVER_NAME } from './clienttools.js';
 import { bag, list, str } from './common.js';
 import type { SessionContext } from './context.js';
-import { getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, questionRequest, writeOf } from '../input.js';
+import { getClaudeIntention, getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, questionRequest, writeOf } from '../input.js';
 import {
   CLAUDE_QUESTION_CANCELLED_MESSAGE, CLAUDE_USER_DECLINED_MESSAGE, getClaudeConfirmationTitle, getClaudePermissionKind, getClaudeToolPath, toolMetaOf,
 } from '../kinds.js';
@@ -332,6 +332,8 @@ export function createAsking(ctx: SessionContext): Asking {  /**
       const invocationMessage = display?.confirmationMessage ?? getClaudeInvocationMessage(toolName, displayName, input);
       ctx.pastLines.set(id, getClaudePastTenseMessage(toolName, displayName, input, true));
       const confirmationTitle = display?.confirmationTitle ?? getClaudeConfirmationTitle(toolName);
+      // Why the call runs, as the model said it, so the card says it too.
+      const intention = getClaudeIntention(toolName, input);
 
       /*
        * Where the command runs, on the question about it.
@@ -381,6 +383,7 @@ export function createAsking(ctx: SessionContext): Asking {  /**
       // The same sentence the action carries, so a client reading the snapshot
       // has one too. See the call built in `assistant`.
       call.invocationMessage = invocationMessage;
+      if (intention !== undefined) call.intention = intention;
       delete call.confirmed;
       // The sides the card previews, read off the snapshot as well as the
       // action: a client that subscribes while the question is open reads the
@@ -407,6 +410,7 @@ export function createAsking(ctx: SessionContext): Asking {  /**
         type: 'chat/toolCallReady',
         turnId: turn.id,
         toolCallId: id,
+        ...(intention !== undefined ? { intention } : {}),
         invocationMessage,
         confirmationTitle,
         ...(toolInput !== undefined ? { toolInput } : {}),

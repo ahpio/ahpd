@@ -230,6 +230,16 @@ it('reads a prompt and every round that answered it as one turn', async () => {
   expect(parts[2]).toMatchObject({ content: 'All read.' });
 });
 
+it('reads back why a shell call ran, as the live call said it', async () => {
+  const turns = await read([
+    prompt('u1', 'how full is the disk'),
+    said('a1', 'm1', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'df -h /', description: 'Check disk space' } }]),
+    results('u2', 'toolu_1', '40%'),
+  ]);
+  const parts = turns[0]?.responseParts as Bag[];
+  expect(parts[0]?.toolCall).toMatchObject({ toolCallId: 'toolu_1', intention: 'Check disk space', toolInput: 'df -h /' });
+});
+
 /*
  * A picture a prompt was sent with is in the transcript as the bytes the model
  * read. The turn read back names them by their hash, for the host to put back
