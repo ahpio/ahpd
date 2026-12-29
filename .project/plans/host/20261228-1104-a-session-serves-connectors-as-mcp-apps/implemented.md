@@ -10,11 +10,12 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 
 ## What was built
 
-- [`code://packages/sdk/src/host/mcpchannel.ts`](../../../../packages/sdk/src/host/mcpchannel.ts) - the page and its resolve, the channel URI and the two methods.
+- [`code://packages/sdk/src/host/mcpchannel.ts`](../../../../packages/sdk/src/host/mcpchannel.ts) - the settings file, its resolve and its save, the channel URI and the two methods.
+- [`code://packages/sdk/src/connectors/channel.ts`](../../../../packages/sdk/src/connectors/channel.ts) - `settings`, a connector's record as a row shows it.
 - [`code://packages/sdk/src/host/connectorswitches.ts`](../../../../packages/sdk/src/host/connectorswitches.ts) - `channel` and `mcpApp` on each entry, and `note`.
 - [`code://packages/sdk/src/host/spawn.ts`](../../../../packages/sdk/src/host/spawn.ts) - `hostToolCallAsks`, which reads a session that is not running from its record.
 - [`code://packages/sdk/src/host/chatactions.ts`](../../../../packages/sdk/src/host/chatactions.ts) - `keepGrant`, which keeps a grant in the record of a session that is not running.
-- [`code://packages/sdk/src/host/admission.ts`](../../../../packages/sdk/src/host/admission.ts) - a provider's `authorize` excuses a resolve.
+- [`code://packages/sdk/src/host/admission.ts`](../../../../packages/sdk/src/host/admission.ts) - a provider's `authorize` excuses a resolve, and a write of a settings file is gated as `connector/update`.
 - [`code://packages/sdk/src/host.ts`](../../../../packages/sdk/src/host.ts) - the route of an `mcp://` request.
 - [`code://packages/sdk/src/host/approvals.ts`](../../../../packages/sdk/src/host/approvals.ts) - the `channel` source.
 - [`code://packages/server/src/commands/options.ts`](../../../../packages/server/src/commands/options.ts) - `connectorCallNotes`.
@@ -24,6 +25,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - `packages/sdk/test/host-connector-mcp-channel.test.ts`: 22 cases, the rows of the plan's *Answers*.
 - `pnpm typecheck`, `pnpm i18n` and `node tools/schema.mjs` pass, and 28 related test files pass.
 - The full `pnpm test` after task 05: 833 files and 13041 tests pass, 2 files and 72 tests skipped.
+- After task 07: 26 cases in that file, with the settings file and a save of it in VS Code's sequence.
 - Not yet: Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
 
 ## Departures from the plan
@@ -33,6 +35,8 @@ A call from a client is the caller's own: gated, asked, run with their grants an
   - A session that was not running carried a `channel` in its snapshot, and `tools/list` on it answered `-32008`, no such session. The channel now opens any session the host knows.
   - VS Code resolves the page before it reads it, and `resourceResolve` was refused. The page now answers it.
 - Task 06 made the page JSON under `connectors://<adapter>/<id>.json`, so VS Code opens it as JSON rather than plain text.
+- Task 07 made the page the connector's settings file, after Softov's check in VS Code, and a save of it the connector's `connector/update`.
+  - A secret field refuses another `$secret` reference too, since `connector/update` keeps the stored one and takes no other.
 
 ## Left for later
 

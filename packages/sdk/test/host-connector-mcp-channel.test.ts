@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { createHost } from '../src/host.js';
 import { parseConnectorChannel } from '../src/host/mcpchannel.js';
+import { invokeOperation, OPERATION_COMMAND } from '../src/kinds/operations.js';
 import { memoryEnablement } from '../src/plugins/enablement.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { memoryRecords } from '../src/resources/records.js';
@@ -50,6 +51,8 @@ const people: Record<string, { grants: Grant[] }> = {
   dee: { grants: ['session:*', 'chat:*', 'agent:*', 'mcp:call'] as Grant[] },
   // Answers in her own sessions alone: no `session:others`.
   eve: { grants: ['session:read', 'session:write', 'session:create', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[] },
+  // Updates connectors as well: `connector:put`.
+  gus: { grants: [...PERSON, 'connector:put'] as Grant[] },
 };
 
 const directory = (): Users => ({
@@ -85,7 +88,7 @@ const adapter: ServedAdapter = {
   title: 'Mail',
   description: 'Sends email through one account.',
   by: 'test',
-  schema: { type: 'object', properties: {} },
+  schema: { type: 'object', properties: { account: { type: 'string' }, key: { type: 'string', secret: true } } },
   capabilities: [
     {
       type: 'action',
@@ -133,11 +136,18 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
   const sessions = before?.sessions ?? memorySessions();
   const enablement = before?.enablement ?? memoryEnablement();
   const audited: AuditRecord[] = [];
+  /** The vault, by name. */
+  const secrets = new Map<string, string>();
   let made: ReturnType<typeof createHost> | undefined;
   const connectors = connectorsChannel({
     collection,
     adapters: () => ({ mail: adapter }),
-    vault: () => ({ get: async () => undefined, set: async () => {}, delete: async () => false, list: async () => [] }),
+    vault: () => ({
+      get: async (name: string) => secrets.get(name),
+      set: async (name: string, value: string) => { secrets.set(name, value); },
+      delete: async (name: string) => secrets.delete(name),
+      list: async () => [...secrets.keys()],
+    }),
     check: () => undefined,
     onProblem: () => undefined,
     onRefs: () => { made?.connectorsMoved(); },
@@ -174,7 +184,15 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     agents: [agent],
     users: directory(),
     adapters: { mail: adapter },
-    connectors: { refs: () => connectors.refs(), run, supports: connectors.supports },
+    connectors: { refs: () => connectors.refs(), run, supports: connectors.supports, settings: connectors.settings },
+    // The command a client runs `connector/update` through, as the daemon serves it.
+    methods: {
+      [OPERATION_COMMAND]: {
+        by: 'ahpd',
+        name: OPERATION_COMMAND,
+        method: invokeOperation({ channels: () => ({ [connectors.operations.uri]: connectors.operations }), check: () => undefined }),
+      },
+    },
     enablement,
     sessions,
     ...over,
@@ -221,6 +239,9 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     };
     const read = (uri: string) => client.handle({ method: 'resourceRead', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
     const resolve = (uri: string) => client.handle({ method: 'resourceResolve', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
+    /** A save as VS Code's file system sends one: the whole text, as UTF-8, with no `ifMatch`. */
+    const write = (uri: string, data: string, extra: Bag = {}) =>
+      client.handle({ method: 'resourceWrite', params: { channel: 'ahp-root://', uri, data, encoding: 'utf-8', ...extra } }) as Promise<Bag>;
     const mcp = (channel: string, method: string, params: Bag = {}) => client.handle({ method, params: { ...params, channel } }) as Promise<Bag>;
     const approvals = async (): Promise<Bag[]> =>
       ((await client.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
@@ -237,11 +258,11 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       await client.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/configChanged', config: change } } });
       await settle();
     };
-    return { client, start, state, entry, toggle, read, resolve, mcp, approvals, answer, send, config };
+    return { client, start, state, entry, toggle, read, resolve, write, mcp, approvals, answer, send, config };
   };
 
   const kept: Kept = { dir, collection, sessions, enablement, plain };
-  return { host, put, disable, as, told, audited, kept, created };
+  return { host, put, disable, as, told, audited, kept, created, collection, secrets };
 }
 
 /** The channel an entry carries, which these cases expect to be there. */
@@ -251,28 +272,35 @@ const channelOf = (entry: Bag | undefined): string => {
 };
 
 describe('a read of a connector', () => {
-  it('answers a page to a person who may read it', async () => {
-    const { put, as } = await world();
-    await put('mine', 'user:ana', { title: 'Work Mail', config: { account: 'ana@example.com' } });
+  it('answers its settings file to a person who may read it, keyed by the entry\'s name, a secret as its reference', async () => {
+    const { put, as, secrets } = await world();
+    await put('mine', 'user:ana', { title: 'Work Mail', tags: ['work'], sessionDefault: 'off', config: { account: 'ana@example.com', key: 'sk-1' } });
+    // The value went to the vault, and the record holds its reference.
+    expect([...secrets.values()]).toEqual(['sk-1']);
     const ana = await as('ana');
     // The entry names the page by its format; its id stays the binding value.
     await ana.start('ahp-session:/ana');
     const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
     expect(entry?.uri).toBe('connectors://mail/mine.json');
+    expect(entry?.name).toBe('Work Mail · ana@example.com');
     const page = await ana.read('connectors://mail/mine.json');
     expect(page.contentType).toBe('application/json');
+    // Under `servers.<name>`, the name VS Code's Edit Configuration looks up,
+    // in the shape `connector/create` and `--from-file` take. No actions.
     expect(JSON.parse(String(page.data))).toEqual({
-      id: 'mine',
-      title: 'Work Mail',
-      adapter: 'mail',
-      adapterTitle: 'Mail',
-      account: 'ana@example.com',
-      state: 'ready',
-      actions: [
-        { name: 'mail_send', description: 'Sends one email.', effect: 'write' },
-        { name: 'mail_purge', description: 'Removes every email.', effect: 'destructive' },
-      ],
+      servers: {
+        [String(entry?.name)]: {
+          id: 'mine',
+          adapter: 'mail',
+          owner: 'user:ana',
+          title: 'Work Mail',
+          tags: ['work'],
+          sessionDefault: 'off',
+          config: { account: 'ana@example.com', key: { $secret: 'user:ana/connector/mine/key' } },
+        },
+      },
     });
+    expect(String(page.data)).not.toContain('sk-1');
     // The plain form a binding names answers the same page.
     expect((await ana.read('connectors://mail/mine')).data).toBe(page.data);
   });
@@ -289,7 +317,9 @@ describe('a read of a connector', () => {
     await expect(bo.read('connectors://mail/gone')).rejects.toMatchObject({ code: -32009 });
     // The root connection reads every one.
     const root = await as('root');
-    expect(JSON.parse(String((await root.read('connectors://mail/mine.json')).data))).toMatchObject({ id: 'mine', title: 'mine' });
+    expect(JSON.parse(String((await root.read('connectors://mail/mine.json')).data))).toEqual({
+      servers: { mine: { id: 'mine', adapter: 'mail', owner: 'user:ana', config: {} } },
+    });
   });
 
   it('resolves to a file the size of its page, for whoever may read it, as VS Code stats it before a read', async () => {
@@ -298,7 +328,10 @@ describe('a read of a connector', () => {
     const ana = await as('ana', false);
     const page = await ana.read('connectors://mail/mine.json');
     const resolved = await ana.resolve('connectors://mail/mine.json');
-    expect(resolved).toEqual({ uri: 'connectors://mail/mine.json', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+    expect(resolved).toMatchObject({ uri: 'connectors://mail/mine.json', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+    // A version of its text for `ifMatch`, and no time, so VS Code never finds it newer.
+    expect(typeof resolved.etag).toBe('string');
+    expect(resolved.mtime).toBeUndefined();
 
     // Refused as the read is: a person who may not read it, and one that is not there.
     const bo = await as('bo');
@@ -309,6 +342,111 @@ describe('a read of a connector', () => {
     const root = await as('root');
     expect(await root.resolve('connectors://mail/gone.json').catch((error: Bag) => error.code)).toBe(-32008);
     expect((await root.resolve('connectors://mail/mine.json')).type).toBe('file');
+  });
+});
+
+describe('a save of a connector\'s settings file', () => {
+  const URI = 'connectors://mail/mine.json';
+  /** The one server a file holds, and its name. */
+  const serverOf = (text: string): [string, Bag] => Object.entries(JSON.parse(text).servers as Bag)[0] as [string, Bag];
+  /** The file with its one server changed by `change`. */
+  const edited = (text: string, change: (body: Bag) => Bag, name?: string): string => {
+    const [was, body] = serverOf(text);
+    return `${JSON.stringify({ servers: { [name ?? was]: change(body) } }, undefined, 2)}\n`;
+  };
+
+  it('runs as VS Code saves: resolve, a UTF-8 write with no ifMatch, resolve, and the file reads what was saved', async () => {
+    const { put, as, collection } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail', config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus', false);
+    await gus.start('ahp-session:/gus');
+    const opened = String((await gus.read(URI)).data);
+    // The stat VS Code's file service makes before a write.
+    const before = await gus.resolve(URI);
+    expect(before.size).toBe(Buffer.byteLength(opened, 'utf8'));
+    const saved = edited(opened, (body) => ({ ...body, title: 'Home Mail', sessionDefault: 'off', config: { ...body.config, account: 'home@example.com' } }));
+    expect(await gus.write(URI, saved)).toEqual({});
+    await settle();
+    // The record changed as `connector/update` changes it; the secret stays.
+    const record = await collection.get('mine');
+    expect(record).toMatchObject({ title: 'Home Mail', sessionDefault: 'off', config: { account: 'home@example.com', key: { $secret: 'user:gus/connector/mine/key' } } });
+    // The stat after it: the size of the file as it reads now, with its new name.
+    const after = await gus.resolve(URI);
+    const now = String((await gus.read(URI)).data);
+    expect(after.size).toBe(Buffer.byteLength(now, 'utf8'));
+    expect(after.etag).not.toBe(before.etag);
+    expect(after.mtime).toBeUndefined();
+    const [name, body] = serverOf(now);
+    expect(name).toBe('Home Mail · home@example.com');
+    expect(body).toMatchObject({ title: 'Home Mail', sessionDefault: 'off' });
+    // The entry goes by the new name, the key the file holds it under.
+    expect((await gus.entry('ahp-session:/gus', 'connectors://mail/mine'))?.name).toBe(name);
+    // Saved again unchanged, it is taken, as a save of a file nobody edited is.
+    expect(await gus.write(URI, now)).toEqual({});
+    // An `ifMatch` is read against the file as it is now.
+    await expect(gus.write(URI, now, { ifMatch: before.etag })).rejects.toMatchObject({ code: -32011 });
+    expect(await gus.write(URI, now, { ifMatch: (await gus.resolve(URI)).etag })).toEqual({});
+    // Base64, as the protocol lets a client send it.
+    const base64 = edited(now, (one) => ({ ...one, title: 'Mail' }));
+    expect(await gus.write(URI, Buffer.from(base64, 'utf8').toString('base64'), { encoding: 'base64' })).toEqual({});
+    expect((await collection.get('mine'))?.title).toBe('Mail');
+  });
+
+  it('is refused to a person who may read the connector and may not update it, as connector/update refuses them', async () => {
+    const { put, as, collection } = await world();
+    await put('shared', 'host', { title: 'Shared' });
+    const bo = await as('bo');
+    const text = String((await bo.read('connectors://mail/shared.json')).data);
+    await expect(bo.write('connectors://mail/shared.json', edited(text, (body) => ({ ...body, title: 'Mine now' }))))
+      .rejects.toMatchObject({ code: -32009 });
+    expect((await collection.get('shared'))?.title).toBe('Shared');
+    // One who may not read it is refused too, and one that is not there.
+    const dee = await as('dee');
+    await expect(dee.write('connectors://mail/shared.json', text)).rejects.toMatchObject({ code: -32009 });
+    const gus = await as('gus');
+    await expect(gus.write('connectors://mail/gone.json', text)).rejects.toMatchObject({ code: -32008 });
+  });
+
+  it('refuses a secret\'s value typed into the file, and keeps a reference left as it was', async () => {
+    const { put, as, collection, secrets } = await world();
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    const typed = gus.write(URI, edited(text, (body) => ({ ...body, config: { ...body.config, key: 'sk-2' } })));
+    await expect(typed).rejects.toMatchObject({ code: -32602 });
+    await expect(typed).rejects.toThrow(/config\.key is a secret.*ahpd vault set user:gus\/connector\/mine\/key/u);
+    // Another reference is refused as well: an update keeps the connector's own.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, config: { ...body.config, key: { $secret: 'user:gus/other' } } }))))
+      .rejects.toThrow(/config\.key is a secret/u);
+    // A field with no secret yet: the update's own --secret is named.
+    await put('bare', 'user:gus', { config: { account: 'gus@example.com' } });
+    const bare = String((await gus.read('connectors://mail/bare.json')).data);
+    await expect(gus.write('connectors://mail/bare.json', edited(bare, (body) => ({ ...body, config: { ...body.config, key: 'sk-3' } }))))
+      .rejects.toThrow(/ahpd connector update bare --secret key/u);
+    // The reference as the file showed it passes, and the vault keeps its value.
+    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Renamed' })))).toEqual({});
+    expect(await collection.get('mine')).toMatchObject({ title: 'Renamed', config: { key: { $secret: 'user:gus/connector/mine/key' } } });
+    expect(secrets.get('user:gus/connector/mine/key')).toBe('sk-1');
+  });
+
+  it('refuses a changed id or adapter, a key no connector has, and a file of another shape, each saying why', async () => {
+    const { put, as, collection } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail' });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, id: 'yours' })))).rejects.toThrow(/id stays mine/u);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, adapter: 'chat' })))).rejects.toThrow(/adapter stays mail.*create one from chat/u);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, state: 'ready' })))).rejects.toThrow(/state is not a field of a connector; the file takes id, adapter, owner, title, tags, sessionDefault, config/u);
+    await expect(gus.write(URI, '{ "title": "Bare" }')).rejects.toThrow(/holds one key, servers/u);
+    await expect(gus.write(URI, '{ "servers": {} }')).rejects.toThrow(/this one connector/u);
+    await expect(gus.write(URI, '{ "servers": ')).rejects.toThrow(/not JSON/u);
+    // The update's own checks stand: a title is a string.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, title: 7 })))).rejects.toThrow(/title as a string/u);
+    // A file written in part is refused: it is read whole.
+    await expect(gus.write(URI, text, { mode: 'append' })).rejects.toThrow(/written whole/u);
+    // The key the server is under is the name alone, and any name is taken.
+    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'anything'))).toEqual({});
+    expect((await collection.get('mine'))?.title).toBe('Kept');
   });
 });
 

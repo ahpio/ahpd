@@ -20,7 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
-import { connectorChannelUri, connectorPageUri } from './mcpchannel.js';
+import { connectorChannelUri, connectorEntryName, connectorPageUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -228,10 +228,7 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
 
   /** One connector as a session's customization. */
   const customizationOf = (uri: string, one: Listed): Bag => {
-    // The account after the title, so two connectors of one service read apart
-    // where a client draws only the name: VS Code and ahpw both do.
-    const title = one.ref.title ?? one.ref.id;
-    const name = one.ref.account === undefined ? title : `${title} · ${one.ref.account}`;
+    const name = connectorEntryName(one.ref);
     const icons = host.adapters()[one.ref.adapter]?.icons;
     const entries = entriesOf(uri, one);
     return {

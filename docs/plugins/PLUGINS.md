@@ -1253,7 +1253,7 @@ Each listed connector is one `mcpServer` customization:
 | Field | Value |
 | --- | --- |
 | `id` | `connectors://<adapter>/<id>`, the value a binding holds and the key of every decision |
-| `uri` | `connectors://<adapter>/<id>.json`, the connector's page |
+| `uri` | `connectors://<adapter>/<id>.json`, the connector's settings file |
 | `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
 | `icons` | The adapter's icons |
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
@@ -1303,31 +1303,63 @@ moved is handed its tools again.
 
 #### A client reads a connector and calls its tools
 
-A connector's `uri` is a page the client may read. `resourceRead` of
-`connectors://<adapter>/<id>.json` answers JSON, as `application/json`:
+A connector's `uri` is its settings file. `resourceRead` of
+`connectors://<adapter>/<id>.json` answers JSON, as `application/json`: the
+connector's settings in the shape `connector/create` and
+`ahpd connector create --from-file` take, under `servers` and the connector's
+`name`:
 
 ```json
 {
-  "id": "mine",
-  "title": "Work Mail",
-  "adapter": "mail",
-  "adapterTitle": "Mail",
-  "account": "ana@example.com",
-  "state": "ready",
-  "actions": [{ "name": "mail_send", "description": "Sends one email.", "effect": "write" }]
+  "servers": {
+    "Work Mail · ana@example.com": {
+      "id": "mine",
+      "adapter": "mail",
+      "owner": "user:ana",
+      "title": "Work Mail",
+      "sessionDefault": "off",
+      "config": {
+        "account": "ana@example.com",
+        "key": { "$secret": "user:ana/connector/mine/key" }
+      }
+    }
+  }
 }
 ```
 
-`state` is the connector's state, and each action's `effect` is `read`,
-`write`, `destructive` or `unstated`. The extension names the format, because
+The key under `servers` is the entry's `name`, because VS Code's Edit
+Configuration looks up `servers.<name>` in a server's source file. A secret
+is said as the record holds it: a `$secret` reference, or `<set>` for a value
+that has not moved to the vault yet. The extension names the format, because
 VS Code picks how to show a file by its name. The plain
-`connectors://<adapter>/<id>` answers the same page. A person who may read the connector by the rule in
-*A session switches its connectors* reads it. Anybody else is refused with
-`-32009`, and so is a read of a connector that is not there.
-`resourceResolve` of the same URI answers a `file` with the size of the page,
-to the same people and refused the same way, because VS Code resolves a
-resource before it reads it. The page has no time of its own, so no `mtime` is
-said.
+`connectors://<adapter>/<id>` answers the same file. A person who may read the
+connector by the rule in *A session switches its connectors* reads it. Anybody
+else is refused with `-32009`, and so is a read of a connector that is not
+there.
+
+`resourceResolve` of the same URI answers a `file` with the size of the file
+and an `etag` of its text, to the same people and refused the same way,
+because VS Code resolves a resource before it reads it and after it saves
+one. The file has no time of its own, so no `mtime` is said. VS Code reads a
+missing time as 0, so a save never meets its *file is newer* check.
+
+A `resourceWrite` of the file is the connector's `connector/update`, run
+through `x-ahpd/invokeOperation`. The gate asks what that command asks, so
+only a person who may update the connector saves the file, and the update's
+checks and records are the ones a save goes through. A save:
+
+| Is refused when | Because |
+| --- | --- |
+| It is not JSON, or not one connector under `servers` | The settings are read from the whole file |
+| It holds a key the connector has not | The file takes `id`, `adapter`, `owner`, `title`, `tags`, `sessionDefault` and `config` |
+| `id` or `adapter` changed | A connector of another id or adapter is another connector |
+| A secret field holds anything but what the file said for it | A file holds no secret's value. Put a new value in the vault under the reference's name, or set one with `ahpd connector update <id> --secret <field>` |
+| `ifMatch` is not the file's `etag` now | Somebody saved it since |
+| `mode` is not `truncate`, or a `position` is given | The file is written whole |
+
+A field the file leaves out keeps its value, as `connector/update` keeps one.
+A save of a new `title` changes the entry's `name`, and the file holds the
+connector under it from then on.
 
 Every client reads a `channel` and an `mcpApp` on each connector, as AHP's
 [MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)

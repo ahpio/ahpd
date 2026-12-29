@@ -512,6 +512,11 @@ export interface HostOptions {
      * Absent, every connector runs every action of its adapter.
      */
     supports?: ConnectorsChannel['supports'];
+    /**
+     * One connector's settings, the file `connectors://<adapter>/<id>.json`
+     * answers. Absent, the file holds the id and the adapter alone.
+     */
+    settings?: ConnectorsChannel['settings'];
   };
   /**
    * The plugin that draws a session's Plan call, if one does.

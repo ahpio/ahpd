@@ -6,7 +6,8 @@ plans:
 
 # Check a session's connectors as MCP Apps from VS Code
 
-The branch `fix/connector-channel-vscode` serves each connector's page and its tools over an `mcp://` channel, to every client.
+The branch `feat/connector-settings-file` serves each connector's settings file, and its tools over an `mcp://` channel, to every client.
+A save of the file is the connector's update.
 VS Code declares no `mcpApps`, and is served all the same.
 You need the daemon with people, one connector of yours with a `write` action, and one with a `destructive` action.
 
@@ -19,8 +20,17 @@ You need the daemon with people, one connector of yours with a `write` action, a
 ## The path
 
 1. See each connector with its path under its name, such as `/wpb`.
-2. Open the path, which ends in `.json`. See JSON with the adapter, the account, the state and the actions.
+2. Open the path, which ends in `.json`. See the connector's settings under `servers` and its name: the title, the session default and the config, a secret as `{ "$secret": "<name>" }`, and no actions.
 3. Sign in as a second person who may not read that connector, and read its path through ahpc. See `-32009`.
+
+## The settings file
+
+1. Open a connector's detail on the MCP Servers page, and click Edit Configuration. See the file open with the connector's entry selected.
+2. Change `title` in the file, and save. See no conflict and no *file is newer* prompt, and the server's name change to the new title.
+3. Open the file again. See the new title, and the connector under its new name.
+4. Type a value into a secret field, and save. See the save refused, with a message that names the vault.
+5. Change `id` or `adapter`, and save. See the save refused, with a message that says why.
+6. Sign in as a person who may read the connector and may not update it. Save a change, and see the save refused.
 
 ## The tools
 

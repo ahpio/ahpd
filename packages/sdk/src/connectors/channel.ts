@@ -140,6 +140,8 @@ const SCHEME = 'x-ahpd-connectors';
 const DOMAIN = 'x-ahpd/connectors';
 /** The URI a client reads the list at, and the one `x-ahpd/invokeOperation` names. */
 const URI = `${SCHEME}://`;
+/** The channel `x-ahpd/invokeOperation` names for a connector's operations. */
+export const CONNECTORS_OPERATIONS_URI = URI;
 const PUT = `${DOMAIN}/put`;
 const REMOVE = `${DOMAIN}/remove`;
 const CHECK = `${DOMAIN}/check`;
@@ -157,6 +159,8 @@ const KIND = 'connector';
 const opId = (verb: string): string => `${KIND}/${verb}`;
 const CREATE_OP = opId('create');
 const UPDATE_OP = opId('update');
+/** `connector/update`, the operation a save of a connector's settings file runs. */
+export const CONNECTOR_UPDATE_OPERATION = UPDATE_OP;
 const CHECK_OP = opId('check');
 const SIGNIN_OP = opId('signin');
 const ENABLE_OP = opId('enable');
@@ -665,6 +669,14 @@ export interface ConnectorsChannel {
    * every listing and by this channel's own puts and removes.
    */
   refs(): readonly ConnectorRef[];
+  /**
+   * One stored connector's settings, as `connector/create` and `--from-file`
+   * take them: its id, adapter, owner, title, tags, session default and
+   * config. A secret is said as the record holds it: a vault reference or an
+   * environment reference as written, and a plain value or a `writeOnly` one
+   * as `<set>`, as a row says it. Nothing for an id the store does not hold.
+   */
+  settings(id: string): Promise<Record<string, unknown> | undefined>;
   /** Open every stored connector of a registered adapter, as a start does. */
   openAll(): Promise<void>;
   /**
@@ -918,21 +930,23 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * One stored connector as a client is shown it: its record, its state, and
    * its alerts where it has some.
    */
+  /**
+   * A record's config as a client is shown it. A value its adapter marks
+   * `writeOnly` is never answered, a vault field's reference aside, and
+   * neither is a plain value a secret field still holds. With no adapter to
+   * say which fields are secret, no value is answered.
+   */
+  const shownConfig = (record: StoredRecord): Record<string, unknown> => {
+    const adapter = options.adapters()[String(record.adapter)];
+    return adapter === undefined
+      ? everyValueHeld(configOf(record))
+      : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record)));
+  };
+
   const connectorRow = (record: StoredRecord): Record<string, unknown> => {
     const held = alerts.get(record.id)?.list() ?? [];
     const shows = views.of(record.id);
-    // A value its adapter marks `writeOnly` is never answered, a vault field's
-    // reference aside, and neither is a plain value a secret field still holds.
-    // With no adapter to say which fields are secret, no value is answered.
-    const adapter = options.adapters()[String(record.adapter)];
-    const shown = record.config === undefined
-      ? record
-      : {
-          ...record,
-          config: adapter === undefined
-            ? everyValueHeld(configOf(record))
-            : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record))),
-        };
+    const shown = record.config === undefined ? record : { ...record, config: shownConfig(record) };
     const state = stateOf(record);
     const account = accounts.get(record.id);
     return {
@@ -2764,6 +2778,19 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return channel.refresh();
     },
     refs: refsNow,
+    settings: async (id) => {
+      const record = await options.collection.get(id);
+      if (record === undefined) return undefined;
+      return {
+        id: record.id,
+        adapter: record.adapter,
+        ...(record.owner === undefined ? {} : { owner: record.owner }),
+        ...(record.title === undefined ? {} : { title: record.title }),
+        ...(record.tags === undefined ? {} : { tags: record.tags }),
+        ...(record.sessionDefault === undefined ? {} : { sessionDefault: record.sessionDefault }),
+        config: shownConfig(record),
+      };
+    },
     callback,
     /*
      * Every stored connector of a registered adapter, in id order, so two

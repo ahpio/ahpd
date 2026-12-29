@@ -4,9 +4,12 @@
  *
  * A connector is listed in a session as an `mcpServer` customization whose
  * `uri` is `connectors://<adapter>/<id>.json` (`connectorswitches.ts`). A
- * client draws that path and reads it, so a read of it answers a short JSON
- * page: the adapter, the title, the account, the state and the actions. Only a person
- * who may read the connector gets it, by the rule the switches list it by.
+ * client draws that path and reads it, so a read of it answers the
+ * connector's settings file: its settings in the shape `connector/create`
+ * takes, under `servers.<name>`, where VS Code's Edit Configuration looks for
+ * a server by its name. Only a person who may read the connector gets it, by
+ * the rule the switches list it by. A save of the file is the connector's
+ * `connector/update`, gated, checked and audited as that operation is.
  *
  * Every client is sent the entry's `channel` and
  * `mcpApp.capabilities.serverTools`, as AHP's MCP Apps section has a host
@@ -24,10 +27,16 @@
  * the caller and the session.
  */
 
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { AhpErrorCodes } from '@microsoft/agent-host-protocol';
+import { secretRef } from '../access/vault.js';
 import { CALL_WAIT_DEFAULT } from '../automations/calls.js';
+import { secretFields } from '../channels/owners.js';
 import { actionsOf, connectorTool } from '../connectors/actions.js';
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
-import { readsConnector } from '../connectors/channel.js';
+import { CONNECTOR_UPDATE_OPERATION, CONNECTORS_OPERATIONS_URI, connectorOperations, readsConnector } from '../connectors/channel.js';
+import { OPERATION_COMMAND } from '../kinds/operations.js';
 import { INVALID_PARAMS, METHOD_NOT_FOUND, RpcError } from '../rpc.js';
 import { idOf } from '../sessions/catalog.js';
 import { bag, reason } from '../utils/values.js';
@@ -36,10 +45,12 @@ import { accessLine, actorOfConnection } from './accesslines.js';
 import { keepGrant } from './chatactions.js';
 import { ALLOW_SESSION_OPTION_ID } from './permissions.js';
 import { heldToGrants } from './gate.js';
+import { methodIn, schemeOf } from './channels.js';
 import type { ActionCall, ConnectorRef, ServedAdapter } from '../types/connectors.js';
 import type { Bag } from '../types/common.js';
 import type { Connection } from '../types/host.js';
-import type { Read, ResourceProvider } from '../types/resources.js';
+import type { Read, ResourceProvider, Write } from '../types/resources.js';
+import type { Owner } from '../types/usage.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { HostContext } from './context.js';
 
@@ -54,6 +65,8 @@ export const CONNECTOR_PAGE_SCHEME = BINDINGS_SCHEME.slice(0, -'://'.length);
 const NOT_FOUND = -32008;
 /** `-32009`, for something this client may not reach. */
 const REFUSED = -32009;
+/** `-32011`, for a write whose `ifMatch` no longer matches. */
+const CONFLICT = -32011;
 
 /** The grant a person's call of a host tool needs, as `/mcp` asks it. */
 const CALL_GRANT = 'mcp:call' as Grant;
@@ -116,30 +129,61 @@ export const connectorPageUri = (ref: Pick<ConnectorRef, 'adapter' | 'id'>): str
   `${BINDINGS_SCHEME}${ref.adapter}/${ref.id}${CONNECTOR_PAGE_EXTENSION}`;
 
 /**
- * The page a read of `connectors://<adapter>/<id>.json` answers: what the
- * connector is and the actions it runs, as JSON.
+ * The name a connector's entry goes by: its title, or its id, with the
+ * account after it where its check named one, so two connectors of one
+ * service read apart where a client draws only the name: VS Code and ahpw
+ * both do. The settings file keys the connector by this same name.
  */
-export const connectorPage = (ref: ConnectorRef, adapter: ServedAdapter | undefined, supports?: (id: string, action: string) => boolean): string => {
-  const page = {
-    id: ref.id,
-    title: ref.title === undefined || ref.title === '' ? ref.id : ref.title,
-    adapter: ref.adapter,
-    ...(adapter?.title === undefined ? {} : { adapterTitle: adapter.title }),
-    ...(ref.account === undefined ? {} : { account: ref.account }),
-    state: ref.state ?? 'ready',
-    actions: actionsOf(adapter, ref.id, supports).map(({ name, capability }) => ({
-      name,
-      description: capability.description,
-      effect: capability.effect ?? 'unstated',
-    })),
-  };
-  return `${JSON.stringify(page, undefined, 2)}\n`;
+export const connectorEntryName = (ref: Pick<ConnectorRef, 'id' | 'title' | 'account'>): string => {
+  const title = ref.title ?? ref.id;
+  return ref.account === undefined ? title : `${title} · ${ref.account}`;
 };
+
+/**
+ * The key the settings file holds its one server under, as VS Code's Edit
+ * Configuration looks up `servers.<name>` in a server's source file.
+ * https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/workbench/contrib/chat/browser/aiCustomization/embeddedMcpServerDetail.ts#L842-L855
+ */
+const SERVERS_KEY = 'servers';
+
+/** The fields the file names a connector by and a save may not change. */
+const FIXED_FIELDS = ['id', 'adapter'] as const;
+
+/**
+ * The fields a connector's settings file holds: the id and the adapter, and
+ * every field `connector/update` takes, as `--from-file` holds them.
+ */
+const fileFields = (): string[] => {
+  const update = connectorOperations().find((one) => one.id === CONNECTOR_UPDATE_OPERATION);
+  return [...FIXED_FIELDS, ...Object.keys(bag(bag(update?.input).properties))];
+};
+
+/**
+ * The file a read of `connectors://<adapter>/<id>.json` answers: the
+ * connector's settings, `{ "servers": { "<name>": { ...settings } } }`, with
+ * `<name>` the entry's own name. `settings` is the record as the connectors
+ * channel says it, a secret as its reference; without one, the id and the
+ * adapter alone.
+ */
+export const connectorPage = (ref: ConnectorRef, settings: Record<string, unknown> | undefined): string => {
+  const body = settings ?? { id: ref.id, adapter: ref.adapter };
+  return `${JSON.stringify({ [SERVERS_KEY]: { [connectorEntryName(ref)]: body } }, undefined, 2)}\n`;
+};
+
+/** The version of a file's text, as `resourceResolve` says it and `ifMatch` reads it. */
+const etagOf = (text: string): string => createHash('sha256').update(text, 'utf8').digest('base64url').slice(0, 22);
 
 /** What the rest of the host reads of the connectors' channels. */
 export interface ConnectorChannel {
   /** The provider of `connectors://` pages, or nothing on a host that serves no connector. */
   page(): ResourceProvider | undefined;
+  /**
+   * What a `resourceWrite` of a connector's settings file is asked as: the
+   * `x-ahpd/invokeOperation` params of its `connector/update`, without the
+   * input. Nothing for any other URI, or where this host serves no such
+   * command, so the write is gated as any other is.
+   */
+  updateAsked(uri: string): Record<string, unknown> | undefined;
   /**
    * Answer one request on an `mcp://` channel.
    *
@@ -179,14 +223,133 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
   const pageTarget = (uri: string): { adapter: string; id: string } | undefined =>
     bindingTarget(uri.endsWith(CONNECTOR_PAGE_EXTENSION) ? uri.slice(0, -CONNECTOR_PAGE_EXTENSION.length) : uri);
 
+  /** The connector a page's URI names, or the refusal for one that is not there. */
+  const pageRef = (uri: string): ConnectorRef => {
+    const target = pageTarget(uri);
+    const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
+    if (ref === undefined) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
+    return ref;
+  };
+
+  /** One connector's file as it is now. */
+  const fileOf = async (ref: ConnectorRef): Promise<{ text: string; settings: Record<string, unknown> | undefined }> => {
+    const settings = await options.connectors?.settings?.(ref.id);
+    return { text: connectorPage(ref, settings), settings };
+  };
+
   /** The page one URI names, as this reader may read it, or the refusal. */
-  const pageText = (uri: string, reader: Principal | undefined): string => {
+  const pageText = async (uri: string, reader: Principal | undefined): Promise<string> => {
     const target = pageTarget(uri);
     const ref = target === undefined ? undefined : refOf(target.adapter, target.id);
     // One a reader may not see is refused as one that is not there is, so a
     // read says nothing of a connector the reader may not know of.
     if (ref === undefined || !mayRead(ref, reader)) throw new RpcError(NOT_FOUND, `${uri} is not a connector this host has`);
-    return connectorPage(ref, options.adapters?.[ref.adapter], options.connectors?.supports);
+    return (await fileOf(ref)).text;
+  };
+
+  /** The `connector/update` command this host serves, if it serves one. */
+  const updateCommand = () => methodIn(options.methods, OPERATION_COMMAND);
+
+  /** Whether the host serves `connectors://` itself rather than a plugin. */
+  const ownsScheme = (uri: string): boolean =>
+    schemeOf(uri) === CONNECTOR_PAGE_SCHEME && options.resourceProviders?.[CONNECTOR_PAGE_SCHEME] === undefined && options.connectors !== undefined;
+
+  const updateAsked = (uri: string): Record<string, unknown> | undefined => {
+    if (!ownsScheme(uri) || updateCommand() === undefined) return undefined;
+    const target = pageTarget(uri);
+    return {
+      channel: CONNECTORS_OPERATIONS_URI,
+      operationId: CONNECTOR_UPDATE_OPERATION,
+      // A URI that names no connector asks for none, and the write refuses it.
+      target: { id: target?.id ?? '' },
+    };
+  };
+
+  /** A save's text, decoded as it was sent. */
+  const textOf = (content: Write): string =>
+    (content.encoding === 'base64' ? Buffer.from(content.data, 'base64').toString('utf8') : content.data);
+
+  /**
+   * The input a save of the file makes of its text: the settings under
+   * `servers.<name>`, without the id and the adapter, which stay. Every
+   * refusal names what to do instead.
+   */
+  const editOf = (uri: string, ref: ConnectorRef, text: string, shown: Record<string, unknown> | undefined): Record<string, unknown> => {
+    const refuse = (why: string): never => { throw new RpcError(INVALID_PARAMS, `${uri}: ${why}`); };
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); }
+    catch (error) { return refuse(`the file is not JSON: ${reason(error)}`); }
+    const isObject = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (!isObject(parsed) || Object.keys(parsed).some((key) => key !== SERVERS_KEY) || !isObject(parsed[SERVERS_KEY])) {
+      return refuse(`the file holds one key, ${SERVERS_KEY}, with the connector under its name`);
+    }
+    const servers = Object.values(parsed[SERVERS_KEY]);
+    if (servers.length !== 1) return refuse(`${SERVERS_KEY} holds this one connector, under one name`);
+    const body = servers[0];
+    if (!isObject(body)) return refuse('the connector\'s settings are a JSON object');
+    const takes = fileFields();
+    const unknown = Object.keys(body).filter((key) => !takes.includes(key));
+    if (unknown.length > 0) return refuse(`${unknown.join(', ')} ${unknown.length === 1 ? 'is not a field' : 'are not fields'} of a connector; the file takes ${takes.join(', ')}`);
+    if (body.id !== undefined && body.id !== ref.id) {
+      return refuse(`id stays ${ref.id}: it is the name the connector is kept and bound by, and a connector of another id is another connector, made with connector/create`);
+    }
+    if (body.adapter !== undefined && body.adapter !== ref.adapter) {
+      return refuse(`adapter stays ${ref.adapter}: a connector of another adapter is another connector; remove this one and create one from ${String(body.adapter)}`);
+    }
+    /*
+     * A secret field keeps what the file said for it: its vault reference as
+     * the record holds it, or `<set>` for a value the record keeps. A value
+     * typed in is refused, since a file is no place for a secret's value, and
+     * so is another reference, which `connector/update` would not take: it
+     * keeps a connector's own reference and names no other.
+     */
+    const schema = options.adapters?.[ref.adapter]?.schema;
+    if (schema !== undefined && isObject(body.config)) {
+      const before = bag(shown?.config);
+      for (const field of secretFields(schema)) {
+        const value = body.config[field];
+        if (value === undefined || isDeepStrictEqual(value, before[field])) continue;
+        const named = secretRef(before[field]);
+        refuse(named === undefined
+          ? `config.${field} is a secret, and the file holds no secret's value: keep it in the vault with ahpd connector update ${ref.id} --secret ${field}, and the file shows its reference from then on`
+          : `config.${field} is a secret, and the file holds its reference alone, { "$secret": "${named}" }: put a new value in the vault under that name with ahpd vault set ${named}, and leave the reference as it is`);
+      }
+    }
+    const { id: _id, adapter: _adapter, ...input } = body;
+    return input;
+  };
+
+  /**
+   * A save of the file: the connector's `connector/update`, through the same
+   * `x-ahpd/invokeOperation` a client runs, so the gate, the checks and the
+   * record of it are that command's. The file is written whole, and an
+   * `ifMatch` is read against the file as it is now.
+   */
+  const write = async (uri: string, content: Write, owner?: Owner, client?: string, reader?: Principal): Promise<void> => {
+    const command = updateCommand();
+    if (command === undefined) throw new RpcError(AhpErrorCodes.NotFound, `Resource operation 'write' is not supported for: ${uri}`);
+    if ((content.mode !== undefined && content.mode !== 'truncate') || content.position !== undefined) {
+      throw new RpcError(INVALID_PARAMS, `${uri} is written whole: its settings are read from all of it`);
+    }
+    if (content.createOnly === true) throw new RpcError(INVALID_PARAMS, `${uri} is there already: a connector is made with connector/create`);
+    const ref = pageRef(uri);
+    const now = await fileOf(ref);
+    if (content.ifMatch !== undefined && content.ifMatch !== etagOf(now.text)) {
+      throw new RpcError(CONFLICT, `${uri} has changed since ${content.ifMatch}`);
+    }
+    const input = editOf(uri, ref, textOf(content), now.settings);
+    const params = { ...updateAsked(uri), target: { id: ref.id }, input };
+    const proof = command.by !== 'ahpd' && owner !== undefined ? ctx.mintRelayProof(command.by, owner) : undefined;
+    try {
+      await command.method.handle(params, reader, client ?? '', owner, proof);
+    } catch (error) {
+      // A grant the command's own check refuses is said as the dispatcher says one.
+      if (error instanceof RpcError && error.code === REFUSED) {
+        accessLine(ctx.log, 'deny', actorOfConnection(reader === undefined ? undefined : { principal: reader }), { action: 'method', method: OPERATION_COMMAND, resource: uri, rule: 'grant', reason: error.message });
+      }
+      throw error;
+    }
   };
 
   let provider: ResourceProvider | undefined;
@@ -199,23 +362,27 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
         return ref !== undefined && mayRead(ref, reader);
       },
       read: async (uri, wanted, reader): Promise<Read> => {
-        const text = pageText(uri, reader);
+        const text = await pageText(uri, reader);
         return wanted === 'base64'
           ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'application/json' }
           : { data: text, encoding: 'utf-8', contentType: 'application/json' };
       },
       /*
-       * What the page is without reading it: a file the size of its bytes, as
-       * VS Code stats a resource before it opens one. Refused as the read is.
-       * No time is said: the page is made at each read, and nothing records
-       * when what it says last moved.
+       * What the file is without reading it: a file the size of its bytes, as
+       * VS Code stats a resource before it opens one and again after a save,
+       * and an `etag` of its text, which a write's `ifMatch` is read against.
+       * Refused as the read is. No time is said: the file is made at each
+       * read, and nothing records when what it says last moved. VS Code reads
+       * a missing time as 0, and its check before a save says a file is newer
+       * only when its time moved, so a save never meets "file is newer".
+       * https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/platform/files/common/fileService.ts#L538-L555
        */
-      resolve: async (uri, _followSymlinks, reader) => ({
-        uri,
-        type: 'file',
-        size: Buffer.byteLength(pageText(uri, reader), 'utf8'),
-      }),
-      describe: () => ({ title: 'Connectors', description: 'A connector: its adapter, account, state and actions.' }),
+      resolve: async (uri, _followSymlinks, reader) => {
+        const text = await pageText(uri, reader);
+        return { uri, type: 'file', size: Buffer.byteLength(text, 'utf8'), etag: etagOf(text) };
+      },
+      write,
+      describe: () => ({ title: 'Connectors', description: "A connector's settings, as connector/create takes them." }),
     };
     return provider;
   };
@@ -331,5 +498,5 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     }
   };
 
-  return { page, handle };
+  return { page, updateAsked, handle };
 }
