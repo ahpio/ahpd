@@ -104,7 +104,7 @@ it('lists its options and a record\'s fields by purpose', async () => {
   expect(Object.keys((await engineOf()).schema.properties ?? {})).toEqual([
     'models', 'modelSources', 'keepCliModels',
     'outputStyle', 'thinking',
-    'hostTools', 'hostTasks', 'enableTasks',
+    'hostTools', 'hostTasks', 'enableTasks', 'toolUseSummaries', 'agentProgressSummaries',
     'env', 'logins', 'extraArgs', 'sandbox', 'autoAllowBashIfSandboxed',
     'computerConfigDir',
     'cliStart', 'usageReadMinutes', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',

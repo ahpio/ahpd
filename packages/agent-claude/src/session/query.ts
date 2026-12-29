@@ -326,23 +326,29 @@ export function createQuery(ctx: SessionContext): Query {
   };
 
   /**
-   * The environment that turns Claude's own task tools off, where Claude keeps them.
+   * The environment that carries the CLI switches a record's options turn.
    *
-   * `CLAUDE_CODE_ENABLE_TASKS` is the CLI's switch: the Task tools are its
-   * default, and `0` selects the legacy `TodoWrite` instead. So it is set, to
-   * `0`, only when the host has not taken the tools' place and `enableTasks`
-   * is off, and a value a preset's own `env` gives is kept rather than
-   * written over. A machine gets the variable on the one command that starts
-   * its CLI, like every other variable a variant names.
+   * - `CLAUDE_CODE_ENABLE_TASKS=0` selects the legacy `TodoWrite` over the
+   *   Task tools, only when the host has not taken the tools' place and
+   *   `enableTasks` is off.
+   * - `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES=1` has the CLI send a
+   *   `tool_use_summary` after a run of calls, when `toolUseSummaries` is on.
+   *
+   * A value a preset's own `env` gives is kept rather than written over. A
+   * machine gets the variables on the one command that starts its CLI, like
+   * every other variable a variant names.
    * https://code.claude.com/docs/en/env-vars
    */
-  const taskToolsEnv = (): Bag => {
-    if (ctx.values['enableTasks'] !== false || hostHoldsTasks(ctx.values, ctx.offering)) return {};
+  const switchesEnv = (): Bag => {
+    const switches: Record<string, string> = {};
+    if (ctx.values['enableTasks'] === false && !hostHoldsTasks(ctx.values, ctx.offering)) switches.CLAUDE_CODE_ENABLE_TASKS = '0';
+    if (ctx.values['toolUseSummaries'] === true) switches.CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES = '1';
+    if (Object.keys(switches).length === 0) return {};
     const env = ctx.options.spawn === undefined
       ? signedIn(cliBase())
       : inMachine();
-    if (env.CLAUDE_CODE_ENABLE_TASKS !== undefined) return {};
-    return { env: { ...env, CLAUDE_CODE_ENABLE_TASKS: '0' } };
+    const unset = Object.entries(switches).filter(([name]) => env[name] === undefined);
+    return unset.length === 0 ? {} : { env: { ...env, ...Object.fromEntries(unset) } };
   };
 
   /**
@@ -611,8 +617,8 @@ export function createQuery(ctx: SessionContext): Query {
       env: signedIn(cliBase()),
       // In a machine, the env above is replaced by the variant's own alone.
       ...(ctx.options.spawn === undefined ? {} : { env: inMachine() }),
-      // The switch for the task tools Claude keeps to itself.
-      ...taskToolsEnv(),
+      // The CLI switches the record's options turn.
+      ...switchesEnv(),
       // From the settings, which is where it lives: it is a config key like
       // the others, and a second way in was a second thing to keep in step.
       ...(typeof ctx.config.permissionMode === 'string' ? { permissionMode: ctx.config.permissionMode } : {}),
@@ -1195,6 +1201,31 @@ export function createQuery(ctx: SessionContext): Query {
               : call === undefined ? ctx.mainScope : ctx.scopeOfCall(call) ?? ctx.mainScope;
             ctx.openTurn(scope);
             ctx.addPart(scope, part);
+          }
+          continue;
+        }
+
+        /*
+         * A one-line summary of the calls just made, which the CLI writes
+         * only when the record's `toolUseSummaries` is on.
+         *
+         * A notice rather than markdown: the model did not say it, and a
+         * reply that relays a turn's markdown must not relay it. `_meta`
+         * names the calls it covers, so a client can draw it with them. It
+         * goes to the chat of the agent that made the first of them.
+         */
+        if (type === 'tool_use_summary') {
+          const summary = str(message.summary)?.trim();
+          const covers = list(message.preceding_tool_use_ids).filter((one): one is string => typeof one === 'string');
+          if (summary !== undefined && summary !== '') {
+            const first = covers[0];
+            const scope = first === undefined ? ctx.mainScope : ctx.scopeOfCall(first) ?? ctx.mainScope;
+            ctx.openTurn(scope);
+            ctx.addPart(scope, {
+              kind: 'systemNotification',
+              content: summary,
+              _meta: { kind: 'toolUseSummary', toolCallIds: covers },
+            });
           }
           continue;
         }

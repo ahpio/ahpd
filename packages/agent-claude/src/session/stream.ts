@@ -5,7 +5,7 @@ import type { Bag, OnWire } from '@ahpd/sdk';
 import { bag, list, str } from './common.js';
 import type { Scope, SessionContext } from './context.js';
 import { createTasks } from './tasks.js';
-import { getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, titleOf, writeOf } from '../input.js';
+import { getClaudeIntention, getClaudeInvocationMessage, getClaudePastTenseMessage, getClaudeToolInputString, titleOf, writeOf } from '../input.js';
 import { claudeToolDenialCode, getClaudeToolDisplayName, resultContent, toolMetaOf } from '../kinds.js';
 import { ranOn } from '../models.js';
 
@@ -545,6 +545,8 @@ export function createStream(ctx: SessionContext): Stream {
         if (ctx.options.plan === true && name === 'TodoWrite') continue;
         const displayName = displayNameOf(name);
         const line = getClaudeInvocationMessage(name, displayName, bag(block.input));
+        // Why the call runs, as the model said it: drawn beside the line.
+        const intention = getClaudeIntention(name, bag(block.input));
         ctx.pastLines.set(id, getClaudePastTenseMessage(name, displayName, bag(block.input), true));
         const input = getClaudeToolInputString(name, block.input);
         const from = serverOf(name);
@@ -586,6 +588,7 @@ export function createStream(ctx: SessionContext): Stream {
           toolName: shown,
           displayName,
           status: 'running',
+          ...(intention !== undefined ? { intention } : {}),
           ...(contributor ? { contributor } : {}),
           ...(meta ? { _meta: meta } : {}),
           /*
@@ -606,6 +609,7 @@ export function createStream(ctx: SessionContext): Stream {
         const toRunning = (): void => {
           call.status = 'running';
           call.invocationMessage = line;
+          if (intention !== undefined) call.intention = intention;
           call.confirmed = 'not-needed';
           delete call.partialInput;
           if (input !== undefined) call.toolInput = input;
@@ -662,6 +666,7 @@ export function createStream(ctx: SessionContext): Stream {
             turnId: turn.id,
             toolCallId: id,
             ...(contributor ? { contributor } : {}),
+            ...(intention !== undefined ? { intention } : {}),
             // What the call does, as the same call read back from its
             // transcript is drawn.
             invocationMessage: line,

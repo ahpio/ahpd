@@ -67,6 +67,8 @@ An agent is a record on `x-ahpd-agents`: `{ id, engine, owner, name, description
 | `hostTools` | `true` | Whether the host's own tools reach this agent's sessions. Off drops them and keeps each client's tools |
 | `hostTasks` | `true` | Whether Claude leaves its own task tools to the host's `task_add`. Off keeps them, and their calls write the session's plan |
 | `enableTasks` | `true` | Whether Claude's own Task tools are on when Claude keeps its task tools; off starts the CLI with `CLAUDE_CODE_ENABLE_TASKS=0`, which gives it `TodoWrite` instead |
+| `toolUseSummaries` | `false` | Whether the CLI writes a one-line summary after a run of tool calls, drawn as a notice after them. On starts the CLI with `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES=1`. Each summary is one more model call on the session's login |
+| `agentProgressSummaries` | `false` | Whether a running subagent's row shows a progress line the model writes, through the SDK's `agentProgressSummaries`. Each line is one more model call on the session's login |
 | `env` | none | Variables for the CLI's process, laid over the daemon's own environment on this host, and the whole of it in a machine |
 | `logins` | none | The Claude logins the agent runs on, by the id of a `claude-login` connector, in the order a turn tries them. See [Several logins](#several-logins) |
 | `extraArgs` | none | Arguments the CLI is started with beyond the ones this backend builds. **Host records only** |

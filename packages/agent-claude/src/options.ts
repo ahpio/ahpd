@@ -222,6 +222,39 @@ export const enableTasks: Declaration = {
 };
 
 /**
+ * Whether the CLI writes a one-line summary after a run of tool calls.
+ *
+ * Off by default: each summary is one more model call, on the session's
+ * login. On, the session is started with `CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES=1`,
+ * unless a record's own `env` gives the variable a value, and each
+ * `tool_use_summary` is drawn as a notice after the calls it covers. Read where
+ * the CLI's environment is built, as `enableTasks` is.
+ */
+export const toolUseSummaries: Declaration = {
+  schema: {
+    type: 'boolean',
+    description: 'Write a one-line summary after a run of tool calls. Each summary is one more model call on the session\'s login. Off by default.',
+  },
+  default: false,
+};
+
+/**
+ * Whether a running subagent's row shows a progress line the model writes.
+ *
+ * Off by default, as in the SDK: each line is one more model call, on the
+ * session's login. On, the SDK's `agentProgressSummaries` fills the `summary`
+ * of `task_progress`, which a subagent's row draws already.
+ */
+export const agentProgressSummaries: Declaration = {
+  schema: {
+    type: 'boolean',
+    description: "Show a progress line, written by the model, on a running subagent's row. Each line is one more model call on the session's login. Off by default.",
+  },
+  default: false,
+  toQuery: (value) => value === true ? { agentProgressSummaries: true } : {},
+};
+
+/**
  * Whether the Approvals control offers the SDK's `dontAsk` beside VS Code's
  * five modes.
  *
@@ -544,7 +577,7 @@ export const extraArgs: Declaration = {
 
 /** Every declared option, by the name a record gives it. */
 export const DECLARED: Record<string, Declaration> = {
-  sandbox, thinking, hostTasks, hostTools, enableTasks, cliStart, usageReadMinutes, stopEnds, dontAsk, portFailures, subagentsFrom,
+  sandbox, thinking, hostTasks, hostTools, enableTasks, toolUseSummaries, agentProgressSummaries, cliStart, usageReadMinutes, stopEnds, dontAsk, portFailures, subagentsFrom,
   taskOutputFirstWaitMs, taskOutputLongestWaitMs, taskOutputQuietReads, subagentTitleMax, subagentStartTimeoutMs,
   maxShellInitScript, maxTerminalOutputBytes, keepFramed, watchWaitMs, fileMostBytes, ruleDepth, ruleMost,
   outputStyle, env, logins, extraArgs, autoAllowBashIfSandboxed,
@@ -635,7 +668,7 @@ export const kindSchema = (): Bag => {
 const FORM_ORDER: readonly string[] = [
   'models', 'modelSources', 'keepCliModels',
   'outputStyle', 'thinking',
-  'hostTools', 'hostTasks', 'enableTasks',
+  'hostTools', 'hostTasks', 'enableTasks', 'toolUseSummaries', 'agentProgressSummaries',
   'env', 'logins', 'extraArgs', 'sandbox', 'autoAllowBashIfSandboxed',
   'computerConfigDir',
   'cliStart', 'usageReadMinutes', 'stopEnds', 'dontAsk', 'portFailures', 'subagentsFrom',

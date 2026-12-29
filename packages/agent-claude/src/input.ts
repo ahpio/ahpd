@@ -265,6 +265,26 @@ export function writeOf(name: string, input: Bag): { path: string; apply: (curre
 }
 
 /**
+ * The tools whose input carries a `description` the model writes for the
+ * person: what the call does, in plain words, beside the command it runs.
+ * A `Task` or `Agent` call's description is its row's line already, and an
+ * MCP tool's `description` is a value it acts on, so neither is here.
+ */
+const DESCRIBED: ReadonlySet<string> = new Set(['Bash', 'Monitor']);
+
+/**
+ * A call's `intention`: why it runs, as the model said it in the call's own
+ * `description`. The row's line stays VS Code's, so a client that draws no
+ * intention still draws the command. Absent for any other tool, and for a
+ * call that said nothing.
+ */
+export function getClaudeIntention(name: string, input: Bag): string | undefined {
+  if (!DESCRIBED.has(name)) return undefined;
+  const said = filled(input.description)?.trim();
+  return said === undefined || said === '' ? undefined : said;
+}
+
+/**
  * The line a call's row draws while it runs, and on its confirmation card:
  * VS Code's `getClaudeInvocationMessage`.
  *
