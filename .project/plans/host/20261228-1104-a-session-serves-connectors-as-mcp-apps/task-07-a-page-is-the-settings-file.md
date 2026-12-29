@@ -5,10 +5,10 @@ depends:
   - task-06-a-connector-page-is-json.md
 layer: sdk
 refs:
-  - "[code://packages/sdk/src/host/mcpchannel.ts#L130-L174](../../../../packages/sdk/src/host/mcpchannel.ts#L130-L174) - `connectorEntryName`, `connectorPage` and the fields the file takes"
-  - "[code://packages/sdk/src/host/mcpchannel.ts#L227-L353](../../../../packages/sdk/src/host/mcpchannel.ts#L227-L353) - `updateAsked`, `editOf` and `write`, a save as `connector/update`"
+  - "[code://packages/sdk/src/host/mcpchannel.ts#L130-L178](../../../../packages/sdk/src/host/mcpchannel.ts#L130-L178) - `connectorEntryName`, `connectorPage` and the fields the file takes"
+  - "[code://packages/sdk/src/host/mcpchannel.ts#L231-L354](../../../../packages/sdk/src/host/mcpchannel.ts#L231-L354) - `updateAsked`, `editOf` and `write`, a save as `connector/update`"
   - "[code://packages/sdk/src/host/admission.ts#L460-L469](../../../../packages/sdk/src/host/admission.ts#L460-L469) - a write of the file is gated as `x-ahpd/invokeOperation`"
-  - "[code://packages/sdk/src/connectors/channel.ts#L2781-L2792](../../../../packages/sdk/src/connectors/channel.ts#L2781-L2792) - `settings`, a record as a row shows it"
+  - "[code://packages/sdk/src/connectors/channel.ts#L2847-L2858](../../../../packages/sdk/src/connectors/channel.ts#L2847-L2858) - `settings`, a record as a row shows it"
   - https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/platform/agentHost/common/agentHostFileSystemProvider.ts#L544-L556 - VS Code saves with one `resourceWrite`, UTF-8 and no `ifMatch`
 ---
 
@@ -46,5 +46,4 @@ A save of the file is the connector's `connector/update`, with the same gate, ch
 ## Resume
 
 Done on 2026-12-29.
-`connector/update` drops any `$secret` reference it is sent and keeps the stored one.
-A save therefore refuses another reference, and the plan's *Resume state* holds the open question.
+Task 08 changed the save's secrets and the fields it leaves out.

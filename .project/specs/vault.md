@@ -12,12 +12,13 @@ covers:
 refs:
   - "[code://packages/sdk/src/types/vault.ts#L18-L53](../../packages/sdk/src/types/vault.ts#L18-L53) - `Vault`, `SecretRef` and `SecretWork`"
   - "[code://packages/sdk/src/access/vault.ts#L38-L54](../../packages/sdk/src/access/vault.ts#L38-L54) - `scopeOf`, the three forms of a secret name"
-  - "[code://packages/sdk/src/access/vault.ts#L129-L138](../../packages/sdk/src/access/vault.ts#L129-L138) - `readSecret`, the scope check before the store is asked"
+  - "[code://packages/sdk/src/access/vault.ts#L126-L138](../../packages/sdk/src/access/vault.ts#L126-L138) - `readSecret`, the scope check before the store is asked"
   - "[code://packages/server/src/vault.ts#L65-L98](../../packages/server/src/vault.ts#L65-L98) - `fileVault`, the daemon's own vault over one file"
   - "[code://packages/sdk/src/types/plugin.ts#L762-L770](../../packages/sdk/src/types/plugin.ts#L762-L770) - `registerVault`"
   - "[code://packages/server/src/plugins.ts#L640-L670](../../packages/server/src/plugins.ts#L640-L670) - `resolveSecrets`, a plugin option that names a secret"
   - "[code://packages/server/src/plugins.ts#L1084-L1086](../../packages/server/src/plugins.ts#L1084-L1086) - the vault a plugin load reads through"
-  - "[code://packages/server/src/commands/vault.ts#L52-L84](../../packages/server/src/commands/vault.ts#L52-L84) - `mayWrite` and `mayList`, the grants per scope"
+  - "[code://packages/sdk/src/access/vault.ts#L139-L166](../../packages/sdk/src/access/vault.ts#L139-L166) - `vaultRefusal`, the grants per scope, which the vault commands and a connector's update both ask"
+  - "[code://packages/server/src/commands/vault.ts#L47-L88](../../packages/server/src/commands/vault.ts#L47-L88) - `mayWrite` and `mayList`, which say `vaultRefusal` as a command refuses"
   - "[code://packages/computer/src/secrets.ts#L95-L121](../../packages/computer/src/secrets.ts#L95-L121) - `revealed`, a machine need read for the machine's owner"
   - "[code://packages/sdk/src/connectors/channel.ts#L894-L955](../../packages/sdk/src/connectors/channel.ts#L894-L955) - `movePlain`, a connector's plain secret moved when it opens"
   - git://d9d4f950^ - the deleted decisions this spec was written from: a-secret-is-named-in-a-host-team-or-user-scope, the-local-vault-is-a-plain-file-until-it-is-encrypted, the-vault-is-a-port-with-an-encrypted-local-fallback
@@ -85,6 +86,18 @@ THEN a secret field's reference is answered as written
 AND a plain value of a secret field is answered as `<set>`, never as its value, empty or left out
 AND a put that sends `<set>` or an empty field for that plain value keeps it and moves it to the vault
 AND every string of a connector whose adapter no plugin registers is answered as `<set>`, because no schema says which field is secret.
+
+### A connector's update names a secret
+
+WHEN `connector/update` sends a `$secret` reference in a secret field
+AND the reference is the one the record holds
+THEN the record keeps it.
+
+WHEN the reference names another secret
+THEN the update takes it only if the person may list that name, as *A served vault command is held to the name's scope* says
+AND the root connection and a host with no users name any
+AND a refusal names the secret and says why
+AND a connector's own secret that the reference replaces leaves the vault.
 
 ### A machine need names a secret
 

@@ -29,8 +29,13 @@ You need the daemon with people, one connector of yours with a `write` action, a
 2. Change `title` in the file, and save. See no conflict and no *file is newer* prompt, and the server's name change to the new title.
 3. Open the file again. See the new title, and the connector under its new name.
 4. Type a value into a secret field, and save. See the save refused, with a message that names the vault.
-5. Change `id` or `adapter`, and save. See the save refused, with a message that says why.
-6. Sign in as a person who may read the connector and may not update it. Save a change, and see the save refused.
+5. Put a secret of yours in the vault with `ahpd vault set user:<you>/<name>`, and write its reference in a secret field. Save, and see it taken.
+6. Write a reference to another person's secret, and save. See the save refused, with the secret's name.
+7. Delete a config field that is not required, and save. Open the file again, and see the field gone.
+8. Delete a required config field, and save. See the save refused, with the field's name.
+9. Run `ahpd connector update <id> --title <title>`. See the config kept.
+10. Change `id` or `adapter`, and save. See the save refused, with a message that says why.
+11. Sign in as a person who may read the connector and may not update it. Save a change, and see the save refused.
 
 ## The tools
 

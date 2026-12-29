@@ -149,13 +149,17 @@ const SERVERS_KEY = 'servers';
 /** The fields the file names a connector by and a save may not change. */
 const FIXED_FIELDS = ['id', 'adapter'] as const;
 
+/** The field of `connector/update` a save sends, which the file does not hold. */
+const REPLACE = 'replace';
+
 /**
  * The fields a connector's settings file holds: the id and the adapter, and
- * every field `connector/update` takes, as `--from-file` holds them.
+ * every field `connector/update` takes, as `--from-file` holds them, but
+ * `replace`, which a save sends itself.
  */
 const fileFields = (): string[] => {
   const update = connectorOperations().find((one) => one.id === CONNECTOR_UPDATE_OPERATION);
-  return [...FIXED_FIELDS, ...Object.keys(bag(bag(update?.input).properties))];
+  return [...FIXED_FIELDS, ...Object.keys(bag(bag(update?.input).properties)).filter((one) => one !== REPLACE)];
 };
 
 /**
@@ -298,26 +302,23 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
       return refuse(`adapter stays ${ref.adapter}: a connector of another adapter is another connector; remove this one and create one from ${String(body.adapter)}`);
     }
     /*
-     * A secret field keeps what the file said for it: its vault reference as
-     * the record holds it, or `<set>` for a value the record keeps. A value
-     * typed in is refused, since a file is no place for a secret's value, and
-     * so is another reference, which `connector/update` would not take: it
-     * keeps a connector's own reference and names no other.
+     * A secret field holds a `$secret` reference, which the update asks
+     * whether the person may name, or what the file said for it unchanged,
+     * such as `<set>` for a value the record keeps. A value typed in is
+     * refused: a file is no place for a secret's value.
      */
     const schema = options.adapters?.[ref.adapter]?.schema;
     if (schema !== undefined && isObject(body.config)) {
       const before = bag(shown?.config);
       for (const field of secretFields(schema)) {
         const value = body.config[field];
-        if (value === undefined || isDeepStrictEqual(value, before[field])) continue;
-        const named = secretRef(before[field]);
-        refuse(named === undefined
-          ? `config.${field} is a secret, and the file holds no secret's value: keep it in the vault with ahpd connector update ${ref.id} --secret ${field}, and the file shows its reference from then on`
-          : `config.${field} is a secret, and the file holds its reference alone, { "$secret": "${named}" }: put a new value in the vault under that name with ahpd vault set ${named}, and leave the reference as it is`);
+        if (value === undefined || secretRef(value) !== undefined || isDeepStrictEqual(value, before[field])) continue;
+        refuse(`config.${field} is a secret, and the file holds no secret's value: put the value in the vault with ahpd vault set <name>, and write { "$secret": "<name>" } here`);
       }
     }
     const { id: _id, adapter: _adapter, ...input } = body;
-    return input;
+    // The file is the whole record: what it leaves out is cleared.
+    return { ...input, [REPLACE]: true };
   };
 
   /**

@@ -1343,23 +1343,45 @@ because VS Code resolves a resource before it reads it and after it saves
 one. The file has no time of its own, so no `mtime` is said. VS Code reads a
 missing time as 0, so a save never meets its *file is newer* check.
 
-A `resourceWrite` of the file is the connector's `connector/update`, run
-through `x-ahpd/invokeOperation`. The gate asks what that command asks, so
-only a person who may update the connector saves the file, and the update's
-checks and records are the ones a save goes through. A save:
+A `resourceWrite` of the file is the connector's `connector/update` with
+`replace: true`, run through `x-ahpd/invokeOperation`. The gate asks what that
+command asks, so only a person who may update the connector saves the file,
+and the update's checks and records are the ones a save goes through. The
+file is the whole record: a config field, the title, the tags or the session
+default deleted from it is cleared, and a secret deleted from it leaves the
+vault. A save:
 
 | Is refused when | Because |
 | --- | --- |
 | It is not JSON, or not one connector under `servers` | The settings are read from the whole file |
 | It holds a key the connector has not | The file takes `id`, `adapter`, `owner`, `title`, `tags`, `sessionDefault` and `config` |
 | `id` or `adapter` changed | A connector of another id or adapter is another connector |
-| A secret field holds anything but what the file said for it | A file holds no secret's value. Put a new value in the vault under the reference's name, or set one with `ahpd connector update <id> --secret <field>` |
+| `owner`, or a config field the adapter's schema requires, is deleted | A required field is not cleared |
+| A secret field holds a typed value | A file holds no secret's value. Put it in the vault with `ahpd vault set <name>`, and write `{ "$secret": "<name>" }` |
+| A secret field names a secret the person may not read in the vault | The rule is `ahpd vault`'s, as *A secret reference on an update* says |
 | `ifMatch` is not the file's `etag` now | Somebody saved it since |
 | `mode` is not `truncate`, or a `position` is given | The file is written whole |
 
-A field the file leaves out keeps its value, as `connector/update` keeps one.
 A save of a new `title` changes the entry's `name`, and the file holds the
 connector under it from then on.
+
+##### A secret reference on an update
+
+`connector/update` takes a `$secret` reference in a secret field, from the
+settings file, the CLI and ahpw alike. The reference it holds keeps its value.
+Another one is taken when it names a secret the person may read in the vault,
+as `ahpd vault list` shows them:
+
+| Name | Who may name it |
+| --- | --- |
+| `host:<name>` | A person with `config:read`, such as an admin |
+| `team:<team>/<name>` | A person with `team:write` on that team |
+| `user:<id>/<name>` | That person alone |
+
+The root connection and a host with no users name any. A refusal names the
+secret and says why. A connector's own secret that a reference replaces
+leaves the vault. Without `replace`, an update keeps every field it is not
+sent.
 
 Every client reads a `channel` and an `mcpApp` on each connector, as AHP's
 [MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)

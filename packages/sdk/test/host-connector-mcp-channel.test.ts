@@ -53,6 +53,8 @@ const people: Record<string, { grants: Grant[] }> = {
   eve: { grants: ['session:read', 'session:write', 'session:create', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[] },
   // Updates connectors as well: `connector:put`.
   gus: { grants: [...PERSON, 'connector:put'] as Grant[] },
+  // An admin: every grant.
+  ada: { grants: ['*:*'] as Grant[] },
 };
 
 const directory = (): Users => ({
@@ -88,7 +90,7 @@ const adapter: ServedAdapter = {
   title: 'Mail',
   description: 'Sends email through one account.',
   by: 'test',
-  schema: { type: 'object', properties: { account: { type: 'string' }, key: { type: 'string', secret: true } } },
+  schema: { type: 'object', properties: { account: { type: 'string' }, key: { type: 'string', secret: true } }, required: ['account'] },
   capabilities: [
     {
       type: 'action',
@@ -242,6 +244,9 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     /** A save as VS Code's file system sends one: the whole text, as UTF-8, with no `ifMatch`. */
     const write = (uri: string, data: string, extra: Bag = {}) =>
       client.handle({ method: 'resourceWrite', params: { channel: 'ahp-root://', uri, data, encoding: 'utf-8', ...extra } }) as Promise<Bag>;
+    /** `connector/update` as the CLI and ahpw run it. */
+    const update = (id: string, input: Bag) =>
+      client.handle({ method: OPERATION_COMMAND, params: { channel: 'x-ahpd-connectors://', operationId: 'connector/update', target: { id }, input } }) as Promise<Bag>;
     const mcp = (channel: string, method: string, params: Bag = {}) => client.handle({ method, params: { ...params, channel } }) as Promise<Bag>;
     const approvals = async (): Promise<Bag[]> =>
       ((await client.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
@@ -258,7 +263,7 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       await client.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/configChanged', config: change } } });
       await settle();
     };
-    return { client, start, state, entry, toggle, read, resolve, write, mcp, approvals, answer, send, config };
+    return { client, start, state, entry, toggle, read, resolve, write, update, mcp, approvals, answer, send, config };
   };
 
   const kept: Kept = { dir, collection, sessions, enablement, plain };
@@ -414,24 +419,74 @@ describe('a save of a connector\'s settings file', () => {
     const text = String((await gus.read(URI)).data);
     const typed = gus.write(URI, edited(text, (body) => ({ ...body, config: { ...body.config, key: 'sk-2' } })));
     await expect(typed).rejects.toMatchObject({ code: -32602 });
-    await expect(typed).rejects.toThrow(/config\.key is a secret.*ahpd vault set user:gus\/connector\/mine\/key/u);
-    // Another reference is refused as well: an update keeps the connector's own.
-    await expect(gus.write(URI, edited(text, (body) => ({ ...body, config: { ...body.config, key: { $secret: 'user:gus/other' } } }))))
-      .rejects.toThrow(/config\.key is a secret/u);
-    // A field with no secret yet: the update's own --secret is named.
-    await put('bare', 'user:gus', { config: { account: 'gus@example.com' } });
-    const bare = String((await gus.read('connectors://mail/bare.json')).data);
-    await expect(gus.write('connectors://mail/bare.json', edited(bare, (body) => ({ ...body, config: { ...body.config, key: 'sk-3' } }))))
-      .rejects.toThrow(/ahpd connector update bare --secret key/u);
+    await expect(typed).rejects.toThrow(/config\.key is a secret.*ahpd vault set <name>, and write \{ "\$secret": "<name>" \}/u);
     // The reference as the file showed it passes, and the vault keeps its value.
     expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Renamed' })))).toEqual({});
     expect(await collection.get('mine')).toMatchObject({ title: 'Renamed', config: { key: { $secret: 'user:gus/connector/mine/key' } } });
     expect(secrets.get('user:gus/connector/mine/key')).toBe('sk-1');
   });
 
+  it('takes a new reference to a secret the person may read in the vault, as connector/update does, and refuses one they may not', async () => {
+    const { put, as, collection, secrets } = await world();
+    secrets.set('user:gus/mail', 'sk-gus');
+    secrets.set('user:ana/mail', 'sk-ana');
+    secrets.set('host:mail', 'sk-host');
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    const naming = (name: string) => edited(text, (body) => ({ ...body, config: { ...body.config, key: { $secret: name } } }));
+    // Another person's secret, and a host secret without config:read: refused, saying why.
+    await expect(gus.write(URI, naming('user:ana/mail'))).rejects.toThrow(/config\.key names user:ana\/mail, a secret gus may not read in the vault: user:ana\/mail is ana's own secret/u);
+    await expect(gus.write(URI, naming('host:mail'))).rejects.toThrow(/may not read in the vault: it takes config:read/u);
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/connector/mine/key' } });
+    // Their own: taken, and the connector's own secret it replaced leaves the vault.
+    expect(await gus.write(URI, naming('user:gus/mail'))).toEqual({});
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/mail' } });
+    expect(secrets.has('user:gus/connector/mine/key')).toBe(false);
+    // The same rule on connector/update as the CLI and ahpw run it.
+    await expect(gus.update('mine', { config: { key: { $secret: 'user:ana/mail' } } })).rejects.toThrow(/may not read in the vault/u);
+    // An admin, on a host connector, names what the vault shows them: a host
+    // secret. Another person's stays theirs, as `ahpd vault list` keeps it.
+    await put('shared', 'host', { config: { account: 'host@example.com' } });
+    const ada = await as('ada');
+    const shared = String((await ada.read('connectors://mail/shared.json')).data);
+    const sharedNaming = (name: string) => edited(shared, (body) => ({ ...body, config: { ...body.config, key: { $secret: name } } }));
+    expect(await ada.write('connectors://mail/shared.json', sharedNaming('host:mail'))).toEqual({});
+    expect((await collection.get('shared'))?.config).toMatchObject({ key: { $secret: 'host:mail' } });
+    await expect(ada.write('connectors://mail/shared.json', sharedNaming('user:ana/mail'))).rejects.toThrow(/user:ana\/mail is ana's own secret/u);
+    // The root connection names any.
+    const root = await as('root');
+    expect(await root.write(URI, naming('user:ana/mail'))).toEqual({});
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:ana/mail' } });
+  });
+
+  it('clears what the file leaves out, refuses a required field left out, and leaves connector/update partial', async () => {
+    const { put, as, collection, secrets } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail', tags: ['work'], sessionDefault: 'off', config: { account: 'gus@example.com', key: 'sk-1', extra: 'x' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    // A required config field left out: refused by name, and nothing changes.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, config: { key: body.config.key, extra: 'x' } }))))
+      .rejects.toThrow(/config\.account is required/u);
+    await expect(gus.write(URI, edited(text, ({ owner: _owner, ...body }) => body))).rejects.toThrow(/owner is required/u);
+    expect((await collection.get('mine'))?.title).toBe('Work Mail');
+    // A config field, the secret, the title, the tags and the default left out: cleared.
+    expect(await gus.write(URI, edited(text, (body) => ({ id: body.id, adapter: body.adapter, owner: body.owner, config: { account: 'gus@example.com' } })))).toEqual({});
+    const record = await collection.get('mine');
+    expect(record?.config).toEqual({ account: 'gus@example.com' });
+    expect(record?.title).toBeUndefined();
+    expect(record?.tags).toBeUndefined();
+    expect(record?.sessionDefault).toBeUndefined();
+    expect(secrets.has('user:gus/connector/mine/key')).toBe(false);
+    // connector/update keeps every value it is not sent, as the CLI's update does.
+    await gus.update('mine', { config: { extra: 'y' } });
+    await gus.update('mine', { title: 'Again' });
+    expect(await collection.get('mine')).toMatchObject({ title: 'Again', config: { account: 'gus@example.com', extra: 'y' } });
+  });
+
   it('refuses a changed id or adapter, a key no connector has, and a file of another shape, each saying why', async () => {
     const { put, as, collection } = await world();
-    await put('mine', 'user:gus', { title: 'Work Mail' });
+    await put('mine', 'user:gus', { title: 'Work Mail', config: { account: 'gus@example.com' } });
     const gus = await as('gus');
     const text = String((await gus.read(URI)).data);
     await expect(gus.write(URI, edited(text, (body) => ({ ...body, id: 'yours' })))).rejects.toThrow(/id stays mine/u);

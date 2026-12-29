@@ -8,7 +8,9 @@
  * done.
  */
 
+import { membership } from '../usage/scopes.js';
 import type { PluginHost } from '../types/plugin.js';
+import type { Grant, Principal } from '../types/users.js';
 import type { SecretRef, SecretWork, Vault } from '../types/vault.js';
 import { bag, reason } from '../utils/values.js';
 
@@ -133,6 +135,34 @@ export const mayRead = (name: string, work: SecretWork = {}): boolean => {
   return scope.scope === 'host'
     || (scope.scope === 'team' && work.team === scope.team)
     || (scope.scope === 'user' && work.owner === `user:${scope.user}`);
+};
+
+/** Why a person may not reach a name in the vault: a grant they lack, or a scope that is not theirs. */
+export type VaultRefusal = { readonly grant: Grant } | { readonly reason: string };
+
+/**
+ * Whether a person may see (`read`) or write a name in the vault, as the
+ * `ahpd vault` commands ask it: `host:` takes `config:read` to see and
+ * `config:write` to write, `team:` takes `team:write` and a membership in that
+ * team, and `user:` is the person's own alone. Nothing when they may. The root
+ * caller is never asked. A name that is not one of the three forms is thrown,
+ * as `scopeOf` throws it.
+ */
+export const vaultRefusal = (person: Principal, name: string, wants: 'read' | 'write'): VaultRefusal | undefined => {
+  const scope = scopeOf(name);
+  if (scope.scope === 'host') {
+    const grant = (wants === 'read' ? 'config:read' : 'config:write') as Grant;
+    return person.can(grant) ? undefined : { grant };
+  }
+  if (scope.scope === 'team') {
+    const grant = 'team:write' as Grant;
+    if (!person.can(grant)) return { grant };
+    if (!(person.memberships ?? []).some((one) => membership(one)?.team === scope.team)) {
+      return { reason: `${person.id} is not on ${scope.team}, so ${name} is not theirs to write` };
+    }
+    return undefined;
+  }
+  return person.id === scope.user ? undefined : { reason: `${name} is ${scope.user}'s own secret` };
 };
 
 /**

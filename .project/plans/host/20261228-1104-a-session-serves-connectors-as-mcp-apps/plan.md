@@ -94,10 +94,12 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | The file is `{ "servers": { "<name>": { ... } } }`, a trial, so VS Code's Edit Configuration finds the connector | Softov, 2026-12-29: "Wrapper, to test first: the file is `{ \"servers\": { \"<name>\": { ...config } } }`" | 07 |
 | `<name>` is the entry's `name`, title and account, because VS Code looks up the customization's own `name` | (defaulted: [code://packages/sdk/src/host/mcpchannel.ts](../../../../packages/sdk/src/host/mcpchannel.ts) `connectorEntryName`, shared by the entry and the file; VS Code reads `server.name` as sent) | 07 |
 | A save is `connector/update`: the same gate, checks and records, so only a person who may update the connector saves it | Softov, 2026-12-29: "A write parses the file and applies it as `connector/update` would - the SAME gate" | 07 |
-| A secret field takes only what the file said for it; a typed value is refused, naming the vault | Softov, 2026-12-29: "a plain value there is refused with a message saying to put it in the vault and reference it. Unchanged references pass." | 07 |
-| Another `$secret` reference in a secret field is refused too, since `connector/update` keeps a connector's own reference and takes no other | (defaulted: the update drops any reference it is sent and keeps the stored one, so taking one would save nothing; naming another vault secret is a wider change, left to Softov) | 07 |
+| A secret field refuses a typed value, naming the vault; the reference the record holds passes | Softov, 2026-12-29: "a plain value there is refused with a message saying to put it in the vault and reference it. Unchanged references pass." | 07 |
+| `connector/update` takes a new `$secret` reference when the person may read that secret in the vault, from the file, the CLI and ahpw alike; another is refused, saying why | Softov, 2026-12-29: "Their own vault only": their own secrets, "root and admins may name any", by the vault's existing read rule | 08 |
+| The rule is `ahpd vault list`'s, shared as `vaultRefusal`: `host:` needs `config:read`, `team:` needs `team:write` and the team, `user:` is the person's own; root names any | (defaulted: Softov asked to reuse the vault's read rule; under it an admin names host secrets and their teams', and not another person's `user:` secret) | 08 |
+| A save clears what the file leaves out: a config field, the title, the tags and the session default; a required field left out is refused by name | Softov, 2026-12-29: "A save removes settings deleted from the file: the file is the whole config. A config field missing from the saved file is cleared, except a required field, which is refused with its name." | 08 |
+| The clearing is `connector/update`'s `replace`, which the file's save sends; without it an update keeps every field it is not sent, as the CLI's does | Softov, 2026-12-29: prefer "a flag on connector/update used only by the file write" so "the CLI's `connector update` partial semantics stay unchanged" | 08 |
 | A changed `id` or `adapter` is refused with why; a key the file does not take is refused by name, as `--from-file` refuses one | Softov, 2026-12-29: "Fields the file cannot change (id, adapter) are refused if changed, with a clear message. Unknown keys refused" | 07 |
-| A field the file leaves out keeps its value, as `connector/update` keeps one | (defaulted: a save applies the file as `connector/update` would) | 07 |
 | The resolve answers an `etag` of the text and no `mtime`; a write honours `ifMatch` against it, and is written whole | (defaulted: VS Code's save checks the time, and 0 never conflicts; `ifMatch` is the protocol's lost-update check) | 07 |
 | The read stays gated by `readsConnector`, and the resolve as now | Softov, 2026-12-29: "The read stays gated by `readsConnector` as now; resolve as now." | 07 |
 | A provider's `authorize` excuses `resourceResolve` as it excuses `resourceRead`, on every plugin scheme | Softov, 2026-12-29: "every plugin schema." A resolve says less of a URI than its read. | 05 |
@@ -131,6 +133,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | [05 - VS Code opens a connector and lists its tools](task-05-vs-code-opens-a-connector.md) | done | 03 |
 | [06 - A connector's page is JSON](task-06-a-connector-page-is-json.md) | done | 05 |
 | [07 - A connector's page is its settings file](task-07-a-page-is-the-settings-file.md) | done | 06 |
+| [08 - A save names secrets and clears fields](task-08-a-save-names-secrets-and-clears.md) | done | 07 |
 
 ## Risks and tradeoffs
 
@@ -142,12 +145,15 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 - Every scheme whose provider has `authorize` now lets a resolve through where it lets a read through.
 - A `resourceWrite` of `connectors://` is gated as `x-ahpd/invokeOperation`, not as `connectors:put`; a host that serves no such command gates it as any other scheme.
 - The `servers` wrapper is a trial: a client other than VS Code reads a file with one more level.
+- `replace` is a field of `connector/update`, so the CLI has `--replace` and ahpw's form shows it, off by default.
+- A reference is checked against the person who saves, not the connector's owner.
+  A person's secret on a host connector serves every session that uses it.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 07, 2026-12-29, with Softov's answers of that day.
+- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 08, 2026-12-29, with Softov's answers of that day.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md), with the edit and save of the settings file.
-- **Open questions:** whether a save may put another `$secret` reference in a secret field, which `connector/update` does not take today.
+- **Open questions:** none.
 - **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not; a toggle names the `id`.
 
 ## Final verification checklist
