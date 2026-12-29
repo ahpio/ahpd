@@ -139,7 +139,8 @@ const calls = [
 /** Each call's row line and past tense, as the task names them. */
 const rows: [string, unknown, unknown][] = [
   ['toolu_long', 'Update todo list', 'Update todo list'],
-  ['toolu_bash', { markdown: 'Running `ls -la`' }, { markdown: 'Ran `ls -la`' }],
+  // Its description in place of the verb, as VS Code's terminal row titles a call with an intention.
+  ['toolu_bash', { markdown: 'List files `ls -la`' }, { markdown: 'List files `ls -la`' }],
   ['toolu_ask', 'Ask user a question', 'Ask user a question'],
   ['toolu_fetch', { markdown: 'Fetching [https://example.com/page](https://example.com/page)' }, { markdown: 'Fetched [https://example.com/page](https://example.com/page)' }],
   ['toolu_search', 'WebSearch', 'WebSearch'],
@@ -237,7 +238,7 @@ it('keeps Bash\'s command in toolInput, live and restored', async () => {
   const back = (await restored()).get('toolu_bash');
   for (const call of [ready.get('toolu_bash'), held.get('toolu_bash'), back]) {
     expect(call?.toolInput).toBe('ls -la');
-    expect(call?.invocationMessage).toEqual({ markdown: 'Running `ls -la`' });
+    expect(call?.invocationMessage).toEqual({ markdown: 'List files `ls -la`' });
   }
 });
 
@@ -291,11 +292,17 @@ const mirrored: { block: Bag; line: unknown; past: unknown }[] = [
   {
     // The one that failed, whose past tense says so in VS Code's words.
     block: { type: 'tool_use', id: 'toolu_said', name: 'Bash', input: { command: 'ls -la /tmp/scratch', description: 'Check scratch directory' } },
-    line: { markdown: 'Running `ls -la /tmp/scratch`' }, past: '"Run shell command" failed',
+    line: { markdown: 'Check scratch directory `ls -la /tmp/scratch`' }, past: '"Run shell command" failed',
   },
   {
+    // No description: VS Code's Claude line, the verb and the command.
     block: { type: 'tool_use', id: 'toolu_plain', name: 'Bash', input: { command: 'ls -la' } },
     line: { markdown: 'Running `ls -la`' }, past: { markdown: 'Ran `ls -la`' },
+  },
+  {
+    // The model's words are escaped, so they cannot be read as formatting.
+    block: { type: 'tool_use', id: 'toolu_marked', name: 'Bash', input: { command: 'npm test', description: 'Run *all* tests' } },
+    line: { markdown: 'Run \\*all\\* tests `npm test`' }, past: { markdown: 'Run \\*all\\* tests `npm test`' },
   },
   {
     block: { type: 'tool_use', id: 'toolu_lines', name: 'Bash', input: { command: 'cd /tmp\nls -la' } },
@@ -410,8 +417,8 @@ it('gives a confirmation card the row line, and the title of its tool\'s permiss
     void sdk.canUseTool?.('Bash', input, { toolUseID: 'toolu_card', title: 'Claude wants to run rm -rf /tmp/scratch' });
   });
   sdk.hold = Promise.resolve();
-  expect(held.get('toolu_card')?.invocationMessage).toEqual({ markdown: 'Running `rm -rf /tmp/scratch`' });
-  expect(ready.get('toolu_card')?.invocationMessage).toEqual({ markdown: 'Running `rm -rf /tmp/scratch`' });
+  expect(held.get('toolu_card')?.invocationMessage).toEqual({ markdown: 'Clear scratch directory `rm -rf /tmp/scratch`' });
+  expect(ready.get('toolu_card')?.invocationMessage).toEqual({ markdown: 'Clear scratch directory `rm -rf /tmp/scratch`' });
   expect(held.get('toolu_card')?.confirmationTitle).toBe('Run in terminal?');
   expect(held.get('toolu_card')?.toolInput).toBe('rm -rf /tmp/scratch');
 });
