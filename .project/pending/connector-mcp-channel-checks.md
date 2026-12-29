@@ -19,7 +19,7 @@ You need the daemon with people, one connector of yours with a `write` action, a
 ## The path
 
 1. See each connector with its path under its name, such as `/wpb`.
-2. Open the path. See a page with the adapter, the account, the state and the actions, as plain text.
+2. Open the path, which ends in `.json`. See JSON with the adapter, the account, the state and the actions.
 3. Sign in as a second person who may not read that connector, and read its path through ahpc. See `-32009`.
 
 ## The tools

@@ -48,8 +48,8 @@ client request { channel: mcp://... } -> host handle -> connectorChannel.handle
   -> known session (running or in its record) -> session gate (subscribe) -> readsConnector -> entry carries this channel
   -> tools/list: actionsOf + connectorTool
   -> tools/call: mcp:call -> hostToolCallAsks -> approvals.wait -> connectors.run as the caller -> audit
-client resourceResolve connectors://a/b -> page provider (authorize: readsConnector) -> file, size
-client resourceRead connectors://a/b -> page provider (authorize: readsConnector) -> Markdown
+client resourceResolve connectors://a/b.json -> page provider (authorize: readsConnector) -> file, size
+client resourceRead connectors://a/b.json -> page provider (authorize: readsConnector) -> JSON
 ```
 
 ### Gaps
@@ -81,6 +81,9 @@ client resourceRead connectors://a/b -> page provider (authorize: readsConnector
 | A call in a session that is not running starts no agent: it runs through the connectors as the caller, asked by the rules and Allow All its record keeps | (defaulted: the call never needed the agent, and nothing about who may call changes) | 05 |
 | Allow in this Session on a session that is not running is kept in its record, and said where its state is held | (defaulted: the record is where the session reads it when it runs again) | 05 |
 | `resourceResolve` of a connector's page answers a `file` with the size of the page and no `mtime`, refused as the read is | (defaulted: VS Code stats a resource before it reads it; the page is made at each read and has no time of its own) | 05 |
+| A connector's entry names its page as `uri: connectors://<adapter>/<id>.json`, and the page is JSON as `application/json`: id, title, adapter, account, state, and each action's name, description and effect | Softov, 2026-12-29: "use .json initially. we see about yaml/md on future cases or configurable" | 06 |
+| YAML or Markdown pages may come later, or be configurable; neither is built | Softov, 2026-12-29: "we see about yaml/md on future cases or configurable" | - |
+| The entry's `id`, the bindings, the decisions and the channel keep `connectors://<adapter>/<id>`, and a read of that plain form answers the same JSON page | (defaulted: a toggle names the `id`, so the decisions and session records stay as they are, and serving both forms needs no refusal path) | 06 |
 | A provider's `authorize` excuses `resourceResolve` as it excuses `resourceRead` | (defaulted: a resolve says less of a URI than its read) | 05 |
 | Every `member` keeps `mcp:call`, so a member who reads a connector and a session may call its tools | Softov, 2026-12-28: "mcp:call for members: keep." | 03 |
 | A call that asks waits on the approvals list alone, with no turn and no protocol change | Softov, 2026-12-28: "waits on the approvals list ONLY (not in the chat, no turn, no protocol change)" | 03 |
@@ -110,6 +113,7 @@ client resourceRead connectors://a/b -> page provider (authorize: readsConnector
 | [03 - A call asks and acts as the caller](task-03-a-call-acts-as-the-caller.md) | done | 02 |
 | [04 - The docs say how](task-04-the-docs-say-how.md) | done | 03 |
 | [05 - VS Code opens a connector and lists its tools](task-05-vs-code-opens-a-connector.md) | done | 03 |
+| [06 - A connector's page is JSON](task-06-a-connector-page-is-json.md) | done | 05 |
 
 ## Risks and tradeoffs
 
@@ -119,14 +123,13 @@ client resourceRead connectors://a/b -> page provider (authorize: readsConnector
 - A grant the agent's call kept under its backend's tool name does not answer a channel's call, which reads the tool's own name.
 - The question reads the `Mcp(host/<tool>)` rules of the agent's call; a rule that names the tool by its backend's own name does not match.
 - Every scheme whose provider has `authorize` now lets a resolve through where it lets a read through.
-- VS Code opens the page under the name `<id>`, with no extension, so it shows the Markdown as plain text.
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-28; task 05, 2026-12-29, with Softov's answer of that day.
+- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 and 06, 2026-12-29, with Softov's answers of that day.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
 - **Open questions:** none.
-- **Watch out for:** VS Code names the page `/<id>`, with no extension, so it opens the page as plain text.
+- **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not; a toggle names the `id`.
 
 ## Final verification checklist
 

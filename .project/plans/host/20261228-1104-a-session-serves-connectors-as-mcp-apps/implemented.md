@@ -32,6 +32,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
   - VS Code sends no `capabilities.mcpApps`, so the host sent it no `channel` and its Tools page said *No tools*. Every client is now served, as Softov chose.
   - A session that was not running carried a `channel` in its snapshot, and `tools/list` on it answered `-32008`, no such session. The channel now opens any session the host knows.
   - VS Code resolves the page before it reads it, and `resourceResolve` was refused. The page now answers it.
+- Task 06 made the page JSON under `connectors://<adapter>/<id>.json`, so VS Code opens it as JSON rather than plain text.
 
 ## Left for later
 

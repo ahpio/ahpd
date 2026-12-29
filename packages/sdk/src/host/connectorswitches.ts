@@ -20,7 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
-import { connectorChannelUri } from './mcpchannel.js';
+import { connectorChannelUri, connectorPageUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -237,7 +237,8 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
     return {
       type: 'mcpServer',
       id: one.target,
-      uri: one.target,
+      // The page a client opens, named for its format; the id stays the binding value.
+      uri: connectorPageUri(one.ref),
       name,
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),

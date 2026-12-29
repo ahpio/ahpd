@@ -255,14 +255,26 @@ describe('a read of a connector', () => {
     const { put, as } = await world();
     await put('mine', 'user:ana', { title: 'Work Mail', config: { account: 'ana@example.com' } });
     const ana = await as('ana');
-    const page = await ana.read('connectors://mail/mine');
-    expect(page.contentType).toBe('text/markdown');
-    expect(page.data).toContain('# Work Mail');
-    expect(page.data).toContain('- Adapter: Mail (mail)');
-    expect(page.data).toContain('- Account: ana@example.com');
-    expect(page.data).toContain('- State: ready');
-    expect(page.data).toContain('| `mail_send` | Sends one email. | write |');
-    expect(page.data).toContain('| `mail_purge` | Removes every email. | destructive |');
+    // The entry names the page by its format; its id stays the binding value.
+    await ana.start('ahp-session:/ana');
+    const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
+    expect(entry?.uri).toBe('connectors://mail/mine.json');
+    const page = await ana.read('connectors://mail/mine.json');
+    expect(page.contentType).toBe('application/json');
+    expect(JSON.parse(String(page.data))).toEqual({
+      id: 'mine',
+      title: 'Work Mail',
+      adapter: 'mail',
+      adapterTitle: 'Mail',
+      account: 'ana@example.com',
+      state: 'ready',
+      actions: [
+        { name: 'mail_send', description: 'Sends one email.', effect: 'write' },
+        { name: 'mail_purge', description: 'Removes every email.', effect: 'destructive' },
+      ],
+    });
+    // The plain form a binding names answers the same page.
+    expect((await ana.read('connectors://mail/mine')).data).toBe(page.data);
   });
 
   it('refuses a person who may not read it, as the switches would not list it', async () => {
@@ -270,32 +282,33 @@ describe('a read of a connector', () => {
     await put('mine', 'user:ana');
     const bo = await as('bo');
     await expect(bo.read('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
+    await expect(bo.read('connectors://mail/mine.json')).rejects.toMatchObject({ code: -32009 });
     const dee = await as('dee');
-    await expect(dee.read('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
+    await expect(dee.read('connectors://mail/mine.json')).rejects.toMatchObject({ code: -32009 });
     // And one that is not there is refused the same way, so a read tells nothing.
     await expect(bo.read('connectors://mail/gone')).rejects.toMatchObject({ code: -32009 });
     // The root connection reads every one.
     const root = await as('root');
-    expect((await root.read('connectors://mail/mine')).data).toContain('# mine');
+    expect(JSON.parse(String((await root.read('connectors://mail/mine.json')).data))).toMatchObject({ id: 'mine', title: 'mine' });
   });
 
   it('resolves to a file the size of its page, for whoever may read it, as VS Code stats it before a read', async () => {
     const { put, as } = await world();
     await put('mine', 'user:ana', { title: 'Work Mail' });
     const ana = await as('ana', false);
-    const page = await ana.read('connectors://mail/mine');
-    const resolved = await ana.resolve('connectors://mail/mine');
-    expect(resolved).toEqual({ uri: 'connectors://mail/mine', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+    const page = await ana.read('connectors://mail/mine.json');
+    const resolved = await ana.resolve('connectors://mail/mine.json');
+    expect(resolved).toEqual({ uri: 'connectors://mail/mine.json', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
 
     // Refused as the read is: a person who may not read it, and one that is not there.
     const bo = await as('bo');
-    await expect(bo.resolve('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
-    await expect(bo.resolve('connectors://mail/gone')).rejects.toMatchObject({ code: -32009 });
+    await expect(bo.resolve('connectors://mail/mine.json')).rejects.toMatchObject({ code: -32009 });
+    await expect(bo.resolve('connectors://mail/gone.json')).rejects.toMatchObject({ code: -32009 });
     const dee = await as('dee');
-    await expect(dee.resolve('connectors://mail/mine')).rejects.toMatchObject({ code: -32009 });
+    await expect(dee.resolve('connectors://mail/mine.json')).rejects.toMatchObject({ code: -32009 });
     const root = await as('root');
-    expect(await root.resolve('connectors://mail/gone').catch((error: Bag) => error.code)).toBe(-32008);
-    expect((await root.resolve('connectors://mail/mine')).type).toBe('file');
+    expect(await root.resolve('connectors://mail/gone.json').catch((error: Bag) => error.code)).toBe(-32008);
+    expect((await root.resolve('connectors://mail/mine.json')).type).toBe('file');
   });
 });
 

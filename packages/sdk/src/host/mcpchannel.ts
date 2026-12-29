@@ -3,9 +3,9 @@
  * page, and its tools over the session's `mcp://` channel.
  *
  * A connector is listed in a session as an `mcpServer` customization whose
- * `uri` is `connectors://<adapter>/<id>` (`connectorswitches.ts`). A client
- * draws that path and reads it, so a read of it answers a short page: the
- * adapter, the title, the account, the state and the actions. Only a person
+ * `uri` is `connectors://<adapter>/<id>.json` (`connectorswitches.ts`). A
+ * client draws that path and reads it, so a read of it answers a short JSON
+ * page: the adapter, the title, the account, the state and the actions. Only a person
  * who may read the connector gets it, by the rule the switches list it by.
  *
  * Every client is sent the entry's `channel` and
@@ -101,44 +101,39 @@ export const mcpChannelOf = (params: unknown): string | undefined => {
   return typeof named === 'string' && named.toLowerCase().startsWith(MCP_SCHEME) ? named : undefined;
 };
 
-/** A connector's state, in the words its page says. */
-const STATE_WORDS: Record<string, string> = {
-  ready: 'ready',
-  disabled: 'switched off',
-  failed: 'could not be opened',
-  invalid: 'its settings are not complete',
-  unauthorized: 'its provider refused its credential',
-  unavailable: 'no plugin serves its adapter',
-};
-
-/** One line of a page's table, with its `|` written so it does not end the cell. */
-const cell = (text: string): string => text.replace(/\r?\n/gu, ' ').replace(/\|/gu, '\\|');
+/**
+ * The extension of a connector's page, which names its format: a client such
+ * as VS Code picks how to show a file by its name, not by its content type.
+ * JSON for now; YAML or Markdown may come later, or be configurable.
+ */
+export const CONNECTOR_PAGE_EXTENSION = '.json';
 
 /**
- * The page a read of `connectors://<adapter>/<id>` answers: what the
- * connector is and the actions it runs, as Markdown.
+ * The URI a connector's entry names as its page: `connectors://<adapter>/<id>.json`.
+ * Its `id`, its bindings and its channel keep the plain `connectors://<adapter>/<id>`.
+ */
+export const connectorPageUri = (ref: Pick<ConnectorRef, 'adapter' | 'id'>): string =>
+  `${BINDINGS_SCHEME}${ref.adapter}/${ref.id}${CONNECTOR_PAGE_EXTENSION}`;
+
+/**
+ * The page a read of `connectors://<adapter>/<id>.json` answers: what the
+ * connector is and the actions it runs, as JSON.
  */
 export const connectorPage = (ref: ConnectorRef, adapter: ServedAdapter | undefined, supports?: (id: string, action: string) => boolean): string => {
-  const title = ref.title === undefined || ref.title === '' ? ref.id : ref.title;
-  const lines = [
-    `# ${title}`,
-    '',
-    `- Adapter: ${adapter?.title === undefined ? ref.adapter : `${adapter.title} (${ref.adapter})`}`,
-    ...(ref.account === undefined ? [] : [`- Account: ${ref.account}`]),
-    `- State: ${STATE_WORDS[ref.state ?? 'ready'] ?? String(ref.state)}`,
-    '',
-    '## Actions',
-    '',
-  ];
-  const actions = actionsOf(adapter, ref.id, supports);
-  if (actions.length === 0) return [...lines, 'It runs no action.', ''].join('\n');
-  return [
-    ...lines,
-    '| Tool | What it does | Effect |',
-    '| --- | --- | --- |',
-    ...actions.map(({ name, capability }) => `| \`${name}\` | ${cell(capability.description)} | ${capability.effect ?? 'unstated'} |`),
-    '',
-  ].join('\n');
+  const page = {
+    id: ref.id,
+    title: ref.title === undefined || ref.title === '' ? ref.id : ref.title,
+    adapter: ref.adapter,
+    ...(adapter?.title === undefined ? {} : { adapterTitle: adapter.title }),
+    ...(ref.account === undefined ? {} : { account: ref.account }),
+    state: ref.state ?? 'ready',
+    actions: actionsOf(adapter, ref.id, supports).map(({ name, capability }) => ({
+      name,
+      description: capability.description,
+      effect: capability.effect ?? 'unstated',
+    })),
+  };
+  return `${JSON.stringify(page, undefined, 2)}\n`;
 };
 
 /** What the rest of the host reads of the connectors' channels. */
@@ -177,8 +172,12 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     return ctx.owners.has(session) || ctx.kept.provider(id) !== undefined;
   };
 
-  /** The adapter and id a page's URI names. */
-  const pageTarget = (uri: string): { adapter: string; id: string } | undefined => bindingTarget(uri);
+  /**
+   * The adapter and id a page's URI names: `<id>.json`, or the plain `<id>`
+   * a binding names, which answers the same page.
+   */
+  const pageTarget = (uri: string): { adapter: string; id: string } | undefined =>
+    bindingTarget(uri.endsWith(CONNECTOR_PAGE_EXTENSION) ? uri.slice(0, -CONNECTOR_PAGE_EXTENSION.length) : uri);
 
   /** The page one URI names, as this reader may read it, or the refusal. */
   const pageText = (uri: string, reader: Principal | undefined): string => {
@@ -202,8 +201,8 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
       read: async (uri, wanted, reader): Promise<Read> => {
         const text = pageText(uri, reader);
         return wanted === 'base64'
-          ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'text/markdown' }
-          : { data: text, encoding: 'utf-8', contentType: 'text/markdown' };
+          ? { data: Buffer.from(text, 'utf8').toString('base64'), encoding: 'base64', contentType: 'application/json' }
+          : { data: text, encoding: 'utf-8', contentType: 'application/json' };
       },
       /*
        * What the page is without reading it: a file the size of its bytes, as
