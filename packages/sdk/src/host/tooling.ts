@@ -733,6 +733,8 @@ export function createTooling(ctx: HostContext): Tooling {
       retool(uri);
     },
     notes: () => ctx.connectorSwitchNotes,
+    // Each channel whose tool list moved says so, which the channel reads off the entries.
+    listed: (uri, entries) => { ctx.connectorChannel.listed(uri, entries); },
   });
   /**
    * The connectors this session may use, by alias: what plugins and the
@@ -3828,6 +3830,7 @@ export function createTooling(ctx: HostContext): Tooling {
     served.delete(uri);
     decided.delete(uri);
     switches.forget(uri);
+    ctx.connectorChannel.forget(uri);
     ctx.startedWorkspaceless.delete(uri);
   };
 

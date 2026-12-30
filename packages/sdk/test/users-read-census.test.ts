@@ -105,6 +105,7 @@ const ALLOWED: readonly (readonly [file: string, line: string, kind: Kind, why: 
   ['host/spawn.ts', 'if (acting === undefined && options.users !== undefined) {', 'identity', "a model gateway token for a session whose owner the users file does not name"],
   ['host/spawn.ts', 'const personApproves = options.users === undefined || callerOwns;', 'grant', "whether Allow All answers a person's call over a session's mcp:// channel, as approvesFor reads a turn's sender; with no directory there is no second person"],
   ['host/mcpchannel.ts', 'const gated = heldToGrants(connection, options.users !== undefined);', 'grant', "whether a call over a session's mcp:// channel is held to the caller's grants, through heldToGrants"],
+  ['host/mcpchannel.ts', 'const gated = heldToGrants(connection, options.users !== undefined);', 'grant', "whether a channel's list_changed is held to the connection's read of the connector, through heldToGrants"],
 ];
 
 const SRC = join(import.meta.dirname, '..', 'src');

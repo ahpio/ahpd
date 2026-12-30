@@ -128,6 +128,7 @@ WHEN a person reads or writes a resource
 THEN the gate asks for `<scheme>:<operation>`, with the URI's scheme as the subject
 AND a `file:` URI asks for a `file` grant
 AND a provider's `authorize` hook may let a person read one resource without the grant, but it never excuses a write
+AND a write of a connector's settings file asks what `connector/update` asks, as [resources-and-channels.md](resources-and-channels.md) says
 AND a person reads their own `user://<id>` record with no `user:get`.
 
 ### A role changes while a person is connected

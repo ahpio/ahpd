@@ -16,7 +16,7 @@
 import { output } from '@cofold/commands';
 import type { Command, CommandContext, Registry } from '@cofold/commands';
 import { HttpError } from '@cofold/remote';
-import { membership, scopeOf, secretRef } from '@ahpd/sdk';
+import { secretRef, vaultRefusal } from '@ahpd/sdk';
 import type { Principal, Vault } from '@ahpd/sdk';
 import { loadConfig, vaultBindingsPath, vaultPath } from '../config.js';
 import { fileVault, fileVaultBindings, ownBindingOfSecret, type VaultBindings } from '../vault.js';
@@ -54,21 +54,27 @@ const bindingsOf = (served?: ServedFacts): VaultBindings =>
  * question, as says.
  */
 const mayWrite = (context: Pick<CommandContext, 'request' | 'surface'>, name: string): void => {
+  asked(context, name, 'write');
+};
+
+/**
+ * The SDK's `vaultRefusal`, said as a command refuses: a grant this caller
+ * lacks through `bounded`, which a line at the terminal passes, and a scope
+ * that is not theirs as a 403.
+ */
+const asked = (context: Pick<CommandContext, 'request' | 'surface'>, name: string, wants: 'read' | 'write'): void => {
   const actor = context.request?.actor as Principal | undefined;
   if (actor === undefined || isRoot(actor)) return;
-  const scope = scopeOf(name);
-  if (scope.scope === 'team') {
-    bounded(context, ['team:write']);
-    if (!(actor.memberships ?? []).some((one) => membership(one)?.team === scope.team)) {
-      throw new HttpError(403, `${actor.id} is not on ${scope.team}, so ${name} is not theirs to write`);
-    }
+  const refusal = vaultRefusal(actor, name, wants);
+  if (refusal === undefined) return;
+  if ('grant' in refusal) {
+    bounded(context, [refusal.grant]);
+    // A line at the terminal holds every grant, and the scope is asked still.
+    const rest = vaultRefusal({ ...actor, can: () => true }, name, wants);
+    if (rest !== undefined && 'reason' in rest) throw new HttpError(403, rest.reason);
     return;
   }
-  if (scope.scope === 'user') {
-    if (actor.id !== scope.user) throw new HttpError(403, `${name} is ${scope.user}'s own secret`);
-    return;
-  }
-  bounded(context, ['config:write']);
+  throw new HttpError(403, refusal.reason);
 };
 
 /**
@@ -78,13 +84,7 @@ const mayWrite = (context: Pick<CommandContext, 'request' | 'surface'>, name: st
  * be told about either.
  */
 const mayList = (context: Pick<CommandContext, 'request' | 'surface'>, name: string): void => {
-  if (scopeOf(name).scope === 'host') {
-    const actor = context.request?.actor as Principal | undefined;
-    if (actor === undefined || isRoot(actor)) return;
-    bounded(context, ['config:read']);
-    return;
-  }
-  mayWrite(context, name);
+  asked(context, name, 'read');
 };
 
 /** The caller's refusal for one name, caught rather than thrown by the listing below. */

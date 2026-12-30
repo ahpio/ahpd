@@ -20,7 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
-import { connectorChannelUri, connectorPageUri } from './mcpchannel.js';
+import { connectorChannelUri, connectorDisplayName, connectorPageUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -67,6 +67,8 @@ export interface SwitchHost {
   retool(uri: string): void;
   /** Whether the agent is told of a switch, as the root key says. */
   notes(): boolean;
+  /** Told each time a session's connectors are listed, with the entries just made. */
+  listed?(uri: string, entries: readonly Bag[]): void;
 }
 
 /** What the switches offer the host. */
@@ -228,10 +230,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
 
   /** One connector as a session's customization. */
   const customizationOf = (uri: string, one: Listed): Bag => {
-    // The account after the title, so two connectors of one service read apart
-    // where a client draws only the name: VS Code and ahpw both do.
-    const title = one.ref.title ?? one.ref.id;
-    const name = one.ref.account === undefined ? title : `${title} · ${one.ref.account}`;
+    // The name is the id, which never changes: the settings file is keyed by
+    // it. A client draws the display name, title and account, instead.
+    const shown = connectorDisplayName(one.ref);
     const icons = host.adapters()[one.ref.adapter]?.icons;
     const entries = entriesOf(uri, one);
     return {
@@ -239,7 +240,7 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       id: one.target,
       // The page a client opens, named for its format; the id stays the binding value.
       uri: connectorPageUri(one.ref),
-      name,
+      name: one.ref.id,
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),
       ...(entries.length === 0 ? {} : { enablement: entries }),
@@ -255,10 +256,11 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       ...(onIn(uri, one) && (one.ref.state === undefined || one.ref.state === 'ready')
         ? { channel: connectorChannelUri(uri, one.ref) }
         : {}),
-      mcpApp: { capabilities: { serverTools: {} } },
+      // `listChanged`: the host says on the channel when what `tools/list` answers moves.
+      mcpApp: { capabilities: { serverTools: { listChanged: true } } },
       _meta: {
         [SOURCE_KEY]: 'account',
-        [DISPLAY_NAME_KEY]: name,
+        [DISPLAY_NAME_KEY]: shown,
         [ALIAS_KEY]: one.alias,
         ...(one.ref.account === undefined ? {} : { [ACCOUNT_KEY]: one.ref.account }),
       },
@@ -266,8 +268,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
   };
 
   const customizationsOf = (uri: string): Bag[] => {
-    if (host.refs() === undefined) return [];
-    return listedOf(uri, host.heldBindings(uri)).map((one) => customizationOf(uri, one));
+    const entries = host.refs() === undefined ? [] : listedOf(uri, host.heldBindings(uri)).map((one) => customizationOf(uri, one));
+    host.listed?.(uri, entries);
+    return entries;
   };
 
   /**

@@ -24,6 +24,7 @@ refs:
   - "[code://packages/sdk/src/host/gate.ts#L35-L42](../../packages/sdk/src/host/gate.ts#L35-L42) - the `file` operations each resource method needs"
   - "[code://packages/sdk/src/host/admission.ts#L195-L215](../../packages/sdk/src/host/admission.ts#L195-L215) - a resource method needs the grant of the URI's scheme"
   - "[code://packages/sdk/src/host/admission.ts#L239-L320](../../packages/sdk/src/host/admission.ts#L239-L320) - `excusedBy`, where `authorize` widens a read"
+  - "[code://packages/sdk/src/host/admission.ts#L460-L469](../../packages/sdk/src/host/admission.ts#L460-L469) - a write of a connector's settings file is gated as `connector/update`"
   - "[code://packages/sdk/src/plugins/plugins.ts#L1064-L1114](../../packages/sdk/src/plugins/plugins.ts#L1064-L1114) - `registerResourceProvider`, `registerChannel` and `registerMethod`"
   - "[code://packages/sdk/src/plugins/plugins.ts#L384-L416](../../packages/sdk/src/plugins/plugins.ts#L384-L416) - a scheme, channel or command that another plugin already has"
   - "[code://packages/sdk/src/plugins/validate.ts#L213-L248](../../packages/sdk/src/plugins/validate.ts#L213-L248) - `checkScheme` and `reservedName`"
@@ -135,6 +136,16 @@ THEN `authorize` is not asked.
 
 This is how a person reads their own `usage://` pools without a `usage` grant, with no rule in the host.
 The reason it widens only reads: a provider that answers wrongly can show too much, but it cannot change anything.
+
+### A connector's settings file is saved as its update
+
+WHEN a person sends `resourceWrite` on `connectors://<adapter>/<id>.json`
+AND the host serves `x-ahpd/invokeOperation`
+THEN the gate asks what that command asks for `connector/update` on the connector, and not `connectors:put`
+AND the write runs that command's `handle`, so its checks and records are the update's.
+
+WHEN the host serves no such command
+THEN the write is gated as on any other scheme, and refused as not supported.
 
 ### A plugin serves a channel
 

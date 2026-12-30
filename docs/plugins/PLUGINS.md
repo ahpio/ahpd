@@ -1253,14 +1253,14 @@ Each listed connector is one `mcpServer` customization:
 | Field | Value |
 | --- | --- |
 | `id` | `connectors://<adapter>/<id>`, the value a binding holds and the key of every decision |
-| `uri` | `connectors://<adapter>/<id>.json`, the connector's page |
-| `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
+| `uri` | `connectors://<adapter>/<id>.json`, the connector's settings file |
+| `name` | The connector's id, which never changes |
 | `icons` | The adapter's icons |
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
 | `enablement` | The decisions, most specific first |
-| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
-| `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready, for a client that declared `mcpApps` |
-| `mcpApp` | `{ capabilities: { serverTools: {} } }`, for a client that declared `mcpApps` |
+| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the title, or the id, and ` · ` and the account after it where its check named one, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
+| `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready |
+| `mcpApp` | `{ capabilities: { serverTools: { listChanged: true } } }` |
 
 A switch is `session/customizationToggled` with the customization's id, and it
 has the three scopes every customization has:
@@ -1297,37 +1297,101 @@ line for each connector switched on or off since its last turn. See
 [CONFIGURE.md](../server/CONFIGURE.md).
 
 The connectors channel calls `Host.connectorsMoved()` when a connector is
-added, removed, renamed, switched on or off, or its state changes. Every open
+added, removed, renamed, switched on or off, its state changes, or an edit
+changes the actions it offers. A put says so once, after it opens and checks
+the connector. Every open
 session then lists its connectors again, and a session whose bound connectors
 moved is handed its tools again.
 
 #### A client reads a connector and calls its tools
 
-A connector's `uri` is a page the client may read. `resourceRead` of
-`connectors://<adapter>/<id>.json` answers JSON, as `application/json`:
+A connector's `uri` is its settings file. `resourceRead` of
+`connectors://<adapter>/<id>.json` answers JSON, as `application/json`: the
+connector's settings in the shape `connector/create` and
+`ahpd connector create --from-file` take, under `servers` and the connector's
+id:
 
 ```json
 {
-  "id": "mine",
-  "title": "Work Mail",
-  "adapter": "mail",
-  "adapterTitle": "Mail",
-  "account": "ana@example.com",
-  "state": "ready",
-  "actions": [{ "name": "mail_send", "description": "Sends one email.", "effect": "write" }]
+  "servers": {
+    "mine": {
+      "id": "mine",
+      "adapter": "mail",
+      "owner": "user:ana",
+      "title": "Work Mail",
+      "sessionDefault": "off",
+      "config": {
+        "account": "ana@example.com",
+        "key": { "$secret": "user:ana/connector/mine/key" }
+      }
+    }
+  }
 }
 ```
 
-`state` is the connector's state, and each action's `effect` is `read`,
-`write`, `destructive` or `unstated`. The extension names the format, because
+The key under `servers` is the id, which is the entry's `name`, because VS
+Code's Edit Configuration looks up `servers.<name>` in a server's source file.
+A client draws the display name instead of the `name`. A secret
+is said as the record holds it: a `$secret` reference, or `<set>` for a value
+that has not moved to the vault yet. The extension names the format, because
 VS Code picks how to show a file by its name. The plain
-`connectors://<adapter>/<id>` answers the same page. A person who may read the connector by the rule in
-*A session switches its connectors* reads it. Anybody else is refused with
-`-32009`, and so is a read of a connector that is not there.
-`resourceResolve` of the same URI answers a `file` with the size of the page,
-to the same people and refused the same way, because VS Code resolves a
-resource before it reads it. The page has no time of its own, so no `mtime` is
-said.
+`connectors://<adapter>/<id>` answers the same file. A person who may read the
+connector by the rule in *A session switches its connectors* reads it. Anybody
+else is refused with `-32009`, and so is a read of a connector that is not
+there.
+
+`resourceResolve` of the same URI answers a `file` with the size of the file
+and an `etag` of its text, to the same people and refused the same way,
+because VS Code resolves a resource before it reads it and after it saves
+one. The file has no time of its own, so no `mtime` is said. VS Code reads a
+missing time as 0, so a save never meets its *file is newer* check.
+
+A `resourceWrite` of the file is the connector's `connector/update` with
+`replace: true`, run through `x-ahpd/invokeOperation`. The gate asks what that
+command asks, so only a person who may update the connector saves the file,
+and the update's checks and records are the ones a save goes through. The
+file is the whole record: a config field, the title, the tags or the session
+default deleted from it is cleared, and a secret deleted from it leaves the
+vault. A save:
+
+| Is refused when | Because |
+| --- | --- |
+| It is not JSON, or not one connector under `servers` | The settings are read from the whole file |
+| The key under `servers` is not the id | The id is the connector's name, and never changes |
+| It holds a key the connector has not | The file takes `id`, `adapter`, `owner`, `title`, `tags`, `sessionDefault` and `config` |
+| `id` or `adapter` changed | A connector of another id or adapter is another connector |
+| `owner`, or a config field the adapter's schema requires, is deleted | A required field is not cleared |
+| A secret field holds a typed value | A file holds no secret's value. Put it in the vault with `ahpd vault set <name>`, and write `{ "$secret": "<name>" }` |
+| A secret field names a secret the person may not read in the vault | The rule is `ahpd vault`'s, as *A secret reference on an update* says |
+| `ifMatch` is not the file's `etag` now | Somebody saved it since |
+| `mode` is not `truncate`, or a `position` is given | The file is written whole |
+
+A save of a new `title` changes the display name alone. The key and the
+entry's `name` stay the id.
+
+##### A secret reference on an update
+
+`connector/update` takes a `$secret` reference in a secret field, from the
+settings file, the CLI and ahpw alike. The reference it holds keeps its value
+while the owner stays. Another one is taken when both the person who sends it
+and the connector's owner may read it in the vault, as `ahpd vault list` shows
+them. An update that changes the owner asks the new one.
+
+| Name | Who may name it |
+| --- | --- |
+| `host:<name>` | A person with `config:read`, such as an admin |
+| `team:<team>/<name>` | A person with `team:write` on that team |
+| `user:<id>/<name>` | That person alone |
+
+A host connector takes a `host:` secret alone, and a team's connector a secret
+of that team alone. A person who owns a connector is asked with their own
+grants and teams. The root connection and a host with no users are not asked
+as a person, and the owner still is. A refusal names the secret, who may not
+read it, and why. A secret leaves the vault only after the update is
+stored and its connector opened, and never while the record references it, so
+a save of the file as it was read changes nothing in the vault. A connector's own secret that a reference replaces
+leaves the vault. Without `replace`, an update keeps every field it is not
+sent.
 
 Every client reads a `channel` and an `mcpApp` on each connector, as AHP's
 [MCP Apps](https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md)
@@ -1345,7 +1409,21 @@ an MCP request with the `channel` in its params, and no `initialize`.
 
 The channel is open while its `channel` is on the entry: the connector is on
 in the session and its state is ready. Off, or not ready, a request is refused
-with `-32008`. A session that is not running is served as one that is: its
+with `-32008`.
+
+When what `tools/list` answers moves, the host sends
+`notifications/tools/list_changed` with the `channel` in its params, as
+`listChanged: true` promises. The answer moves when:
+
+- A plugin reload or update changes the adapter's actions.
+- The connector's state moves to or from ready.
+- An edit of its config changes the actions it offers.
+- It is switched on or off in the session.
+
+It goes to each connection subscribed to the session that may read the
+connector, as `tools/list` would answer it. A change that leaves the list as
+it was sends nothing, such as a new title or a save that changes nothing. So
+does a connector the session lists for the first time. A session that is not running is served as one that is: its
 owner, its bindings and its switches are read from its record, as its snapshot
 reads them, and nothing starts its agent. A session the host does not know is
 refused with `-32008`.

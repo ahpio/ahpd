@@ -11,6 +11,7 @@ import { parseMcpServerLogsChannel } from './mcplogs.js';
 import { bounded, outsideFolders, reaches } from './reach.js';
 import { accessLine, actorOfConnection } from './accesslines.js';
 import { CONNECTOR_PAGE_SCHEME } from './mcpchannel.js';
+import { OPERATION_COMMAND } from '../kinds/operations.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { ConnectionContext, HostContext } from './context.js';
 
@@ -456,6 +457,16 @@ export function createAdmission(ctx: HostContext, conn: ConnectionContext): Admi
   const admit = (method: string, params: Record<string, unknown>): void | Promise<void> => {
     if (!heldToGrants(connection, ctx.options.users !== undefined)) return;
     spelled(params, 'channel');
+    /*
+     * A write of a connector's settings file is its `connector/update`, so
+     * it is asked as that command is: whoever may update the connector may
+     * save the file, and nobody else.
+     */
+    if (method === 'resourceWrite') {
+      spelled(params, 'uri');
+      const update = typeof params.uri === 'string' ? ctx.connectorChannel.updateAsked(params.uri) : undefined;
+      if (update !== undefined) return admit(OPERATION_COMMAND, update);
+    }
     const needed = capabilityFor(method, params);
     if (needed === undefined || needed.length === 0) return;
     const who = connection.principal;

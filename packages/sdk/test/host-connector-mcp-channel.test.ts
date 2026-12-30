@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { connectorsChannel } from '../src/connectors/channel.js';
 import { createHost } from '../src/host.js';
 import { parseConnectorChannel } from '../src/host/mcpchannel.js';
+import { invokeOperation, OPERATION_COMMAND } from '../src/kinds/operations.js';
 import { memoryEnablement } from '../src/plugins/enablement.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { memoryRecords } from '../src/resources/records.js';
@@ -36,7 +37,14 @@ afterEach(async () => {
   for (const one of dirs.splice(0)) clearFolder(one);
 });
 
-const peer = (): Peer => ({ send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {} });
+/** A peer that keeps each notification it is sent in `heard`. */
+const peer = (heard: Bag[] = []): Peer => ({
+  send: () => {},
+  notify: (method: string, params?: unknown) => { heard.push({ method, params }); },
+  request: async () => ({}),
+  answered: () => {},
+  close: () => {},
+});
 
 /** What a person may do here: sessions, connectors, their approvals, and a call of a tool. */
 const PERSON: Grant[] = ['session:*', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[];
@@ -50,6 +58,10 @@ const people: Record<string, { grants: Grant[] }> = {
   dee: { grants: ['session:*', 'chat:*', 'agent:*', 'mcp:call'] as Grant[] },
   // Answers in her own sessions alone: no `session:others`.
   eve: { grants: ['session:read', 'session:write', 'session:create', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[] },
+  // Updates connectors as well: `connector:put`.
+  gus: { grants: [...PERSON, 'connector:put'] as Grant[] },
+  // An admin: every grant.
+  ada: { grants: ['*:*'] as Grant[] },
 };
 
 const directory = (): Users => ({
@@ -85,7 +97,7 @@ const adapter: ServedAdapter = {
   title: 'Mail',
   description: 'Sends email through one account.',
   by: 'test',
-  schema: { type: 'object', properties: {} },
+  schema: { type: 'object', properties: { account: { type: 'string' }, key: { type: 'string', secret: true } }, required: ['account'] },
   capabilities: [
     {
       type: 'action',
@@ -109,11 +121,44 @@ const adapter: ServedAdapter = {
     result: 'ok',
     ...(typeof connector.config.account === 'string' ? { account: connector.config.account } : {}),
   }),
+  // A connector whose config names `only` runs that one action.
+  actions: (connector) => (typeof connector.config.only === 'string' ? [connector.config.only] : undefined),
   run: async (_connector, action, input, call) => {
     ran.push({ input, ...(call === undefined ? {} : { call }) });
     if (input.to === 'nobody') throw new Error('no such address');
     return `${action} done`;
   },
+};
+
+/** Each config an adapter of three required secrets was opened with. */
+const opened: Bag[] = [];
+
+/** Like Instagram: three required secret fields, and an open that needs each. */
+const insta: ServedAdapter = {
+  name: 'insta',
+  title: 'Insta',
+  description: 'Three secrets, each required.',
+  by: 'test',
+  schema: {
+    type: 'object',
+    properties: {
+      account: { type: 'string' },
+      token: { type: 'string', secret: true },
+      appSecret: { type: 'string', secret: true },
+      verifyToken: { type: 'string', secret: true },
+    },
+    required: ['token', 'appSecret', 'verifyToken'],
+  },
+  capabilities: [{ type: 'action', name: 'post', title: 'Post', description: 'Posts.', effect: 'write', input: { type: 'object', properties: {} } }],
+  open: (connector) => {
+    for (const field of ['token', 'appSecret', 'verifyToken']) {
+      if (typeof connector.config[field] !== 'string' || connector.config[field] === '') throw new Error(`connector ${connector.id}.${field} is required`);
+    }
+    opened.push({ ...connector.config });
+    return undefined;
+  },
+  check: async () => ({ result: 'ok' }),
+  run: async () => 'posted',
 };
 
 /** What a host started again keeps of the one before: its folder, its stores and its backend. */
@@ -133,12 +178,23 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
   const sessions = before?.sessions ?? memorySessions();
   const enablement = before?.enablement ?? memoryEnablement();
   const audited: AuditRecord[] = [];
+  /** The vault, by name. */
+  const secrets = new Map<string, string>();
+  /** Each change the vault was asked to make. */
+  const vaultLog: string[] = [];
   let made: ReturnType<typeof createHost> | undefined;
   const connectors = connectorsChannel({
     collection,
-    adapters: () => ({ mail: adapter }),
-    vault: () => ({ get: async () => undefined, set: async () => {}, delete: async () => false, list: async () => [] }),
+    adapters: () => ({ mail: adapter, insta }),
+    vault: () => ({
+      get: async (name: string) => secrets.get(name),
+      set: async (name: string, value: string) => { vaultLog.push(`set ${name}`); secrets.set(name, value); },
+      delete: async (name: string) => { vaultLog.push(`delete ${name}`); return secrets.delete(name); },
+      list: async () => [...secrets.keys()],
+    }),
     check: () => undefined,
+    // The owner a reference is asked of, as the directory knows them.
+    principalOf: async (owner) => directory().verify(owner.slice('user:'.length)),
     onProblem: () => undefined,
     onRefs: () => { made?.connectorsMoved(); },
     audit: () => ({ append: async (record) => { audited.push(record); }, list: async () => ({ records: [] }) }),
@@ -169,16 +225,25 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       };
     },
   };
-  const host = createHost({
+  const options: HostOptions = {
     path: dir,
     agents: [agent],
     users: directory(),
-    adapters: { mail: adapter },
-    connectors: { refs: () => connectors.refs(), run, supports: connectors.supports },
+    adapters: { mail: adapter, insta },
+    connectors: { refs: () => connectors.refs(), run, supports: connectors.supports, settings: connectors.settings },
+    // The command a client runs `connector/update` through, as the daemon serves it.
+    methods: {
+      [OPERATION_COMMAND]: {
+        by: 'ahpd',
+        name: OPERATION_COMMAND,
+        method: invokeOperation({ channels: () => ({ [connectors.operations.uri]: connectors.operations }), check: () => undefined }),
+      },
+    },
     enablement,
     sessions,
     ...over,
-  });
+  };
+  const host = createHost(options);
   made = host;
   hosts.push(host);
   // A host started again opens the connectors its store holds, as the daemon does.
@@ -198,7 +263,8 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
 
   /** A connection signed in as `who`, that declares `mcpApps` unless `apps` is false. */
   const as = async (who: string | 'root', apps = true) => {
-    const client = who === 'root' ? host.accept(peer(), undefined, true) : host.accept(peer());
+    const heard: Bag[] = [];
+    const client = who === 'root' ? host.accept(peer(heard), undefined, true) : host.accept(peer(heard));
     await client.handle({
       method: 'initialize',
       params: {
@@ -221,6 +287,12 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     };
     const read = (uri: string) => client.handle({ method: 'resourceRead', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
     const resolve = (uri: string) => client.handle({ method: 'resourceResolve', params: { channel: 'ahp-root://', uri } }) as Promise<Bag>;
+    /** A save as VS Code's file system sends one: the whole text, as UTF-8, with no `ifMatch`. */
+    const write = (uri: string, data: string, extra: Bag = {}) =>
+      client.handle({ method: 'resourceWrite', params: { channel: 'ahp-root://', uri, data, encoding: 'utf-8', ...extra } }) as Promise<Bag>;
+    /** `connector/update` as the CLI and ahpw run it. */
+    const update = (id: string, input: Bag) =>
+      client.handle({ method: OPERATION_COMMAND, params: { channel: 'x-ahpd-connectors://', operationId: 'connector/update', target: { id }, input } }) as Promise<Bag>;
     const mcp = (channel: string, method: string, params: Bag = {}) => client.handle({ method, params: { ...params, channel } }) as Promise<Bag>;
     const approvals = async (): Promise<Bag[]> =>
       ((await client.handle({ method: 'x-ahpd/approvals/list', params: {} })) as { items: Bag[] }).items;
@@ -237,11 +309,15 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       await client.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/configChanged', config: change } } });
       await settle();
     };
-    return { client, start, state, entry, toggle, read, resolve, mcp, approvals, answer, send, config };
+    /** The `list_changed` notifications this connection was sent, by channel. */
+    const listChanged = (): string[] => heard
+      .filter((one) => one.method === 'notifications/tools/list_changed')
+      .map((one) => String(one.params?.channel));
+    return { client, heard, listChanged, start, state, entry, toggle, read, resolve, write, update, mcp, approvals, answer, send, config };
   };
 
   const kept: Kept = { dir, collection, sessions, enablement, plain };
-  return { host, put, disable, as, told, audited, kept, created };
+  return { host, options, put, disable, as, told, audited, kept, created, collection, secrets, vaultLog, connectors };
 }
 
 /** The channel an entry carries, which these cases expect to be there. */
@@ -251,28 +327,37 @@ const channelOf = (entry: Bag | undefined): string => {
 };
 
 describe('a read of a connector', () => {
-  it('answers a page to a person who may read it', async () => {
-    const { put, as } = await world();
-    await put('mine', 'user:ana', { title: 'Work Mail', config: { account: 'ana@example.com' } });
+  it('answers its settings file to a person who may read it, keyed by the entry\'s name, a secret as its reference', async () => {
+    const { put, as, secrets } = await world();
+    await put('mine', 'user:ana', { title: 'Work Mail', tags: ['work'], sessionDefault: 'off', config: { account: 'ana@example.com', key: 'sk-1' } });
+    // The value went to the vault, and the record holds its reference.
+    expect([...secrets.values()]).toEqual(['sk-1']);
     const ana = await as('ana');
     // The entry names the page by its format; its id stays the binding value.
     await ana.start('ahp-session:/ana');
     const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
     expect(entry?.uri).toBe('connectors://mail/mine.json');
+    // The name is the id, which never changes; a client draws the display name.
+    expect(entry?.name).toBe('mine');
+    expect(entry?._meta?.['vscode.mcpServerDisplayName']).toBe('Work Mail · ana@example.com');
     const page = await ana.read('connectors://mail/mine.json');
     expect(page.contentType).toBe('application/json');
+    // Under `servers.<id>`, the entry's name, which VS Code's Edit Configuration looks up,
+    // in the shape `connector/create` and `--from-file` take. No actions.
     expect(JSON.parse(String(page.data))).toEqual({
-      id: 'mine',
-      title: 'Work Mail',
-      adapter: 'mail',
-      adapterTitle: 'Mail',
-      account: 'ana@example.com',
-      state: 'ready',
-      actions: [
-        { name: 'mail_send', description: 'Sends one email.', effect: 'write' },
-        { name: 'mail_purge', description: 'Removes every email.', effect: 'destructive' },
-      ],
+      servers: {
+        mine: {
+          id: 'mine',
+          adapter: 'mail',
+          owner: 'user:ana',
+          title: 'Work Mail',
+          tags: ['work'],
+          sessionDefault: 'off',
+          config: { account: 'ana@example.com', key: { $secret: 'user:ana/connector/mine/key' } },
+        },
+      },
     });
+    expect(String(page.data)).not.toContain('sk-1');
     // The plain form a binding names answers the same page.
     expect((await ana.read('connectors://mail/mine')).data).toBe(page.data);
   });
@@ -289,7 +374,9 @@ describe('a read of a connector', () => {
     await expect(bo.read('connectors://mail/gone')).rejects.toMatchObject({ code: -32009 });
     // The root connection reads every one.
     const root = await as('root');
-    expect(JSON.parse(String((await root.read('connectors://mail/mine.json')).data))).toMatchObject({ id: 'mine', title: 'mine' });
+    expect(JSON.parse(String((await root.read('connectors://mail/mine.json')).data))).toEqual({
+      servers: { mine: { id: 'mine', adapter: 'mail', owner: 'user:ana', config: {} } },
+    });
   });
 
   it('resolves to a file the size of its page, for whoever may read it, as VS Code stats it before a read', async () => {
@@ -298,7 +385,10 @@ describe('a read of a connector', () => {
     const ana = await as('ana', false);
     const page = await ana.read('connectors://mail/mine.json');
     const resolved = await ana.resolve('connectors://mail/mine.json');
-    expect(resolved).toEqual({ uri: 'connectors://mail/mine.json', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+    expect(resolved).toMatchObject({ uri: 'connectors://mail/mine.json', type: 'file', size: Buffer.byteLength(String(page.data), 'utf8') });
+    // A version of its text for `ifMatch`, and no time, so VS Code never finds it newer.
+    expect(typeof resolved.etag).toBe('string');
+    expect(resolved.mtime).toBeUndefined();
 
     // Refused as the read is: a person who may not read it, and one that is not there.
     const bo = await as('bo');
@@ -312,6 +402,255 @@ describe('a read of a connector', () => {
   });
 });
 
+describe('a save of a connector\'s settings file', () => {
+  const URI = 'connectors://mail/mine.json';
+  /** The one server a file holds, and its name. */
+  const serverOf = (text: string): [string, Bag] => Object.entries(JSON.parse(text).servers as Bag)[0] as [string, Bag];
+  /** The file with its one server changed by `change`. */
+  const edited = (text: string, change: (body: Bag) => Bag, name?: string): string => {
+    const [was, body] = serverOf(text);
+    return `${JSON.stringify({ servers: { [name ?? was]: change(body) } }, undefined, 2)}\n`;
+  };
+
+  it('runs as VS Code saves: resolve, a UTF-8 write with no ifMatch, resolve, and the file reads what was saved', async () => {
+    const { put, as, collection } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail', config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus', false);
+    await gus.start('ahp-session:/gus');
+    const opened = String((await gus.read(URI)).data);
+    // The stat VS Code's file service makes before a write.
+    const before = await gus.resolve(URI);
+    expect(before.size).toBe(Buffer.byteLength(opened, 'utf8'));
+    const saved = edited(opened, (body) => ({ ...body, title: 'Home Mail', sessionDefault: 'off', config: { ...body.config, account: 'home@example.com' } }));
+    expect(await gus.write(URI, saved)).toEqual({});
+    await settle();
+    // The record changed as `connector/update` changes it; the secret stays.
+    const record = await collection.get('mine');
+    expect(record).toMatchObject({ title: 'Home Mail', sessionDefault: 'off', config: { account: 'home@example.com', key: { $secret: 'user:gus/connector/mine/key' } } });
+    // The stat after it: the size of the file as it reads now, with its new name.
+    const after = await gus.resolve(URI);
+    const now = String((await gus.read(URI)).data);
+    expect(after.size).toBe(Buffer.byteLength(now, 'utf8'));
+    expect(after.etag).not.toBe(before.etag);
+    expect(after.mtime).toBeUndefined();
+    const [name, body] = serverOf(now);
+    // A new title moves the display name alone: the key and the entry's name stay the id.
+    expect(name).toBe('mine');
+    expect(body).toMatchObject({ title: 'Home Mail', sessionDefault: 'off' });
+    const entry = await gus.entry('ahp-session:/gus', 'connectors://mail/mine');
+    expect(entry?.name).toBe('mine');
+    expect(entry?._meta?.['vscode.mcpServerDisplayName']).toBe('Home Mail · home@example.com');
+    // Saved again unchanged, it is taken, as a save of a file nobody edited is.
+    expect(await gus.write(URI, now)).toEqual({});
+    // An `ifMatch` is read against the file as it is now.
+    await expect(gus.write(URI, now, { ifMatch: before.etag })).rejects.toMatchObject({ code: -32011 });
+    expect(await gus.write(URI, now, { ifMatch: (await gus.resolve(URI)).etag })).toEqual({});
+    // Base64, as the protocol lets a client send it.
+    const base64 = edited(now, (one) => ({ ...one, title: 'Mail' }));
+    expect(await gus.write(URI, Buffer.from(base64, 'utf8').toString('base64'), { encoding: 'base64' })).toEqual({});
+    expect((await collection.get('mine'))?.title).toBe('Mail');
+  });
+
+  it('is refused to a person who may read the connector and may not update it, as connector/update refuses them', async () => {
+    const { put, as, collection } = await world();
+    await put('shared', 'host', { title: 'Shared' });
+    const bo = await as('bo');
+    const text = String((await bo.read('connectors://mail/shared.json')).data);
+    await expect(bo.write('connectors://mail/shared.json', edited(text, (body) => ({ ...body, title: 'Mine now' }))))
+      .rejects.toMatchObject({ code: -32009 });
+    expect((await collection.get('shared'))?.title).toBe('Shared');
+    // One who may not read it is refused too, and one that is not there.
+    const dee = await as('dee');
+    await expect(dee.write('connectors://mail/shared.json', text)).rejects.toMatchObject({ code: -32009 });
+    const gus = await as('gus');
+    await expect(gus.write('connectors://mail/gone.json', text)).rejects.toMatchObject({ code: -32008 });
+  });
+
+  it('refuses a secret\'s value typed into the file, and keeps a reference left as it was', async () => {
+    const { put, as, collection, secrets } = await world();
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    const typed = gus.write(URI, edited(text, (body) => ({ ...body, config: { ...body.config, key: 'sk-2' } })));
+    await expect(typed).rejects.toMatchObject({ code: -32602 });
+    await expect(typed).rejects.toThrow(/config\.key is a secret.*ahpd vault set <name>, and write \{ "\$secret": "<name>" \}/u);
+    // The reference as the file showed it passes, and the vault keeps its value.
+    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Renamed' })))).toEqual({});
+    expect(await collection.get('mine')).toMatchObject({ title: 'Renamed', config: { key: { $secret: 'user:gus/connector/mine/key' } } });
+    expect(secrets.get('user:gus/connector/mine/key')).toBe('sk-1');
+  });
+
+  it('takes a new reference to a secret the person may read in the vault, as connector/update does, and refuses one they may not', async () => {
+    const { put, as, collection, secrets } = await world();
+    secrets.set('user:gus/mail', 'sk-gus');
+    secrets.set('user:ana/mail', 'sk-ana');
+    secrets.set('host:mail', 'sk-host');
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    const naming = (name: string) => edited(text, (body) => ({ ...body, config: { ...body.config, key: { $secret: name } } }));
+    // Another person's secret, and a host secret without config:read: refused, saying why.
+    await expect(gus.write(URI, naming('user:ana/mail'))).rejects.toThrow(/config\.key names user:ana\/mail, a secret gus may not read in the vault: user:ana\/mail is ana's own secret/u);
+    await expect(gus.write(URI, naming('host:mail'))).rejects.toThrow(/may not read in the vault: it takes config:read/u);
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/connector/mine/key' } });
+    // Their own: taken, and the connector's own secret it replaced leaves the vault.
+    expect(await gus.write(URI, naming('user:gus/mail'))).toEqual({});
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/mail' } });
+    expect(secrets.has('user:gus/connector/mine/key')).toBe(false);
+    // The same rule on connector/update as the CLI and ahpw run it.
+    await expect(gus.update('mine', { config: { key: { $secret: 'user:ana/mail' } } })).rejects.toThrow(/may not read in the vault/u);
+    // An admin, on a host connector, names what the vault shows them: a host
+    // secret. Another person's stays theirs, as `ahpd vault list` keeps it.
+    await put('shared', 'host', { config: { account: 'host@example.com' } });
+    const ada = await as('ada');
+    const shared = String((await ada.read('connectors://mail/shared.json')).data);
+    const sharedNaming = (name: string) => edited(shared, (body) => ({ ...body, config: { ...body.config, key: { $secret: name } } }));
+    expect(await ada.write('connectors://mail/shared.json', sharedNaming('host:mail'))).toEqual({});
+    expect((await collection.get('shared'))?.config).toMatchObject({ key: { $secret: 'host:mail' } });
+    await expect(ada.write('connectors://mail/shared.json', sharedNaming('user:ana/mail'))).rejects.toThrow(/user:ana\/mail is ana's own secret/u);
+    // A host connector takes a host secret alone, whoever saves it.
+    secrets.set('user:ada/mail', 'sk-ada');
+    await expect(ada.write('connectors://mail/shared.json', sharedNaming('user:ada/mail')))
+      .rejects.toThrow(/config\.key names user:ada\/mail, a secret the host, which owns this connector, may not read in the vault: a host connector takes a host: secret alone/u);
+    // The root connection is not asked as a person, and the owner still is.
+    const root = await as('root');
+    expect(await root.write(URI, naming('user:gus/mail'))).toEqual({});
+    await expect(root.write(URI, naming('user:ana/mail')))
+      .rejects.toThrow(/a secret user:gus, who owns this connector, may not read in the vault: user:ana\/mail is ana's own secret/u);
+    expect((await collection.get('mine'))?.config).toMatchObject({ key: { $secret: 'user:gus/mail' } });
+  });
+
+  it('asks a reference of the new owner where the update moves the connector', async () => {
+    const { put, as, collection, secrets } = await world();
+    secrets.set('user:gus/mail', 'sk-gus');
+    secrets.set('user:ana/mail', 'sk-ana');
+    await put('mine', 'user:gus', { config: { account: 'gus@example.com', key: 'sk-1' } });
+    const root = await as('root');
+    const text = String((await root.read(URI)).data);
+    const moved = (name: string) => edited(text, (body) => ({ ...body, owner: 'user:ana', config: { ...body.config, key: { $secret: name } } }));
+    await expect(root.write(URI, moved('user:gus/mail'))).rejects.toThrow(/a secret user:ana, who owns this connector, may not read/u);
+    expect((await collection.get('mine'))?.owner).toBe('user:gus');
+    expect(await root.write(URI, moved('user:ana/mail'))).toEqual({});
+    expect(await collection.get('mine')).toMatchObject({ owner: 'user:ana', config: { key: { $secret: 'user:ana/mail' } } });
+  });
+
+  it('clears what the file leaves out, refuses a required field left out, and leaves connector/update partial', async () => {
+    const { put, as, collection, secrets } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail', tags: ['work'], sessionDefault: 'off', config: { account: 'gus@example.com', key: 'sk-1', extra: 'x' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    // A required config field left out: refused by name, and nothing changes.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, config: { key: body.config.key, extra: 'x' } }))))
+      .rejects.toThrow(/config\.account is required/u);
+    await expect(gus.write(URI, edited(text, ({ owner: _owner, ...body }) => body))).rejects.toThrow(/owner is required/u);
+    expect((await collection.get('mine'))?.title).toBe('Work Mail');
+    // A config field, the secret, the title, the tags and the default left out: cleared.
+    expect(await gus.write(URI, edited(text, (body) => ({ id: body.id, adapter: body.adapter, owner: body.owner, config: { account: 'gus@example.com' } })))).toEqual({});
+    const record = await collection.get('mine');
+    expect(record?.config).toEqual({ account: 'gus@example.com' });
+    expect(record?.title).toBeUndefined();
+    expect(record?.tags).toBeUndefined();
+    expect(record?.sessionDefault).toBeUndefined();
+    expect(secrets.has('user:gus/connector/mine/key')).toBe(false);
+    // connector/update keeps every value it is not sent, as the CLI's update does.
+    await gus.update('mine', { config: { extra: 'y' } });
+    await gus.update('mine', { title: 'Again' });
+    expect(await collection.get('mine')).toMatchObject({ title: 'Again', config: { account: 'gus@example.com', extra: 'y' } });
+  });
+
+  it('refuses a changed id or adapter, a key no connector has, and a file of another shape, each saying why', async () => {
+    const { put, as, collection } = await world();
+    await put('mine', 'user:gus', { title: 'Work Mail', config: { account: 'gus@example.com' } });
+    const gus = await as('gus');
+    const text = String((await gus.read(URI)).data);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, id: 'yours' })))).rejects.toThrow(/id stays mine/u);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, adapter: 'chat' })))).rejects.toThrow(/adapter stays mail.*create one from chat/u);
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, state: 'ready' })))).rejects.toThrow(/state is not a field of a connector; the file takes id, adapter, owner, title, tags, sessionDefault, config/u);
+    await expect(gus.write(URI, '{ "title": "Bare" }')).rejects.toThrow(/holds one key, servers/u);
+    await expect(gus.write(URI, '{ "servers": {} }')).rejects.toThrow(/this one connector/u);
+    await expect(gus.write(URI, '{ "servers": ')).rejects.toThrow(/not JSON/u);
+    // The update's own checks stand: a title is a string.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, title: 7 })))).rejects.toThrow(/title as a string/u);
+    // A file written in part is refused: it is read whole.
+    await expect(gus.write(URI, text, { mode: 'append' })).rejects.toThrow(/written whole/u);
+    // The key is the id, and another is refused, saying which.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'Work Mail · gus@example.com')))
+      .rejects.toThrow(/servers holds this one connector under its id, mine, which never changes; found Work Mail · gus@example.com/u);
+    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'mine'))).toEqual({});
+    expect((await collection.get('mine'))?.title).toBe('Kept');
+  });
+});
+
+describe('a save that changes nothing', () => {
+  const SECRETS = { token: 'tok', appSecret: 'app', verifyToken: 'ver' };
+  /** A connector of three secrets, stored as its own references, as a live one is. */
+  const stored = async (owner: string) => {
+    const made = await world();
+    await made.connectors.methods['x-ahpd/connectors/put']!.handle({ id: 'softest', adapter: 'insta', owner, config: { account: 'a', ...SECRETS } }, undefined, 'daemon');
+    await settle();
+    const scope = owner === 'host' ? 'host:' : `${owner}/`;
+    for (const field of Object.keys(SECRETS)) {
+      expect((await made.collection.get('softest'))?.config).toMatchObject({ [field]: { $secret: `${scope}connector/softest/${field}` } });
+    }
+    made.vaultLog.splice(0);
+    opened.splice(0);
+    return { ...made, scope };
+  };
+  const held = (made: Awaited<ReturnType<typeof stored>>) =>
+    Object.fromEntries(Object.keys(SECRETS).map((field) => [field, made.secrets.get(`${made.scope}connector/softest/${field}`)]));
+
+  for (const [owner, who] of [['host', 'root'], ['host', 'ada'], ['user:gus', 'gus']] as const) {
+    it(`keeps every secret of a ${owner} connector when ${who} saves in VS Code its file as it read it, and writes nothing to the vault`, async () => {
+      const made = await stored(owner);
+      const client = await made.as(who);
+      const uri = 'connectors://insta/softest.json';
+      const text = String((await client.read(uri)).data);
+      await client.resolve(uri);
+      expect(await client.write(uri, text)).toEqual({});
+      await client.resolve(uri);
+      expect(made.vaultLog).toEqual([]);
+      expect(held(made)).toEqual(SECRETS);
+      // The connector opened again with every secret.
+      expect(opened.at(-1)).toMatchObject(SECRETS);
+      expect(String((await client.read(uri)).data)).toBe(text);
+      // And `<set>` or "" in a secret field keeps it too.
+      const kept = JSON.parse(text);
+      const body = Object.values(kept.servers as Bag)[0] as Bag;
+      body.config = { ...body.config, token: '<set>', appSecret: '' };
+      // A typed value is refused, so those two are said as the update says them.
+      await expect(client.write(uri, JSON.stringify(kept))).rejects.toThrow(/is a secret/u);
+      expect(held(made)).toEqual(SECRETS);
+    });
+  }
+
+  it('keeps every secret when connector/update is sent the record unchanged, without replace', async () => {
+    const made = await stored('user:gus');
+    const gus = await made.as('gus');
+    await gus.update('softest', { title: 'Renamed' });
+    const record = await made.collection.get('softest');
+    await gus.update('softest', { config: record?.config });
+    await gus.update('softest', { config: { token: '', appSecret: '<set>' } });
+    expect(made.vaultLog).toEqual([]);
+    expect(held(made)).toEqual(SECRETS);
+    expect(opened.at(-1)).toMatchObject(SECRETS);
+  });
+
+  it('loses no secret when the update fails to open the connector', async () => {
+    const made = await stored('user:gus');
+    const gus = await made.as('gus');
+    made.secrets.set('user:gus/other', 'x');
+    // A new reference for token whose value the adapter refuses to open with.
+    made.secrets.set('user:gus/empty', '');
+    const text = String((await gus.read('connectors://insta/softest.json')).data);
+    const doc = JSON.parse(text);
+    const body = Object.values(doc.servers as Bag)[0] as Bag;
+    body.config = { ...body.config, token: { $secret: 'user:gus/empty' } };
+    await expect(gus.write('connectors://insta/softest.json', JSON.stringify(doc))).rejects.toThrow(/could not open it/u);
+    // The secret the reference replaced is still in the vault.
+    expect(held(made)).toEqual(SECRETS);
+  });
+});
+
 describe('a connector\'s channel in a session', () => {
   it('is on the entry for every client, whether or not it declared mcpApps, and serves each', async () => {
     const { put, as } = await world();
@@ -319,7 +658,7 @@ describe('a connector\'s channel in a session', () => {
     const ana = await as('ana');
     await ana.start('ahp-session:/ana');
     const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
-    expect(entry?.mcpApp).toEqual({ capabilities: { serverTools: {} } });
+    expect(entry?.mcpApp).toEqual({ capabilities: { serverTools: { listChanged: true } } });
     expect(parseConnectorChannel(channelOf(entry))).toEqual({
       session: 'ahp-session:/ana', adapter: 'mail', id: 'mine', target: 'connectors://mail/mine',
     });
@@ -328,7 +667,7 @@ describe('a connector\'s channel in a session', () => {
     const plain = await as('ana', false);
     const seen = await plain.entry('ahp-session:/ana', 'connectors://mail/mine');
     expect(seen?.channel).toBe(entry?.channel);
-    expect(seen?.mcpApp).toEqual({ capabilities: { serverTools: {} } });
+    expect(seen?.mcpApp).toEqual({ capabilities: { serverTools: { listChanged: true } } });
     expect((await plain.mcp(channelOf(seen), 'tools/list')).tools.map((one: Bag) => one.name)).toEqual(['mail_send', 'mail_purge']);
   });
 
@@ -421,6 +760,88 @@ describe('a connector\'s channel in a session', () => {
     const rootChannel = channelOf(await root.entry('ahp-session:/root', 'connectors://mail/mine'));
     await expect(bo.mcp(rootChannel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } })).rejects.toMatchObject({ code: -32009 });
     expect(ran).toEqual([]);
+  });
+});
+
+describe('a channel\'s tool list that moves', () => {
+  const S = 'ahp-session:/ana';
+  const T = 'connectors://mail/mine';
+  const names = (answer: Bag): string[] => answer.tools.map((one: Bag) => one.name);
+
+  it('is said on the channel when the config, a switch or the state moves what tools/list answers', async () => {
+    const { put, disable, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    expect(ana.listChanged()).toEqual([]);
+
+    // Its config now offers one action of two.
+    await put('mine', 'user:ana', { config: { only: 'send' } });
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(names(await ana.mcp(channel, 'tools/list'))).toEqual(['mail_send']);
+
+    // Off in the session, and on again.
+    await ana.toggle(S, T, [{ kind: 'session', enabled: false }]);
+    expect(ana.listChanged()).toEqual([channel, channel]);
+    await ana.toggle(S, T, [{ kind: 'session', enabled: true }]);
+    expect(ana.listChanged()).toEqual([channel, channel, channel]);
+
+    // No longer ready.
+    await disable('mine');
+    expect(ana.listChanged()).toEqual([channel, channel, channel, channel]);
+    expect(ana.heard.find((one) => one.method === 'notifications/tools/list_changed')?.params).toEqual({ channel });
+  });
+
+  it('is said when a plugin reload moves the adapter\'s actions', async () => {
+    const { host, options, put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    const fewer: ServedAdapter = { ...adapter, capabilities: adapter.capabilities.filter((one) => one.name !== 'purge') };
+    expect(host.replace({ ...options, adapters: { mail: fewer, insta } })).toBeUndefined();
+    await settle();
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(names(await ana.mcp(channel, 'tools/list'))).toEqual(['mail_send']);
+  });
+
+  it('is not said where tools/list answers as it did', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    channelOf(await ana.entry(S, T));
+    // A new title, the same config again, and a connector listed for the first time.
+    await put('mine', 'user:ana', { title: 'Work Mail' });
+    expect((await ana.entry(S, T))?._meta?.['vscode.mcpServerDisplayName']).toBe('Work Mail');
+    await put('mine', 'user:ana', { title: 'Work Mail' });
+    await put('other', 'user:ana');
+    expect(ana.listChanged()).toEqual([]);
+  });
+
+  it('is said only to a connection on the session that may read the connector', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    const root = await as('root');
+    await root.state(S);
+    // Bo reads every session, and not Ana's connector; Dee reads no connector.
+    const bo = await as('bo');
+    await bo.state(S);
+    const dee = await as('dee');
+    await dee.state(S);
+    // Ana again, on a connection not subscribed to the session.
+    const away = await as('ana', false);
+
+    await put('mine', 'user:ana', { config: { only: 'send' } });
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(root.listChanged()).toEqual([channel]);
+    expect(bo.listChanged()).toEqual([]);
+    expect(dee.listChanged()).toEqual([]);
+    expect(away.listChanged()).toEqual([]);
   });
 });
 

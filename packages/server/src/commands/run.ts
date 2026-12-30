@@ -1158,6 +1158,11 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     // The owners the root connection may name on a create or an edit.
     ...(users === undefined ? {} : {
       people: async () => ({ users: (await users.list()).map((one) => one.id), teams: (await users.teams()).map((one) => one.id) }),
+      // The owner a reference on their connector is asked of, as the host knows them.
+      principalOf: async (owner: `user:${string}`) => {
+        const acting = await actingFor(owner);
+        return acting !== undefined && 'principal' in acting ? acting.principal : undefined;
+      },
     }),
     adapters: () => adapters,
     // Where each action call is recorded: the daemon's files, or the store a
@@ -2420,7 +2425,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     const reached = at === '' || at === '0.0.0.0' ? '127.0.0.1' : at === '::' ? '::1' : at;
     return `http://${urlHost(reached)}:${port}`;
   };
-  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
+  const host = createHost({ ...started, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports, settings: connectorLists.settings } });
   sessionsRefresh = () => { host.connectorsMoved(); };
   /*
    * The client list's source, now that the host holding the connections exists,
@@ -2477,7 +2482,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     tunnelKinds = now.tunnelKinds ?? {};
     pluginTypes = pluginTriggerTypes(now.pluginTriggers);
     engines = now.engines ?? {};
-    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports } });
+    const refused = host.replace({ ...now, modelGatewayAt, connectors: { refs: () => connectorLists.refs(), run: connectorLists.run, supports: connectorLists.supports, settings: connectorLists.settings } });
     if (refused !== undefined) throw new Error(refused);
     // After the host took the fold, so a refused one offers nothing it does not serve.
     pluginOperations.serve(now.channels);

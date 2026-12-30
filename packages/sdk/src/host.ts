@@ -2459,6 +2459,10 @@ export function createHost(options: HostOptions): Host {
         ctx.serverToolsMoved(uri);
         retool(uri);
       }
+      // A connector's actions are its adapter's, which the fold may have
+      // moved: each session lists its connectors again, and a channel whose
+      // tools moved says so.
+      ctx.connectorsMoved();
       // One event, so a client reading the root lists the agents it holds now.
       ctx.publishAgentInfos();
       if (swapped.size > 0) void moveWatches(swapped);

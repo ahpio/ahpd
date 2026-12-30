@@ -98,12 +98,13 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { INVALID_PARAMS, INTERNAL_ERROR, ownerRefusal, RpcError } from '../rpc.js';
 import { sameOwnerOrHost } from './fields.js';
-import { fromEnvRef, scopeOf, secretRef } from '../access/vault.js';
+import { fromEnvRef, scopeOf, secretRef, vaultRefusal, type VaultRefusal } from '../access/vault.js';
 import {
   CONNECTOR_SECRETS,
   DENIED,
   HELD,
   asOwner,
+  forget as forgetSecret,
   forgetAll as forgetRecordSecrets,
   heldAgainst as heldSecrets,
   moveSecrets as moveRecordSecrets,
@@ -113,7 +114,9 @@ import {
   resolved as resolvedRecord,
   secretFields,
   secretNameOf,
+  secretRefs,
   writeOnlyHeld,
+  type MoveSecretsJournal,
 } from '../channels/owners.js';
 import { isRecordSlug } from '../resources/records.js';
 import { recordsChannel, type RecordsChannel } from '../resources/recordschannel.js';
@@ -140,6 +143,8 @@ const SCHEME = 'x-ahpd-connectors';
 const DOMAIN = 'x-ahpd/connectors';
 /** The URI a client reads the list at, and the one `x-ahpd/invokeOperation` names. */
 const URI = `${SCHEME}://`;
+/** The channel `x-ahpd/invokeOperation` names for a connector's operations. */
+export const CONNECTORS_OPERATIONS_URI = URI;
 const PUT = `${DOMAIN}/put`;
 const REMOVE = `${DOMAIN}/remove`;
 const CHECK = `${DOMAIN}/check`;
@@ -157,6 +162,8 @@ const KIND = 'connector';
 const opId = (verb: string): string => `${KIND}/${verb}`;
 const CREATE_OP = opId('create');
 const UPDATE_OP = opId('update');
+/** `connector/update`, the operation a save of a connector's settings file runs. */
+export const CONNECTOR_UPDATE_OPERATION = UPDATE_OP;
 const CHECK_OP = opId('check');
 const SIGNIN_OP = opId('signin');
 const ENABLE_OP = opId('enable');
@@ -183,7 +190,19 @@ const connectorFields = (): Record<string, Record<string, unknown>> => ({
  */
 const editFields = (): Record<string, Record<string, unknown>> => {
   const { adapter: _adapter, ...rest } = connectorFields();
-  return rest;
+  return { ...rest, replace: REPLACE_FIELD };
+};
+
+/**
+ * `connector/update`'s `replace`: the fields sent are the whole record, so a
+ * config field, a title, tags or a session default left out is cleared. Off,
+ * an update keeps every value it is not sent. A save of a connector's
+ * settings file sends it on.
+ */
+const REPLACE_FIELD: Record<string, unknown> = {
+  type: 'boolean',
+  title: 'Replace',
+  description: 'The fields sent are the whole record: a config field, title, tags or session default left out is cleared. A required field left out is refused.',
 };
 
 /**
@@ -441,6 +460,13 @@ export interface ConnectorsChannelOptions {
    */
   people?(): Promise<{ users: string[]; teams: string[] }>;
   /**
+   * The person a `user:<id>` owner is, with their grants and teams, so a
+   * reference on their connector is asked of them as `ahpd vault` asks it.
+   * Absent, or nothing for one the host does not know, the owner is asked as
+   * a person with no grant: their own secrets alone.
+   */
+  principalOf?(owner: `user:${string}`): Promise<Principal | undefined>;
+  /**
    * The adapters the plugins registered, read at each call.
    *
    * Read through a function because the adapters are known only after the
@@ -665,6 +691,14 @@ export interface ConnectorsChannel {
    * every listing and by this channel's own puts and removes.
    */
   refs(): readonly ConnectorRef[];
+  /**
+   * One stored connector's settings, as `connector/create` and `--from-file`
+   * take them: its id, adapter, owner, title, tags, session default and
+   * config. A secret is said as the record holds it: a vault reference or an
+   * environment reference as written, and a plain value or a `writeOnly` one
+   * as `<set>`, as a row says it. Nothing for an id the store does not hold.
+   */
+  settings(id: string): Promise<Record<string, unknown> | undefined>;
   /** Open every stored connector of a registered adapter, as a start does. */
   openAll(): Promise<void>;
   /**
@@ -712,8 +746,32 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const account = accounts.get(ref.id);
     return record === undefined ? ref : { ...ref, state: stateOf(record), ...(account === undefined ? {} : { account }) };
   });
-  /** The references as one string, so a change is said only when there is one. */
-  const refsKey = (): string => JSON.stringify(refsNow().sort((left, right) => left.id.localeCompare(right.id)));
+  /**
+   * The actions one open connector runs, as its adapter's `actions` answers
+   * for its config, or nothing where it runs every one. `say` says an answer
+   * that could not be read, once for each time it is asked by a call.
+   */
+  const offeredBy = (id: string, say = false): readonly string[] | undefined => {
+    const entry = open.get(id);
+    if (entry === undefined) return undefined;
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (typeof adapter?.actions !== 'function') return undefined;
+    try {
+      const names = adapter.actions(entry.connector);
+      return Array.isArray(names) ? names : undefined;
+    }
+    catch (error) {
+      if (say) options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
+      return undefined;
+    }
+  };
+  /**
+   * The references as one string, so a change is said only when there is one,
+   * with the actions each connector runs, which its config can move.
+   */
+  const refsKey = (): string => JSON.stringify(refsNow()
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((ref) => ({ ...ref, offers: offeredBy(ref.id) ?? null })));
   /** The references as last said, so `onRefs` is called once for each change. */
   let saidRefs = '[]';
   /**
@@ -918,21 +976,23 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * One stored connector as a client is shown it: its record, its state, and
    * its alerts where it has some.
    */
+  /**
+   * A record's config as a client is shown it. A value its adapter marks
+   * `writeOnly` is never answered, a vault field's reference aside, and
+   * neither is a plain value a secret field still holds. With no adapter to
+   * say which fields are secret, no value is answered.
+   */
+  const shownConfig = (record: StoredRecord): Record<string, unknown> => {
+    const adapter = options.adapters()[String(record.adapter)];
+    return adapter === undefined
+      ? everyValueHeld(configOf(record))
+      : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record)));
+  };
+
   const connectorRow = (record: StoredRecord): Record<string, unknown> => {
     const held = alerts.get(record.id)?.list() ?? [];
     const shows = views.of(record.id);
-    // A value its adapter marks `writeOnly` is never answered, a vault field's
-    // reference aside, and neither is a plain value a secret field still holds.
-    // With no adapter to say which fields are secret, no value is answered.
-    const adapter = options.adapters()[String(record.adapter)];
-    const shown = record.config === undefined
-      ? record
-      : {
-          ...record,
-          config: adapter === undefined
-            ? everyValueHeld(configOf(record))
-            : plainHeld(adapter.schema, writeOnlyHeld(adapter.schema, configOf(record))),
-        };
+    const shown = record.config === undefined ? record : { ...record, config: shownConfig(record) };
     const state = stateOf(record);
     const account = accounts.get(record.id);
     return {
@@ -1296,17 +1356,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
 
   /** Whether one connector runs one action, read from its adapter's `actions`. */
   const supports = (id: string, action: string): boolean => {
-    const entry = open.get(id);
-    if (entry === undefined) return true;
-    const adapter = options.adapters()[entry.connector.adapter];
-    if (typeof adapter?.actions !== 'function') return true;
-    let names: readonly string[] | undefined;
-    try { names = adapter.actions(entry.connector); }
-    catch (error) {
-      options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
-      return true;
-    }
-    return !Array.isArray(names) || names.includes(action);
+    const names = offeredBy(id, true);
+    return names === undefined || names.includes(action);
   };
 
   /** A string param that names one connector, or a refusal saying what the command needs. */
@@ -1455,6 +1506,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       }
       if (checked[field] === '' && secretRef(kept[field]) !== undefined) checked[field] = HELD;
       if (fromEnvRef(checked[field]) !== undefined) checked[field] = HELD;
+      // A reference is a name, which the move asks about, not the text the schema reads.
+      if (secretRef(checked[field]) !== undefined) checked[field] = HELD;
     }
     // A device flow fills a plain field too, such as the account, which a
     // client leaves out for the same reason.
@@ -1471,6 +1524,37 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   };
 
   /**
+   * Whether an update may put a reference to this vault name in a secret
+   * field. Both the person who sends it and the connector's owner, the new
+   * one where the update moves it, may read the name in the vault, as
+   * `ahpd vault` asks it. The root connection and a host with no users are
+   * not asked as a person. A host connector takes a `host:` secret alone, and
+   * a team's connector that team's alone. A refusal says who may not read it.
+   */
+  const mayName = async (reader: Principal | undefined, owner: ConnectorOwner, field: string, name: string): Promise<true | string> => {
+    const refused = (who: string, why: string): string =>
+      `config.${field} names ${name}, a secret ${who} may not read in the vault: ${why}`;
+    const said = (refusal: VaultRefusal): string => ('grant' in refusal ? `it takes ${refusal.grant}` : refusal.reason);
+    if (reader !== undefined) {
+      const refusal = vaultRefusal(reader, name, 'read');
+      if (refusal !== undefined) return refused(reader.id, said(refusal));
+    }
+    const scope = scopeOf(name);
+    if (owner === 'host') {
+      return scope.scope === 'host' ? true : refused('the host, which owns this connector,', 'a host connector takes a host: secret alone');
+    }
+    if (owner.startsWith('team:')) {
+      const team = owner.slice('team:'.length);
+      return scope.scope === 'team' && scope.team === team ? true : refused(`${owner}, which owns this connector,`, `a team's connector takes a team:${team}/ secret alone`);
+    }
+    const id = owner.slice('user:'.length);
+    const person = await options.principalOf?.(owner as `user:${string}`)
+      ?? { id, roles: [], can: () => false };
+    const refusal = vaultRefusal(person, name, 'read');
+    return refusal === undefined ? true : refused(`${owner}, who owns this connector,`, said(refusal));
+  };
+
+  /**
    * Write one connector, open it and wait for its check: what a put does.
    *
    * A sign-in finishes through here too, with the key its exchange answered in
@@ -1481,10 +1565,17 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     params: Record<string, unknown>,
     reader: Principal | undefined,
     signedIn?: SignedIn,
+    references = false,
   ): Promise<Record<string, unknown>> => {
     const ready = await prepare(params, reader, { command: PUT });
     const { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept } = ready;
     const moving = before !== undefined && was !== owner;
+    /*
+     * The secrets this put leaves behind are written down, not deleted: they
+     * leave the vault once the record is stored and its connector opened, so
+     * a put that fails loses nothing.
+     */
+    const journal: MoveSecretsJournal = { written: new Map(), toDelete: [] };
     const moved = await moveRecordSecrets({
       rules: CONNECTOR_SECRETS,
       fields: secretFields(adapter.schema),
@@ -1494,6 +1585,16 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       id,
       vault: options.vault(),
       problem,
+      journal,
+      /*
+       * A reference the record holds stays where the owner does. Another is
+       * an update's to name, asked of the person and the owner; any other
+       * put refuses it.
+       */
+      allowReference: async (field: string, name: string) => {
+        if (!moving && secretRef(kept[field]) === name) return true;
+        return references ? await mayName(reader, owner, field, name) : false;
+      },
     });
     const record: StoredRecord = {
       id,
@@ -1513,14 +1614,33 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await options.collection.put(record);
     owners.set(id, owner);
     learn(record);
-    refsMoved();
-    // The secrets kept under the owner it left are no record's any more.
-    if (moving && was !== undefined && before !== undefined) {
-      await forgetRecordSecrets(configOf(before), was, id, CONNECTOR_SECRETS, options.vault(), problem);
-    }
+    // Said once the put has opened and checked it, at the refresh each way out
+    // ends with: a connector being opened again is not one that stopped.
+    /*
+     * What leaves the vault once the put has stored and opened: the own
+     * secrets the move set aside, and those kept under the owner it left. A
+     * name the stored record still references never leaves, nor one this put
+     * wrote.
+     */
+    const forgetLeft = async (): Promise<void> => {
+      const leaving = [...journal.toDelete];
+      if (moving && was !== undefined && before !== undefined) {
+        for (const { path, name } of secretRefs(configOf(before), CONNECTOR_SECRETS.nested)) {
+          if (name === secretNameOf(CONNECTOR_SECRETS.subject, was, id, path)) leaving.push(name);
+        }
+      }
+      const still = new Set(secretRefs(configOf(record), CONNECTOR_SECRETS.nested).map((one) => one.name));
+      const gone = new Set<string>();
+      for (const name of leaving) {
+        if (still.has(name) || journal.written.has(name) || gone.has(name)) continue;
+        gone.add(name);
+        await forgetSecret(options.vault(), name, id, problem);
+      }
+    };
     // A record that is off is not opened or checked: it stays stored for the
     // switch, and nothing of it reaches its adapter.
     if (record.enabled === false) {
+      await forgetLeft();
       await channel.refresh();
       return connectorRow(record);
     }
@@ -1532,6 +1652,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       await channel.refresh();
       throw new RpcError(INTERNAL_ERROR, `${id} is stored, but ${adapter.name} could not open it: ${reason(error)}`);
     }
+    await forgetLeft();
     await channel.refresh();
     return connectorRow(record);
   };
@@ -2665,7 +2786,13 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
    * What `connector/update` and `connector/signin` hand on: the record's own
    * values under the ones sent. Each secret the record keeps is sent as `""`,
    * which keeps it, so an edit of one value never asks for a key again, and a
-   * secret sent back as its reference or as `<set>` keeps it too.
+   * secret sent back as `""`, `<set>` or the reference it holds keeps it too.
+   * Another `$secret` reference is handed on, and the move asks whether the
+   * person may name it.
+   *
+   * With `replace`, the fields sent are the whole record: a config field, a
+   * title, tags or a session default left out is cleared, and a required one
+   * left out is refused by name.
    *
    * The adapter is not changed: a connector of another adapter is another
    * connector, removed and made again.
@@ -2675,15 +2802,51 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (input.adapter !== undefined && input.adapter !== adapterName) {
       throw new RpcError(INVALID_PARAMS, `${before.id} is made from ${adapterName}, and an edit keeps it; remove it and create one from ${String(input.adapter)}`);
     }
+    if (input.replace !== undefined && typeof input.replace !== 'boolean') {
+      throw new RpcError(INVALID_PARAMS, `${UPDATE_OP} takes replace as true or false`);
+    }
+    const replace = input.replace === true;
+    const beforeOwner = asOwner(before.owner);
     const adapter = options.adapters()[adapterName];
     const secrets = adapter === undefined ? [] : secretFields(adapter.schema);
     const kept: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(configOf(before))) {
-      kept[field] = secrets.includes(field) && fromEnvRef(value) === undefined ? '' : value;
+      // The connector's own secret is kept as `""`, which the move keeps; a
+      // reference to another secret is kept as itself, and asked again.
+      const named = secretRef(value);
+      const own = beforeOwner !== undefined && named === secretNameOf(CONNECTOR_SECRETS.subject, beforeOwner, before.id, field);
+      kept[field] = secrets.includes(field) && fromEnvRef(value) === undefined && (named === undefined || own) ? '' : value;
     }
     const sent: Record<string, unknown> = { ...(isRecord(input.config) ? input.config : {}) };
+    const held = configOf(before);
+    const keeps = new Set<string>();
     for (const field of secrets) {
-      if (keepsSecret(sent[field])) delete sent[field];
+      const value = sent[field];
+      const named = secretRef(value);
+      if (value === '' || value === HELD || (named !== undefined && named === secretRef(held[field]))) {
+        delete sent[field];
+        keeps.add(field);
+      }
+    }
+    if (replace) {
+      const owner = input.owner;
+      if (owner === undefined) throw new RpcError(INVALID_PARAMS, `${before.id}'s owner is required, so a whole record names it`);
+      const required = adapter === undefined || !Array.isArray(adapter.schema.required) ? [] : adapter.schema.required as unknown[];
+      const missing = required.filter((field): field is string => typeof field === 'string' && sent[field] === undefined && !keeps.has(field));
+      if (missing.length > 0) {
+        throw new RpcError(INVALID_PARAMS, `${before.id}'s config.${missing.join(', config.')} ${missing.length === 1 ? 'is' : 'are'} required, so a whole record keeps ${missing.length === 1 ? 'it' : 'them'}`);
+      }
+      const config: Record<string, unknown> = { ...sent };
+      for (const field of keeps) if (kept[field] !== undefined) config[field] = kept[field];
+      return {
+        id: before.id,
+        adapter: adapterName,
+        owner,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.tags === undefined ? {} : { tags: input.tags }),
+        ...(input.sessionDefault === undefined ? {} : { sessionDefault: input.sessionDefault }),
+        config,
+      };
     }
     return {
       id: before.id,
@@ -2720,7 +2883,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     if (operation.id === UPDATE_OP || operation.id === SIGNIN_OP) {
       const before = await options.collection.get(target);
       if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${target}`);
-      if (operation.id === UPDATE_OP) return await putOne(updated(before, input ?? {}), reader);
+      if (operation.id === UPDATE_OP) return await putOne(updated(before, input ?? {}), reader, undefined, true);
       /*
        * The start a client's sign-in makes, over the record's own values. Its
        * answer is the start's, `{ url, state }` or a device's `{ state, code,
@@ -2764,6 +2927,19 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       return channel.refresh();
     },
     refs: refsNow,
+    settings: async (id) => {
+      const record = await options.collection.get(id);
+      if (record === undefined) return undefined;
+      return {
+        id: record.id,
+        adapter: record.adapter,
+        ...(record.owner === undefined ? {} : { owner: record.owner }),
+        ...(record.title === undefined ? {} : { title: record.title }),
+        ...(record.tags === undefined ? {} : { tags: record.tags }),
+        ...(record.sessionDefault === undefined ? {} : { sessionDefault: record.sessionDefault }),
+        config: shownConfig(record),
+      };
+    },
     callback,
     /*
      * Every stored connector of a registered adapter, in id order, so two
