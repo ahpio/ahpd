@@ -275,7 +275,8 @@ describe('a session lists its connectors', () => {
       type: 'mcpServer',
       id: 'connectors://mail/mine',
       uri: 'connectors://mail/mine.json',
-      name: 'Work Mail',
+      // The id, which never changes; a client draws the display name.
+      name: 'mine',
       icons: [{ src: 'data:image/png;base64,AA==' }],
       state: { kind: 'ready' },
       // Its tools over the session's channel, sent to every client.
@@ -291,7 +292,7 @@ describe('a session lists its connectors', () => {
     const ana = await as('ana');
     await ana.start('ahp-session:/ana');
     const [one] = await ana.listed('ahp-session:/ana');
-    expect(one?.name).toBe('WPB · +55 67 99999-6777 · Shop');
+    expect(one?.name).toBe('wpb');
     expect(one?._meta).toMatchObject({
       'vscode.mcpServerDisplayName': 'WPB · +55 67 99999-6777 · Shop',
       'ahpd.connectorAccount': '+55 67 99999-6777 · Shop',

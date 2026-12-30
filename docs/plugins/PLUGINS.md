@@ -1254,11 +1254,11 @@ Each listed connector is one `mcpServer` customization:
 | --- | --- |
 | `id` | `connectors://<adapter>/<id>`, the value a binding holds and the key of every decision |
 | `uri` | `connectors://<adapter>/<id>.json`, the connector's settings file |
-| `name` | The connector's title, or its id, with ` · ` and the account after it where its check named one |
+| `name` | The connector's id, which never changes |
 | `icons` | The adapter's icons |
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
 | `enablement` | The decisions, most specific first |
-| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the name, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
+| `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the title, or the id, and ` · ` and the account after it where its check named one, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
 | `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready, for a client that declared `mcpApps` |
 | `mcpApp` | `{ capabilities: { serverTools: {} } }`, for a client that declared `mcpApps` |
 
@@ -1307,12 +1307,12 @@ A connector's `uri` is its settings file. `resourceRead` of
 `connectors://<adapter>/<id>.json` answers JSON, as `application/json`: the
 connector's settings in the shape `connector/create` and
 `ahpd connector create --from-file` take, under `servers` and the connector's
-`name`:
+id:
 
 ```json
 {
   "servers": {
-    "Work Mail · ana@example.com": {
+    "mine": {
       "id": "mine",
       "adapter": "mail",
       "owner": "user:ana",
@@ -1327,8 +1327,9 @@ connector's settings in the shape `connector/create` and
 }
 ```
 
-The key under `servers` is the entry's `name`, because VS Code's Edit
-Configuration looks up `servers.<name>` in a server's source file. A secret
+The key under `servers` is the id, which is the entry's `name`, because VS
+Code's Edit Configuration looks up `servers.<name>` in a server's source file.
+A client draws the display name instead of the `name`. A secret
 is said as the record holds it: a `$secret` reference, or `<set>` for a value
 that has not moved to the vault yet. The extension names the format, because
 VS Code picks how to show a file by its name. The plain
@@ -1354,6 +1355,7 @@ vault. A save:
 | Is refused when | Because |
 | --- | --- |
 | It is not JSON, or not one connector under `servers` | The settings are read from the whole file |
+| The key under `servers` is not the id | The id is the connector's name, and never changes |
 | It holds a key the connector has not | The file takes `id`, `adapter`, `owner`, `title`, `tags`, `sessionDefault` and `config` |
 | `id` or `adapter` changed | A connector of another id or adapter is another connector |
 | `owner`, or a config field the adapter's schema requires, is deleted | A required field is not cleared |
@@ -1362,8 +1364,8 @@ vault. A save:
 | `ifMatch` is not the file's `etag` now | Somebody saved it since |
 | `mode` is not `truncate`, or a `position` is given | The file is written whole |
 
-A save of a new `title` changes the entry's `name`, and the file holds the
-connector under it from then on.
+A save of a new `title` changes the display name alone. The key and the
+entry's `name` stay the id.
 
 ##### A secret reference on an update
 

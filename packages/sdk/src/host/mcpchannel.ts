@@ -129,19 +129,20 @@ export const connectorPageUri = (ref: Pick<ConnectorRef, 'adapter' | 'id'>): str
   `${BINDINGS_SCHEME}${ref.adapter}/${ref.id}${CONNECTOR_PAGE_EXTENSION}`;
 
 /**
- * The name a connector's entry goes by: its title, or its id, with the
+ * What a client shows for a connector's entry: its title, or its id, with the
  * account after it where its check named one, so two connectors of one
- * service read apart where a client draws only the name: VS Code and ahpw
- * both do. The settings file keys the connector by this same name.
+ * service read apart. Said as the entry's display name; the entry's `name`,
+ * and the settings file's key, is the id, which never changes.
  */
-export const connectorEntryName = (ref: Pick<ConnectorRef, 'id' | 'title' | 'account'>): string => {
+export const connectorDisplayName = (ref: Pick<ConnectorRef, 'id' | 'title' | 'account'>): string => {
   const title = ref.title ?? ref.id;
   return ref.account === undefined ? title : `${title} · ${ref.account}`;
 };
 
 /**
  * The key the settings file holds its one server under, as VS Code's Edit
- * Configuration looks up `servers.<name>` in a server's source file.
+ * Configuration looks up `servers.<name>` in a server's source file, and the
+ * entry's `name` is the connector's id.
  * https://github.com/microsoft/vscode/blob/f5b2b95f/src/vs/workbench/contrib/chat/browser/aiCustomization/embeddedMcpServerDetail.ts#L842-L855
  */
 const SERVERS_KEY = 'servers';
@@ -164,14 +165,14 @@ const fileFields = (): string[] => {
 
 /**
  * The file a read of `connectors://<adapter>/<id>.json` answers: the
- * connector's settings, `{ "servers": { "<name>": { ...settings } } }`, with
- * `<name>` the entry's own name. `settings` is the record as the connectors
+ * connector's settings, `{ "servers": { "<id>": { ...settings } } }`, keyed by
+ * the id, which the entry's `name` is too. `settings` is the record as the connectors
  * channel says it, a secret as its reference; without one, the id and the
  * adapter alone.
  */
 export const connectorPage = (ref: ConnectorRef, settings: Record<string, unknown> | undefined): string => {
   const body = settings ?? { id: ref.id, adapter: ref.adapter };
-  return `${JSON.stringify({ [SERVERS_KEY]: { [connectorEntryName(ref)]: body } }, undefined, 2)}\n`;
+  return `${JSON.stringify({ [SERVERS_KEY]: { [ref.id]: body } }, undefined, 2)}\n`;
 };
 
 /** The version of a file's text, as `resourceResolve` says it and `ifMatch` reads it. */
@@ -286,11 +287,13 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     const isObject = (value: unknown): value is Record<string, unknown> =>
       typeof value === 'object' && value !== null && !Array.isArray(value);
     if (!isObject(parsed) || Object.keys(parsed).some((key) => key !== SERVERS_KEY) || !isObject(parsed[SERVERS_KEY])) {
-      return refuse(`the file holds one key, ${SERVERS_KEY}, with the connector under its name`);
+      return refuse(`the file holds one key, ${SERVERS_KEY}, with the connector under its id, ${ref.id}`);
     }
-    const servers = Object.values(parsed[SERVERS_KEY]);
-    if (servers.length !== 1) return refuse(`${SERVERS_KEY} holds this one connector, under one name`);
-    const body = servers[0];
+    const names = Object.keys(parsed[SERVERS_KEY]);
+    if (names.length !== 1 || names[0] !== ref.id) {
+      return refuse(`${SERVERS_KEY} holds this one connector under its id, ${ref.id}, which never changes; found ${names.length === 0 ? 'none' : names.join(', ')}`);
+    }
+    const body = parsed[SERVERS_KEY][ref.id];
     if (!isObject(body)) return refuse('the connector\'s settings are a JSON object');
     const takes = fileFields();
     const unknown = Object.keys(body).filter((key) => !takes.includes(key));

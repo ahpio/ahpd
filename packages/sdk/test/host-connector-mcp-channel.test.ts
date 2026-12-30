@@ -322,14 +322,16 @@ describe('a read of a connector', () => {
     await ana.start('ahp-session:/ana');
     const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
     expect(entry?.uri).toBe('connectors://mail/mine.json');
-    expect(entry?.name).toBe('Work Mail · ana@example.com');
+    // The name is the id, which never changes; a client draws the display name.
+    expect(entry?.name).toBe('mine');
+    expect(entry?._meta?.['vscode.mcpServerDisplayName']).toBe('Work Mail · ana@example.com');
     const page = await ana.read('connectors://mail/mine.json');
     expect(page.contentType).toBe('application/json');
-    // Under `servers.<name>`, the name VS Code's Edit Configuration looks up,
+    // Under `servers.<id>`, the entry's name, which VS Code's Edit Configuration looks up,
     // in the shape `connector/create` and `--from-file` take. No actions.
     expect(JSON.parse(String(page.data))).toEqual({
       servers: {
-        [String(entry?.name)]: {
+        mine: {
           id: 'mine',
           adapter: 'mail',
           owner: 'user:ana',
@@ -417,10 +419,12 @@ describe('a save of a connector\'s settings file', () => {
     expect(after.etag).not.toBe(before.etag);
     expect(after.mtime).toBeUndefined();
     const [name, body] = serverOf(now);
-    expect(name).toBe('Home Mail · home@example.com');
+    // A new title moves the display name alone: the key and the entry's name stay the id.
+    expect(name).toBe('mine');
     expect(body).toMatchObject({ title: 'Home Mail', sessionDefault: 'off' });
-    // The entry goes by the new name, the key the file holds it under.
-    expect((await gus.entry('ahp-session:/gus', 'connectors://mail/mine'))?.name).toBe(name);
+    const entry = await gus.entry('ahp-session:/gus', 'connectors://mail/mine');
+    expect(entry?.name).toBe('mine');
+    expect(entry?._meta?.['vscode.mcpServerDisplayName']).toBe('Home Mail · home@example.com');
     // Saved again unchanged, it is taken, as a save of a file nobody edited is.
     expect(await gus.write(URI, now)).toEqual({});
     // An `ifMatch` is read against the file as it is now.
@@ -554,8 +558,10 @@ describe('a save of a connector\'s settings file', () => {
     await expect(gus.write(URI, edited(text, (body) => ({ ...body, title: 7 })))).rejects.toThrow(/title as a string/u);
     // A file written in part is refused: it is read whole.
     await expect(gus.write(URI, text, { mode: 'append' })).rejects.toThrow(/written whole/u);
-    // The key the server is under is the name alone, and any name is taken.
-    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'anything'))).toEqual({});
+    // The key is the id, and another is refused, saying which.
+    await expect(gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'Work Mail · gus@example.com')))
+      .rejects.toThrow(/servers holds this one connector under its id, mine, which never changes; found Work Mail · gus@example.com/u);
+    expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'mine'))).toEqual({});
     expect((await collection.get('mine'))?.title).toBe('Kept');
   });
 });

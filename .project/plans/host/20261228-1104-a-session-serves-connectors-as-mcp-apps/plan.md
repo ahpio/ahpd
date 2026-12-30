@@ -55,7 +55,7 @@ client request { channel: mcp://... } -> host handle -> connectorChannel.handle
 client resourceResolve connectors://a/b.json -> page provider (authorize: readsConnector) -> file, size
 client resourceRead connectors://a/b.json -> page provider (authorize: readsConnector) -> settings file
 client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation connector/update
-  -> parse servers.<name> -> id, adapter, keys and secrets checked -> invokeOperation.handle -> putOne
+  -> parse servers.<id> -> id, adapter, keys and secrets checked -> invokeOperation.handle -> putOne
 ```
 
 ### Gaps
@@ -92,7 +92,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | The entry's `id`, the bindings, the decisions and the channel keep `connectors://<adapter>/<id>`, and a read of that plain form answers the same JSON page | (defaulted: a toggle names the `id`, so the decisions and session records stay as they are, and serving both forms needs no refusal path) | 06 |
 | A connector's `.json` is its settings file: the shape `ahpd connector --from-file` takes, with each secret as its `$secret` reference as stored, and no actions | Softov, 2026-12-29, after his VS Code check: the file is the connector's config "in the same shape `ahpd connector --from-file` takes", secrets "as their `$secret` references exactly as stored, never values", and "the actions list goes away" | 07 |
 | The file is `{ "servers": { "<name>": { ... } } }`, a trial, so VS Code's Edit Configuration finds the connector | Softov, 2026-12-29: "Wrapper, to test first: the file is `{ \"servers\": { \"<name>\": { ...config } } }`" | 07 |
-| `<name>` is the entry's `name`, title and account, because VS Code looks up the customization's own `name` | (defaulted: [code://packages/sdk/src/host/mcpchannel.ts](../../../../packages/sdk/src/host/mcpchannel.ts) `connectorEntryName`, shared by the entry and the file; VS Code reads `server.name` as sent) | 07 |
+| A connector entry's `name`, and the file's key, is the connector's id; the title and account stay in `vscode.mcpServerDisplayName`, which VS Code draws instead; a save under another key is refused | Softov, 2026-12-29: "it was not better to use the id? since it cannot be changed?" | 11 |
 | A save is `connector/update`: the same gate, checks and records, so only a person who may update the connector saves it | Softov, 2026-12-29: "A write parses the file and applies it as `connector/update` would - the SAME gate" | 07 |
 | A secret field refuses a typed value, naming the vault; the reference the record holds passes | Softov, 2026-12-29: "a plain value there is refused with a message saying to put it in the vault and reference it. Unchanged references pass." | 07 |
 | `connector/update` takes a new `$secret` reference when the person may read that secret in the vault, from the file, the CLI and ahpw alike; another is refused, saying why | Softov, 2026-12-29: "Their own vault only": their own secrets, "root and admins may name any", by the vault's existing read rule | 08 |
@@ -147,6 +147,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | [08 - A save names secrets and clears fields](task-08-a-save-names-secrets-and-clears.md) | done | 07 |
 | [09 - The owner reads a named secret](task-09-the-owner-reads-a-named-secret.md) | done | 08 |
 | [10 - A failed or unchanged save loses no secret](task-10-a-save-loses-no-secret.md) | done | 09 |
+| [11 - A connector's name is its id](task-11-a-connector-name-is-its-id.md) | done | 10 |
 
 ## Risks and tradeoffs
 
@@ -163,10 +164,11 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 10, 2026-12-29, with Softov's answers of that day.
+- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 11, 2026-12-29, with Softov's answers of that day.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md), with the edit and save of the settings file.
 - **Open questions:** none.
-- **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not; a toggle names the `id`.
+- **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not.
+  A toggle names the `id`, and the `name` is the connector's id.
 
 ## Final verification checklist
 

@@ -40,6 +40,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - Task 08 let `connector/update` take a new `$secret` reference by the vault's rule, and a save clear what the file leaves out, through `replace`.
 - Task 09 asks a new reference of the connector's owner as well, the new owner where the update moves it.
 - Task 10 followed a live loss of three secrets on an unchanged save. A put now deletes a secret only after it has stored and opened, and never one its record still references.
+- Task 11 made a connector entry's `name`, and the file's key, the connector's id, with the title and account as the display name.
 
 ## Left for later
 

@@ -14,7 +14,7 @@ refs:
 
 ## Objective
 
-A connector's `.json` is its settings file, keyed under `servers.<name>` so VS Code's Edit Configuration finds it.
+A connector's `.json` is its settings file, keyed under `servers.<name>` so VS Code's Edit Configuration finds it; task 11 made the name the id.
 A save of the file is the connector's `connector/update`, with the same gate, checks and records.
 
 ## Files

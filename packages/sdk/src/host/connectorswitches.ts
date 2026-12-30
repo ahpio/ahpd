@@ -20,7 +20,7 @@
 import { BINDINGS_SCHEME, bindingTarget } from '../connectors/bindings.js';
 import { toolsOf } from '../connectors/actions.js';
 import { readsConnector } from '../connectors/channel.js';
-import { connectorChannelUri, connectorEntryName, connectorPageUri } from './mcpchannel.js';
+import { connectorChannelUri, connectorDisplayName, connectorPageUri } from './mcpchannel.js';
 import { isRecordSlug } from '../resources/records.js';
 import { str } from '../utils/values.js';
 import type { EnablementStore } from '../plugins/enablement.js';
@@ -228,7 +228,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
 
   /** One connector as a session's customization. */
   const customizationOf = (uri: string, one: Listed): Bag => {
-    const name = connectorEntryName(one.ref);
+    // The name is the id, which never changes: the settings file is keyed by
+    // it. A client draws the display name, title and account, instead.
+    const shown = connectorDisplayName(one.ref);
     const icons = host.adapters()[one.ref.adapter]?.icons;
     const entries = entriesOf(uri, one);
     return {
@@ -236,7 +238,7 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       id: one.target,
       // The page a client opens, named for its format; the id stays the binding value.
       uri: connectorPageUri(one.ref),
-      name,
+      name: one.ref.id,
       ...(icons === undefined || icons.length === 0 ? {} : { icons }),
       state: stateOf(one.ref),
       ...(entries.length === 0 ? {} : { enablement: entries }),
@@ -255,7 +257,7 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       mcpApp: { capabilities: { serverTools: {} } },
       _meta: {
         [SOURCE_KEY]: 'account',
-        [DISPLAY_NAME_KEY]: name,
+        [DISPLAY_NAME_KEY]: shown,
         [ALIAS_KEY]: one.alias,
         ...(one.ref.account === undefined ? {} : { [ACCOUNT_KEY]: one.ref.account }),
       },
