@@ -27,6 +27,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - `pnpm typecheck`, `pnpm i18n` and `node tools/schema.mjs` pass, and 28 related test files pass.
 - The full `pnpm test` after task 05: 833 files and 13041 tests pass, 2 files and 72 tests skipped.
 - After task 10: 34 cases in that file, with the settings file, a save of it in VS Code's sequence, references and `replace`.
+- After task 12: 42 cases in that file. The full `pnpm test` passes, with the census of `options.users` reads given the new read.
 - Not yet: Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md).
 
 ## Departures from the plan
@@ -41,6 +42,7 @@ A call from a client is the caller's own: gated, asked, run with their grants an
 - Task 09 asks a new reference of the connector's owner as well, the new owner where the update moves it.
 - Task 10 followed a live loss of three secrets on an unchanged save. A put now deletes a secret only after it has stored and opened, and never one its record still references.
 - Task 11 made a connector entry's `name`, and the file's key, the connector's id, with the title and account as the display name.
+- Task 12 made a connector's channel say `notifications/tools/list_changed` when its tools move. A put now says its connectors once, after it opens the connector, so a save no longer flickers its channel.
 
 ## Left for later
 

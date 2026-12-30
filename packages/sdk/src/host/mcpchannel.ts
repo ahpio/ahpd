@@ -6,9 +6,9 @@
  * `uri` is `connectors://<adapter>/<id>.json` (`connectorswitches.ts`). A
  * client draws that path and reads it, so a read of it answers the
  * connector's settings file: its settings in the shape `connector/create`
- * takes, under `servers.<name>`, where VS Code's Edit Configuration looks for
- * a server by its name. Only a person who may read the connector gets it, by
- * the rule the switches list it by. A save of the file is the connector's
+ * takes, under `servers.<id>`, where VS Code's Edit Configuration looks for
+ * a server by its name, which is the id. Only a person who may read the
+ * connector gets it, by the rule the switches list it by. A save of the file is the connector's
  * `connector/update`, gated, checked and audited as that operation is.
  *
  * Every client is sent the entry's `channel` and
@@ -16,7 +16,9 @@
  * advertise a server's tools, whether or not it declared `mcpApps`: VS Code
  * declares none and draws the tools all the same. The channel speaks MCP with no
  * `initialize`, routed by the `channel` each request carries, and serves
- * `tools/list` and `tools/call` alone; any other method is `-32601`.
+ * `tools/list` and `tools/call` alone; any other method is `-32601`. When
+ * what `tools/list` answers moves, the channel says
+ * `notifications/tools/list_changed`, as `listChanged` promises.
  * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/specification/mcp-channel.md
  * https://github.com/microsoft/agent-host-protocol/blob/47e5e833/docs/guide/mcp.md
  *
@@ -73,6 +75,12 @@ const CALL_GRANT = 'mcp:call' as Grant;
 
 /** The methods `serverTools` serves. */
 const SERVED = new Set(['tools/list', 'tools/call']);
+
+/** What a connector's channel says when its `tools/list` answer moved. */
+export const TOOLS_LIST_CHANGED = 'notifications/tools/list_changed';
+
+/** What a channel that is not open answers `tools/list` with, as a listing compares it. */
+const CLOSED = 'closed';
 
 const toBase64Url = (text: string): string => Buffer.from(text, 'utf8').toString('base64url');
 const fromBase64Url = (text: string): string | undefined => {
@@ -196,6 +204,17 @@ export interface ConnectorChannel {
    * the session, as a subscribe to it is asked: it throws the refusal.
    */
   handle(connection: Connection, channel: string, method: string, params: Bag, readsSession: (session: string) => void | Promise<void>): Promise<unknown>;
+  /**
+   * Take a session's connector entries as they were just listed, and say
+   * `notifications/tools/list_changed` on each channel whose `tools/list`
+   * answer moved since the last listing: to every connection subscribed to the
+   * session that may read the connector. A connector gone from the list is
+   * one whose channel closed. The first listing of a session, or of a
+   * connector in it, is what the next is compared with, and says nothing.
+   */
+  listed(session: string, entries: readonly Bag[]): void;
+  /** Forget what a session's channels last answered, once the session is gone. */
+  forget(session: string): void;
 }
 
 export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
@@ -391,6 +410,52 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     return provider;
   };
 
+  /** The tools one connector's channel lists: one for each action its adapter runs for it. */
+  const toolsOf = (adapter: string, id: string) =>
+    actionsOf(options.adapters?.[adapter], id, options.connectors?.supports)
+      .map(({ name, capability }) => connectorTool(name, capability).definition);
+
+  /**
+   * What each session's channels answered `tools/list` with when its
+   * connectors were last listed, by channel, with the owner each connector had.
+   */
+  const lastListed = new Map<string, Map<string, { tools: string; owner: ConnectorRef['owner'] | undefined }>>();
+
+  /** Send one channel's `list_changed` to each connection on the session that may read the connector. */
+  const sayListChanged = (session: string, channel: string, owner: ConnectorRef['owner'] | undefined): void => {
+    for (const connection of ctx.connections) {
+      // A subscription to the session was gated as a read of it.
+      if (!connection.activeSubscriptions.has(session)) continue;
+      const gated = heldToGrants(connection, options.users !== undefined);
+      if (gated && (connection.principal === undefined || owner === undefined || !readsConnector(owner, connection.principal))) continue;
+      connection.peer.notify(TOOLS_LIST_CHANGED, { channel });
+    }
+  };
+
+  const listed = (session: string, entries: readonly Bag[]): void => {
+    const now = new Map<string, { tools: string; owner: ConnectorRef['owner'] | undefined }>();
+    for (const entry of entries) {
+      const target = bindingTarget(entry.id);
+      if (target === undefined) continue;
+      const channel = connectorChannelUri(session, target);
+      // Open as its entry says, which is when `handle` answers a list.
+      const tools = entry.channel === channel ? JSON.stringify(toolsOf(target.adapter, target.id)) : CLOSED;
+      now.set(channel, { tools, owner: refOf(target.adapter, target.id)?.owner });
+    }
+    const was = lastListed.get(session);
+    lastListed.set(session, now);
+    if (was === undefined) return;
+    // A channel the last listing had: one listed for the first time is one no client has a list of.
+    const moved = [...was].filter(([channel, one]) => one.tools !== (now.get(channel)?.tools ?? CLOSED)).map(([channel]) => channel);
+    if (moved.length === 0) return;
+    // After the listing is dispatched, so a client re-lists against the entry that changed.
+    queueMicrotask(() => {
+      for (const channel of moved) sayListChanged(session, channel, now.get(channel)?.owner ?? was.get(channel)?.owner);
+    });
+  };
+
+  const forget = (session: string): void => { lastListed.delete(session); };
+
   /** A refusal said in the access log as the gate says one, and thrown. */
   const refuse = (connection: Connection, method: string, why: string, rule: string): never => {
     accessLine(ctx.log, 'deny', actorOfConnection(connection), { action: 'mcp', method, rule, reason: why });
@@ -419,11 +484,8 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     if (entry?.channel !== channel) {
       throw new RpcError(NOT_FOUND, `${channel} is not open: the connector is off or not ready in this session`);
     }
-    const served = options.adapters?.[adapter];
-    const actions = actionsOf(served, id, options.connectors?.supports);
-    if (method === 'tools/list') {
-      return { tools: actions.map(({ name, capability }) => connectorTool(name, capability).definition) };
-    }
+    const actions = actionsOf(options.adapters?.[adapter], id, options.connectors?.supports);
+    if (method === 'tools/list') return { tools: toolsOf(adapter, id) };
 
     // `tools/call`: a person's call, which needs what a call at `/mcp` needs.
     if (gated && connection.principal?.can(CALL_GRANT) !== true) {
@@ -502,5 +564,5 @@ export function createConnectorChannel(ctx: HostContext): ConnectorChannel {
     }
   };
 
-  return { page, updateAsked, handle };
+  return { page, updateAsked, handle, listed, forget };
 }

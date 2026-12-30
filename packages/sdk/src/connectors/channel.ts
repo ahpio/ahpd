@@ -746,8 +746,32 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const account = accounts.get(ref.id);
     return record === undefined ? ref : { ...ref, state: stateOf(record), ...(account === undefined ? {} : { account }) };
   });
-  /** The references as one string, so a change is said only when there is one. */
-  const refsKey = (): string => JSON.stringify(refsNow().sort((left, right) => left.id.localeCompare(right.id)));
+  /**
+   * The actions one open connector runs, as its adapter's `actions` answers
+   * for its config, or nothing where it runs every one. `say` says an answer
+   * that could not be read, once for each time it is asked by a call.
+   */
+  const offeredBy = (id: string, say = false): readonly string[] | undefined => {
+    const entry = open.get(id);
+    if (entry === undefined) return undefined;
+    const adapter = options.adapters()[entry.connector.adapter];
+    if (typeof adapter?.actions !== 'function') return undefined;
+    try {
+      const names = adapter.actions(entry.connector);
+      return Array.isArray(names) ? names : undefined;
+    }
+    catch (error) {
+      if (say) options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
+      return undefined;
+    }
+  };
+  /**
+   * The references as one string, so a change is said only when there is one,
+   * with the actions each connector runs, which its config can move.
+   */
+  const refsKey = (): string => JSON.stringify(refsNow()
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((ref) => ({ ...ref, offers: offeredBy(ref.id) ?? null })));
   /** The references as last said, so `onRefs` is called once for each change. */
   let saidRefs = '[]';
   /**
@@ -1332,17 +1356,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
 
   /** Whether one connector runs one action, read from its adapter's `actions`. */
   const supports = (id: string, action: string): boolean => {
-    const entry = open.get(id);
-    if (entry === undefined) return true;
-    const adapter = options.adapters()[entry.connector.adapter];
-    if (typeof adapter?.actions !== 'function') return true;
-    let names: readonly string[] | undefined;
-    try { names = adapter.actions(entry.connector); }
-    catch (error) {
-      options.onProblem?.(`${adapter.name}'s actions for ${id} could not be read, so every action is offered: ${reason(error)}`);
-      return true;
-    }
-    return !Array.isArray(names) || names.includes(action);
+    const names = offeredBy(id, true);
+    return names === undefined || names.includes(action);
   };
 
   /** A string param that names one connector, or a refusal saying what the command needs. */
@@ -1599,7 +1614,8 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     await options.collection.put(record);
     owners.set(id, owner);
     learn(record);
-    refsMoved();
+    // Said once the put has opened and checked it, at the refresh each way out
+    // ends with: a connector being opened again is not one that stopped.
     /*
      * What leaves the vault once the put has stored and opened: the own
      * secrets the move set aside, and those kept under the owner it left. A

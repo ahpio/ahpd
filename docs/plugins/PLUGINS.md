@@ -1259,8 +1259,8 @@ Each listed connector is one `mcpServer` customization:
 | `state` | `ready`; `stopped` for a connector that is off; `error`, with the connector's state as `errorType`, for one that does not answer |
 | `enablement` | The decisions, most specific first |
 | `_meta` | `agentHost.mcpServerSource: "account"`, `vscode.mcpServerDisplayName` with the title, or the id, and ` · ` and the account after it where its check named one, `ahpd.connectorAlias` with the alias, and `ahpd.connectorAccount` with the account where there is one |
-| `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready, for a client that declared `mcpApps` |
-| `mcpApp` | `{ capabilities: { serverTools: {} } }`, for a client that declared `mcpApps` |
+| `channel` | `mcp://connectors/<session>/<adapter>/<id>`, while the connector is on in the session and ready |
+| `mcpApp` | `{ capabilities: { serverTools: { listChanged: true } } }` |
 
 A switch is `session/customizationToggled` with the customization's id, and it
 has the three scopes every customization has:
@@ -1297,7 +1297,9 @@ line for each connector switched on or off since its last turn. See
 [CONFIGURE.md](../server/CONFIGURE.md).
 
 The connectors channel calls `Host.connectorsMoved()` when a connector is
-added, removed, renamed, switched on or off, or its state changes. Every open
+added, removed, renamed, switched on or off, its state changes, or an edit
+changes the actions it offers. A put says so once, after it opens and checks
+the connector. Every open
 session then lists its connectors again, and a session whose bound connectors
 moved is handed its tools again.
 
@@ -1407,7 +1409,21 @@ an MCP request with the `channel` in its params, and no `initialize`.
 
 The channel is open while its `channel` is on the entry: the connector is on
 in the session and its state is ready. Off, or not ready, a request is refused
-with `-32008`. A session that is not running is served as one that is: its
+with `-32008`.
+
+When what `tools/list` answers moves, the host sends
+`notifications/tools/list_changed` with the `channel` in its params, as
+`listChanged: true` promises. The answer moves when:
+
+- A plugin reload or update changes the adapter's actions.
+- The connector's state moves to or from ready.
+- An edit of its config changes the actions it offers.
+- It is switched on or off in the session.
+
+It goes to each connection subscribed to the session that may read the
+connector, as `tools/list` would answer it. A change that leaves the list as
+it was sends nothing, such as a new title or a save that changes nothing. So
+does a connector the session lists for the first time. A session that is not running is served as one that is: its
 owner, its bindings and its switches are read from its record, as its snapshot
 reads them, and nothing starts its agent. A session the host does not know is
 refused with `-32008`.

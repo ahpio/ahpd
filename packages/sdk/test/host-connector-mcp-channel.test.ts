@@ -37,7 +37,14 @@ afterEach(async () => {
   for (const one of dirs.splice(0)) clearFolder(one);
 });
 
-const peer = (): Peer => ({ send: () => {}, notify: () => {}, request: async () => ({}), answered: () => {}, close: () => {} });
+/** A peer that keeps each notification it is sent in `heard`. */
+const peer = (heard: Bag[] = []): Peer => ({
+  send: () => {},
+  notify: (method: string, params?: unknown) => { heard.push({ method, params }); },
+  request: async () => ({}),
+  answered: () => {},
+  close: () => {},
+});
 
 /** What a person may do here: sessions, connectors, their approvals, and a call of a tool. */
 const PERSON: Grant[] = ['session:*', 'chat:*', 'agent:*', 'connector:list', 'mcp:call', 'approval:answer'] as Grant[];
@@ -114,6 +121,8 @@ const adapter: ServedAdapter = {
     result: 'ok',
     ...(typeof connector.config.account === 'string' ? { account: connector.config.account } : {}),
   }),
+  // A connector whose config names `only` runs that one action.
+  actions: (connector) => (typeof connector.config.only === 'string' ? [connector.config.only] : undefined),
   run: async (_connector, action, input, call) => {
     ran.push({ input, ...(call === undefined ? {} : { call }) });
     if (input.to === 'nobody') throw new Error('no such address');
@@ -216,7 +225,7 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       };
     },
   };
-  const host = createHost({
+  const options: HostOptions = {
     path: dir,
     agents: [agent],
     users: directory(),
@@ -233,7 +242,8 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     enablement,
     sessions,
     ...over,
-  });
+  };
+  const host = createHost(options);
   made = host;
   hosts.push(host);
   // A host started again opens the connectors its store holds, as the daemon does.
@@ -253,7 +263,8 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
 
   /** A connection signed in as `who`, that declares `mcpApps` unless `apps` is false. */
   const as = async (who: string | 'root', apps = true) => {
-    const client = who === 'root' ? host.accept(peer(), undefined, true) : host.accept(peer());
+    const heard: Bag[] = [];
+    const client = who === 'root' ? host.accept(peer(heard), undefined, true) : host.accept(peer(heard));
     await client.handle({
       method: 'initialize',
       params: {
@@ -298,11 +309,15 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
       await client.handle({ method: 'dispatchAction', params: { channel: uri, action: { type: 'session/configChanged', config: change } } });
       await settle();
     };
-    return { client, start, state, entry, toggle, read, resolve, write, update, mcp, approvals, answer, send, config };
+    /** The `list_changed` notifications this connection was sent, by channel. */
+    const listChanged = (): string[] => heard
+      .filter((one) => one.method === 'notifications/tools/list_changed')
+      .map((one) => String(one.params?.channel));
+    return { client, heard, listChanged, start, state, entry, toggle, read, resolve, write, update, mcp, approvals, answer, send, config };
   };
 
   const kept: Kept = { dir, collection, sessions, enablement, plain };
-  return { host, put, disable, as, told, audited, kept, created, collection, secrets, vaultLog, connectors };
+  return { host, options, put, disable, as, told, audited, kept, created, collection, secrets, vaultLog, connectors };
 }
 
 /** The channel an entry carries, which these cases expect to be there. */
@@ -643,7 +658,7 @@ describe('a connector\'s channel in a session', () => {
     const ana = await as('ana');
     await ana.start('ahp-session:/ana');
     const entry = await ana.entry('ahp-session:/ana', 'connectors://mail/mine');
-    expect(entry?.mcpApp).toEqual({ capabilities: { serverTools: {} } });
+    expect(entry?.mcpApp).toEqual({ capabilities: { serverTools: { listChanged: true } } });
     expect(parseConnectorChannel(channelOf(entry))).toEqual({
       session: 'ahp-session:/ana', adapter: 'mail', id: 'mine', target: 'connectors://mail/mine',
     });
@@ -652,7 +667,7 @@ describe('a connector\'s channel in a session', () => {
     const plain = await as('ana', false);
     const seen = await plain.entry('ahp-session:/ana', 'connectors://mail/mine');
     expect(seen?.channel).toBe(entry?.channel);
-    expect(seen?.mcpApp).toEqual({ capabilities: { serverTools: {} } });
+    expect(seen?.mcpApp).toEqual({ capabilities: { serverTools: { listChanged: true } } });
     expect((await plain.mcp(channelOf(seen), 'tools/list')).tools.map((one: Bag) => one.name)).toEqual(['mail_send', 'mail_purge']);
   });
 
@@ -745,6 +760,88 @@ describe('a connector\'s channel in a session', () => {
     const rootChannel = channelOf(await root.entry('ahp-session:/root', 'connectors://mail/mine'));
     await expect(bo.mcp(rootChannel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } })).rejects.toMatchObject({ code: -32009 });
     expect(ran).toEqual([]);
+  });
+});
+
+describe('a channel\'s tool list that moves', () => {
+  const S = 'ahp-session:/ana';
+  const T = 'connectors://mail/mine';
+  const names = (answer: Bag): string[] => answer.tools.map((one: Bag) => one.name);
+
+  it('is said on the channel when the config, a switch or the state moves what tools/list answers', async () => {
+    const { put, disable, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    expect(ana.listChanged()).toEqual([]);
+
+    // Its config now offers one action of two.
+    await put('mine', 'user:ana', { config: { only: 'send' } });
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(names(await ana.mcp(channel, 'tools/list'))).toEqual(['mail_send']);
+
+    // Off in the session, and on again.
+    await ana.toggle(S, T, [{ kind: 'session', enabled: false }]);
+    expect(ana.listChanged()).toEqual([channel, channel]);
+    await ana.toggle(S, T, [{ kind: 'session', enabled: true }]);
+    expect(ana.listChanged()).toEqual([channel, channel, channel]);
+
+    // No longer ready.
+    await disable('mine');
+    expect(ana.listChanged()).toEqual([channel, channel, channel, channel]);
+    expect(ana.heard.find((one) => one.method === 'notifications/tools/list_changed')?.params).toEqual({ channel });
+  });
+
+  it('is said when a plugin reload moves the adapter\'s actions', async () => {
+    const { host, options, put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    const fewer: ServedAdapter = { ...adapter, capabilities: adapter.capabilities.filter((one) => one.name !== 'purge') };
+    expect(host.replace({ ...options, adapters: { mail: fewer, insta } })).toBeUndefined();
+    await settle();
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(names(await ana.mcp(channel, 'tools/list'))).toEqual(['mail_send']);
+  });
+
+  it('is not said where tools/list answers as it did', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    channelOf(await ana.entry(S, T));
+    // A new title, the same config again, and a connector listed for the first time.
+    await put('mine', 'user:ana', { title: 'Work Mail' });
+    expect((await ana.entry(S, T))?._meta?.['vscode.mcpServerDisplayName']).toBe('Work Mail');
+    await put('mine', 'user:ana', { title: 'Work Mail' });
+    await put('other', 'user:ana');
+    expect(ana.listChanged()).toEqual([]);
+  });
+
+  it('is said only to a connection on the session that may read the connector', async () => {
+    const { put, as } = await world();
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start(S);
+    const channel = channelOf(await ana.entry(S, T));
+    const root = await as('root');
+    await root.state(S);
+    // Bo reads every session, and not Ana's connector; Dee reads no connector.
+    const bo = await as('bo');
+    await bo.state(S);
+    const dee = await as('dee');
+    await dee.state(S);
+    // Ana again, on a connection not subscribed to the session.
+    const away = await as('ana', false);
+
+    await put('mine', 'user:ana', { config: { only: 'send' } });
+    expect(ana.listChanged()).toEqual([channel]);
+    expect(root.listChanged()).toEqual([channel]);
+    expect(bo.listChanged()).toEqual([]);
+    expect(dee.listChanged()).toEqual([]);
+    expect(away.listChanged()).toEqual([]);
   });
 });
 

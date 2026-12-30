@@ -46,6 +46,11 @@ You need the daemon with people, one connector of yours with a `write` action, a
 1. Open the Tools list of a connector. See its action tools, and not *No tools*.
 2. Switch the connector off in the session. See its tools leave, and the list say *No tools*.
 3. Switch it on again. See the tools back.
+4. Watch a connection subscribed to the session, through ahpc or a WebSocket client.
+   Switch the connector off and on, edit its config so it offers fewer actions, and reload its plugin.
+   See `notifications/tools/list_changed` with the channel after each.
+5. Save the settings file unchanged, or change only its title. See no `notifications/tools/list_changed`.
+6. With the Tools list of a connector open in VS Code, reload its plugin with one action fewer. VS Code re-lists only in an open MCP App, so the list may keep the old tools until the session is opened again.
 
 ## A session that is not running
 

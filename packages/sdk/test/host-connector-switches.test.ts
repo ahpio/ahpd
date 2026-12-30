@@ -281,7 +281,7 @@ describe('a session lists its connectors', () => {
       state: { kind: 'ready' },
       // Its tools over the session's channel, sent to every client.
       channel: expect.stringMatching(/^mcp:\/\/connectors\//u),
-      mcpApp: { capabilities: { serverTools: {} } },
+      mcpApp: { capabilities: { serverTools: { listChanged: true } } },
       _meta: { 'agentHost.mcpServerSource': 'account', 'vscode.mcpServerDisplayName': 'Work Mail', 'ahpd.connectorAlias': 'work-mail' },
     }]);
   });

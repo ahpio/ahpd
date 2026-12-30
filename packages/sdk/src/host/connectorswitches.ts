@@ -67,6 +67,8 @@ export interface SwitchHost {
   retool(uri: string): void;
   /** Whether the agent is told of a switch, as the root key says. */
   notes(): boolean;
+  /** Told each time a session's connectors are listed, with the entries just made. */
+  listed?(uri: string, entries: readonly Bag[]): void;
 }
 
 /** What the switches offer the host. */
@@ -254,7 +256,8 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
       ...(onIn(uri, one) && (one.ref.state === undefined || one.ref.state === 'ready')
         ? { channel: connectorChannelUri(uri, one.ref) }
         : {}),
-      mcpApp: { capabilities: { serverTools: {} } },
+      // `listChanged`: the host says on the channel when what `tools/list` answers moves.
+      mcpApp: { capabilities: { serverTools: { listChanged: true } } },
       _meta: {
         [SOURCE_KEY]: 'account',
         [DISPLAY_NAME_KEY]: shown,
@@ -265,8 +268,9 @@ export function connectorSwitches(host: SwitchHost): ConnectorSwitches {
   };
 
   const customizationsOf = (uri: string): Bag[] => {
-    if (host.refs() === undefined) return [];
-    return listedOf(uri, host.heldBindings(uri)).map((one) => customizationOf(uri, one));
+    const entries = host.refs() === undefined ? [] : listedOf(uri, host.heldBindings(uri)).map((one) => customizationOf(uri, one));
+    host.listed?.(uri, entries);
+    return entries;
   };
 
   /**
