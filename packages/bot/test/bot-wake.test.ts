@@ -513,6 +513,50 @@ it('ends the Front turn as its Back turn ended, where a steer on its way meanwhi
   expect(one.wake.main(BACK)).toBeUndefined();
 });
 
+/*
+ * The Front turn waits on the turn its message becomes in the Back. A message
+ * that leaves the Back with no turn taking it up, removed or matched to no
+ * turn, would leave the Front turn open for ever: once a Back turn ends with
+ * nothing running after it, such a message is waited on no more.
+ */
+it('ends the Front turn where its message left the Back and no turn took it up', async () => {
+  const one = await sitting();
+  const said = turn();
+  await one.wake.woken(message('t1', 'hello'), said.handle);
+  const id = String(one.sent[0]?.action['id']);
+
+  // An earlier turn of the Back ends while the message is still queued there: the Front turn goes on waiting.
+  one.wake.lost(BACK, new Set([id]));
+  one.wake.finished(BACK, 'an earlier answer');
+  expect(said.replies).toEqual([]);
+  expect(one.wake.main(BACK)?.waiting.has(id)).toBe(true);
+
+  // A turn ends and the message is in the Back no more: nothing will take it up.
+  one.wake.lost(BACK, new Set());
+  one.wake.finished(BACK, 'the last answer');
+  expect(said.replies).toEqual(['the last answer']);
+  expect(one.wake.main(BACK)).toBeUndefined();
+  expect(one.problems).toEqual([expect.stringMatching(/no longer holds a message sent to it/)]);
+});
+
+it('keeps waiting on a message still on its way to the Back when a turn there ends', async () => {
+  const one = await sitting();
+  const said = turn();
+  const release = one.holdSend();
+  const woke = one.wake.woken(message('t1', 'hello'), said.handle);
+  await new Promise((done) => { setTimeout(done, 5); });
+
+  // Not in the Back's state yet, because its send has not settled: it did not leave.
+  one.wake.lost(BACK, new Set());
+  one.wake.finished(BACK, 'an earlier answer');
+  release();
+  await woke;
+
+  expect(said.replies).toEqual([]);
+  expect(one.wake.main(BACK)?.waiting.size).toBe(1);
+  expect(one.problems).toEqual([]);
+});
+
 it('takes back a message still waiting in the Back when its Front turn is stopped', async () => {
   const one = await sitting();
   const said = turn();

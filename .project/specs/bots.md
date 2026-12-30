@@ -123,6 +123,16 @@ WHEN an edit carries a blank `description`, `instructions`, `template`, `provide
 THEN the bot has that field no more.
 A field that the edit leaves out stays.
 
+### A Front turn waits on its message in the Back
+
+WHEN a message arrives in the Front
+THEN the Front turn waits until the Back turn that takes up that message ends
+AND a Back turn that ends while the message is still queued in the Back does not end it.
+WHEN a Back turn ends with no turn running in the Back after it
+AND a message the plugin sent there is no longer pending, and no turn took it up
+THEN the Front turn waits on it no more, ends as that Back turn ended, and the plugin reports a problem.
+A message still on its way to the Back is not counted as gone.
+
 ### The Back reaches the Front at any time
 
 WHEN the Back, or a subagent of the Back, posts or asks a question

@@ -208,6 +208,12 @@ export interface Answering {
    */
   waiting: Map<string, string | undefined>;
   /**
+   * The ids of `waiting` whose send the host took: only such a message can
+   * leave the Back without a turn taking it up. One still on its way is not
+   * in the Back's state yet, and is not one that left it.
+   */
+  sent?: Set<string>;
+  /**
    * How the back session's last turn ended, where it ended while a message of
    * this wake still waited there: what ends the main turn where that message
    * is dropped and no turn takes it up.
@@ -274,6 +280,14 @@ export interface Wake {
    * caller cannot choose.
    */
   main(backChat: string): Answering | undefined;
+  /**
+   * A turn of one Back chat ended with no turn running there after it, and
+   * `pending` are the messages the chat still holds. A message this wake sent
+   * and the host took that is not among them left with no turn taking it up,
+   * such as one a person removed or a turn the host matched to no message, so
+   * the Front turn waits on it no more.
+   */
+  lost(backChat: string, pending: ReadonlySet<string>): void;
   /**
    * A client stopped a main turn: each back session answering it stops its
    * running turn too, and keeps its link to the main chat, and a message still
@@ -1036,9 +1050,10 @@ export function botWake(
         const action = pending(said, message, steers);
         const queuedId = String(action['id']);
         const waiting = same ? before.waiting : new Map<string, string | undefined>();
+        const sent = same && before.sent !== undefined ? before.sent : new Set<string>();
         waiting.set(queuedId, message.steering);
         answering.set(back, {
-          session: message.session, turnId: message.turnId, handle, bot: bot.name, chat: looked.chat, waiting,
+          session: message.session, turnId: message.turnId, handle, bot: bot.name, chat: looked.chat, waiting, sent,
           ...(same && before.posted === true ? { posted: true } : {}),
           ...(same && before.ended !== undefined ? { ended: before.ended } : {}),
         });
@@ -1076,6 +1091,7 @@ export function botWake(
           }
           return;
         }
+        sent.add(queuedId);
         /*
          * A steer the back turn holds is in the work now, so the main chat
          * takes it out, as a queued message is taken out once its turn begins,
@@ -1100,6 +1116,16 @@ export function botWake(
       finally {
         delivery.count -= 1;
         if (delivery.count === 0) delivering.delete(key);
+      }
+    },
+
+    lost: (backChat, pending) => {
+      const held = answering.get(backChat);
+      if (held === undefined) return;
+      for (const id of [...held.waiting.keys()]) {
+        if (held.sent?.has(id) !== true || pending.has(id)) continue;
+        held.waiting.delete(id);
+        seams.problem(`${backChat} no longer holds a message sent to it, and no turn took it up; its Front turn waits on it no more`);
       }
     },
 
