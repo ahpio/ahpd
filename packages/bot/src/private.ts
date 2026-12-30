@@ -20,6 +20,13 @@ import type { BotRecord } from './record.js';
  * person's message reaches the Front of a talk, and the Front wakes its Back.
  */
 
+/**
+ * The title of the Front of a bot's private session: the bot's name, then
+ * "· private", so it is not read as a person's talk with the bot, which has
+ * the bot's name alone.
+ */
+export const privateTitle = (name: string): string => `${name} · private`;
+
 /** What the private sessions read and send through. */
 export interface PrivateSeams {
   /** The row of each bot's private session. */
@@ -35,6 +42,14 @@ export interface PrivateSeams {
   front(uri: string): Promise<string | undefined>;
   /** Send one action on a chat, and give the host's reason where it refused it. */
   send(chat: string, action: Bag): Promise<string | undefined>;
+  /**
+   * The title the Front holds now, or nothing where it holds none. A Front
+   * that still has the bot's name alone is named with `privateTitle` at a
+   * wake: the host keeps the title a chat had when a Back joined it, so a
+   * session made before the private title is renamed once, and one a person
+   * renamed keeps its name.
+   */
+  title?(front: string): Promise<string | undefined>;
   /** Say what went wrong, for the operator to read. */
   problem(line: string): void;
 }
@@ -94,6 +109,20 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
     return uri;
   };
 
+  /** Name the Front with `privateTitle` where it still has the bot's name alone. A refusal is a problem line, and the wake goes on. */
+  const name = async (bot: BotRecord, front: string): Promise<void> => {
+    if (seams.title === undefined) return;
+    let refused: string | undefined;
+    try {
+      if (await seams.title(front) !== bot.name) return;
+      refused = await seams.send(front, { type: 'session/titleChanged', title: privateTitle(bot.name) });
+    }
+    catch (error) {
+      refused = reason(error);
+    }
+    if (refused !== undefined) seams.problem(`the private session of ${bot.id} was not renamed: ${refused}`);
+  };
+
   const session = (bot: BotRecord): Promise<string | undefined> => {
     const running = making.get(bot.id);
     if (running !== undefined) return running;
@@ -114,6 +143,7 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
       try {
         const front = await seams.front(uri);
         if (front === undefined) throw new Error(`${uri} has no Front`);
+        await name(bot, front);
         refused = await seams.send(front, {
           type: 'chat/pendingMessageSet',
           kind: 'queued',

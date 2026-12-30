@@ -920,6 +920,11 @@ export const apply: Plugin['apply'] = (host, options) => {
       return typeof front === 'string' ? front : undefined;
     },
     send,
+    title: async (front) => {
+      const { channels } = await connection();
+      const title = await channels.hold(front, (state) => state?.['title']);
+      return typeof title === 'string' ? title : undefined;
+    },
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(async () => {
@@ -1422,5 +1427,5 @@ export const apply: Plugin['apply'] = (host, options) => {
       instructions: run.text,
     });
     return { session, chat: front, text };
-  }));
+  }, (uri) => privates.is(uri)));
 };
