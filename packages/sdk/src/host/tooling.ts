@@ -2802,6 +2802,22 @@ export function createTooling(ctx: HostContext): Tooling {
     return agentNames(principalFor(owner) ?? 'nobody', false);
   };
 
+  /**
+   * The conversation of a chat whose session is not running, read from the
+   * transcript its session keeps, as a client's snapshot of it is: no agent is
+   * started to read it. A sleeping chat has no running turn and no pending
+   * messages, because both are held only while the session runs.
+   */
+  const sleepingContextOf = async (session: string, chatId?: string): Promise<{ turns: Bag[]; hasMoreHistory: boolean; asleep: true } | undefined> => {
+    const chat = chatId === undefined
+      ? ctx.defaultChatFor(session)
+      : ctx.heldChats(idOf(session)).find((one) => idOf(one.uri) === chatId)?.uri;
+    if (chat === undefined) return undefined;
+    const kept = await ctx.chatTurnsOf(chat);
+    if (kept === undefined || kept.session !== session) return undefined;
+    return frozenCopy({ turns: kept.turns, hasMoreHistory: false, asleep: true as const });
+  };
+
   /** A chat's conversation, as its channel snapshot carries it. */
   const contextOf = async (
     session: string, chatId?: string,
@@ -2810,9 +2826,11 @@ export function createTooling(ctx: HostContext): Tooling {
     activeTurn?: Bag;
     hasMoreHistory: boolean;
     pendingMessages?: { kind: 'steering' | 'queued'; pending: { id: string; message: Bag } }[];
+    asleep?: true;
   } | undefined> => {
     const held = sessions.get(session);
-    const found = held === undefined ? undefined : chatMeant(held, chatId);
+    if (held === undefined) return await sleepingContextOf(session, chatId);
+    const found = chatMeant(held, chatId);
     if (found === undefined) return undefined;
     const state = found.chat.chatState() as { turns?: unknown; activeTurn?: unknown; turnsNextCursor?: unknown };
     /*

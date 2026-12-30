@@ -30,6 +30,12 @@ import type { HostContext } from './context.js';
  */
 export interface Outputs {
   /**
+   * A chat's turns and the session that holds it, read the way its snapshot
+   * is: a live chat's from its session, and a sleeping chat's from the
+   * transcript its session keeps, with no agent started to read it.
+   */
+  chatTurnsOf(chat: string): Promise<{ session: string; turns: Bag[] } | undefined>;
+  /**
    * The retained terminal link of a tool call's terminal in a chat of a
    * session, VS Code's, whose storage is the chat's folder in the session's
    * own. A store that keeps no folder has the session as its storage, ours:
@@ -319,5 +325,5 @@ export function createOutputs(ctx: HostContext): Outputs {
     catch (error) { ctx.log.error(`could not move ${was} to ${now}: ${reason(error)}`); }
   };
 
-  return { nonPtyShellTerminalUri, outputsFor, keepExited, retainedState, forgetTurnOutputs, forgetChatOutputs, moveChatOutputs };
+  return { nonPtyShellTerminalUri, outputsFor, keepExited, retainedState, forgetTurnOutputs, forgetChatOutputs, moveChatOutputs, chatTurnsOf: turnsOf };
 }

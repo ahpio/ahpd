@@ -2177,9 +2177,10 @@ export interface ToolCall {
    * The newest page of turns, the running one, and whether older ones exist
    * behind the page. Beside them the chat's pending messages - its steering
    * and its queue, each with the id it was sent under and the message - which
-   * are the host's and reach no backend. Nothing for a session that is not
-   * running: a transcript on disk is opened by resuming, and a tool reading
-   * one would start an agent to answer a question about the past.
+   * are the host's and reach no backend. A session that is not running is
+   * read from the transcript it keeps, as a client's snapshot of it is, with
+   * no agent started, and says `asleep`: it has no running turn and no
+   * pending messages.
    */
   context(session: string, chatId?: string): Promise<{
     turns: Bag[];
@@ -2187,6 +2188,8 @@ export interface ToolCall {
     hasMoreHistory: boolean;
     /** The chat's steering and queued messages, in the protocol's `PendingMessage` shape. */
     pendingMessages?: { kind: 'steering' | 'queued'; pending: { id: string; message: Bag } }[];
+    /** True where the session is not running and the turns are its kept transcript. */
+    asleep?: true;
   } | undefined>;
   /**
    * One `send_message` call, into another chat.
