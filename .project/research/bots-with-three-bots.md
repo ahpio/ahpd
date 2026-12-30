@@ -479,12 +479,14 @@ flowchart LR
 
 ## 13. Fixes apart from the model
 
+Made on the branch `fix/bot-private-session-and-front-turns` on 2026-12-30.
+
 | Fix | Mark |
 |---|---|
-| `get_session_context` reads both chats of Exo's private session as empty, while the log has the turns. | ✅ seen, cause ❓ |
-| A Front turn of Ember stayed open about 20 hours, from 2026-12-29 09:12 UTC. Later messages were added to it. It ended as cancelled. | ✅ seen, cause ❓ |
-| Ember's message to Exo is still in Exo's private session. | ✅ |
-| The private session's main chat is named only "Exo". It should say it is the private session. | ✅ |
+| `get_session_context` read a sleeping session as empty. It reads the kept transcript now, starts no agent, and says `asleep`. | ✅ fixed |
+| A Front turn of Ember stayed open about 20 hours, from 2026-12-29 09:12 UTC. A Front turn now waits no more on a message that left its Back with no turn taking it up. | ✅ fixed the gap. The exact 2026-12-29 sequence ❓: a Back turn started at 09:10:38 never reached Claude. |
+| Ember's message to Exo is still in Exo's private session. Softov chose to leave it. | ✅ |
+| The private session's main chat had only the bot's name. It is titled `<name> · private` now, and an old one is renamed at its next wake. | ✅ fixed |
 
 ## 14. Later: memory scopes
 
