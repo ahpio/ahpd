@@ -101,6 +101,11 @@ AND the root connection and a host with no users are not asked as a person, and 
 AND a refusal names the secret, who may not read it, and why
 AND a connector's own secret that the reference replaces leaves the vault.
 
+WHEN a put leaves a connector's secret behind
+THEN the secret leaves the vault only after the record is stored and its connector opened
+AND a secret the stored record still references never leaves
+AND a put that fails, or that sends the record as it was, deletes nothing.
+
 ### A machine need names a secret
 
 WHEN the computer plugin makes a machine

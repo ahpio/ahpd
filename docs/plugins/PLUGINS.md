@@ -1383,7 +1383,9 @@ A host connector takes a `host:` secret alone, and a team's connector a secret
 of that team alone. A person who owns a connector is asked with their own
 grants and teams. The root connection and a host with no users are not asked
 as a person, and the owner still is. A refusal names the secret, who may not
-read it, and why. A connector's own secret that a reference replaces
+read it, and why. A secret leaves the vault only after the update is
+stored and its connector opened, and never while the record references it, so
+a save of the file as it was read changes nothing in the vault. A connector's own secret that a reference replaces
 leaves the vault. Without `replace`, an update keeps every field it is not
 sent.
 

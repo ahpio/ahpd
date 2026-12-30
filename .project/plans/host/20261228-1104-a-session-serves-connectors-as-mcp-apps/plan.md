@@ -106,6 +106,8 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | A reference the record holds stays on any later put while the owner stays | (defaulted: an edit of another field, or a sign-in, must not drop a reference the record holds) | 09 |
 | `replace` stays a field of `connector/update`, shown in the CLI and ahpw's form | Softov, 2026-12-29: "`replace` stays visible in the CLI and ahpw's form." | 08 |
 | A reference that replaces the connector's own secret removes that secret from the vault | Softov, 2026-12-29: "Deleting the connector's own old secret from the vault: keep as built." | 08 |
+| A save of the file as it was read keeps every secret and writes nothing to the vault; only a field absent from the file is cleared | Softov, 2026-12-29, after an unchanged save lost three secrets live: "an unchanged own reference (and \"\" / <set>) is KEPT under replace, never cleared or deleted" | 10 |
+| A put deletes no secret its stored record still references, and deletes only after the record is stored and its connector opened | Softov, 2026-12-29: "never delete a vault secret in the same update that still references it, and do any deletion only after the update has stored and the connector opened successfully" | 10 |
 | A save clears what the file leaves out: a config field, the title, the tags and the session default; a required field left out is refused by name | Softov, 2026-12-29: "A save removes settings deleted from the file: the file is the whole config. A config field missing from the saved file is cleared, except a required field, which is refused with its name." | 08 |
 | The clearing is `connector/update`'s `replace`, which the file's save sends; without it an update keeps every field it is not sent, as the CLI's does | Softov, 2026-12-29: prefer "a flag on connector/update used only by the file write" so "the CLI's `connector update` partial semantics stay unchanged" | 08 |
 | A changed `id` or `adapter` is refused with why; a key the file does not take is refused by name, as `--from-file` refuses one | Softov, 2026-12-29: "Fields the file cannot change (id, adapter) are refused if changed, with a clear message. Unknown keys refused" | 07 |
@@ -144,6 +146,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 | [07 - A connector's page is its settings file](task-07-a-page-is-the-settings-file.md) | done | 06 |
 | [08 - A save names secrets and clears fields](task-08-a-save-names-secrets-and-clears.md) | done | 07 |
 | [09 - The owner reads a named secret](task-09-the-owner-reads-a-named-secret.md) | done | 08 |
+| [10 - A failed or unchanged save loses no secret](task-10-a-save-loses-no-secret.md) | done | 09 |
 
 ## Risks and tradeoffs
 
@@ -160,7 +163,7 @@ client resourceWrite connectors://a/b.json -> gate as x-ahpd/invokeOperation con
 
 ## Resume state
 
-- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 09, 2026-12-29, with Softov's answers of that day.
+- **Done so far:** tasks 01 to 04, 2026-12-28; tasks 05 to 10, 2026-12-29, with Softov's answers of that day.
 - **Next action:** Softov's VS Code check, in [connector-mcp-channel-checks.md](../../../pending/connector-mcp-channel-checks.md), with the edit and save of the settings file.
 - **Open questions:** none.
 - **Watch out for:** the entry's `uri` ends in `.json` and its `id` does not; a toggle names the `id`.

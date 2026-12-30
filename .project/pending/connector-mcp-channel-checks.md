@@ -26,18 +26,19 @@ You need the daemon with people, one connector of yours with a `write` action, a
 ## The settings file
 
 1. Open a connector's detail on the MCP Servers page, and click Edit Configuration. See the file open with the connector's entry selected.
-2. Change `title` in the file, and save. See no conflict and no *file is newer* prompt, and the server's name change to the new title.
-3. Open the file again. See the new title, and the connector under its new name.
-4. Type a value into a secret field, and save. See the save refused, with a message that names the vault.
-5. Put a secret of yours in the vault with `ahpd vault set user:<you>/<name>`, and write its reference in a secret field. Save, and see it taken.
-6. Write a reference to another person's secret, and save. See the save refused, with the secret's name.
-7. On a host connector, write a reference to a `user:` secret of yours, and save. See it refused: a host connector takes a `host:` secret alone.
-8. Change the owner and write a reference the new owner may not read, and save. See the save refused, naming the new owner.
-9. Delete a config field that is not required, and save. Open the file again, and see the field gone.
-10. Delete a required config field, and save. See the save refused, with the field's name.
-11. Run `ahpd connector update <id> --title <title>`. See the config kept.
-12. Change `id` or `adapter`, and save. See the save refused, with a message that says why.
-13. Sign in as a person who may read the connector and may not update it. Save a change, and see the save refused.
+2. Save the file unchanged. See `vault.json` keep its time and every secret, and the connector open.
+3. Change `title` in the file, and save. See no conflict and no *file is newer* prompt, and the server's name change to the new title.
+4. Open the file again. See the new title, and the connector under its new name.
+5. Type a value into a secret field, and save. See the save refused, with a message that names the vault.
+6. Put a secret of yours in the vault with `ahpd vault set user:<you>/<name>`, and write its reference in a secret field. Save, and see it taken.
+7. Write a reference to another person's secret, and save. See the save refused, with the secret's name.
+8. On a host connector, write a reference to a `user:` secret of yours, and save. See it refused: a host connector takes a `host:` secret alone.
+9. Change the owner and write a reference the new owner may not read, and save. See the save refused, naming the new owner.
+10. Delete a config field that is not required, and save. Open the file again, and see the field gone.
+11. Delete a required config field, and save. See the save refused, with the field's name.
+12. Run `ahpd connector update <id> --title <title>`. See the config kept.
+13. Change `id` or `adapter`, and save. See the save refused, with a message that says why.
+14. Sign in as a person who may read the connector and may not update it. Save a change, and see the save refused.
 
 ## The tools
 

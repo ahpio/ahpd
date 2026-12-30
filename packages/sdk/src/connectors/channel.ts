@@ -104,6 +104,7 @@ import {
   DENIED,
   HELD,
   asOwner,
+  forget as forgetSecret,
   forgetAll as forgetRecordSecrets,
   heldAgainst as heldSecrets,
   moveSecrets as moveRecordSecrets,
@@ -113,7 +114,9 @@ import {
   resolved as resolvedRecord,
   secretFields,
   secretNameOf,
+  secretRefs,
   writeOnlyHeld,
+  type MoveSecretsJournal,
 } from '../channels/owners.js';
 import { isRecordSlug } from '../resources/records.js';
 import { recordsChannel, type RecordsChannel } from '../resources/recordschannel.js';
@@ -1552,6 +1555,12 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const ready = await prepare(params, reader, { command: PUT });
     const { id, adapter, owner, title, tags, sessionDefault, config, before, was, kept } = ready;
     const moving = before !== undefined && was !== owner;
+    /*
+     * The secrets this put leaves behind are written down, not deleted: they
+     * leave the vault once the record is stored and its connector opened, so
+     * a put that fails loses nothing.
+     */
+    const journal: MoveSecretsJournal = { written: new Map(), toDelete: [] };
     const moved = await moveRecordSecrets({
       rules: CONNECTOR_SECRETS,
       fields: secretFields(adapter.schema),
@@ -1561,6 +1570,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       id,
       vault: options.vault(),
       problem,
+      journal,
       /*
        * A reference the record holds stays where the owner does. Another is
        * an update's to name, asked of the person and the owner; any other
@@ -1590,13 +1600,31 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     owners.set(id, owner);
     learn(record);
     refsMoved();
-    // The secrets kept under the owner it left are no record's any more.
-    if (moving && was !== undefined && before !== undefined) {
-      await forgetRecordSecrets(configOf(before), was, id, CONNECTOR_SECRETS, options.vault(), problem);
-    }
+    /*
+     * What leaves the vault once the put has stored and opened: the own
+     * secrets the move set aside, and those kept under the owner it left. A
+     * name the stored record still references never leaves, nor one this put
+     * wrote.
+     */
+    const forgetLeft = async (): Promise<void> => {
+      const leaving = [...journal.toDelete];
+      if (moving && was !== undefined && before !== undefined) {
+        for (const { path, name } of secretRefs(configOf(before), CONNECTOR_SECRETS.nested)) {
+          if (name === secretNameOf(CONNECTOR_SECRETS.subject, was, id, path)) leaving.push(name);
+        }
+      }
+      const still = new Set(secretRefs(configOf(record), CONNECTOR_SECRETS.nested).map((one) => one.name));
+      const gone = new Set<string>();
+      for (const name of leaving) {
+        if (still.has(name) || journal.written.has(name) || gone.has(name)) continue;
+        gone.add(name);
+        await forgetSecret(options.vault(), name, id, problem);
+      }
+    };
     // A record that is off is not opened or checked: it stays stored for the
     // switch, and nothing of it reaches its adapter.
     if (record.enabled === false) {
+      await forgetLeft();
       await channel.refresh();
       return connectorRow(record);
     }
@@ -1608,6 +1636,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       await channel.refresh();
       throw new RpcError(INTERNAL_ERROR, `${id} is stored, but ${adapter.name} could not open it: ${reason(error)}`);
     }
+    await forgetLeft();
     await channel.refresh();
     return connectorRow(record);
   };

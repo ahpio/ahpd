@@ -121,6 +121,37 @@ const adapter: ServedAdapter = {
   },
 };
 
+/** Each config an adapter of three required secrets was opened with. */
+const opened: Bag[] = [];
+
+/** Like Instagram: three required secret fields, and an open that needs each. */
+const insta: ServedAdapter = {
+  name: 'insta',
+  title: 'Insta',
+  description: 'Three secrets, each required.',
+  by: 'test',
+  schema: {
+    type: 'object',
+    properties: {
+      account: { type: 'string' },
+      token: { type: 'string', secret: true },
+      appSecret: { type: 'string', secret: true },
+      verifyToken: { type: 'string', secret: true },
+    },
+    required: ['token', 'appSecret', 'verifyToken'],
+  },
+  capabilities: [{ type: 'action', name: 'post', title: 'Post', description: 'Posts.', effect: 'write', input: { type: 'object', properties: {} } }],
+  open: (connector) => {
+    for (const field of ['token', 'appSecret', 'verifyToken']) {
+      if (typeof connector.config[field] !== 'string' || connector.config[field] === '') throw new Error(`connector ${connector.id}.${field} is required`);
+    }
+    opened.push({ ...connector.config });
+    return undefined;
+  },
+  check: async () => ({ result: 'ok' }),
+  run: async () => 'posted',
+};
+
 /** What a host started again keeps of the one before: its folder, its stores and its backend. */
 interface Kept {
   dir: string;
@@ -140,14 +171,16 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
   const audited: AuditRecord[] = [];
   /** The vault, by name. */
   const secrets = new Map<string, string>();
+  /** Each change the vault was asked to make. */
+  const vaultLog: string[] = [];
   let made: ReturnType<typeof createHost> | undefined;
   const connectors = connectorsChannel({
     collection,
-    adapters: () => ({ mail: adapter }),
+    adapters: () => ({ mail: adapter, insta }),
     vault: () => ({
       get: async (name: string) => secrets.get(name),
-      set: async (name: string, value: string) => { secrets.set(name, value); },
-      delete: async (name: string) => secrets.delete(name),
+      set: async (name: string, value: string) => { vaultLog.push(`set ${name}`); secrets.set(name, value); },
+      delete: async (name: string) => { vaultLog.push(`delete ${name}`); return secrets.delete(name); },
       list: async () => [...secrets.keys()],
     }),
     check: () => undefined,
@@ -187,7 +220,7 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
     path: dir,
     agents: [agent],
     users: directory(),
-    adapters: { mail: adapter },
+    adapters: { mail: adapter, insta },
     connectors: { refs: () => connectors.refs(), run, supports: connectors.supports, settings: connectors.settings },
     // The command a client runs `connector/update` through, as the daemon serves it.
     methods: {
@@ -269,7 +302,7 @@ async function world(over: Partial<HostOptions> = {}, before?: Kept) {
   };
 
   const kept: Kept = { dir, collection, sessions, enablement, plain };
-  return { host, put, disable, as, told, audited, kept, created, collection, secrets };
+  return { host, put, disable, as, told, audited, kept, created, collection, secrets, vaultLog, connectors };
 }
 
 /** The channel an entry carries, which these cases expect to be there. */
@@ -524,6 +557,76 @@ describe('a save of a connector\'s settings file', () => {
     // The key the server is under is the name alone, and any name is taken.
     expect(await gus.write(URI, edited(text, (body) => ({ ...body, title: 'Kept' }), 'anything'))).toEqual({});
     expect((await collection.get('mine'))?.title).toBe('Kept');
+  });
+});
+
+describe('a save that changes nothing', () => {
+  const SECRETS = { token: 'tok', appSecret: 'app', verifyToken: 'ver' };
+  /** A connector of three secrets, stored as its own references, as a live one is. */
+  const stored = async (owner: string) => {
+    const made = await world();
+    await made.connectors.methods['x-ahpd/connectors/put']!.handle({ id: 'softest', adapter: 'insta', owner, config: { account: 'a', ...SECRETS } }, undefined, 'daemon');
+    await settle();
+    const scope = owner === 'host' ? 'host:' : `${owner}/`;
+    for (const field of Object.keys(SECRETS)) {
+      expect((await made.collection.get('softest'))?.config).toMatchObject({ [field]: { $secret: `${scope}connector/softest/${field}` } });
+    }
+    made.vaultLog.splice(0);
+    opened.splice(0);
+    return { ...made, scope };
+  };
+  const held = (made: Awaited<ReturnType<typeof stored>>) =>
+    Object.fromEntries(Object.keys(SECRETS).map((field) => [field, made.secrets.get(`${made.scope}connector/softest/${field}`)]));
+
+  for (const [owner, who] of [['host', 'root'], ['host', 'ada'], ['user:gus', 'gus']] as const) {
+    it(`keeps every secret of a ${owner} connector when ${who} saves in VS Code its file as it read it, and writes nothing to the vault`, async () => {
+      const made = await stored(owner);
+      const client = await made.as(who);
+      const uri = 'connectors://insta/softest.json';
+      const text = String((await client.read(uri)).data);
+      await client.resolve(uri);
+      expect(await client.write(uri, text)).toEqual({});
+      await client.resolve(uri);
+      expect(made.vaultLog).toEqual([]);
+      expect(held(made)).toEqual(SECRETS);
+      // The connector opened again with every secret.
+      expect(opened.at(-1)).toMatchObject(SECRETS);
+      expect(String((await client.read(uri)).data)).toBe(text);
+      // And `<set>` or "" in a secret field keeps it too.
+      const kept = JSON.parse(text);
+      const body = Object.values(kept.servers as Bag)[0] as Bag;
+      body.config = { ...body.config, token: '<set>', appSecret: '' };
+      // A typed value is refused, so those two are said as the update says them.
+      await expect(client.write(uri, JSON.stringify(kept))).rejects.toThrow(/is a secret/u);
+      expect(held(made)).toEqual(SECRETS);
+    });
+  }
+
+  it('keeps every secret when connector/update is sent the record unchanged, without replace', async () => {
+    const made = await stored('user:gus');
+    const gus = await made.as('gus');
+    await gus.update('softest', { title: 'Renamed' });
+    const record = await made.collection.get('softest');
+    await gus.update('softest', { config: record?.config });
+    await gus.update('softest', { config: { token: '', appSecret: '<set>' } });
+    expect(made.vaultLog).toEqual([]);
+    expect(held(made)).toEqual(SECRETS);
+    expect(opened.at(-1)).toMatchObject(SECRETS);
+  });
+
+  it('loses no secret when the update fails to open the connector', async () => {
+    const made = await stored('user:gus');
+    const gus = await made.as('gus');
+    made.secrets.set('user:gus/other', 'x');
+    // A new reference for token whose value the adapter refuses to open with.
+    made.secrets.set('user:gus/empty', '');
+    const text = String((await gus.read('connectors://insta/softest.json')).data);
+    const doc = JSON.parse(text);
+    const body = Object.values(doc.servers as Bag)[0] as Bag;
+    body.config = { ...body.config, token: { $secret: 'user:gus/empty' } };
+    await expect(gus.write('connectors://insta/softest.json', JSON.stringify(doc))).rejects.toThrow(/could not open it/u);
+    // The secret the reference replaced is still in the vault.
+    expect(held(made)).toEqual(SECRETS);
   });
 });
 
