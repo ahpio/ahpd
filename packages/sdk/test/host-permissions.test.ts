@@ -622,6 +622,25 @@ it('gives no approvals to a turn that is no person\'s when a sender other than t
 });
 
 /*
+ * A bot's Back turn is sent by its plugin, which owns no session: the rules
+ * the session's agent adds - the bot's `allow`, its owner's word for every
+ * talk of the bot - still answer it, and nothing else does.
+ */
+it('answers a turn somebody other than the owner sent by the rules the session\'s agent adds, and by no Allow All', async () => {
+  const answers: Answer[] = [];
+  const ruled = await whoseTurn({ agents: [{ ...asking(answers), permissionRules: () => ({ allow: ['bash'] }) }] });
+  expect((await ruled.ask(ruled.bo, 't1', 'tool'))?.confirmed).toBe('not-needed');
+  await until(() => answers.length > 0, 'the approval');
+  expect(answers).toEqual([['call-t1', true, undefined]]);
+  await ruled.host.close();
+
+  const unruled = await whoseTurn({ agents: [{ ...asking([]), permissionRules: () => ({ allow: ['notify'] }) }] });
+  await unruled.ana.client.handle({ method: 'dispatchAction', params: { channel: SESSION, action: { type: 'session/configChanged', config: { autoApprove: 'autoApprove' } } } });
+  expect((await unruled.ask(unruled.bo, 't1', 'tool'))?.confirmed).toBeUndefined();
+  await unruled.host.close();
+});
+
+/*
  * A question reads the session's rules, then the rules the session's owner
  * keeps, then the host's: a person's own rule answers in the sessions they own
  * and in nobody else's, and a deny there refuses the call.

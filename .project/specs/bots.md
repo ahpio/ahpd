@@ -311,6 +311,9 @@ WHEN a tool question is asked in a talk with the bot or in its private session
 THEN the bot plugin's agent answers the `allow` of the bot that the session's config names
 AND a rule that matches answers the question, and nobody is asked
 AND a session of another bot, or a session the bot starts on another agent, does not take them.
+WHEN the turn's sender does not own the session, as the plugin sends a Back turn
+THEN only the bot's `allow` answers a question, a waiting one too once a rule is added
+AND every level's ask and deny rules still hold, and neither the owner's own rules, the session's grants nor Allow All answer it.
 WHEN a write names `allow`
 THEN each entry is a rule that `permissionRuleProblem` takes, or the write is refused with -32602
 AND an empty list clears it.

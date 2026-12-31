@@ -744,7 +744,7 @@ export function createSpawn(ctx: HostContext): Spawn {
     const setting = (key: string): unknown => (Object.hasOwn(ownSettings, key) ? ownSettings[key] : ctx.rootConfig[key]);
     return {
       ...asked,
-      rules: permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions),
+      rules: permissionRulesOf(owning?.config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions),
       globalAutoApprove: ctx.rootConfig.globalAutoApproveEnabled === true,
       sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && owning?.config.autoApprove === 'autoApprove',
     };
@@ -791,8 +791,24 @@ export function createSpawn(ctx: HostContext): Spawn {
     if (managedSays === 'deny' || isDeniedByPermissions(approval, [])) return { decision: 'deny', options: offered };
     if (managed) return { decision: 'ask', options: offered };
     const personApproves = options.users === undefined || callerOwns;
-    return { decision: personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask', options: offered };
+    const allowed = personApproves ? autoApprovalOf(approval) !== undefined : autoApprovalOf(agentOnly(approval, session)) === 'setting';
+    return { decision: allowed ? 'allow' : 'ask', options: offered };
   };
+
+  /**
+   * The approval as the session's own agent alone allows it, for a turn whose
+   * sender does not own the session: a bot's Back turn is sent by its plugin,
+   * and the bot's `allow` is its owner's word for every talk of the bot. Only
+   * the agent's allow rules let a call run; every level's ask and deny rules
+   * still hold, and no Allow All does. The answer that counts is `setting`, a
+   * rule's, and not a call no rule was needed for.
+   */
+  const agentOnly = (approval: ToolApproval, session: string): ToolApproval => ({
+    ...approval,
+    rules: { ...approval.rules, allow: permissionRulesOf(agentRulesOf(session)).allow },
+    globalAutoApprove: false,
+    sessionAutoApprove: false,
+  });
 
   /**
    * The approval rules a session's own agent adds to it, as `permissionRules`
@@ -1037,7 +1053,10 @@ export function createSpawn(ctx: HostContext): Spawn {
      * held or refused it above.
      */
     const hostNoConfirm = boundHostTool?.confirm === false && !managed;
-    const approved = managed ? undefined : (hostNoConfirm ? 'host-tool' : (personApproves ? autoApprovalOf(asked) : undefined));
+    const approved = managed ? undefined
+      : hostNoConfirm ? 'host-tool'
+      : personApproves ? autoApprovalOf(asked)
+      : (autoApprovalOf(agentOnly(asked, session)) === 'setting' ? 'setting' : undefined);
     // A client's tool keeps its question, which the client that runs it answers, marked approved by the setting.
     const marked = approved !== undefined && contributor?.kind === 'client'
       ? { ...(call?._meta as Bag | undefined), ...(action._meta as Bag | undefined), autoApproveBySetting: true }
@@ -1054,9 +1073,11 @@ export function createSpawn(ctx: HostContext): Spawn {
         chat,
         asked,
         ready: action,
-        answerable: !managed && personApproves && contributor?.kind !== 'client',
+        answerable: !managed && contributor?.kind !== 'client',
         confirm: (id, ok, optionId, source) => backend()?.confirm(id, ok, optionId, source) ?? false,
-        refresh: () => refreshApproval(asked, session),
+        ...(personApproves
+          ? { refresh: () => refreshApproval(asked, session) }
+          : { refresh: () => agentOnly(refreshApproval(asked, session), session), needs: 'setting' as const }),
       });
       return { ...rest, options: offered, ...(meta === undefined ? {} : { _meta: meta }) };
     }
