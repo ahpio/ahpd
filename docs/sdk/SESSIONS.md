@@ -231,6 +231,8 @@ A group chat is a session of the host's own `group` agent: no model, and a list 
 
 The participants are the group's, and its `members` are the host's to write: the people among the participants, changed in the same step, so a person added is let in and one removed is let in no more. A client sets a group's `participants`, in an action of its own, and never its `members`. Only the group's owner, the person it acts for, or a holder of `*:*` changes them. A bot or a contact gets no access by being a participant.
 
+Deleting a group chat removes it from its store, with its participants and its messages, so no listing brings it back. A plugin that kept its URI, such as a bot's talk with another bot, finds it gone and starts a new one. A store a plugin registers without `remove` keeps it, and the host's log says the session may be listed again.
+
 Each message is a turn that ends as it begins, kept in the store with its participant under `_meta['ahpd.participant']`, the sender the host recorded, and with the turn it replies to under `_meta['ahpd.replyTo']` where the message names one. A plugin hears each as `group_message`. A group is brought up as it is made, so its people list it before anybody writes. The `group` agent is never the default agent of a session that names none.
 
 A plugin's session may speak for a participant of the plugin's own: the plugin names it under `ahpd.participant` when it makes the session, and a session made from that one keeps it. The session's tools read only the groups that participant is in with `reads` on, whatever its owner may open: every other group, one its owner is in among them, is shut to it. A participant added with `speaks: observe` reads a group and is called by no message.

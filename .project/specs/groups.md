@@ -33,6 +33,10 @@ AND the host writes the people among them into the session's `members`
 AND brings the session up, so its people list it before anybody writes.
 A host with no group store serves no `group` agent, and an agent of that id beside the host's is refused.
 The `group` agent is never the default agent of a session that names none, nor the agent a nested session runs on.
+WHEN a person deletes a group chat
+AND its store has `remove`
+THEN the store forgets its head, participants and messages
+AND no listing brings it back, and a plugin that kept its URI finds it gone.
 
 ### A message in a group chat
 

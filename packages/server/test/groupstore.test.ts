@@ -72,6 +72,22 @@ it('reports a torn line, and keeps the lines around it', async () => {
   expect(problems).toEqual([expect.stringMatching(/line 4 is not JSON/)]);
 });
 
+it('forgets a removed group, its file with it, and nothing for an id it does not keep', async () => {
+  const store = open();
+  await store.create(HEAD, [{ id: 'user:luiz' }]);
+  await store.append('g1', said('t1', 'one'));
+  await store.create({ ...HEAD, id: 'g2' }, []);
+
+  await store.remove?.('g1');
+  await store.remove?.('never');
+
+  expect(await store.read('g1')).toBeUndefined();
+  expect(await store.turns('g1')).toEqual([]);
+  expect((await open().list()).map((one) => one.id)).toEqual(['g2']);
+  expect(readdirSync(join(dir, 'conversations'))).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
+
 it('names each file by a hash, so any id makes a safe name', async () => {
   const store = open();
   await store.create({ ...HEAD, id: '../../etc/passwd' }, []);

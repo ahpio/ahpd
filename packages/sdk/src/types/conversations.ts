@@ -149,4 +149,11 @@ export interface ConversationStore {
   append(id: string, turn: Bag): Promise<void>;
   /** A conversation's turns, oldest first: the last `last` of them where it is given. */
   turns(id: string, last?: number): Promise<Bag[]>;
+  /**
+   * Forget a conversation: its head, participants and messages. A deleted
+   * conversation session is gone from the store, so no listing brings it back.
+   * Nothing where none is kept. Absent on a store that keeps everything, whose
+   * deleted sessions may be listed again.
+   */
+  remove?(id: string): Promise<void>;
 }

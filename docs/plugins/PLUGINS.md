@@ -290,7 +290,7 @@ against its contract before it is recorded.
 | `registerVault(vault, when?)` | set | where this host's secrets are kept: `get`, `set`, `delete` and `list`, all four |
 | `registerCommandParser(split, when?)` | set | reads a shell command before the terminal rules match it: `(line, shell)` in, `{ subCommands, writeDests, unanalyzable }` or `undefined` out |
 | `registerRecords(store, when?)` | set | where every plugin's records are kept: `collection(name, options)` |
-| `registerGroups(store, when?)` | set | where the host's group chats are kept: `list`, `read`, `create`, `setParticipants`, `append` and `turns`, all six. The daemon's keeps one file for each group under `<configDir>/groups/`, and a plugin over sqlite or postgresql takes it over - [SESSIONS.md](../sdk/SESSIONS.md#group-chats) |
+| `registerConversations(store, when?)` | set | where the host's conversations are kept: group chats, talks between bots and flows. `list`, `read`, `create`, `setParticipants`, `append` and `turns`, and `remove`, which a deleted conversation session calls; a store with no `remove` keeps a deleted conversation, and the listing brings it back. The daemon's keeps one file for each conversation under `<configDir>/conversations/`, and a plugin over sqlite or postgresql takes it over - [SESSIONS.md](../sdk/SESSIONS.md#group-chats) |
 | `registerRoute(handler)` | register, open key | one HTTP route served on this host's own listener, under `/plugins/<name>/` |
 | `registerTriggerType(definition)` | register, open key | one event trigger type an automation may be saved with, listed beside the host's own `session` and `watch` |
 | `registerChatPreamble(preamble)` | append | text the host puts before the first turn of each chat a person or a tool opens |
