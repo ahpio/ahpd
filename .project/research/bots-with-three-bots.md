@@ -445,13 +445,14 @@ Softov's answers, 2026-12-30:
 | 6 | Bots call bots in groups? | Yes, by naming the bot, under the group's policy. |
 | 7 | What stops a chain? | Depth, turns with no person, time and cost, together. |
 
-Still open:
+Softov's answers, 2026-12-31:
 
-| # | Question |
-|---|---|
-| 8 | Does a request always become a task, or only one that will not end in the same turn? |
-| 9 | Who may see the tasks between two bots on the board: the owner only, or the participants too? |
-| 10 | Does `review` count as completed, or does the requester approve first? |
+| # | Question | Answer |
+|---|---|---|
+| 8 | Does a request always become a task? | No. A question answered at once stays a message. A request that cannot end in the same turn becomes a task. |
+| 9 | Who sees the tasks between two bots on the board? | The owner, and the participants of the talk between the two bots. |
+| 10 | Does `review` count as completed? | No. `review` wakes the requester, which reads the result and sets `done` or sends it back. The request completes at `done`. |
+| 11 | Does a bot ask before `schedule_wakeup`? | Not where a person allowed it for that bot. The permission is the bot's own: one given to Ember does not hold for Exo. |
 
 ## 12. Order of work
 
