@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Status, bag, idOf, permissionRuleProblem, steerOf, steerPart, str, uriOf } from '@ahpd/sdk';
 import type { Agent, Bag, Chosen, Listed, MessageAttachment, MessageFrom, Owner, Session, Start } from '@ahpd/sdk';
@@ -1564,6 +1564,24 @@ export function botChatAgent(
         if (row !== undefined) rows.push(row);
       }
       return rows;
+    },
+
+    /**
+     * A deleted chat's log, gone, so the list does not bring the chat back.
+     *
+     * The list is read off the logs, so a log left behind is a row listed
+     * again with no record and no bot: opened, it answers `There is no bot`.
+     * A session's id takes its default chat's log and the logs of its other
+     * chats; a chat's own id, its one log. A bot's talk row that named the
+     * session is left: a talk is found only where the host keeps its record,
+     * so the next message starts a new one.
+     */
+    delete: async (id) => {
+      for (const dir of logDirs(configDir)) {
+        rmSync(fileOf(dir, id), { force: true });
+        rmSync(join(dir, 'chats', encodeURIComponent(id)), { recursive: true, force: true });
+        for (const chats of chatDirs(dir)) rmSync(fileOf(chats, id), { force: true });
+      }
     },
 
     find: async (id) => {

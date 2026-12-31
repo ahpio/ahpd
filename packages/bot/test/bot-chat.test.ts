@@ -1,6 +1,6 @@
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { loggerOf } from '@ahpd/sdk';
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -1221,6 +1221,30 @@ it('titles the Front of a bot\'s private session with the private title, and a t
   const talk = await botChatAgent(configDir, store, () => {}, undefined, undefined, undefined, undefined, undefined, () => false).create(start());
   expect(titles(talk)).toEqual(['Backer', 'Backer', 'Backer', 'Backer']);
   talk.close();
+});
+
+/*
+ * The list is read off the logs, so a deleted talk whose log stayed came back
+ * on the next listing with no record and no bot, and a message there was
+ * refused `There is no bot .`. A delete takes its log and its other chats'.
+ */
+it('forgets a deleted talk\'s logs, so no listing brings it back', async () => {
+  const { host, configDir, records } = made({}, ['session:trust'], { heard: (_message, handle) => { handle.complete(); } });
+  const client = await anyone(host);
+  await talkTo(client);
+  await said(client, 't1', 'hello');
+  const logs = join(configDir, BOTS_DIR, 'backer', 'logs');
+  mkdirSync(join(logs, 'chats', 'one'), { recursive: true });
+  writeFileSync(join(logs, 'chats', 'one', 'side.jsonl'), '');
+  expect((await (await backend(configDir, records)).list?.())?.map((one) => one.id)).toEqual(['one']);
+
+  await client.handle({ method: 'disposeSession', params: { channel: SESSION } });
+
+  expect(existsSync(join(logs, 'one.jsonl'))).toBe(false);
+  expect(existsSync(join(logs, 'chats', 'one'))).toBe(false);
+  expect(await (await backend(configDir, records)).list?.()).toEqual([]);
+  const listed = await client.handle({ method: 'listSessions', params: { channel: ROOT } }) as { items: { resource: string }[] };
+  expect(listed.items.map((one) => one.resource)).not.toContain(SESSION);
 });
 
 it('lists the talks whose log ends in a turn a restart left open, and no other', async () => {
