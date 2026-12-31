@@ -353,6 +353,46 @@ it('reads a host tool on a call no client and no MCP server contributes, whateve
   await other.host.close();
 });
 
+it('offers the grant the session\'s agent keeps in place of Allow in this Session, and hands its rules to the agent rather than the session', async () => {
+  const answers: Answer[] = [];
+  const kept: [readonly string[], boolean][] = [];
+  let allow: string[] = [];
+  const agent: Agent = {
+    ...asking(answers),
+    permissionRules: () => ({ allow }),
+    permissionGrant: () => ({ label: 'Ember' }),
+    keepPermissionRules: async (_session, _config, rules, who) => {
+      kept.push([rules, who.root]);
+      allow = [...allow, ...rules];
+      return true;
+    },
+  };
+  const { host, p, dispatch, turn } = await serving(agent);
+  const ready = await turn('t1');
+  expect(ready['options']).toEqual([
+    { id: 'allow-once', label: 'Allow Once', kind: 'approve' },
+    { id: 'allow-agent-rules:["bash"]', label: 'Always Allow for Ember', kind: 'approve', group: 1 },
+    { id: 'skip', label: 'Skip', kind: 'deny', group: 2 },
+  ]);
+  p.heard.length = 0;
+  await dispatch(CHAT, { type: 'chat/toolCallConfirmed', turnId: 't1', toolCallId: 'call-t1', approved: true, confirmed: 'user-action', selectedOptionId: 'allow-agent-rules:["bash"]' });
+  await until(() => kept.length > 0, 'the grant kept');
+  expect(kept).toEqual([[['bash'], false]]);
+  // Nothing of it is in the session's own permissions.
+  expect(p.heard.some((one) => one.channel === SESSION && one.action.type === 'session/configChanged')).toBe(false);
+  await until(() => p.heard.some((one) => one.action.type === 'chat/turnComplete' && one.action.turnId === 't1'), 'the first turn');
+  // The agent's rules answer the next question.
+  expect((await turn('t2'))['confirmed']).toBe('not-needed');
+  await host.close();
+});
+
+it('leaves the options as they are where the session\'s agent offers no grant', async () => {
+  const answers: Answer[] = [];
+  const { host, turn } = await serving({ ...asking(answers), permissionGrant: () => undefined });
+  expect((await turn('t1'))['options']).toEqual(STANDARD);
+  await host.close();
+});
+
 it('keeps an Allow in this Session answer in the session\'s permissions, and answers the next question about the tool itself', async () => {
   const answers: Answer[] = [];
   const { host, p, dispatch, turn } = await serving(asking(answers));

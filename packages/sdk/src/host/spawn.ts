@@ -32,7 +32,8 @@ import {
   alwaysAsks, asksByEffect, asksFor, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
   permissionRulesOf,
 } from './permissions.js';
-import { permissionRuleProblem } from '../access/permissionrules.js';
+import { parsePermissionGrantOptionId, permissionGrantOptionId, permissionRuleProblem } from '../access/permissionrules.js';
+import { ALLOW_SESSION_OPTION_ID } from './permissions.js';
 import { mcpServerOf } from './permissions.js';
 import { refusesWriteIn } from './folderlimit.js';
 import type { PermissionRules, ToolApproval } from './permissions.js';
@@ -810,6 +811,38 @@ export function createSpawn(ctx: HostContext): Spawn {
     }
   };
 
+  /**
+   * The options with the session's grants swapped for the one its agent keeps,
+   * where the agent offers one: Allow in this Session becomes Always Allow
+   * for the identity the session is for, with the same rules, so a bot's
+   * answer holds in every session of the bot. An agent that throws offers
+   * none, and the options stay as they were.
+   */
+  const agentGrantIn = (session: string, options: Bag[], toolName: string | undefined): Bag[] => {
+    const owning = sessions.get(session);
+    if (owning?.agent.permissionGrant === undefined) return options;
+    let offer: { label: string } | undefined;
+    try {
+      offer = owning.agent.permissionGrant(session, owning.config, ctx.actingOwner(session));
+    }
+    catch (error) {
+      ctx.log.warn(`${owning.agent.provider}: the grant of ${session} was not read: ${String(error)}`);
+      return options;
+    }
+    if (offer === undefined) return options;
+    const forWhom = `for ${offer.label}`;
+    return options.flatMap((one): Bag[] => {
+      const id = typeof one.id === 'string' ? one.id : '';
+      if (id === ALLOW_SESSION_OPTION_ID) {
+        return toolName === undefined ? [] : [{ ...one, id: permissionGrantOptionId('agent', [toolName]), label: `Always Allow ${forWhom}` }];
+      }
+      const grant = parsePermissionGrantOptionId(id);
+      if (grant?.scope !== 'session') return [one];
+      const label = typeof one.label === 'string' ? one.label.replace(/^Allow /, 'Always Allow ').replace(/ in this Session$/, ` ${forWhom}`) : `Always Allow ${forWhom}`;
+      return [{ ...one, id: permissionGrantOptionId('agent', grant.rules), label }];
+    });
+  };
+
   const toolReady = (session: string, chat: string, given: Bag, backend: () => Session | undefined): Bag | undefined => {
     if (given.type !== 'chat/toolCallReady') return given;
     // The question's host-only fields, read here and sent to no client.
@@ -1010,7 +1043,8 @@ export function createSpawn(ctx: HostContext): Spawn {
       ? { ...(call?._meta as Bag | undefined), ...(action._meta as Bag | undefined), autoApproveBySetting: true }
       : action._meta as Bag | undefined;
     if (approved === undefined || contributor?.kind === 'client') {
-      const { options: offered, meta } = confirmationOptions(asked, Array.isArray(action.options) ? action.options as Bag[] : undefined, marked);
+      const { options: given, meta } = confirmationOptions(asked, Array.isArray(action.options) ? action.options as Bag[] : undefined, marked);
+      const offered = agentGrantIn(session, given, toolName);
       const { _meta: _given, ...rest } = action;
       // Keep the question, so a grant, Allow All or a config change that now
       // allows it answers it without a person; it leaves once it is answered.

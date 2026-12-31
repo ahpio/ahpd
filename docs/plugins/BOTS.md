@@ -209,6 +209,8 @@ The block says what changes from message to message; the system prompt does not.
 
 The rules come after the session's own `permissions` and before the owner's own and the host's. A `deny` in any of them still wins over an `allow` here. The list is read at each question, so an edit reaches a running Back at its next question.
 
+A tool question in one of the bot's sessions offers **Always Allow for <bot>** in place of Allow in this Session, with the same rules. An answer with it adds them to the bot's `allow`, so the next call asks in none of its sessions. It is offered where the session acts for the bot's owner: the owner's own talk, and the bot's private session and its chats. It is checked again against the person who answered, and one who may not change `allow` keeps nothing: the call still runs once. A talk of somebody else's keeps Allow in this Session.
+
 Only the owner may change `allow`: the person, any member of the team or project, or a root connection. A manager or an admin who may change the rest of the bot is refused `-32009` for this one field, and a write that leaves `allow` as it is goes through. `bot_update` does not take it, so a bot cannot allow itself more. A rule that is not a rule, such as `Shell(ls` or `mcp__host__*`, refuses the write with `-32602`. In a hand edit of `bot.md`, such a rule is dropped, so a typo allows nothing.
 
 A rule matches the tool name the bot's agent asks with. Claude asks for a host tool as `mcp__host__<tool>`, so the rule that lets a Claude bot set a wake on its own is `mcp__host__schedule_wakeup`. An agent that wraps MCP calls in `call_mcp_tool`, such as Antigravity, is matched by `Mcp(host/<tool>)`.

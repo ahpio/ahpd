@@ -522,6 +522,9 @@ WHEN `permissionRules` throws
 THEN the question is checked as if it had answered nothing, and the daemon's log has a warning line.
 The reason: one backend can serve many identities, such as the bot plugin's agent for every bot.
 The rules of one identity must not reach another.
+WHEN the session's backend offers a grant with `permissionGrant`
+THEN the question offers `Always Allow for <label>` in place of Allow in this Session, with the same rules
+AND an answer with it hands the rules to `keepPermissionRules` with who answered, and nothing to the session's config.
 
 ### `ask_user` reaches every backend without a native question tool
 

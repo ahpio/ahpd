@@ -371,6 +371,21 @@ export function keepGrant(
 ): void {
   const { decided, dispatch, kept, rootConfig, sessions } = ctx;
   const owning = sessions.get(session);
+  /*
+   * A grant the session's agent keeps, such as a bot's own `allow`: the agent
+   * checks who answered and writes it where it holds for its identity. One it
+   * refuses keeps nothing, and the call still runs once.
+   */
+  if (grant.scope === 'agent') {
+    const keep = owning?.agent.keepPermissionRules;
+    if (owning === undefined || keep === undefined) return;
+    void keep.call(owning.agent, session, owning.config, grant.rules, { root: who.root === true, ...(who.principal === undefined ? {} : { principal: who.principal }) })
+      .then((kept) => {
+        if (kept) ctx.pendingCheck.run();
+        else ctx.log.info(`${owning.agent.provider}: the grant ${JSON.stringify(grant.rules)} in ${session} was not kept for who answered`);
+      }, (error: unknown) => { ctx.log.warn(`${owning.agent.provider}: the grant ${JSON.stringify(grant.rules)} in ${session} was not kept: ${String(error)}`); });
+    return;
+  }
   // A person's grant goes to the rules of the person who answered, on a
   // host with users and a folder to keep them in, and nowhere else.
   if (grant.scope === 'person') {

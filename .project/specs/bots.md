@@ -318,6 +318,10 @@ WHEN a write changes `allow`
 AND the writer is not the bot's owner, a member of its team or project owner, or a root connection
 THEN the write is refused with -32009, even for a manager or an admin.
 `bot_update` takes no `allow`, so a bot cannot allow itself more.
+WHEN a tool question is asked in a session that acts for the bot's owner
+THEN it offers `Always Allow for <bot>` in place of Allow in this Session, with the same rules
+AND an answer with it adds them to the bot's `allow`, where the person who answered may change it
+AND keeps nothing where they may not.
 A hand edit of `bot.md` keeps the valid rules and drops the rest.
 
 ### Two bots talk

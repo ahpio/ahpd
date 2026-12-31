@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { Status, bag, idOf, steerOf, steerPart, str, uriOf } from '@ahpd/sdk';
+import { Status, bag, idOf, permissionRuleProblem, steerOf, steerPart, str, uriOf } from '@ahpd/sdk';
 import type { Agent, Bag, Chosen, Listed, MessageAttachment, MessageFrom, Owner, Session, Start } from '@ahpd/sdk';
 import { BOTS_DIR, CHAT_PROVIDER, chatLogsOf, logsOf } from './names.js';
 import { privateTitle } from './private.js';
-import { mayChat, mayRead } from './provider.js';
+import { mayChat, mayRead, ownsAllow } from './provider.js';
+import { sameOwner } from './record.js';
 import type { BotRecord } from './record.js';
 import type { BotStore } from './store.js';
 import type { Talks } from './talks.js';
@@ -1443,6 +1444,33 @@ export function botChatAgent(
       const slug = config['bot'];
       const allow = typeof slug === 'string' ? store.get(slug)?.allow : undefined;
       return allow === undefined || allow.length === 0 ? undefined : { allow };
+    },
+    /*
+     * Always Allow for the bot, in place of Allow in this Session: the rules
+     * go into the bot's own `allow`, so they hold in all its talks and its
+     * private session. Offered where the session acts for whoever may change
+     * the bot's `allow`, and checked again against who answered.
+     */
+    permissionGrant: (_session, config, owner) => {
+      const slug = config['bot'];
+      const bot = typeof slug === 'string' ? store.get(slug) : undefined;
+      if (bot === undefined) return undefined;
+      return owner === undefined || owner.startsWith('root:') || sameOwner(owner, bot.owner) ? { label: bot.name } : undefined;
+    },
+    keepPermissionRules: async (_session, config, rules, who) => {
+      const slug = config['bot'];
+      const bot = typeof slug === 'string' ? store.get(slug) : undefined;
+      if (bot === undefined) return false;
+      const writer: Owner | undefined = who.root || who.principal === undefined ? undefined
+        : who.principal.plugin !== undefined ? undefined : `user:${who.principal.id}`;
+      // A plugin's answer is no person's, so it grants nothing for a bot.
+      if (!who.root && who.principal?.plugin !== undefined) return false;
+      if (!ownsAllow(bot.owner, writer, who.principal)) return false;
+      const valid = rules.map((one) => one.trim()).filter((one) => one !== '' && permissionRuleProblem(one) === undefined);
+      const allow = [...new Set([...(bot.allow ?? []), ...valid])];
+      if (allow.length === (bot.allow ?? []).length) return true;
+      await store.put({ ...bot, allow, updatedAt: new Date().toISOString() });
+      return true;
     },
     displayName: 'Bot chat',
     description: 'A chat with a bot. What you say is kept here; the bot answers through the work it is doing.',

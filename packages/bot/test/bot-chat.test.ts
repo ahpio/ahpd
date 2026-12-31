@@ -1143,6 +1143,28 @@ it('answers with the allow of the session\'s own bot, and nothing for another bo
   expect(agent.permissionRules?.('ahp-session:/none', {})).toBeUndefined();
 });
 
+it('offers Always Allow for the bot where the session acts for its owner, and keeps the rules in its allow only for whoever may change it', async () => {
+  const { host, configDir, records } = made({}, ['session:trust']);
+  const client = await anyone(host);
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ember', record: { name: 'Ember', allow: ['Read'] }, createOnly: true } });
+  const store = botStore(await records.collection('bots'), await records.collection('bots-gone'), () => {}, { yaml: { parseYaml, stringifyYaml } });
+  await store.ready();
+  const agent = botChatAgent(configDir, store);
+  const owner = store.get('ember')!.owner;
+
+  expect(agent.permissionGrant?.('ahp-session:/one', { bot: 'ember' }, owner)).toEqual({ label: 'Ember' });
+  expect(agent.permissionGrant?.('ahp-session:/one', { bot: 'ember' }, undefined)).toEqual({ label: 'Ember' });
+  // A talk of somebody else's offers the session's own grant.
+  expect(agent.permissionGrant?.('ahp-session:/one', { bot: 'ember' }, 'user:ana')).toBeUndefined();
+  expect(agent.permissionGrant?.('ahp-session:/one', { bot: 'gone' }, owner)).toBeUndefined();
+
+  const ana = { id: 'ana', roles: [], can: () => true };
+  expect(await agent.keepPermissionRules?.('ahp-session:/one', { bot: 'ember' }, ['mcp__host__schedule_wakeup'], { root: false, principal: ana })).toBe(false);
+  expect(store.get('ember')?.allow).toEqual(['Read']);
+  expect(await agent.keepPermissionRules?.('ahp-session:/one', { bot: 'ember' }, ['mcp__host__schedule_wakeup', 'Read', 'Shell(ls'], { root: true })).toBe(true);
+  expect(store.get('ember')?.allow).toEqual(['Read', 'mcp__host__schedule_wakeup']);
+});
+
 it('opens a turn of the bot\'s own with speak, whose message is the agent\'s, and reads it back after a restart', async () => {
   const { host, configDir, records } = made({}, ['session:trust']);
   const client = await anyone(host);
