@@ -231,7 +231,8 @@ The task's status is the request's status:
 | asked | `todo` |
 | accepted | `doing` |
 | blocked | `blocked` |
-| completed | `review` or `done` |
+| delivered, the requester checks it | `review` |
+| completed | `done`, set by the requester |
 | declined, cancelled | `dropped` |
 
 🆕 A change of status wakes the requester's chat, as *Where a wake goes* says.
@@ -331,7 +332,8 @@ sequenceDiagram
     XB->>TK: status doing
     XB->>F: "Here are the 5 posts"
     XB->>TK: status review
-    TK-->>ET: wake: completed
+    TK-->>ET: wake: delivered
+    ET->>TK: status done
     ET->>S: "Exo sent 5 posts"
 ```
 
