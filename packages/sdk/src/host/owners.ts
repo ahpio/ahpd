@@ -50,6 +50,8 @@ export interface Owners {
   actsForChecked(owner: unknown): Promise<{ owner: Owner; principal?: Principal } | string>;
   resolveRelay(ask: RelayAsk): Promise<RelayOutcome>;
   mintRelayProof(plugin: string, owner: Owner): string | undefined;
+  /** A root connection's presence proof for `plugin`, which only `PluginHost.delegate` takes. */
+  mintPresenceProof(plugin: string, owner: Owner): string | undefined;
   warmActing(uri: string): Promise<void>;
   forWhom(owner: Owner | undefined, principal?: Principal): { owner: Owner; principal?: Principal } | undefined;
   senders: Map<string, Owner>;
@@ -458,8 +460,11 @@ export function createOwners(ctx: HostContext): Owners {
   const mintRelayProof = (plugin: string, owner: Owner): string | undefined =>
     relay.mint(plugin, owner);
 
+  const mintPresenceProof = (plugin: string, owner: Owner): string | undefined =>
+    relay.mintPresence(plugin, owner);
+
   return {
-    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, ownerOrActsFor, takesMembers, actsForChecked, resolveRelay, mintRelayProof, warmActing, forWhom, senders, senderOf, sentBy,
+    charged, ownerFor, principals, principalFor, actingFor, actingOwner, ownsOrActsFor, ownerOrActsFor, takesMembers, actsForChecked, resolveRelay, mintRelayProof, mintPresenceProof, warmActing, forWhom, senders, senderOf, sentBy,
     forgetSender, forgetSendersIn, charge, checked, scoping, resolveCreatedSessionConfig,
     keysOf, keepKeys, forgetKeys,
   };

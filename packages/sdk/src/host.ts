@@ -2953,9 +2953,15 @@ export function createHost(options: HostOptions): Host {
               : async (params: Record<string, unknown> | undefined, _defer?: Defer) => {
                 try {
                   const callerOwner = ownerFor(connection);
-                  const proof = served.by !== 'ahpd' && callerOwner !== undefined
-                    ? ctx.mintRelayProof(served.by, callerOwner)
-                    : undefined;
+                  /*
+                   * A person's per-call proof, or a root connection's presence
+                   * proof, which relays nothing and lets the plugin's save
+                   * leave a standing delegation for root, as a person's does.
+                   */
+                  const proof = served.by === 'ahpd' || callerOwner === undefined ? undefined
+                    : connection.root === true && connection.principal === undefined
+                      ? ctx.mintPresenceProof(served.by, callerOwner)
+                      : ctx.mintRelayProof(served.by, callerOwner);
                   return await served.method.handle(params ?? {}, connection.principal, connection.clientId, callerOwner, proof);
                 } catch (error) {
                   // A grant the served command's own check refuses is one more refusal, said as the gate's are.

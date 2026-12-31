@@ -121,6 +121,27 @@ it('makes the bot\'s delegation when its owner saves it, keeps one on a second s
   expect(one.problems).toEqual([]);
 });
 
+/*
+ * The host's root gets no per-call proof, so a root-owned bot had no
+ * delegation until one was added by hand, and its first talk was refused. A
+ * root connection's save carries a presence proof, which makes it.
+ */
+it('makes the delegation of a root-owned bot when a root connection saves it', async () => {
+  const one = await hosted();
+  const root = one.host.accept(peer(), undefined, true);
+  await root.handle({ method: 'initialize', params: { clientId: 'root', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+
+  await root.handle({ method: 'x-ahpd/bots/put', params: { id: 'rooty', record: { name: 'Rooty', provider: 'base' }, createOnly: true } });
+  const made = await one.users.delegations!({ plugin: 'bot' });
+  expect(made).toEqual([expect.objectContaining({ plugin: 'bot', subject: 'bot:rooty', grants: ['session:create'] })]);
+  expect(made[0]!.owner).toMatch(/^root:/);
+  expect(one.problems).toEqual([]);
+
+  // A second save keeps the one it made.
+  await root.handle({ method: 'x-ahpd/bots/put', params: { id: 'rooty', record: { name: 'Rooty again', provider: 'base' } } });
+  expect((await one.users.delegations!({ plugin: 'bot' })).map((each) => each.id)).toEqual([made[0]!.id]);
+});
+
 it('makes no delegation for the owner when somebody else saves their bot', async () => {
   const one = await hosted();
   await one.soft.handle({ method: 'x-ahpd/bots/put', params: { id: 'ello', record: { name: 'Ello', provider: 'base' }, createOnly: true } });

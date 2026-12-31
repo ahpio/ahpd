@@ -276,7 +276,7 @@ it('enforces dlg_ delegation (subject, agents, scope, live grant intersection) a
     _meta: { [DELEGATION_META]: del.id, [PARTICIPANT_META]: 'bot:nightly' },
   }))).toMatchObject({ code: -32009, refused: expect.stringMatching(/session:create/) });
 
-  // Restore Ana's role; per-call proof on served method AND on ToolCall inside Ana's own live session works for Ana and is never minted for root:.
+  // Restore Ana's role; per-call proof on served method AND on ToolCall inside Ana's own live session works for Ana, and no relay proof is minted for root:.
   await users.add('ana', ['ops'], { memberships: ['eng:ahpd'] });
   const anaClient = host.accept(peer());
   await hello(anaClient, 'ana');
@@ -299,7 +299,13 @@ it('enforces dlg_ delegation (subject, agents, scope, live grant intersection) a
   const rootClient = host.accept(peer(), undefined, true);
   await hello(rootClient, 'root');
   await rootClient.handle({ method: 'x-relay/go', params: {} });
-  expect(receivedMethodProof).toBeUndefined();
+  // Root gets no relay proof: a presence proof, which only `delegate` takes and no relay does.
+  expect(receivedMethodProof).toMatch(/^presence\./);
+  expect((await host.resolveRelay({ plugin: 'bot', owner: 'root:box-1', proof: receivedMethodProof })).ok).toBe(false);
+  expect(await outcome(botConn.request('createSession', {
+    channel: 'ahp-session:/from-presence', provider: 'claude',
+    _meta: { [ACTS_FOR_META]: 'root:box-1', [ACTS_FOR_PROOF_META]: receivedMethodProof },
+  }))).toMatchObject({ code: -32009 });
 
   // 4. Root delegation works only when explicitly granted; un-named plugin session still works as today.
   const rootDel = await users.addDelegation!({ owner: 'root:box-1', plugin: 'bot', subject: 'bot:sys', grants: ['session:create'] });
