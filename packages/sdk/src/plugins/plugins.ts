@@ -1709,7 +1709,8 @@ const DELEGABLE_GRANTS: ReadonlySet<string> = new Set<DelegableGrant>(['session:
 /**
  * `PluginHost.delegate` for plugin `by`: a standing delegation made only while
  * the person is present, shown by the per-call proof the host minted for this
- * plugin and that person.
+ * plugin and that person - or, for `root:`, by the presence proof a root
+ * connection's call to the plugin's method carried.
  *
  * Each check runs before anything is read or written, and each refusal says
  * which one failed. The proof is checked through `resolveRelay` with no
@@ -1724,8 +1725,9 @@ const delegateFor = async (
 ): Promise<Delegation | undefined> => {
   if (!hasUsers) return undefined;
   const { owner, proof, subject, grants } = ask ?? ({} as Partial<DelegateAsk>);
-  if (typeof owner !== 'string' || !owner.startsWith('user:') || owner.length <= 'user:'.length) {
-    throw new Error(`plugin ${by} cannot delegate: the owner must be a person, user:<id>`);
+  const root = typeof owner === 'string' && owner.startsWith('root:') && owner.length > 'root:'.length;
+  if (typeof owner !== 'string' || (!root && (!owner.startsWith('user:') || owner.length <= 'user:'.length))) {
+    throw new Error(`plugin ${by} cannot delegate: the owner must be a person, user:<id>, or the host's root, root:<host>`);
   }
   if (typeof subject !== 'string' || !subject.startsWith(`${by}:`) || subject.length <= by.length + 1) {
     throw new Error(`plugin ${by} cannot delegate: the subject must be one of its own, ${by}:<id>`);
@@ -1744,9 +1746,11 @@ const delegateFor = async (
   if (options.resolveRelay === undefined) {
     throw new Error(`plugin ${by} cannot delegate for ${owner}: this host cannot verify relay proofs`);
   }
-  const verified = await options.resolveRelay({ plugin: by, owner, proof });
-  if (!verified.ok || verified.relay.mode !== 'proof' || verified.relay.owner !== owner) {
-    throw new Error(`plugin ${by} cannot delegate for ${owner}: ${verified.ok ? 'the proof is not a per-call proof' : verified.reason}`);
+  // A person's per-call proof, or for root the presence proof a root connection's call carried.
+  const verified = await options.resolveRelay({ plugin: by, owner, proof, ...(root ? { presence: true as const } : {}) });
+  const kind = root ? 'presence' : 'proof';
+  if (!verified.ok || verified.relay.mode !== kind || verified.relay.owner !== owner) {
+    throw new Error(`plugin ${by} cannot delegate for ${owner}: ${verified.ok ? `the proof is not a ${root ? 'presence' : 'per-call'} proof` : verified.reason}`);
   }
   const store = options.delegations;
   if (store?.delegations === undefined || store.addDelegation === undefined) {

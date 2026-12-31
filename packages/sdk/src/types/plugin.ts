@@ -1394,6 +1394,10 @@ export interface PluginHost extends PluginContext {
    * must be one of its own actors (`<plugin>:<id>`), and `grants` are taken
    * only from `session:create` and `vault:read`.
    *
+   * For `root:<host>`, the proof is the presence proof a root connection's call
+   * to the plugin's served method carries, its fifth argument. It relays
+   * nothing on its own: it only lets that save leave the delegation behind.
+   *
    * A delegation already there for the same owner, plugin and subject that
    * covers the grants is answered rather than made twice. A host with no users
    * directory answers `undefined` and makes nothing, since no relay check runs

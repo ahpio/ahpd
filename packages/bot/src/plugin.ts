@@ -849,12 +849,14 @@ export const apply: Plugin['apply'] = (host, options) => {
    * Made only while the owner is present, with the proof the host minted for
    * them on the call being answered - a save of the bot, or a bot tool call in
    * their own talk - and only for the owner, since a proof is for the person
-   * who sent it. The host answers the one already there, so every save may
+   * who sent it. A bot of the host's root is delegated the same way, when a
+   * root connection saves it, by the presence proof that call carries. The host answers the one already there, so every save may
    * ask. One that cannot be made is a problem line and not a failed save: the
    * record is kept, and the wake says what it lacks.
    */
   const delegated = async (bot: BotRecord, writer: Owner | undefined, proof: string | undefined): Promise<void> => {
-    if (proof === undefined || writer !== bot.owner || !bot.owner.startsWith('user:') || host.delegate === undefined) return;
+    if (proof === undefined || writer !== bot.owner || host.delegate === undefined) return;
+    if (!bot.owner.startsWith('user:') && !bot.owner.startsWith('root:')) return;
     try {
       await host.delegate({ owner: bot.owner, proof, subject: `${name}:${bot.id}`, grants: ['session:create'] });
     }

@@ -113,9 +113,11 @@ it('refuses an owner who is not a person, a subject outside the plugin, and a gr
   const proof = relay.mint('bot', 'user:ana');
   const ask = { owner: 'user:ana' as const, proof, subject: 'bot:nightly', grants: ['session:create' as DelegableGrant] };
 
-  for (const owner of ['root:box-1', 'team:eng', 'user:', 'ana', undefined]) {
-    expect(await refusal(bot.delegate!({ ...ask, owner: owner as never }))).toMatch(/the owner must be a person, user:<id>/);
+  for (const owner of ['team:eng', 'user:', 'root:', 'ana', undefined]) {
+    expect(await refusal(bot.delegate!({ ...ask, owner: owner as never }))).toMatch(/the owner must be a person, user:<id>, or the host's root/);
   }
+  // Root, with a person's proof, is refused: only a root connection's presence makes one for root.
+  expect(await refusal(bot.delegate!({ ...ask, owner: 'root:box-1' }))).toMatch(/invalid or expired presence proof/);
   for (const subject of ['computer:box', 'other:nightly', 'bot:', 'bot', 'botx:nightly', '', undefined]) {
     expect(await refusal(bot.delegate!({ ...ask, subject: subject as never }))).toMatch(/the subject must be one of its own, bot:<id>/);
   }
@@ -128,6 +130,36 @@ it('refuses an owner who is not a person, a subject outside the plugin, and a gr
   expect(await refusal(bot.delegate!(undefined as never))).toMatch(/the owner must be a person/);
 
   expect(await users.delegations!({})).toHaveLength(0);
+});
+
+/*
+ * The host's root has no per-call proof, so no relay acts for it without a
+ * standing delegation. A root connection's call to a plugin's method carries a
+ * presence proof instead, which only `delegate` takes: it lets that save leave
+ * the delegation behind, as a person's proof does, and relays nothing.
+ */
+it('makes a delegation for root with a root connection\'s presence proof, which relays nothing', async () => {
+  const { users, relay, plugin, tick } = await setup();
+  const bot = plugin('bot');
+  expect(relay.mint('bot', 'root:box-1')).toBeUndefined();
+  expect(relay.mintPresence('bot', 'user:ana')).toBeUndefined();
+  const presence = relay.mintPresence('bot', 'root:box-1');
+  expect(presence).toMatch(/^presence\./);
+
+  const made = await bot.delegate!({ owner: 'root:box-1', proof: presence, subject: 'bot:ember', grants: ['session:create'] });
+  expect(made).toMatchObject({ owner: 'root:box-1', plugin: 'bot', subject: 'bot:ember', grants: ['session:create'] });
+
+  // No relay takes it: not as a proof, and not for a person.
+  expect(await relay.resolve({ plugin: 'bot', owner: 'root:box-1', proof: presence })).toMatchObject({ ok: false });
+  expect(await relay.resolve({ plugin: 'bot', owner: 'user:ana', proof: presence })).toMatchObject({ ok: false });
+  // Nor a person's proof as presence, another plugin's presence, or one gone stale.
+  expect(await relay.resolve({ plugin: 'bot', owner: 'root:box-1', proof: relay.mint('bot', 'user:ana'), presence: true })).toMatchObject({ ok: false });
+  expect(await refusal(plugin('other').delegate!({ owner: 'root:box-1', proof: presence, subject: 'other:x', grants: ['session:create'] })))
+    .toMatch(/invalid or expired presence proof/);
+  tick(61_000);
+  expect(await refusal(bot.delegate!({ owner: 'root:box-1', proof: presence, subject: 'bot:exo', grants: ['session:create'] })))
+    .toMatch(/invalid or expired presence proof/);
+  expect(await users.delegations!({ plugin: 'bot' })).toHaveLength(1);
 });
 
 it('refuses where the host cannot verify a proof or keep a delegation', async () => {
@@ -283,4 +315,29 @@ it('folds whose each scheme and the machine port are', () => {
   const { options } = foldHostOptions({ path: dir, agents: [], resourceProviders: { daemon: computer } }, [contribution]);
   expect(options.resourceProviderBy).toEqual({ computer: 'computer' });
   expect(options.computersBy).toBe('computer');
+});
+
+it('hands a root connection\'s call to a plugin\'s method a presence proof, and a person\'s call a relay proof', async () => {
+  const DIR = '/tmp/ahpd-plugin-delegate-root';
+  const proofs: [string | undefined, string | undefined][] = [];
+  const host = createHost({
+    path: DIR, hostName: 'box-1', agents: [echo({ path: DIR, pace: 0 })], users: directory(),
+    methods: {
+      'x-bot/save': {
+        by: 'bot', name: 'x-bot/save',
+        method: { handle: async (_params, _principal, _client, owner, proof) => { proofs.push([owner, proof]); return {}; } },
+      },
+    },
+  });
+  const root = host.accept(peer(), undefined, true);
+  await root.handle({ method: 'initialize', params: { clientId: 'root', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  await root.handle({ method: 'x-bot/save', params: {} });
+  const person = host.accept(peer());
+  await person.handle({ method: 'initialize', params: { clientId: 'probe', protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
+  await person.handle({ method: 'authenticate', params: { channel: ROOT, resource: RECORD.resource, token: 'ana' } });
+  await person.handle({ method: 'x-bot/save', params: {} });
+
+  expect(proofs.map(([owner, proof]) => [owner, proof?.split('.')[0]])).toEqual([['root:box-1', 'presence'], ['user:ana', 'relay']]);
+  expect(await host.resolveRelay({ plugin: 'bot', owner: 'root:box-1', proof: proofs[0]![1], presence: true })).toMatchObject({ ok: true, relay: { mode: 'presence' } });
+  expect((await host.resolveRelay({ plugin: 'bot', owner: 'root:box-1', proof: proofs[0]![1] })).ok).toBe(false);
 });

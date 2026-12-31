@@ -545,9 +545,13 @@ export type DelegableGrant = 'session:create' | 'vault:read';
 
 /** What a plugin hands `PluginHost.delegate`. */
 export interface DelegateAsk {
-  /** The person the plugin will act for, `user:<id>`. */
+  /** The person the plugin will act for, `user:<id>`, or the host's root, `root:<host>`. */
   owner: Owner;
-  /** The per-call proof the host minted for this plugin and `owner` on the call being answered. */
+  /**
+   * The proof the host minted for this plugin and `owner` on the call being
+   * answered: a person's per-call proof, or for `root:` the presence proof a
+   * root connection's call to a served method carries.
+   */
   proof: string | undefined;
   /** The plugin's own actor, `<plugin>:<id>`, such as `bot:nightly-review`. */
   subject: string;

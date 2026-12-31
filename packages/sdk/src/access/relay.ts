@@ -7,7 +7,13 @@
  *    ephemeral HMAC-SHA256 proof minted on an incoming user call, bound to
  *    `(plugin, user:<id>)`. Multi-use within its 60s TTL; never minted or
  *    accepted for `root:`.
- * 2. **Delegated authority (`ahpd.delegation: "dlg_..."`, or `(plugin, owner,
+ * 2. **Root presence (`mintPresence`)**: the same short-lived HMAC, minted
+ *    only for `root:` when a root connection calls a plugin's method, and
+ *    accepted only by `resolve` asked with `presence: true` - which
+ *    `PluginHost.delegate` alone asks. It relays nothing: a root call still
+ *    needs a standing delegation, and this is what lets a root connection's
+ *    save make one, as a person's per-call proof does for them.
+ * 3. **Delegated authority (`ahpd.delegation: "dlg_..."`, or `(plugin, owner,
  *    subject)` lookup)**: revocable record in `users.delegations.json`, bound
  *    to `(owner, plugin, subject, grants, scope?, agents?)`. Effective
  *    permissions are computed live at execution time as the intersection of
@@ -24,6 +30,8 @@ import type { Delegation, Grant, Principal, Users } from '../types/users.js';
 export const RELAY_PROOF_TTL_MS = 60_000;
 
 const PREFIX = 'relay';
+/** The prefix of a root connection's presence proof, which relays nothing. */
+const PRESENCE = 'presence';
 
 export interface RelayAuthorityOptions {
   /** Users directory consulted for revocable standing delegations. */
@@ -49,11 +57,21 @@ export interface RelayAsk {
   readonly grant?: Grant | undefined;
   /** Agent provider requested on `createSession`, checked against `delegation.agents`. */
   readonly agent?: string | undefined;
+  /**
+   * Whether a root connection's presence proof is asked for, rather than a
+   * relay: only `PluginHost.delegate` asks it, and any other ask refuses one.
+   */
+  readonly presence?: true;
 }
 
 export type VerifiedRelay =
   | {
       readonly mode: 'proof';
+      readonly owner: Owner;
+      readonly actor: `plugin:${string}`;
+    }
+  | {
+      readonly mode: 'presence';
       readonly owner: Owner;
       readonly actor: `plugin:${string}`;
     }
@@ -76,6 +94,12 @@ export interface RelayAuthority {
    * answer `undefined` because `root:` requires an explicit standing delegation.
    */
   mint(plugin: string, owner: Owner): string | undefined;
+  /**
+   * Mint a short-lived proof that a root connection is calling `plugin` now,
+   * for `root:` owners only. It is no relay proof: `resolve` takes it only when
+   * asked with `presence: true`, which only `PluginHost.delegate` does.
+   */
+  mintPresence(plugin: string, owner: Owner): string | undefined;
   /** Verify a per-call proof against exact `(plugin, owner)` and expiry. */
   verifyProof(proof: unknown, plugin: string, owner: Owner): boolean;
   /**
@@ -131,17 +155,23 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
   const sign = (encodedPayload: string): Buffer =>
     createHmac('sha256', secret).update(encodedPayload).digest();
 
-  const mint = (plugin: string, owner: Owner): string | undefined => {
-    if (plugin === '' || !isUserOwner(owner)) return undefined;
+  const minted = (prefix: string, plugin: string, owner: Owner): string => {
     const payload = Buffer.from(JSON.stringify({ p: plugin, o: owner, exp: now() + ttlMs }), 'utf8').toString('base64url');
-    const mac = sign(payload).toString('base64url');
-    return `${PREFIX}.${payload}.${mac}`;
+    const mac = sign(`${prefix}.${payload}`).toString('base64url');
+    return `${prefix}.${payload}.${mac}`;
   };
 
-  const verifyProof = (proof: unknown, plugin: string, owner: Owner): boolean => {
-    if (typeof proof !== 'string' || plugin === '' || !isUserOwner(owner)) return false;
+  const mint = (plugin: string, owner: Owner): string | undefined =>
+    (plugin === '' || !isUserOwner(owner) ? undefined : minted(PREFIX, plugin, owner));
+
+  const mintPresence = (plugin: string, owner: Owner): string | undefined =>
+    (plugin === '' || !isRootOwner(owner) ? undefined : minted(PRESENCE, plugin, owner));
+
+  /** Whether `proof` is one this authority minted under `prefix` for `(plugin, owner)`, unexpired. */
+  const verifyMinted = (prefix: string, proof: unknown, plugin: string, owner: Owner): boolean => {
+    if (typeof proof !== 'string' || plugin === '') return false;
     const parts = proof.split('.');
-    if (parts.length !== 3 || parts[0] !== PREFIX) return false;
+    if (parts.length !== 3 || parts[0] !== prefix) return false;
     const [, encodedPayload, encodedMac] = parts;
     if (!encodedPayload || !encodedMac) return false;
     let givenMac: Buffer;
@@ -150,7 +180,8 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
     } catch {
       return false;
     }
-    const expectedMac = sign(encodedPayload);
+    // The prefix is signed too, so a token of one kind cannot be read as the other.
+    const expectedMac = sign(`${prefix}.${encodedPayload}`);
     if (!safeEqual(givenMac, expectedMac)) return false;
     try {
       const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as { p?: unknown; o?: unknown; exp?: unknown };
@@ -161,6 +192,9 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
       return false;
     }
   };
+
+  const verifyProof = (proof: unknown, plugin: string, owner: Owner): boolean =>
+    isUserOwner(owner) && verifyMinted(PREFIX, proof, plugin, owner);
 
   const checkDelegation = (delegation: Delegation, ask: RelayAsk): string | undefined => {
     if (delegation.expiresAt !== undefined && delegation.expiresAt <= now()) {
@@ -208,6 +242,14 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
       return { ok: false, reason: `an owner must be user:<id> or root:<host>, not ${typeof ask.owner === 'string' ? ask.owner : typeof ask.owner}` };
     }
 
+    // A root connection present now, asked for by `delegate` alone and never a relay.
+    if (ask.presence === true) {
+      if (isRootOwner(ask.owner) && verifyMinted(PRESENCE, ask.proof, ask.plugin, ask.owner)) {
+        return { ok: true, relay: { mode: 'presence', owner: ask.owner, actor: `plugin:${ask.plugin}` } };
+      }
+      return { ok: false, reason: `invalid or expired presence proof for plugin ${ask.plugin} and ${ask.owner}` };
+    }
+
     // 2. Live per-call proof (`user:` only).
     if (ask.proof !== undefined) {
       if (verifyProof(ask.proof, ask.plugin, ask.owner)) {
@@ -235,5 +277,5 @@ export const createRelayAuthority = (options: RelayAuthorityOptions = {}): Relay
     };
   };
 
-  return { mint, verifyProof, resolve };
+  return { mint, mintPresence, verifyProof, resolve };
 };
