@@ -325,7 +325,7 @@ it('hands a root connection\'s call to a plugin\'s method a presence proof, and 
     methods: {
       'x-bot/save': {
         by: 'bot', name: 'x-bot/save',
-        method: { handle: async (_params, _principal, _client, owner, proof) => { proofs.push([owner, proof]); return {}; } },
+        method: { grant: 'bot:put', handle: async (_params, _principal, _client, owner, proof) => { proofs.push([owner, proof]); return {}; } },
       },
     },
   });

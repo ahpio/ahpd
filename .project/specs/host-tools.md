@@ -241,6 +241,14 @@ WHEN a bound host tool sets `confirm: false`
 THEN `toolReady` in [`code://packages/sdk/src/host/spawn.ts`](../../packages/sdk/src/host/spawn.ts) approves the call automatically across every backend, including MCP-prefixed names and `call_mcp_tool` wrappers for `ServerName: "host"`
 AND an explicit deny rule, managed ask rule, or `eligibleForAutoApproval: false` still refuses or asks as usual.
 
+### A rule names a host tool
+
+WHEN a backend asks about a call of a bound host tool by its own name, `mcp__host__<tool>` or a `call_mcp_tool` wrapper for `ServerName: "host"`
+THEN `toolReady` reads it as tool `<tool>` of MCP server `host`
+AND `Mcp(host/<tool>)`, `Mcp(host)` and a bare `Mcp` match it, as they match a call no backend asks about
+AND a question the backend asks as a shell, a read or a write keeps that kind
+AND another server's tool with the same name is not the host's.
+
 ### An agent reads a sleeping session
 
 WHEN `get_session_context` names a session that this host does not run now

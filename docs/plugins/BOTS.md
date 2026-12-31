@@ -215,7 +215,7 @@ A tool question in one of the bot's sessions offers **Always Allow for <bot>** i
 
 Only the owner may change `allow`: the person, any member of the team or project, or a root connection. A manager or an admin who may change the rest of the bot is refused `-32009` for this one field, and a write that leaves `allow` as it is goes through. `bot_update` does not take it, so a bot cannot allow itself more. A rule that is not a rule, such as `Shell(ls` or `mcp__host__*`, refuses the write with `-32602`. In a hand edit of `bot.md`, such a rule is dropped, so a typo allows nothing.
 
-A rule matches the tool name the bot's agent asks with. Claude asks for a host tool as `mcp__host__<tool>`, so the rule that lets a Claude bot set a wake on its own is `mcp__host__schedule_wakeup`. An agent that wraps MCP calls in `call_mcp_tool`, such as Antigravity, is matched by `Mcp(host/<tool>)`.
+A host tool is matched by `Mcp(host/<tool>)` on every agent, whatever name the agent asks with: `mcp__host__schedule_wakeup` on Claude, `schedule_wakeup` on pi, or a `call_mcp_tool` wrapper on Antigravity. So `Mcp(host/schedule_wakeup)` lets any bot set a wake on its own. The name the agent asks with matches too. `Mcp(host)` is every host tool, and a bare `Mcp` every MCP tool, the host's among them.
 
 ### The Back's permission mode
 

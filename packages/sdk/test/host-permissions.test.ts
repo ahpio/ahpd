@@ -472,6 +472,34 @@ it('answers a host tool by the rule an agent adds under the name its backend cal
 });
 
 /*
+ * A host tool is the `host` server's, whatever name its backend calls it by:
+ * `Mcp(host/<tool>)` names it as the operator's `host/<tool>` does and as the
+ * host's own checks of a call no backend asks about read it. A tool another
+ * server serves under the same name is not the host's.
+ */
+it('answers a host tool by an Mcp(host/<tool>) rule under any name its backend calls it, and no other server\'s tool of that name', async () => {
+  const notify: HostTool = { definition: { name: 'notify', inputSchema: { type: 'object', properties: {} } }, run: () => 'sent' };
+  const ruled = async (tool: string, rules: Bag): Promise<Bag> => {
+    const answers: Answer[] = [];
+    const one = await serving(asking(answers, tool), { tools: [notify] });
+    await one.dispatch(SESSION, { type: 'session/configChanged', config: { permissions: { allow: [], deny: [], ...rules } } });
+    await one.dispatch(CHAT, { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { text: 'a turn long enough to be asked about', origin: { kind: 'user' } } });
+    await until(() => answers.length > 0 || one.p.heard.some((h) => h.action.type === 'chat/toolCallReady'), 'the question');
+    await settle();
+    const ready = one.p.heard.find((h) => h.action.type === 'chat/toolCallReady')?.action;
+    await one.host.close();
+    return { ready, answers };
+  };
+  for (const tool of ['mcp__host__notify', 'notify']) {
+    expect(((await ruled(tool, { allow: ['Mcp(host/notify)'] })).ready as Bag | undefined)?.['confirmed']).toBe('not-needed');
+    expect((await ruled(tool, { deny: ['Mcp(host/notify)'] })).answers).toEqual([['call-t1', false, undefined]]);
+    expect(((await ruled(tool, { allow: ['Mcp(host/other)'] })).ready as Bag | undefined)?.['confirmed']).toBeUndefined();
+  }
+  // Another server's tool of the same name is not the host's.
+  expect(((await ruled('mcp__mail__notify', { allow: ['Mcp(host/notify)'] })).ready as Bag | undefined)?.['confirmed']).toBeUndefined();
+});
+
+/*
  * A call the permissions deny is refused before its question reaches any
  * client: no question and no confirmation is said, and the backend is handed
  * the refusal, as VS Code's host answers its agent.

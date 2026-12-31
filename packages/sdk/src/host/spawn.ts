@@ -928,12 +928,31 @@ export function createSpawn(ctx: HostContext): Spawn {
     const mcpServerName = mcpServerOf(contributor, ctx.stateOf(session)?.customizations) ?? wrappedMcpServer;
     const mcpToolName = mcpServerName === undefined || toolName === undefined ? undefined
       : (wrappedMcpTool ?? mcpToolNameOf(toolName, ctx.stateOf(session)?.customizations));
+    const boundHostTools = ctx.boundTools(session, chat, serving?.provider).filter((one) => one.owner === undefined);
+    const boundHostTool = contributor?.kind === 'client' || (mcpServerName !== undefined && mcpServerName !== 'host')
+      ? undefined
+      : boundHostTools.find((one) =>
+        (wrappedMcpServer === 'host' && wrappedMcpTool === one.definition.name)
+        || (toolName !== undefined && (toolName === one.definition.name || toolName.endsWith(`__${one.definition.name}`))));
+    /*
+     * A host tool is the `host` server's tool, under whatever name its backend
+     * calls it: `Mcp(host/<tool>)` names it, as the operator's `host/<tool>`
+     * does and as `hostToolCallAsks` reads a call no backend asks about. A
+     * question its backend asks as a shell, a read or a write keeps that kind.
+     */
+    const asHost = boundHostTool !== undefined
+      && (signal.permissionKind === undefined || signal.permissionKind === 'mcp' || signal.permissionKind === 'custom-tool')
+      // By its own name or the host server's, not another server's tool that shares it.
+      && ((wrappedMcpServer === 'host' && wrappedMcpTool === boundHostTool.definition.name)
+        || toolName === boundHostTool.definition.name || toolName === `mcp__host__${boundHostTool.definition.name}`);
     const approval: ToolApproval = {
       request: {
-        kind: wrappedMcpServer !== undefined ? 'mcp' : signal.permissionKind,
+        kind: wrappedMcpServer !== undefined || asHost ? 'mcp' : signal.permissionKind,
         toolName: toolName ?? '',
-        ...(mcpServerName === undefined ? {} : { mcpServerName }),
-        ...(mcpToolName === undefined ? {} : { mcpToolName }),
+        ...(asHost ? { mcpServerName: 'host', mcpToolName: boundHostTool.definition.name } : {
+          ...(mcpServerName === undefined ? {} : { mcpServerName }),
+          ...(mcpToolName === undefined ? {} : { mcpToolName }),
+        }),
         ...(signal.shellLanguage === undefined ? {} : { shellLanguage: signal.shellLanguage }),
         ...(signal.permissionUrl === undefined ? {} : { url: signal.permissionUrl }),
         ...(signal.permissionPath === undefined ? {} : { path: signal.permissionPath }),
@@ -975,12 +994,6 @@ export function createSpawn(ctx: HostContext): Spawn {
      * `eligibleForAutoApproval` names.
      */
     const checked = options.managedRules !== 'handed';
-    const boundHostTools = ctx.boundTools(session, chat, serving?.provider).filter((one) => one.owner === undefined);
-    const boundHostTool = contributor?.kind === 'client' || (mcpServerName !== undefined && mcpServerName !== 'host')
-      ? undefined
-      : boundHostTools.find((one) =>
-        (wrappedMcpServer === 'host' && wrappedMcpTool === one.definition.name)
-        || (toolName !== undefined && (toolName === one.definition.name || toolName.endsWith(`__${one.definition.name}`))));
     // The operator's rule read by the call's contributor: the tools this host offered the chat and runs itself, which
     // the rule names `host/<name>`, and an MCP server's tool against the server its contributor names among the
     // session's customizations.
