@@ -1163,6 +1163,11 @@ it('offers Always Allow for the bot where the session acts for its owner, and ke
   expect(store.get('ember')?.allow).toEqual(['Read']);
   expect(await agent.keepPermissionRules?.('ahp-session:/one', { bot: 'ember' }, ['mcp__host__schedule_wakeup', 'Read', 'Shell(ls'], { root: true })).toBe(true);
   expect(store.get('ember')?.allow).toEqual(['Read', 'mcp__host__schedule_wakeup']);
+  // The bot's relay of that answer from its Front grants nothing new and is not a refusal.
+  const relay = { id: 'bot', roles: [], plugin: 'bot', can: () => true };
+  expect(await agent.keepPermissionRules?.('ahp-session:/one', { bot: 'ember' }, ['mcp__host__schedule_wakeup'], { root: false, principal: relay })).toBe(true);
+  expect(await agent.keepPermissionRules?.('ahp-session:/one', { bot: 'ember' }, ['Glob'], { root: false, principal: relay })).toBe(false);
+  expect(store.get('ember')?.allow).toEqual(['Read', 'mcp__host__schedule_wakeup']);
 });
 
 it('opens a turn of the bot\'s own with speak, whose message is the agent\'s, and reads it back after a restart', async () => {

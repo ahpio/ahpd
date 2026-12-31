@@ -1461,13 +1461,15 @@ export function botChatAgent(
       const slug = config['bot'];
       const bot = typeof slug === 'string' ? store.get(slug) : undefined;
       if (bot === undefined) return false;
+      const valid = rules.map((one) => one.trim()).filter((one) => one !== '' && permissionRuleProblem(one) === undefined);
+      const allow = [...new Set([...(bot.allow ?? []), ...valid])];
+      // Kept already: the bot's own relay of the answer its Front gave asks again.
+      if (valid.length > 0 && allow.length === (bot.allow ?? []).length) return true;
       const writer: Owner | undefined = who.root || who.principal === undefined ? undefined
         : who.principal.plugin !== undefined ? undefined : `user:${who.principal.id}`;
       // A plugin's answer is no person's, so it grants nothing for a bot.
       if (!who.root && who.principal?.plugin !== undefined) return false;
       if (!ownsAllow(bot.owner, writer, who.principal)) return false;
-      const valid = rules.map((one) => one.trim()).filter((one) => one !== '' && permissionRuleProblem(one) === undefined);
-      const allow = [...new Set([...(bot.allow ?? []), ...valid])];
       if (allow.length === (bot.allow ?? []).length) return true;
       await store.put({ ...bot, allow, updatedAt: new Date().toISOString() });
       return true;

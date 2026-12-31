@@ -32,6 +32,9 @@ import type { HostOptions } from '../src/types/host.js';
 import type { Session } from '../src/types/session.js';
 import type { Peer } from '../src/types/rpc.js';
 import type { Terminal } from '../src/types/terminals.js';
+import { foldHostOptions, pluginHost } from '../src/plugins/plugins.js';
+import { loggerOf } from '../src/log.js';
+import { sdkVersion } from '../src/version.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -160,21 +163,31 @@ const clock = () => {
 type Options = Partial<Pick<HostOptions, 'sleepAfterMinutes' | 'sessionResidencyLimit' | 'terminals' | 'onEvent' | 'agentOffSessions' | 'disabledAgents' | 'tools'>> & {
   /** Agents served beside `echo`. */
   also?: Agent[];
+  /** Fold a plugin into the host, as the loader folds one, and hand it back. */
+  plugin?: boolean;
 };
 
 /** One host and one client watching the root. */
 async function serving(knobs: Knobs, options: Options = {}) {
   const dir = temp();
   const time = clock();
-  const { also = [], ...rest } = options;
-  const host = createHost({
+  const { also = [], plugin: folding = false, ...rest } = options;
+  const store = memorySessions();
+  const base: HostOptions = {
     path: dir,
     agents: [wrapped(dir, knobs), ...also],
-    sessions: memorySessions(),
+    sessions: store,
     now: time.now,
     timer: time.timer,
     ...rest,
-  });
+  };
+  const folded = folding
+    ? pluginHost('bots', {
+      path: dir, paths: [dir], version: sdkVersion(), hostName: 'test', configDir: dir, log: loggerOf(() => {}), say: () => {},
+    }, { sessions: () => store })
+    : undefined;
+  const host = createHost(folded === undefined ? base : foldHostOptions(base, [folded.contribution]).options);
+  const plugin = folded?.host;
   const client = host.accept(peer());
   await client.handle({
     method: 'initialize',
@@ -249,7 +262,7 @@ async function serving(knobs: Knobs, options: Options = {}) {
     });
   };
 
-  return { host, client, time, open, draft, archive, active, awake, listed, dir };
+  return { host, client, time, open, draft, archive, active, awake, listed, dir, plugin };
 }
 
 it('sleeps a session quiet for longer than the timeout', async () => {
@@ -266,6 +279,22 @@ it('sleeps a session quiet for longer than the timeout', async () => {
   time.pass(2);
   await until(() => knobs.closes.length > 0);
   expect(awake()).toBe(0);
+});
+
+it('starts a plugin\'s chat in a session asleep, woken for it', async () => {
+  const knobs: Knobs = { closes: [] };
+  const { time, open, awake, plugin } = await serving(knobs, { plugin: true });
+  const one = await open('one');
+  await one.leave();
+  time.pass(31);
+  await until(() => knobs.closes.length > 0);
+  expect(awake()).toBe(0);
+
+  // A bot's private session is one nobody watches, and a talk adds its chat there.
+  const chat = await plugin?.startChat(one.channel, { prompt: 'Say hello' });
+  expect(chat).toMatch(/^ahp-chat:\/[0-9a-f-]+$/);
+  // Its own chat resumed, and the new one started beside it.
+  expect(awake()).toBe(2);
 });
 
 it('keeps a session awake while a turn runs or a message is queued', async () => {
