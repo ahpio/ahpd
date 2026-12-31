@@ -80,8 +80,12 @@ export const localPath = (value: string): string => {
    * A path with no drive, on Windows, by POSIX rules. Node's Windows reader
    * refuses `file:///home/me` as not absolute, and the refusal left its
    * escapes undecoded, so a `%23` came back as text and was encoded again.
+   *
+   * The colon after the drive letter may be encoded: VS Code writes
+   * `file:///c%3A/work`. Keyed on a literal `:` alone, that was taken for a
+   * path with no drive and came back as `/c:/work`.
    */
-  const driveless = process.platform === 'win32' && !/^\/[A-Za-z]:/.test(path);
+  const driveless = process.platform === 'win32' && !/^\/[A-Za-z](?::|%3A)/i.test(path);
   try {
     const decoded = fileURLToPath(`${SCHEME}${escaped}`, driveless ? { windows: false } : undefined);
     /*
