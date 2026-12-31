@@ -14,7 +14,7 @@ import { memorySessions } from '../../sdk/src/sessions/sessions.js';
 import { shellTerminals } from '../../sdk/src/machines/terminals.js';
 import { sdkVersion } from '../../sdk/src/version.js';
 import { echo } from '../../../examples/echo/agent.js';
-import { botChatAgent, CHAT_PROVIDER, openTalks } from '../src/chat.js';
+import { BOT_MODEL, botChatAgent, CHAT_PROVIDER, openTalks } from '../src/chat.js';
 import { BOTS_DIR, rowId, sessionsOf } from '../src/names.js';
 import { apply } from '../src/plugin.js';
 import { botStore } from '../src/store.js';
@@ -427,12 +427,12 @@ it('tells whoever answers the chat the words and the chat they were said in, and
         type: 'chat/turnStarted',
         turnId: 't1',
         startedAt: new Date().toISOString(),
-        message: { text: 'read this', origin: { kind: 'user' }, model: { id: 'opus' }, agent: { uri: 'agent:/reviewer' }, attachments },
+        message: { text: 'read this', origin: { kind: 'user' }, model: { id: BOT_MODEL.id }, agent: { uri: 'agent:/reviewer' }, attachments },
       },
     },
   });
   expect(heard).toEqual([{ session: HELD, chat: CHAT, bot: 'backer', turnId: 't1', text: 'read this', attachments }]);
-  expect((await stateOf(client))['activeTurn']).toMatchObject({ message: { text: 'read this', model: { id: 'opus' }, attachments } });
+  expect((await stateOf(client))['activeTurn']).toMatchObject({ message: { text: 'read this', model: { id: BOT_MODEL.id }, attachments } });
 });
 
 /*
@@ -1015,6 +1015,23 @@ it('reads a turn its log shows begun and never ended back interrupted, as VS Cod
   expect(read?.[1]?.responseParts).toEqual([
     { kind: 'error', error: { errorType: 'executionInterrupted', message: 'The agent was interrupted before this request finished.' } },
   ]);
+});
+
+/**
+ * VS Code sends nothing from a chat whose agent lists no model, so a chat with
+ * a bot lists one, before any session and in each session, and the Back still
+ * runs on what the bot names.
+ */
+it('offers one model so a client can send, the bot\'s own', async () => {
+  const { host } = made({}, ['session:trust']);
+  const client = await anyone(host);
+  type Root = { snapshot: { state: { agents: { provider: string; models: { id: string; name: string }[] }[] } } };
+  const listed = async (): Promise<{ id: string; name: string }[] | undefined> => {
+    const root = await client.handle({ method: 'subscribe', params: { channel: ROOT } }) as Root;
+    return root.snapshot.state.agents.find((agent) => agent.provider === CHAT_PROVIDER)?.models;
+  };
+  await vi.waitFor(async () => { expect(await listed()).toEqual([{ ...BOT_MODEL, provider: CHAT_PROVIDER }]); }, { timeout: WAIT_MS });
+  expect(BOT_MODEL).toEqual({ id: 'default', name: "Bot's model" });
 });
 
 /**
