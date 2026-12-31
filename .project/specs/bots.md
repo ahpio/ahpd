@@ -80,6 +80,9 @@ THEN the plugin refuses it and names the first session, unless the option `secon
 A session that a plugin creates is not refused.
 WHEN a person reads `bot://<slug>`
 THEN the answer has `session`, the person's own talk, when the host still holds it.
+WHEN a person deletes a `bot-chat` session
+THEN the agent deletes its logs, the default chat's and its other chats'
+AND no listing brings it back, and the next message to the bot starts a new talk.
 
 ### The Back of a talk
 
