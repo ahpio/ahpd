@@ -155,6 +155,7 @@ export type { SeenIds, SeenIdsOptions } from './utils/seen.js';
 export { checkKeyLimits, checkPolicy, filePolicies, memoryPolicies } from './access/policies.js';
 export type { FilePoliciesOptions } from './access/policies.js';
 export { checkMeta, META_LIMIT, parseMeta } from './access/meta.js';
+export { permissionRuleProblem } from './access/permissionrules.js';
 export { bag, currentOwner, isRecord, ownerFilter, ownerOf, ownerOfPrincipal, reason, str, strings } from './utils/values.js';
 export { absentResource, asFile, bodyText, isRecordPath, isRecordSlug, memoryRecords, putRecord, RECORD_PATH, RECORD_SLUG, removeRecord, splitResource } from './resources/records.js';
 export { secretRef, fromEnvRef, scopeOf, readSecret, readSecrets, vaultRefusal } from './access/vault.js';

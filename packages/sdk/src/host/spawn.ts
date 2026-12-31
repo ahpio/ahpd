@@ -770,7 +770,7 @@ export function createSpawn(ctx: HostContext): Spawn {
     const folders = (owning === undefined ? [] : ctx.leadOf(owning)?.workingDirectories() ?? []).map(localPath).filter((one) => one !== '');
     const approval: ToolApproval = {
       request: { kind: 'mcp', toolName: tool, mcpServerName: 'host', mcpToolName: tool },
-      rules: rulesSaid(permissionRulesOf(config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      rules: rulesSaid(permissionRulesOf(config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions)),
       context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
       workingDirectories: folders,
       attached: [],
@@ -791,6 +791,23 @@ export function createSpawn(ctx: HostContext): Spawn {
     if (managed) return { decision: 'ask', options: offered };
     const personApproves = options.users === undefined || callerOwns;
     return { decision: personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask', options: offered };
+  };
+
+  /**
+   * The approval rules a session's own agent adds to it, as `permissionRules`
+   * answers for the session's config. An agent that throws adds none, and the
+   * question is asked as if it had said nothing.
+   */
+  const agentRulesOf = (session: string): unknown => {
+    const owning = sessions.get(session);
+    if (owning?.agent.permissionRules === undefined) return undefined;
+    try {
+      return owning.agent.permissionRules(session, owning.config);
+    }
+    catch (error) {
+      ctx.log.warn(`${owning.agent.provider}: the approval rules of ${session} were not read: ${String(error)}`);
+      return undefined;
+    }
   };
 
   const toolReady = (session: string, chat: string, given: Bag, backend: () => Session | undefined): Bag | undefined => {
@@ -874,8 +891,8 @@ export function createSpawn(ctx: HostContext): Spawn {
       },
       ...(commandLine === undefined ? {} : { commandLine }),
       ...(signal.requestSandboxBypass === true ? { requestSandboxBypass: true } : {}),
-      // The session's rules, then its owner's own, then the host's.
-      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      // The session's rules, then those its agent adds, then its owner's own, then the host's.
+      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions)),
       context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
       workingDirectories: folders,
       ...(attachments === undefined ? {} : { attachmentsDirectory: attachments }),

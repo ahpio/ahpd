@@ -187,12 +187,13 @@ it('takes no reaches, manager or wakesManager through bot_update, so a bot canno
   const { provider, store, update } = await made();
   await provider.write('bot://ello', { data: JSON.stringify({ name: 'ello', tools: ['bot_update'] }), encoding: 'utf-8' });
 
-  await update.run({ reaches: ['owner'], manager: 'pip', wakesManager: false, description: 'still ello' } as Record<string, unknown>, called('luiz-ello'));
+  await update.run({ reaches: ['owner'], manager: 'pip', wakesManager: false, allow: ['Shell(*)'], description: 'still ello' } as Record<string, unknown>, called('luiz-ello'));
   expect(store.get('ello')?.description).toBe('still ello');
   expect(store.get('ello')?.reaches).toBeUndefined();
   expect(store.get('ello')?.manager).toBeUndefined();
   expect(store.get('ello')?.wakesManager).toBeUndefined();
-  for (const field of ['reaches', 'manager', 'wakesManager']) expect(Object.keys(update.definition.inputSchema?.properties ?? {})).not.toContain(field);
+  expect(store.get('ello')?.allow).toBeUndefined();
+  for (const field of ['reaches', 'manager', 'wakesManager', 'allow']) expect(Object.keys(update.definition.inputSchema?.properties ?? {})).not.toContain(field);
 });
 
 it('refuses a bot whose owner is a team, whose grants are no one person\'s', async () => {

@@ -1124,6 +1124,25 @@ it('keeps a talk under the owner the host recorded where the start has no reader
   expect(kept).toEqual([['backer', 'user:ana', 'ahp-session:/ana'], ['backer', undefined, 'ahp-session:/alone']]);
 });
 
+/*
+ * A bot's `allow` is the rules its sessions answer by, read by the bot named
+ * in a session's config: Ember's rules are Ember's, and no other bot's.
+ */
+it('answers with the allow of the session\'s own bot, and nothing for another bot', async () => {
+  const { host, configDir, records } = made({}, ['session:trust']);
+  const client = await anyone(host);
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'ember', record: { name: 'Ember', allow: ['Mcp(host/schedule_wakeup)'] }, createOnly: true } });
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'exo', record: { name: 'Exo' }, createOnly: true } });
+  const store = botStore(await records.collection('bots'), await records.collection('bots-gone'), () => {}, { yaml: { parseYaml, stringifyYaml } });
+  await store.ready();
+  const agent = botChatAgent(configDir, store);
+
+  expect(agent.permissionRules?.('ahp-session:/ember', { bot: 'ember' })).toEqual({ allow: ['Mcp(host/schedule_wakeup)'] });
+  expect(agent.permissionRules?.('ahp-session:/exo', { bot: 'exo' })).toBeUndefined();
+  expect(agent.permissionRules?.('ahp-session:/gone', { bot: 'gone' })).toBeUndefined();
+  expect(agent.permissionRules?.('ahp-session:/none', {})).toBeUndefined();
+});
+
 it('opens a turn of the bot\'s own with speak, whose message is the agent\'s, and reads it back after a restart', async () => {
   const { host, configDir, records } = made({}, ['session:trust']);
   const client = await anyone(host);

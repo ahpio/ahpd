@@ -25,6 +25,7 @@ refs:
   - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
   - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
   - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools hold a bot to what it reaches"
+  - "[code://packages/bot/src/provider.ts](../../packages/bot/src/provider.ts) - `ownsAllow`, who may change a bot's `allow`"
   - "[code://packages/bot/src/managers.ts](../../packages/bot/src/managers.ts) - `managers`, each bot's reach with its subtree, and the manager's wake"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
@@ -301,6 +302,22 @@ AND an empty list clears it.
 WHEN the plugin loads, a bot is made with `reaches`, or an edit changes it
 THEN the plugin sets it on the host with `seatReaches`
 AND a removed bot is set back to nothing.
+
+### What a bot runs without asking
+
+`allow` is a list of approval rules, in the grammar of the host's `permissions`.
+WHEN a tool question is asked in a talk with the bot or in its private session
+THEN the bot plugin's agent answers the `allow` of the bot that the session's config names
+AND a rule that matches answers the question, and nobody is asked
+AND a session of another bot, or a session the bot starts on another agent, does not take them.
+WHEN a write names `allow`
+THEN each entry is a rule that `permissionRuleProblem` takes, or the write is refused with -32602
+AND an empty list clears it.
+WHEN a write changes `allow`
+AND the writer is not the bot's owner, a member of its team or project owner, or a root connection
+THEN the write is refused with -32009, even for a manager or an admin.
+`bot_update` takes no `allow`, so a bot cannot allow itself more.
+A hand edit of `bot.md` keeps the valid rules and drops the rest.
 
 ### A bot's manager
 

@@ -1434,6 +1434,16 @@ export function botChatAgent(
   return {
     provider: CHAT_PROVIDER,
     ...(runsIn === undefined ? {} : { runsIn }),
+    /*
+     * The approval rules of the session's bot, read from the store at each
+     * question: every talk with the bot and its private session, and no other
+     * bot's, so an edit of `allow` reaches a running talk at its next question.
+     */
+    permissionRules: (_session, config) => {
+      const slug = config['bot'];
+      const allow = typeof slug === 'string' ? store.get(slug)?.allow : undefined;
+      return allow === undefined || allow.length === 0 ? undefined : { allow };
+    },
     displayName: 'Bot chat',
     description: 'A chat with a bot. What you say is kept here; the bot answers through the work it is doing.',
 

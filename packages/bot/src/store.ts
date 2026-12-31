@@ -2,6 +2,7 @@ import { AGENTS_FILE, makeFolder, partsOf, readAgentsFile, withAgents, writeAgen
 import { BOT_BODIES, BOT_TOOLS, folderHere, isBotColor, isReach, isSlug, withoutParts } from './record.js';
 import type { AgentsParts, InstructionsIn, Yaml } from './agents.js';
 import type { BotRecord, KeptBot } from './record.js';
+import { permissionRuleProblem } from '@ahpd/sdk';
 import type { RecordChange, RecordCollection, StoredRecord } from '@ahpd/sdk';
 
 /**
@@ -114,6 +115,14 @@ const kept = (said: unknown): KeptBot | undefined => {
     const reaches = Array.isArray(kept['reaches']) ? [...new Set((kept['reaches'] as unknown[]).filter((one): one is string => typeof one === 'string' && isReach(one)))] : [];
     if (reaches.length === 0) delete rest['reaches'];
     else rest['reaches'] = reaches;
+  }
+  // An allow list edited by hand keeps its valid rules and drops the rest, so a typo allows nothing.
+  if (kept['allow'] !== undefined) {
+    const allow = Array.isArray(kept['allow'])
+      ? [...new Set((kept['allow'] as unknown[]).filter((one): one is string => typeof one === 'string' && one.trim() !== '' && permissionRuleProblem(one) === undefined).map((one) => one.trim()))]
+      : [];
+    if (allow.length === 0) delete rest['allow'];
+    else rest['allow'] = allow;
   }
   for (const key of ['mentionDelay', 'wakeMessages']) {
     const value = kept[key];

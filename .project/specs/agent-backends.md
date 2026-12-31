@@ -510,6 +510,19 @@ AND `Start.toolsServer` opens an MCP endpoint for the host tools, when the host 
 AND `Start.terminalOutputs` keeps an output under a key of the backend, when the session store keeps a folder for the session.
 The reason: a session that asked for a machine must not run the agent's commands on the host. A machine path is not a folder the host has - decision [an-acp-agents-terminal-in-a-machine-runs-in-the-machine](../decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md).
 
+### A backend adds approval rules for a session
+
+WHEN a tool question in any chat of a session is checked against the approval rules, or the host checks a host tool's call itself
+AND the session's backend has `permissionRules`
+THEN the host asks it with the session and the session's config, at each question
+AND the rules it answers come after the session's `permissions` and before the owner's own and the host's
+AND a `deny` in any of them still refuses
+AND nothing of them is written into the session's config.
+WHEN `permissionRules` throws
+THEN the question is checked as if it had answered nothing, and the daemon's log has a warning line.
+The reason: one backend can serve many identities, such as the bot plugin's agent for every bot.
+The rules of one identity must not reach another.
+
 ### `ask_user` reaches every backend without a native question tool
 
 WHEN the host contributes its `ask_user` tool

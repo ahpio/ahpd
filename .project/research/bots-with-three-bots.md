@@ -456,6 +456,8 @@ Softov's answers, 2026-12-31:
 | 10 | Does `review` count as completed? | No. `review` wakes the requester, which reads the result and sets `done` or sends it back. The request completes at `done`. |
 | 11 | Does a bot ask before `schedule_wakeup`? | Not where a person allowed it for that bot. The permission is the bot's own: one given to Ember does not hold for Exo. |
 
+Answer 11 is made: a bot's `allow` lists the approval rules its talks and its private session take, and only its owner sets it - [bots.md](../specs/bots.md).
+
 ## 12. Order of work
 
 ```mermaid
