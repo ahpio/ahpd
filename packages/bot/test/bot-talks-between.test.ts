@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { botTalksBetween, markIn, pairOf, TALK_META } from '../src/pairs.js';
-import type { TalkMark, TalkSeams } from '../src/pairs.js';
+import { botTalksBetween, markIn, pairOf, relationOf, relationSentence, TALK_META } from '../src/pairs.js';
+import type { TalkMark, TalkSeams, TalkWords } from '../src/pairs.js';
 import type { BotRecord } from '../src/record.js';
 import type { Bag, Owner } from '@ahpd/sdk';
 
@@ -195,4 +195,34 @@ it('suggests bot:<slug> for a session of a bot, by its URI or its link, and noth
   expect(await between.suggest?.('ahp-session:/softov-ember')).toBe('That session is Ember\'s. To write to Ember, use send_message with session "bot:ember"; the answer comes back to the chat that wrote.');
   expect(await between.suggest?.('agent-host-session://bot-chat/exo-private?chat=x')).toContain('"bot:exo"');
   expect(await between.suggest?.('ahp-session:/nobody')).toBeUndefined();
+});
+
+/*
+ * What the bot that wrote is to the one it wrote to, read from the manager
+ * tree at each message: its manager at any depth, a bot that works for it, or
+ * a colleague. The sentence is guidance, and the template places it.
+ */
+it('tells each bot what the other is to it: its manager, a bot that works for it, or a colleague', async () => {
+  const words: TalkWords[] = [];
+  const { between, sent } = world({ text: (_kind, said) => { words.push(said); return said.relation; } });
+  const tree: Record<string, BotRecord> = {
+    lead: { ...botNamed('lead') },
+    ember: { ...botNamed('ember'), manager: 'lead' } as BotRecord,
+    exo: { ...botNamed('exo'), manager: 'ember' } as BotRecord,
+    nova: botNamed('nova'),
+  };
+  expect(relationOf((slug) => tree[slug], tree['lead']!, tree['exo']!)).toBe('manager');
+  expect(relationOf((slug) => tree[slug], tree['exo']!, tree['lead']!)).toBe('worker');
+  expect(relationOf((slug) => tree[slug], tree['nova']!, tree['exo']!)).toBe('colleague');
+  // A loop a hand edit made is no manager of anybody.
+  const loop: Record<string, BotRecord> = { a: { ...botNamed('a'), manager: 'b' } as BotRecord, b: { ...botNamed('b'), manager: 'a' } as BotRecord, c: botNamed('c') };
+  expect(relationOf((slug) => loop[slug], loop['c']!, loop['a']!)).toBe('colleague');
+
+  // Ember and Exo of the world have no manager: colleagues, both ways.
+  await between.send({ target: 'bot:exo', message: 'Five post ideas?', session: 'ahp-session:/ember-private', chat: 'ahp-chat:/ember-back' });
+  expect(words[0]?.relation).toBe(relationSentence('colleague', 'Ember'));
+  await between.ended({ chat: 'ahp-chat:/exo-talk-1', mark: markOf(sent[0]![1]), text: 'five' });
+  expect(words[1]?.relation).toBe(relationSentence('colleague', 'Exo'));
+  expect(relationSentence('manager', 'Lead')).toMatch(/^Lead is your manager/);
+  expect(relationSentence('worker', 'Exo')).toMatch(/^Exo works for you/);
 });

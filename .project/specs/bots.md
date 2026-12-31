@@ -346,6 +346,8 @@ WHEN a message would be more than `talkHops` hops from a person
 THEN it is refused and the plugin's page shows an alert for the bot that wrote.
 WHEN the chat is no bot's, the bot is not there, it is the bot itself, or it has another owner
 THEN the call is refused.
+Each wake says what the other bot is: its manager, a bot that works for it, or a colleague.
+The sentence is guidance for the bot, and the plugin enforces none of it.
 The reason: a session holds one bot's folder, machine and reach, so each bot works on a talk in its own private session.
 
 ### A bot's manager

@@ -307,6 +307,8 @@ Each bot works on the talk in a chat of its own private session, titled `<name> 
 3. The text Exo's turn ends with is its answer. It is posted in the talk as Exo.
 4. The chat Ember wrote from gets the filled `wake-answer.md`, with the answer. Where that chat no longer takes a message, Ember's chat for the talk gets it.
 
+Each wake says what the other bot is to the one woken, in its `{{relation}}` word: its manager, at any depth, a bot that works for it, or a colleague of the same owner. The sentence guides the bot's judgement about requests to change its files, its rules or other bots. The plugin holds the bot to none of it: what a bot may do is its `tools`, `allow` and `reaches`.
+
 An answer wakes only the chat that wrote, so a bot that wants more writes again. A turn that failed or was stopped posts nothing in the talk, and the chat that wrote is told so.
 
 Each message is one hop further from a person than the message or answer its chat is running on. A message from a chat that a person, a schedule or an automation woke is one hop. A message past `talkHops`, the plugin's option, is refused, and the plugin's page shows an alert for the bot that wrote. The refusal tells the bot to ask its owner.
@@ -392,8 +394,8 @@ What a Back is told at a wake with no person behind it is a template too, a file
 | `<configDir>/templates/bots/wake-finished.md` | `{{session}}`, the session that finished; `{{title}}`, its title; `{{status}}`, `idle` or `ended`; `{{time}}` |
 | `<configDir>/templates/bots/wake-mention.md` | `{{group}}`, the group's URI; `{{from}}`, the participant who called last; `{{time}}`; `{{count}}`, how many messages follow; `{{messages}}`, the `<messages>` block |
 | `<configDir>/templates/bots/wake-worker.md` | `{{worker}}`, the worker's slug; `{{session}}`, its private session; `{{status}}`, how the turn ended: `success`, `error`, `cancelled` or `rejected`; `{{time}}` |
-| `<configDir>/templates/bots/wake-talk.md` | `{{from}}`, the bot that wrote, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{message}}`, what it wrote |
-| `<configDir>/templates/bots/wake-answer.md` | `{{from}}`, the bot that answered, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{answer}}`, its answer |
+| `<configDir>/templates/bots/wake-talk.md` | `{{from}}`, the bot that wrote, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{relation}}`, a sentence on what that bot is to this one; `{{message}}`, what it wrote |
+| `<configDir>/templates/bots/wake-answer.md` | `{{from}}`, the bot that answered, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{relation}}`, as in `wake-talk.md`; `{{answer}}`, its answer |
 
 A word that is not in its row is left as it was written. The shipped texts tell the Back that nobody waits for a reply in the private session, and to post into its Front only when there is news.
 
