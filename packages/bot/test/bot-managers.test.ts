@@ -20,7 +20,7 @@ import type { Peer } from '../../sdk/src/types/rpc.js';
 import type { Grant, Users } from '../../sdk/src/types/users.js';
 import { CONTRACTS } from './manifest.js';
 import { clearFolder } from '../../../tools/holders.ts';
-import { privateRows, privatesOf } from '../src/names.js';
+import { privateRows, privatesOf, rowId } from '../src/names.js';
 import { holders } from '../src/plugin.js';
 
 /*
@@ -104,7 +104,7 @@ async function hosted(at?: { root: string; records: ReturnType<typeof memoryReco
     await other.handle({ method: 'authenticate', params: { channel: ROOT, resource: RECORD.resource, token: who } });
     return other;
   };
-  return { client, root, records, seats, plugin, as };
+  return { client, root, records, seats, plugin, as, contribution, host };
 }
 
 type Client = Awaited<ReturnType<typeof hosted>>['client'];
@@ -246,3 +246,39 @@ it('wakes no manager for a worker that says wakesManager: false, nor for a turn 
 
   expect((await on.texts(on.sessions['lead']!.front)).some((text) => text.includes('worker: '))).toBe(false);
 });
+
+/*
+ * Two bots talk: a message from Ember's chat to `bot:exo` is posted in their
+ * talk, wakes Exo in its chat for the talk in its private session, and Exo's
+ * answer is posted in the talk and comes back to the chat that wrote.
+ */
+it('carries a message to another bot through their talk, and its answer back to the chat that wrote', async () => {
+  const made = await hosted(undefined, { mentionDelay: 1 });
+  await put(made.client, 'ember', { name: 'Ember', provider: 'base' }, true);
+  await put(made.client, 'exo', { name: 'Exo', provider: 'base' }, true);
+  const on = await privates(made, ['ember', 'exo']);
+  const ember = on.sessions['ember']!;
+  const asker = await made.plugin.startChat(ember.session, { provider: 'base', title: 'asker' });
+  await on.conn.request('subscribe', { channel: asker });
+
+  const target = made.contribution.sendTargets?.['bot:'];
+  expect(target).toBeDefined();
+  const answer = await target!.send({ target: 'bot:exo', message: 'Five post ideas?', session: ember.session, chat: asker });
+  const talk = answer['talk'] as string;
+  expect(answer).toMatchObject({ sent: true, to: 'bot:exo' });
+
+  // The answer comes back to the chat that wrote.
+  await until(async () => (await on.texts(asker)).some((text) => text.includes('from: Exo (bot:exo)')));
+  const back = (await on.texts(asker)).find((text) => text.includes('from: Exo (bot:exo)')) ?? '';
+  expect(back).toContain(`talk: ${talk}`);
+
+  // The talk holds the two bots' words, each as its bot, and nothing of their work.
+  const said = await made.plugin.conversationMessages(talk, 10) as { message: { _meta?: Record<string, unknown> }; responseParts: { content?: string }[] }[];
+  expect(said.map((one) => one.message._meta?.['ahpd.participant'])).toEqual(['bot:ember', 'bot:exo']);
+  expect(said[0]?.responseParts[0]?.content).toBe('Five post ideas?');
+  expect(said[1]?.responseParts[0]?.content).toContain('<message> Five post ideas? </message>');
+
+  // Exo worked in a chat of its own private session for the talk.
+  const exoChat = (await made.plugin.records('bot-talk-chats').get(rowId(['exo', 'ember'])))?.['chat'];
+  expect(typeof exoChat).toBe('string');
+}, WAIT_MS * 4);

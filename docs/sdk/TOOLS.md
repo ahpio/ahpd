@@ -35,7 +35,7 @@ The twelve session tools are the reference host's, by name and by schema, so a s
 | `list_models` | The models the agents offer, in the order the host learned them: one agent's when `agent` is named, every agent's otherwise |
 | `get_current_session` | Its own session, as `list_sessions` would describe it |
 | `get_session_context` | A chat's turns, its active turn, whether there is history before them, the caller's pending messages there, and the agent of a chat that runs another one |
-| `send_message` | A message into any chat of any session this host runs: sent when the chat is free, queued when it is busy |
+| `send_message` | A message into any chat of any session this host runs: sent when the chat is free, queued when it is busy. A target a plugin takes with `registerSendTarget`, such as the bot plugin's `bot:<slug>`, goes to that plugin instead |
 | `create_session` | Start another session, owned by the owner of the one it was called from, or by the person calling with no session |
 | `create_chat` | A second conversation in a session |
 | `rename_chat` | Title a chat. The session's title is its first chat's |

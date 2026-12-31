@@ -19,7 +19,7 @@ import type { SessionConfigAnswerer } from '../types/completions.js';
 import type { ServedAdapter } from '../types/connectors.js';
 import type { EventHandler, EventListener, EventName, HostEvent, HostEventOf, HostHandlers, RuntimeStateChangedEvent } from '../types/events.js';
 import type { HostOptions, HostTool, NodeRegistry, ToolCaller } from '../types/host.js';
-import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
+import type { ChannelHandle, Contribution, GrantEntry, LoaderContext, Alert, InstallAnswer, OwnerGrants, PluginConnects, PluginContext, PluginContracts, PluginHost, PluginStarts, PluginView, SessionMetaKey, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta, PluginTriggers, PortContribution, PortKey, PortOf, Route, SendTarget, TriggerTypeDefinition, ViewSurface } from '../types/plugin.js';
 import type { CollectionOptions, RecordCollection, RecordStore } from '../types/records.js';
 import type { ResourceProvider } from '../types/resources.js';
 import type { SessionStore } from '../types/sessions.js';
@@ -1200,6 +1200,23 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
     }
   }
   if (changesetOperations.length > 0) options.changesetOperations = changesetOperations;
+  /*
+   * The send_message targets, by prefix. A prefix one plugin took is
+   * reported for the next, and neither may take a prefix that starts another
+   * one's, since a target would then name two plugins.
+   */
+  const sendTargets: Record<string, SendTarget & { by: string }> = { ...(base.sendTargets ?? {}) };
+  for (const contribution of contributions) {
+    for (const [prefix, target] of Object.entries(contribution.sendTargets ?? {})) {
+      const taken = Object.keys(sendTargets).find((one) => one.startsWith(prefix) || prefix.startsWith(one));
+      if (taken !== undefined) {
+        problems.push(`plugin ${contribution.by} takes the send_message target ${prefix}, which ${sendTargets[taken]!.by} already takes as ${taken}`);
+        continue;
+      }
+      sendTargets[prefix] = { send: (call) => target.send(call), by: contribution.by };
+    }
+  }
+  if (Object.keys(sendTargets).length > 0) options.sendTargets = sendTargets;
   if (Object.keys(sessionCompletions).length > 0) options.sessionConfigCompletions = sessionCompletions;
   if (Object.keys(keyCatalogs).length > 0 || Object.keys(agentCatalogs).length > 0) {
     options.catalogs = {
@@ -1894,6 +1911,7 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
     sessionCompletions: {},
     providerConfigurations: [],
     changesetOperations: [],
+    sendTargets: {},
     ports: {},
     providers: {},
     grants: {},
@@ -2487,6 +2505,21 @@ export function pluginHost(by: string, given: LoaderContext, options: HostRecord
         }
       }
       contribution.changesetOperations.push({ operations: offered.operations, handlers: { ...handlers } });
+    },
+    registerSendTarget(prefix, target) {
+      open();
+      const named = typeof prefix === 'string' ? prefix.trim() : '';
+      if (named === '' || !/^[a-z][a-z0-9-]*:$/.test(named)) {
+        throw new Error(miss(by, 'registerSendTarget', String(prefix), 'a prefix of lowercase letters, digits and dashes that ends in a colon, such as bot:'));
+      }
+      if (typeof target !== 'object' || target === null || typeof target.send !== 'function') {
+        throw new Error(miss(by, 'registerSendTarget', named, 'a target with a send function'));
+      }
+      declared(by, options.contracts, 'sendTargets', named);
+      if (Object.hasOwn(contribution.sendTargets ?? {}, named)) {
+        throw new Error(miss(by, 'registerSendTarget', named, 'a prefix no other target in this plugin takes'));
+      }
+      contribution.sendTargets = { ...contribution.sendTargets, [named]: target };
     },
     registerResources: (store, when) => { setPort('resources', 'registerResources', store, when); },
     registerResourceProvider(scheme, provider) {

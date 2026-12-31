@@ -1389,7 +1389,7 @@ export const sessionTools = (): HostTool[] => [
         type: 'object',
         properties: {
           operation: { type: 'string', enum: ['send', 'replace', 'cancel'], description: '`send` (default) creates a message, `replace` updates one of your pending queued messages, and `cancel` removes one of your pending queued messages.' },
-          session: { type: 'string', description: 'The session or chat to message: a session URI from `list_sessions`, or an `agent-host-session://` link. A link carrying a chat id targets that specific chat.' },
+          session: { type: 'string', description: 'The session or chat to message: a session URI from `list_sessions`, or an `agent-host-session://` link. A link carrying a chat id targets that specific chat. Where a plugin offers one, a target such as `bot:<slug>` messages that bot.' },
           message: { type: 'string', description: 'The complete message text. Required for `send` and `replace`; omit for `cancel`.' },
           delivery: { type: 'string', enum: ['queue', 'steer'], description: 'For `send`, use `steer` to update an active turn or `queue` for a separate turn. Defaults to `queue`.' },
           messageId: { type: 'string', description: 'For `replace` or `cancel`, the ID returned when this chat sent the message.' },
@@ -1405,7 +1405,28 @@ export const sessionTools = (): HostTool[] => [
     run: async (input, at) => {
       const tool = 'send_message';
       allowed(at, 'session:write');
-      const found = await known(at, required(input.session, 'session', tool), tool);
+      /*
+       * A target a plugin takes, such as `bot:exo`, is no session: the plugin
+       * resolves it and delivers the message, and says what the call answers.
+       * Only a new message goes there, since the plugin keeps no queue a
+       * replacement or a cancellation could act on.
+       */
+      const named = required(input.session, 'session', tool);
+      const plugged = at.sendTarget?.(named);
+      if (plugged !== undefined) {
+        const operation = optional(input.operation, 'operation', tool) ?? 'send';
+        if (operation !== 'send') throw new Error(`Invalid ${tool} input: ${named} takes only a new message, not ${operation}.`);
+        const current = at.from ?? at.chat;
+        const turnId = at.turn();
+        return JSON.stringify(await plugged.send({
+          target: named,
+          message: required(input.message, 'message', tool),
+          ...(at.session === undefined ? {} : { session: at.session }),
+          ...(current === undefined ? {} : { chat: current }),
+          ...(turnId === undefined ? {} : { turnId }),
+        }));
+      }
+      const found = await known(at, named, tool);
       const operation = optional(input.operation, 'operation', tool) ?? 'send';
       if (operation !== 'send' && operation !== 'replace' && operation !== 'cancel')
         throw new Error(`Invalid ${tool} input: operation must be one of send, replace, cancel.`);

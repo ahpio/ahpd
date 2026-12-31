@@ -254,6 +254,12 @@ export const isMainTurnAbsence = (value: unknown): value is MainTurnAbsence =>
 /** What the plugin holds of the wake: the waking itself, and the turns it left open. */
 export interface Wake {
   /**
+   * Start a chat of `session` for the bot, with no Front over it: on the
+   * bot's agent, model and mode, in its folder, with these tools. The chat a
+   * bot keeps in its private session for its talk with another bot.
+   */
+  startChat(bot: BotRecord, session: string, title: string, tools: readonly string[]): Promise<string>;
+  /**
    * Wake the back session this message names, and send the message into it.
    *
    * A message that cannot be sent - a start the host refused, a name no session
@@ -580,6 +586,34 @@ export function botWake(
    * `post_message` and the two tools that change bots, and made by the Front turn's `subagent` call `callId`. Two
    * messages that arrive together for one Front start one Back.
    */
+  /**
+   * Start a chat of `session` on the bot's agent, model and mode, in the bot's
+   * folder: the Back of a Front, and the chat of a bot's talk with another bot.
+   */
+  const startOn = async (bot: BotRecord, session: string, wanted: ChatRequest): Promise<string> => {
+    if (folderHere(bot)) prepareFolder(bot.workspace, await seams.agents(bot));
+    else await seams.sync?.(bot);
+    const mode = modeNamed(bot);
+    try {
+      return await seams.startChat(session, { ...wanted, ...(mode === undefined ? {} : { config: { permissionMode: mode } }) });
+    }
+    catch (error) {
+      if (mode === undefined) throw error;
+      seams.problem(`${bot.id}'s chat did not start in ${mode}, so it starts on its agent's own mode: ${reason(error)}`);
+      return await seams.startChat(session, wanted);
+    }
+  };
+
+  /** The agent a bot's chats start on, refused where its owner may not use it. */
+  const providerOf = (bot: BotRecord): string | undefined => {
+    const provider = bot.preset ?? bot.provider;
+    if (bot.provider === CHAT_PROVIDER) throw new Error(NOT_ITS_OWN_FRONT);
+    if (provider !== undefined && seams.mayUse !== undefined && !seams.mayUse(bot.owner, provider)) {
+      throw new Error(`No provider called ${provider}`);
+    }
+    return provider;
+  };
+
   const backOf = async (bot: BotRecord, message: ChatMessage, callId: string, owner: Owner, watched = true): Promise<string> => {
     /*
      * The agent first: a record that now names an agent its owner may not use
@@ -809,6 +843,15 @@ export function botWake(
   };
 
   return {
+    startChat: async (bot, session, title, tools) => {
+      const provider = providerOf(bot);
+      return await startOn(bot, session, {
+        ...(provider === undefined ? {} : { provider }),
+        ...(bot.preset !== undefined || bot.model === undefined ? {} : { model: bot.model }),
+        title,
+        tools: [...tools],
+      });
+    },
     main: (backChat) => answering.get(backChat),
 
     childFinished: async (event) => {

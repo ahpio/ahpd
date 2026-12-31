@@ -54,6 +54,7 @@ const contribution = (
     sessionCompletions?: Contribution['sessionCompletions'];
     providerConfigurations?: Contribution['providerConfigurations'];
     changesetOperations?: Contribution['changesetOperations'];
+    sendTargets?: Contribution['sendTargets'];
     routes?: Route;
     closers?: (() => void | Promise<void>)[];
     preambles?: Contribution['preambles'];
@@ -79,6 +80,7 @@ const contribution = (
   closers: parts.closers ?? [],
   preambles: parts.preambles ?? [],
   ...(parts.routes === undefined ? {} : { routes: parts.routes }),
+  ...(parts.sendTargets === undefined ? {} : { sendTargets: parts.sendTargets }),
 });
 
 /** A handler like a webhook's: the path it was called on, as JSON. */
@@ -351,6 +353,32 @@ it('takes a changeset operation contribution from a plugin, and reports a second
   ]);
   expect(folded.options.changesetOperations).toEqual([open]);
   expect(folded.problems).toEqual(['plugin two handles changeset operation merge-request, which another contribution already handles']);
+});
+
+it('registers a send_message target by its prefix, named in its contracts, and refuses a prefix that is not one', () => {
+  const BOTS = pluginHost('bots', ADAPTER_CONTEXT, { contracts: { sendTargets: ['bot:'] } });
+  const target = { send: async () => ({ sent: true }) };
+  expect(() => BOTS.host.registerSendTarget('bot', target)).toThrow('ends in a colon');
+  expect(() => BOTS.host.registerSendTarget('Bot:', target)).toThrow('ends in a colon');
+  expect(() => BOTS.host.registerSendTarget('team:', target)).toThrow('contracts.sendTargets');
+  expect(() => BOTS.host.registerSendTarget('bot:', {} as never)).toThrow('a send function');
+  BOTS.host.registerSendTarget('bot:', target);
+  expect(() => BOTS.host.registerSendTarget('bot:', target)).toThrow('no other target');
+  BOTS.seal();
+  expect(Object.keys(BOTS.contribution.sendTargets ?? {})).toEqual(['bot:']);
+});
+
+it('takes a send_message target from a plugin, and reports a second plugin taking the same prefix or one inside it', async () => {
+  const one = { send: async () => ({ by: 'one' }) };
+  const two = { send: async () => ({ by: 'two' }) };
+  const folded = foldHostOptions(base(), [
+    contribution('one', { sendTargets: { 'bot:': one } }),
+    contribution('two', { sendTargets: { 'bot:': two } }),
+  ]);
+  expect(Object.keys(folded.options.sendTargets ?? {})).toEqual(['bot:']);
+  expect(folded.options.sendTargets?.['bot:']?.by).toBe('one');
+  expect(await folded.options.sendTargets?.['bot:']?.send({ target: 'bot:x', message: 'hi' })).toEqual({ by: 'one' });
+  expect(folded.problems).toEqual(['plugin two takes the send_message target bot:, which one already takes as bot:']);
 });
 
 it('refuses a session setting a backend already declares', () => {

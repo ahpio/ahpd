@@ -260,7 +260,7 @@ The private session is the plugin's, and acts for the bot's owner: the plugin na
 
 A Back there starts in the bot's `permissionMode`, else the plugin's, else its agent's default, which asks. A tool that needs approval asks the bot's owner: the private session is in the owner's session list and shows that it needs input, the owner's push devices hear it, and the owner answers it as in any session of their own. The bot waits for the answer, with no timeout. Another person sees the session only with `session:others`. The owner may also talk in the private session's Back directly.
 
-Three wakes reach a bot with no person behind them:
+These wakes reach a bot with no person behind them:
 
 | Wake | Where it goes | Template |
 | --- | --- | --- |
@@ -268,6 +268,8 @@ Three wakes reach a bot with no person behind them:
 | An automation runs on the bot | The private session | `wake-automation.md` |
 | A message in a group chat calls the bot | The private session | `wake-mention.md` |
 | A turn the bot sent into a worker's private session ends | The private session | `wake-worker.md` |
+| Another bot writes to it with `send_message` | Its chat for that talk, in the private session | `wake-talk.md` |
+| A bot it wrote to answers | The chat that wrote, else its chat for that talk | `wake-answer.md` |
 
 A session that a Back starts with `create_session` wakes that Back each time the session goes quiet, and once more when it ends. The plugin hears the host's [`child_finished`](PLUGINS.md#events), finds the Back from the chat that started the session, else the Back of the Front, and sends it the filled `wake-finished.md` as a queued message. The Back posts into its Front when there is news. Two sessions that finish together give two wakes.
 
@@ -289,6 +291,25 @@ It is one way. A bot with `reaches: [owner]` can check its owner's agents from a
 A session tool refused a session it named writes one `access deny` line, with `action=session:others`, the `tool`, the `session`, the `seat` the calling session speaks for, and `reason=outside-reaches`. A listing that only leaves sessions out writes none.
 
 The owner's own sessions open every bot's. A talk with a bot acts as the person talking, so the Back in it sees what that person sees. Group chats keep their `reads` rule, as [A bot in a group chat](#a-bot-in-a-group-chat) says.
+
+## Two bots talk
+
+A bot writes to another bot of the same owner with `send_message`, its `session` set to `bot:<slug>`. The two bots have one **talk**: a conversation session with both of them in it, titled with their two names. The plugin makes it at the first message and finds it again for every message after, whichever of the two writes. It holds what the two say to each other, and nothing of their work. Their owner sees it in the session list.
+
+Each bot works on the talk in a chat of its own private session, titled `<name> · with <other>`, in its own folder and machine and with its own `reaches` and `allow`. A session holds one bot, so the two do not work in one session.
+
+1. Ember's chat calls `send_message` with `session: "bot:exo"`. The message is posted in the talk as Ember, and the call answers at once: Ember's turn ends, and it does not wait.
+2. Exo's chat for the talk gets the filled `wake-talk.md` as a queued message.
+3. The text Exo's turn ends with is its answer. It is posted in the talk as Exo.
+4. The chat Ember wrote from gets the filled `wake-answer.md`, with the answer. Where that chat no longer takes a message, Ember's chat for the talk gets it.
+
+An answer wakes only the chat that wrote, so a bot that wants more writes again. A turn that failed or was stopped posts nothing in the talk, and the chat that wrote is told so.
+
+Each message is one hop further from a person than the message or answer its chat is running on. A message from a chat that a person, a schedule or an automation woke is one hop. A message past `talkHops`, the plugin's option, is refused, and the plugin's page shows an alert for the bot that wrote. The refusal tells the bot to ask its owner.
+
+`send_message` to `bot:<slug>` is refused from a chat that is no bot's, to a bot that is not there, to the bot itself, and to a bot of another owner. It takes only a new message: `replace` and `cancel` act on no talk.
+
+The chats and the talks are kept in the `bot-talks` and `bot-talk-chats` collections. A restart finds them again.
 
 ## A bot's manager
 
@@ -365,6 +386,8 @@ What a Back is told at a wake with no person behind it is a template too, a file
 | `<configDir>/templates/bots/wake-finished.md` | `{{session}}`, the session that finished; `{{title}}`, its title; `{{status}}`, `idle` or `ended`; `{{time}}` |
 | `<configDir>/templates/bots/wake-mention.md` | `{{group}}`, the group's URI; `{{from}}`, the participant who called last; `{{time}}`; `{{count}}`, how many messages follow; `{{messages}}`, the `<messages>` block |
 | `<configDir>/templates/bots/wake-worker.md` | `{{worker}}`, the worker's slug; `{{session}}`, its private session; `{{status}}`, how the turn ended: `success`, `error`, `cancelled` or `rejected`; `{{time}}` |
+| `<configDir>/templates/bots/wake-talk.md` | `{{from}}`, the bot that wrote, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{message}}`, what it wrote |
+| `<configDir>/templates/bots/wake-answer.md` | `{{from}}`, the bot that answered, by name; `{{fromSlug}}`, its slug; `{{talk}}`, the talk's session; `{{time}}`; `{{answer}}`, its answer |
 
 A word that is not in its row is left as it was written. The shipped texts tell the Back that nobody waits for a reply in the private session, and to post into its Front only when there is news.
 
@@ -537,6 +560,7 @@ An edit that asks for a provider, leaving everything else as it was:
 | `permissionMode` | none | The permission mode a Back starts in where its bot names none, in its agent's own words. A value that is not a word is a problem line, and is left out - [The Back's permission mode](#the-backs-permission-mode) |
 | `mentionDelay` | `10` | How many seconds a call in a group chat waits before it wakes the bot, where the bot names none. A value under 1 is a problem line, and the default is used - [A bot in a group chat](#a-bot-in-a-group-chat) |
 | `wakeMessages` | `20` | How many of a group chat's last messages a wake gives the bot, where the bot names none. A value that is not a whole number of at least 1 is a problem line, and the default is used |
+| `talkHops` | `10` | How many messages two bots may send each other with no person in between. The next is refused, and the plugin's page shows an alert - [Two bots talk](#two-bots-talk). A value that is not a whole number of at least 1 is a problem line, and the default is used |
 
 ```json
 { "plugins": [{ "name": "@ahpd/bot", "options": { "root": "/srv/bots" } }] }

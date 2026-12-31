@@ -109,56 +109,100 @@ A session Softov hands over to Ember is Ember's responsibility, not Ember's work
 | Chat history | ✅ | Each chat has its own log. A new chat does not see the others. |
 | Private session | ✅ | One per bot, made at its first wake. Exo's is `fbc20189`. |
 | Talk with a person | ✅ | One per bot and person. A second one is refused. |
-| Talk with a bot | 🆕 | Nothing like it exists. *One session for each pair of bots* proposes it. |
+| Talk with a bot | 🆕 | Nothing like it exists. *One talk for each pair of bots* proposes it. |
 | Child sessions | ✅ | A Back calls `create_session`. When the child stops, the Back that started it wakes. |
 | A bot as a child | 🆕 | `create_session` for a `bot-chat` of a bot that the person already talks to is refused. |
 | Managed bots | 🟡 | `manager` exists. See *Case B*. |
 | Goals, commitments, supervision | 🆕 | See *Requests and commitments* and *Relationships*. |
 
-## 4. One session for each pair of bots
+## 4. One talk for each pair of bots
 
-Softov chose this shape on 2026-12-30.
-One logical conversation, with a separate place for each bot to work.
+Softov chose one talk for each pair on 2026-12-30, and its shape on 2026-12-31: a shared Front, and each bot works at home.
+The talk holds only what the two bots say to each other.
+Each bot does its work in its own private session, in its own folder, machine and reach.
+
+Why each bot works at home: a host session holds one bot.
+It runs in one folder and one machine, and speaks for one participant in the `reaches` check. ✅ (`placeSession`, `seatShut`)
+A Back of Exo inside a session of Ember would work in Ember's folder with Ember's reach.
 
 ```mermaid
 flowchart TD
-    subgraph T["Session: talk Ember-Exo"]
-        F["Front<br/>the shared messages"]
-        EB["Ember's Back<br/>Ember's work for this talk"]
-        XB["Exo's Back<br/>Exo's work for this talk"]
-        F <--> EB
-        F <--> XB
+    subgraph ES["Ember's private session<br/>Ember's folder, machine, reach"]
+        EB["Ember · with Exo<br/>Ember's Back for the talk"]
+    end
+    subgraph T["Talk Ember-Exo: a conversation of two bots"]
+        F["the shared messages"]
+    end
+    subgraph XS["Exo's private session<br/>Exo's folder, machine, reach"]
+        XB["Exo · with Ember<br/>Exo's Back for the talk"]
+    end
+    subgraph ST["Talk Softov-Ember"]
+        SB["Ember's Back"]
     end
 
-    EB --> EC["Ember's child sessions"]
-    XB --> XC["Exo's child sessions"]
+    SB -- "send_message bot:exo" --> F
+    EB -- "a message of Ember's" --> F
+    F -- "a message for Exo" --> XB
+    XB -- "Exo's answer" --> F
+    F -- "the answer, to the chat that asked" --> SB
+    F -. "a message for Ember that answers no chat" .-> EB
 
     style F fill:#166534,color:#fff
     style EB fill:#92400e,color:#fff
+    style SB fill:#92400e,color:#fff
     style XB fill:#1e40af,color:#fff
+```
+
+Two bots talking, from Softov's question to Ember's answer:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor S as Softov
+    participant SB as talk Softov-Ember: Ember's Back
+    participant P as bot plugin
+    participant F as talk Ember-Exo
+    participant XB as Exo · with Ember, in Exo's private session
+
+    S->>SB: "Ask Exo for 5 post ideas"
+    SB->>P: send_message to bot:exo, "Can you prepare 5 post ideas?"
+    P->>F: finds or makes the talk, posts it as Ember
+    Note over P: keeps the chat that asked: SB
+    Note over SB: Ember's turn ends. It does not wait.
+    P->>XB: wakes Exo with the message and a link to the talk
+    XB->>XB: works in Exo's folder, with Exo's tools
+    XB->>P: the turn ends with its answer
+    P->>F: posts the answer as Exo
+    P->>SB: wakes the chat that asked with Exo's answer
+    SB->>S: "Exo sent 5 posts"
 ```
 
 How it works:
 
-1. A message in the Front that names Exo goes to Exo's Back, and the same for Ember.
-2. Exo's Back reads its notes, runs tools and starts child sessions. Ember does not see that work.
-3. Exo posts into the Front only what it says to Ember.
-4. The session stays for good, as a talk with a person stays. There is one per pair.
+1. `send_message` to `bot:<slug>` finds the talk of the two bots, or makes it, and posts the message there as the sender. 🆕
+2. The plugin keeps which chat sent it, so the answer goes back there. 🆕
+3. The bot the message is for is woken in its Back for the talk: a chat of its private session, titled `<name> · with <other>`. 🆕
+4. The answer is the text the Back's turn ends with, as in a talk with a person. The plugin posts it in the talk as that bot. 🆕
+5. An answer wakes the chat that asked, where it is still there. Else it wakes the bot's own Back for the talk. 🆕
+6. The talk stays for good. There is one per pair. 🆕
 
 What exists and what is new:
 
 | Part | Mark | Fact |
 |---|---|---|
-| A Back is a chat in the Front's session | ✅ | `backOf` starts it with `startChat` on the Front's session. |
-| A Back reaches its Front at any time | ✅ | spec *The Back reaches the Front at any time*. |
-| A session of two bots | 🆕 | A `bot-chat` session names one bot in `config.bot`. Each Front has the Back of that one bot. |
-| A message routed to the Back of the bot it names | 🆕 | |
-| One talk per pair, found again | 🆕 | The `fronts` rows key a talk by bot and person. A pair needs its own row. |
+| A conversation with bots in it | ✅ | A group chat is a `conversation` session with bot participants. (`makeGroup`) |
+| A bot woken in its private session | ✅ | A mention in a group wakes it there. (`mention.ts`) |
+| A chat in the private session for one talk | ✅ | `<name> · with <other>`, started without a Front over it. (`pairs.ts`) |
+| `send_message` to `bot:<slug>` | ✅ | A plugin takes a prefix with `registerSendTarget`. |
+| The chat that asked, kept | ✅ | The message to the other bot carries it in `_meta['ahpd.botTalk']`, so no row keeps it. |
+| A bot's message wakes another bot | ✅ | In a talk only, and under `talkHops`. In a group, a bot's post still wakes no bot. |
+| The talk in the session lists | ✅ | It is a session of the owner, so it shows as one, for now. A place of its own comes later. |
 
-Why not the two other shapes:
+Each bot's `allow` holds in its chat for a talk, since that chat is in the bot's own private session.
+Softov chose both limits on 2026-12-31: an answer wakes only the chat that asked, and a message past `talkHops` hops from a person is refused.
 
-- Two talks that copy each other's messages need no new session code. The two copies can drift, and there is no one conversation.
-- A group wakes each bot's private session today, not a place for that group. ✅ (`mention.ts:110`)
+Why not one session with a Back for each bot: a session holds one bot's folder, machine and reach, as said above.
+Why not two talks that copy each other's messages: the two copies can drift, and there is no one conversation.
 
 ## 5. Requests and commitments
 
@@ -439,7 +483,7 @@ Softov's answers, 2026-12-30:
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | One shared chat, or a side for each bot? | One logical conversation, a separate place for each bot: one session for the pair, with a Back for each bot. |
+| 1 | One shared chat, or a side for each bot? | One logical conversation, a separate place for each bot: one talk for the pair, and each bot works in its own private session (2026-12-31). |
 | 2 | Who sees a talk between bots? | Their owner and the participants given access. |
 | 3 | Bots of different owners? | Built for it now. Off by default. |
 | 4 | Whose view in a chain? | The scope of the person who started it, kept to the end. |
@@ -474,7 +518,7 @@ flowchart LR
 | Phase | What |
 |---|---|
 | 1 | Find why `get_session_context` reads Exo's chats as empty. Find why a Front turn stayed open for 20 hours. |
-| 2 | One session for each pair of bots, with a Back for each. Resolve `bot:<slug>` to that talk. |
+| 2 | One talk for each pair of bots, and each bot's Back for it in its private session. Resolve `bot:<slug>` to that talk. The answer wakes the chat that asked. |
 | 3 | Requests as tasks with `requester` and `assignee`. A change of status wakes the chat that asked. |
 | 4 | A manager talks to its worker through the same talk and requests. |
 | 5 | A bot supervises a session it did not start, and a person hands one over. |

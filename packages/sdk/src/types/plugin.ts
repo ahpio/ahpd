@@ -1657,6 +1657,15 @@ export interface PluginHost extends PluginContext {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/common/agentHostChangesetOperationService.ts#L140-L157
    */
   registerChangesetOperations(contribution: ChangesetOperationContribution): void;
+  /**
+   * Take the `send_message` calls whose target starts with `prefix`, such as
+   * `bot:` for `bot:exo`: a target no session URI has, which the plugin
+   * resolves and delivers itself. The tool still asks the caller's
+   * `session:write`; whether this caller may reach this target is the
+   * plugin's to check. The prefix is named in `contracts.sendTargets`, and a
+   * prefix another plugin takes is a collision, reported.
+   */
+  registerSendTarget(prefix: string, target: SendTarget): void;
   /** Set `HostOptions.resources`, or take the daemon's over with `'replace'`. */
   registerResources(store: PortOf<'resources'>, when?: 'replace'): void;
   /**
@@ -2262,6 +2271,26 @@ export type ChatPreamble = (opened: OpenedChat) => Promise<string | undefined>;
  * every conflict can be reported at once, and so a plugin that throws loses
  * its whole contribution rather than the half it registered first.
  */
+/** One `send_message` call to a target a plugin takes, as `registerSendTarget` hands it over. */
+export interface SendTargetCall {
+  /** The target as the call named it, such as `bot:exo`. */
+  target: string;
+  /** The message's text. */
+  message: string;
+  /** The session the call was made in, where it was made in one. */
+  session?: string;
+  /** The chat the call was made in: a subagent's own, where a subagent made it. */
+  chat?: string;
+  /** The turn the call was made in, where one runs. */
+  turnId?: string;
+}
+
+/** A `send_message` target a plugin resolves and delivers itself. */
+export interface SendTarget {
+  /** Deliver one message. What it answers is the tool's answer; a throw is the tool's refusal. */
+  send(call: SendTargetCall): Promise<Record<string, unknown>>;
+}
+
 export interface Contribution {
   /** The `name` of the plugin that produced this. */
   by: string;
@@ -2290,6 +2319,8 @@ export interface Contribution {
   providerConfigurations: ProviderConfiguration[];
   /** The changeset operation contributions this plugin registered. */
   changesetOperations: ChangesetOperationContribution[];
+  /** The `send_message` targets this plugin takes, by prefix. */
+  sendTargets?: Record<string, SendTarget>;
   /** The singleton ports this plugin set, and whether each took one over. */
   ports: Partial<Record<PortKey, PortContribution>>;
   /**

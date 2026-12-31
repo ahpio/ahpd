@@ -14,7 +14,7 @@ import type { TurnHandle } from './chat.js';
 import { prepareAgentsTemplate } from './folder.js';
 import {
   backSessions, BOTS_DIR, CHAT_PROVIDER, currentBacks, currentBacksOf, frontSessions, frontsOf, LEGACY_CHATS, LEGACY_SESSIONS, privateRows,
-  privatesOf, sessionsOf,
+  privatesOf, rowId, sessionsOf, TALK_CHATS, TALKS,
 } from './names.js';
 import { groupReads } from './groups.js';
 import { botMentions } from './mention.js';
@@ -25,7 +25,8 @@ import { botProvider, mayRead } from './provider.js';
 import { isSlug } from './record.js';
 import { botStore } from './store.js';
 import { botTalks, isSecondSession, urisOf } from './talks.js';
-import { agentsTextOf, WAKE_AUTOMATION, WAKE_MENTION, WAKE_WORKER, wakeFilled } from './template.js';
+import { agentsTextOf, WAKE_ANSWER, WAKE_AUTOMATION, WAKE_MENTION, WAKE_TALK, WAKE_WORKER, wakeFilled } from './template.js';
+import { botTalksBetween, markIn, talkTitle } from './pairs.js';
 import { managers } from './managers.js';
 import { timeWithOffset } from './context.js';
 import { botWake, isMainTurnAbsence } from './wake.js';
@@ -135,6 +136,7 @@ export const defaults = {
   agentChange: 'new',
   mentionDelay: 10,
   wakeMessages: 20,
+  talkHops: 10,
   // `permissionMode` has no default: a Back in a person's talk keeps its agent's own mode.
 } as const;
 
@@ -605,7 +607,7 @@ export const apply: Plugin['apply'] = (host, options) => {
    * neither. The schema says each is a number of at least 1; a value that is
    * not is reported, and the default is used.
    */
-  const counted = (key: 'mentionDelay' | 'wakeMessages', whole: boolean): number => {
+  const counted = (key: 'mentionDelay' | 'wakeMessages' | 'talkHops', whole: boolean): number => {
     const said = options[key];
     if (said === undefined) return defaults[key];
     if (typeof said === 'number' && Number.isFinite(said) && said >= 1 && (!whole || Number.isInteger(said))) return said;
@@ -614,6 +616,7 @@ export const apply: Plugin['apply'] = (host, options) => {
   };
   const mentionDelay = counted('mentionDelay', false);
   const wakeMessages = counted('wakeMessages', true);
+  const talkHops = counted('talkHops', true);
   const kept = host.records('templates', { body: 'text' });
   const templates = {
     // A bot file is edited by hand too, so a name is checked again here.
@@ -1253,6 +1256,64 @@ export const apply: Plugin['apply'] = (host, options) => {
     return undefined;
   }));
   /*
+   * Talks between two bots of one owner: `send_message` to `bot:<slug>` posts
+   * into the talk of the two, a conversation with both in it, and wakes the
+   * other bot in the chat it keeps for that talk in its private session. The
+   * text that turn ends with is posted as its answer and wakes the chat that
+   * wrote. See `pairs.ts`.
+   */
+  const talkRows = collection(TALKS);
+  const talkChatRows = collection(TALK_CHATS);
+  const between = botTalksBetween({
+    name,
+    bot: (slug) => store.get(slug),
+    botOf: async (session) => privates.botOf(session) ?? await wake.botOf(session),
+    privateOf: (bot) => privates.session(bot),
+    talks: {
+      get: async (pair) => {
+        const held = (await talkRows.get(pair))?.['session'];
+        return typeof held === 'string' && held !== '' ? held : undefined;
+      },
+      put: async (pair, session) => { await talkRows.put({ id: pair, session }); },
+    },
+    chats: {
+      get: async (bot, other) => {
+        const held = (await talkChatRows.get(rowId([bot, other])))?.['chat'];
+        return typeof held === 'string' && held !== '' ? held : undefined;
+      },
+      put: async (bot, other, chat) => { await talkChatRows.put({ id: rowId([bot, other]), bot, other, chat }); },
+    },
+    makeTalk: async (owner, from, to) => {
+      const uri = `ahp-session:/${randomUUID()}`;
+      const { conn } = await connection();
+      await conn.request('createSession', {
+        channel: uri,
+        provider: CONVERSATION_PROVIDER,
+        // Both bots only listen: a message in the talk wakes no bot by mention, since the talk wakes them itself.
+        config: { title: talkTitle(from, to), participants: [{ id: `${name}:${from.id}`, speaks: 'observe' }, { id: `${name}:${to.id}`, speaks: 'observe' }] },
+        _meta: { [ACTS_FOR_META]: owner, [PARTICIPANT_META]: `${name}:${from.id}` },
+      });
+      return uri;
+    },
+    opens: (uri) => host.sessionOpens(uri),
+    post: async (talk, slug, text) => { await host.conversationPost(talk, `${name}:${slug}`, text); },
+    startChat: (bot, session, title) => wake.startChat(bot, session, title, ['send_message', ...(bot.tools ?? []).filter((one) => one !== 'post_message')]),
+    send,
+    running: async (chat) => {
+      const { channels } = await connection();
+      return await channels.hold(chat, (state) => markIn(((state?.['activeTurn'] as Bag | undefined)?.['message'] as Bag | undefined)?.['_meta']));
+    },
+    text: (kind, words) => wakeFilled(host.configDir, kind === 'message' ? WAKE_TALK : WAKE_ANSWER, { ...words }),
+    now: () => timeWithOffset(new Date()),
+    hops: talkHops,
+    tell: (bot, text) => { host.alert({ level: 'warning', text, ref: `bot:${bot.id}` }); },
+    problem: (line) => { host.problem(`${name}: ${line}`); },
+  });
+  host.registerSendTarget(`${name}:`, between);
+  void talkChatRows.list().then((rows) => {
+    between.load(rows.flatMap((row) => (typeof row['chat'] === 'string' && row['chat'] !== '' ? [row['chat']] : [])));
+  }, (error: unknown) => { host.problem(`${name}: the chats of talks between bots were not read: ${reason(error)}`); });
+  /*
    * How a Back makes and edits bots: checked against the bot's owner and the
    * owner of the talk, both read from the host, and written through the
    * provider as the owner. See `bottools.ts`.
@@ -1335,6 +1396,22 @@ export const apply: Plugin['apply'] = (host, options) => {
     });
   });
   host.on('turn_end', (event: TurnEndEvent) => {
+    // A turn of a chat a bot keeps for a talk with another bot: its answer goes to the talk.
+    if (between.isTalkChat(event.channel)) {
+      void (async (): Promise<void> => {
+        const { channels } = await connection();
+        const { mark, text } = await channels.hold(event.channel, (state) => {
+          const turns = Array.isArray(state?.['turns']) ? state['turns'] as Bag[] : [];
+          const turn = turns.find((one) => one['id'] === event.turnId);
+          return { mark: markIn((turn?.['message'] as Bag | undefined)?.['_meta']), text: textOf(state, event.turnId) };
+        });
+        const failed = event.reason.kind === 'error' || event.reason.kind === 'rejected' ? event.reason.error.message : undefined;
+        await between.ended({ chat: event.channel, mark, text, ...(failed === undefined ? {} : { failed }), ...(event.reason.kind === 'cancelled' ? { cancelled: true } : {}) });
+      })().catch((error: unknown) => {
+        host.problem(`${name}: the answer of turn ${event.turnId} in ${event.channel} did not reach the talk: ${reason(error)}`);
+      });
+      return;
+    }
     // A start the host refused had no `turn_start` to say which queued message
     // it took up, so its end says it, and the message waits no more.
     if (event.reason.kind === 'rejected' && event.queuedMessageId !== undefined && wake.main(event.channel) !== undefined) {
