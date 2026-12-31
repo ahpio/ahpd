@@ -189,3 +189,10 @@ it('takes the talk chats the rows keep after a restart, and reads the end of no 
   await between.ended({ chat: 'ahp-chat:/other', mark: { kind: 'message', talk: 't', from: 'ember', to: 'exo', hops: 1, replyTo: 'x' }, text: 'hi' });
   expect(sent).toEqual([]);
 });
+
+it('suggests bot:<slug> for a session of a bot, by its URI or its link, and nothing for another session', async () => {
+  const { between } = world();
+  expect(await between.suggest?.('ahp-session:/softov-ember')).toBe('That session is Ember\'s. To write to Ember, use send_message with session "bot:ember"; the answer comes back to the chat that wrote.');
+  expect(await between.suggest?.('agent-host-session://bot-chat/exo-private?chat=x')).toContain('"bot:exo"');
+  expect(await between.suggest?.('ahp-session:/nobody')).toBeUndefined();
+});

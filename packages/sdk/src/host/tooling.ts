@@ -2826,6 +2826,21 @@ export function createTooling(ctx: HostContext): Tooling {
     return prefix === undefined ? undefined : targets[prefix];
   };
 
+  /** What each plugin's send target suggests for a session a send was refused, joined; one that throws says nothing. */
+  const sendSuggestionOf = async (session: string): Promise<string | undefined> => {
+    const said: string[] = [];
+    for (const target of Object.values(options.sendTargets ?? {})) {
+      try {
+        const one = await target.suggest?.(session);
+        if (one !== undefined && one.trim() !== '') said.push(one.trim());
+      }
+      catch (error) {
+        ctx.log.debug(`${target.by}: no suggestion for ${session}: ${String(error)}`);
+      }
+    }
+    return said.length === 0 ? undefined : said.join(' ');
+  };
+
   /** A chat's conversation, as its channel snapshot carries it. */
   const contextOf = async (
     session: string, chatId?: string,
@@ -3027,6 +3042,7 @@ export function createTooling(ctx: HostContext): Tooling {
     },
     context: contextOf,
     sendTarget: sendTargetOf,
+    sendSuggestion: sendSuggestionOf,
     send: async (at, chatId, request, from) => {
       /*
        * The budget of the session the call is made from, which is the one it
@@ -3478,6 +3494,7 @@ export function createTooling(ctx: HostContext): Tooling {
       agents: () => usableAgents(caller.principal, caller.root === true),
       context: contextOf,
       sendTarget: sendTargetOf,
+      sendSuggestion: sendSuggestionOf,
       send: async (at, chatId, request, from) => {
         // A session asleep in the catalogue is woken for the message, and held
         // awake until it has begun - the same road a call from a session takes.

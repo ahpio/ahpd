@@ -309,6 +309,8 @@ Each message is one hop further from a person than the message or answer its cha
 
 `send_message` to `bot:<slug>` is refused from a chat that is no bot's, to a bot that is not there, to the bot itself, and to a bot of another owner. It takes only a new message: `replace` and `cancel` act on no talk.
 
+Each Back is told this in its instructions, beside `post_message`'s, when its chat starts. A `send_message` refused a session of a bot, such as another bot's private session or a person's talk with it, adds which `bot:<slug>` reaches that bot.
+
 The chats and the talks are kept in the `bot-talks` and `bot-talk-chats` collections. A restart finds them again.
 
 ## A bot's manager

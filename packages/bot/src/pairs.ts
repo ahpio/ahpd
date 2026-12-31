@@ -207,6 +207,16 @@ export function botTalksBetween(seams: TalkSeams): Talks {
   return {
     isTalkChat: (chat) => talkChats.has(chat),
 
+    suggest: async (session) => {
+      // A link names the session by its id after the provider.
+      const link = /^agent-host-session:\/\/[^/?#]+\/([^?#]+)/i.exec(session);
+      const uri = link === null ? session : `ahp-session:/${decodeURIComponent(link[1] ?? '')}`;
+      const slug = await seams.botOf(uri);
+      const bot = slug === undefined ? undefined : seams.bot(slug);
+      if (bot === undefined) return undefined;
+      return `That session is ${bot.name}'s. To write to ${bot.name}, use send_message with session "${prefix}${bot.id}"; the answer comes back to the chat that wrote.`;
+    },
+
     load: (rows) => {
       for (const chat of rows) talkChats.add(chat);
     },

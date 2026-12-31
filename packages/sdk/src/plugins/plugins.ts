@@ -1213,7 +1213,7 @@ export function foldHostOptions(base: HostOptions, contributions: Contribution[]
         problems.push(`plugin ${contribution.by} takes the send_message target ${prefix}, which ${sendTargets[taken]!.by} already takes as ${taken}`);
         continue;
       }
-      sendTargets[prefix] = { send: (call) => target.send(call), by: contribution.by };
+      sendTargets[prefix] = { send: (call) => target.send(call), ...(target.suggest === undefined ? {} : { suggest: (session: string) => target.suggest!(session) }), by: contribution.by };
     }
   }
   if (Object.keys(sendTargets).length > 0) options.sendTargets = sendTargets;

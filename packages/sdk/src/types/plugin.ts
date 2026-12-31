@@ -2289,6 +2289,12 @@ export interface SendTargetCall {
 export interface SendTarget {
   /** Deliver one message. What it answers is the tool's answer; a throw is the tool's refusal. */
   send(call: SendTargetCall): Promise<Record<string, unknown>>;
+  /**
+   * A sentence for a `send_message` refused a session, where this plugin has
+   * a target that reaches what the session is: the bot plugin names
+   * `bot:<slug>` for a bot's session. Nothing where it has none.
+   */
+  suggest?(session: string): Promise<string | undefined>;
 }
 
 export interface Contribution {

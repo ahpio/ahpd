@@ -2211,6 +2211,8 @@ export interface ToolCall {
   send(session: string, chatId: string | undefined, request: SendMessageRequest, from: Bag): Promise<SendMessageAnswer & AllowedMore>;
   /** The plugin target a `send_message` target starts with, where a plugin took its prefix. */
   sendTarget?(target: string): SendTarget | undefined;
+  /** What the plugins with send targets suggest for a session `send_message` was refused, joined, or nothing. */
+  sendSuggestion?(session: string): Promise<string | undefined>;
   /**
    * A new session, started with its first message.
    *

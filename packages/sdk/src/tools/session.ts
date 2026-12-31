@@ -1426,7 +1426,21 @@ export const sessionTools = (): HostTool[] => [
           ...(turnId === undefined ? {} : { turnId }),
         }));
       }
-      const found = await known(at, named, tool);
+      /*
+       * A session refused, or one not found, may still be one a plugin
+       * reaches another way: a bot's session is written to as `bot:<slug>`,
+       * and the refusal says so.
+       */
+      let found: Awaited<ReturnType<typeof known>>;
+      try {
+        found = await known(at, named, tool);
+      }
+      catch (error) {
+        const meant = sessionMeant(named, await at.sessions())?.session.resource ?? named;
+        const suggested = await at.sendSuggestion?.(meant);
+        if (suggested === undefined) throw error;
+        throw new Error(`${error instanceof Error ? error.message : String(error)} ${suggested}`);
+      }
       const operation = optional(input.operation, 'operation', tool) ?? 'send';
       if (operation !== 'send' && operation !== 'replace' && operation !== 'cancel')
         throw new Error(`Invalid ${tool} input: operation must be one of send, replace, cancel.`);
