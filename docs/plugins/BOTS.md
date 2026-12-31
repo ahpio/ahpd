@@ -309,6 +309,8 @@ Each bot works on the talk in a chat of its own private session, titled `<name> 
 
 Each wake says what the other bot is to the one woken, in its `{{relation}}` word: its manager, at any depth, a bot that works for it, or a colleague of the same owner. The sentence guides the bot's judgement about requests to change its files, its rules or other bots. The plugin holds the bot to none of it: what a bot may do is its `tools`, `allow` and `reaches`.
 
+A chat that refuses a message is replaced: a new chat for the talk starts and gets it. A message the host did not confirm within ten seconds, such as one sent while the other bot's private session wakes, may already be queued, so it is not sent again to any chat, and the plugin's log says so. The same holds for an answer.
+
 An answer wakes only the chat that wrote, so a bot that wants more writes again. A turn that failed or was stopped posts nothing in the talk, and the chat that wrote is told so.
 
 Each message is one hop further from a person than the message or answer its chat is running on. A message from a chat that a person, a schedule or an automation woke is one hop. A message past `talkHops`, the plugin's option, is refused, and the plugin's page shows an alert for the bot that wrote. The refusal tells the bot to ask its owner.
