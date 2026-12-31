@@ -25,6 +25,14 @@ describe('localPath', () => {
     expect(localPath('file:///home/me/my%20dir')).toBe('/home/me/my dir');
   });
 
+  // Node's Windows reader is what settles a drive, so this only means
+  // something on Windows.
+  it.runIf(process.platform === 'win32')('settles a drive whose colon is plain or encoded to the same folder', () => {
+    for (const uri of ['file:///c:/work/proj', 'file:///c%3A/work/proj', 'file:///c%3a/work/proj']) {
+      expect(localPath(uri)).toBe('c:\\work\\proj');
+    }
+  });
+
   it('hands anything that is not a URI back unchanged, because callers get paths too', () => {
     expect(localPath('/plain/path')).toBe('/plain/path');
     expect(localPath('my dir')).toBe('my dir');
