@@ -11,6 +11,7 @@
  */
 
 import { createMcpClients } from '@cofold/mcp-client';
+import { mcp as mcpTools } from '@cofold/tools';
 import type { McpClients, McpRefusal, McpServerConfig, McpServerState } from '@cofold/mcp-client';
 import type { Capability } from '@cofold/agents';
 import { mcpServerCustomization, protectedResource } from '@ahpd/sdk';
@@ -179,7 +180,7 @@ export function createCofoldMcp(options: CofoldMcpOptions): CofoldMcp {
       await Promise.all(names.map((name) => connect(name)));
     },
 
-    capability: () => clients.capability({ without: [...stopped] }),
+    capability: () => mcpTools(clients, { without: [...stopped] }),
 
     rows: () => {
       const said = new Map(clients.status().map((one) => [one.name, one]));
