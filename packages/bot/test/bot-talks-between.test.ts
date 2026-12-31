@@ -226,3 +226,35 @@ it('tells each bot what the other is to it: its manager, a bot that works for it
   expect(relationSentence('manager', 'Lead')).toMatch(/^Lead is your manager/);
   expect(relationSentence('worker', 'Exo')).toMatch(/^Exo works for you/);
 });
+
+/*
+ * A send the host did not confirm in time may still be queued: the other
+ * bot's chat may be waking, and takes the message late. Sent again to a new
+ * chat, the bot reads it twice and answers twice, so it is not sent again,
+ * neither a message nor an answer.
+ */
+it('sends a message or an answer the host did not confirm in time to no other chat', async () => {
+  const late = new Set<string>();
+  const problems: string[] = [];
+  const said: [string, Bag][] = [];
+  const { between, started } = world({
+    send: async (chat, action) => {
+      said.push([chat, action]);
+      if (late.has(chat)) throw new Error('not confirmed');
+    },
+    unconfirmed: (error) => error instanceof Error && error.message === 'not confirmed',
+    problem: (line) => { problems.push(line); },
+  });
+
+  late.add('ahp-chat:/exo-talk-1');
+  await between.send({ target: 'bot:exo', message: 'Five post ideas?', session: 'ahp-session:/ember-private', chat: 'ahp-chat:/ember-back' });
+  expect(started.map(([bot]) => bot)).toEqual(['exo']);
+  expect(said.map(([chat]) => chat)).toEqual(['ahp-chat:/exo-talk-1']);
+  expect(problems[0]).toMatch(/did not confirm a message in time, and it is not sent again/);
+
+  late.add('ahp-chat:/ember-back');
+  await between.ended({ chat: 'ahp-chat:/exo-talk-1', mark: markOf(said[0]![1]), text: 'five' });
+  expect(said.map(([chat]) => chat)).toEqual(['ahp-chat:/exo-talk-1', 'ahp-chat:/ember-back']);
+  expect(started.map(([bot]) => bot)).toEqual(['exo']);
+  expect(problems[1]).toMatch(/did not confirm exo's answer in time, and it is not sent again/);
+});

@@ -122,6 +122,8 @@ export interface TalkSeams {
   startChat(bot: BotRecord, session: string, title: string): Promise<string>;
   /** Dispatch an action on a chat, on the plugin's own connection. */
   send(chat: string, action: Bag): Promise<unknown>;
+  /** Whether a failed send is one the host may still have taken, so it is not sent again. */
+  unconfirmed?(error: unknown): boolean;
   /** The talk mark of the turn running in a chat, or nothing. */
   running(chat: string): Promise<TalkMark | undefined>;
   /** A wake template, filled. */
@@ -225,6 +227,13 @@ export function botTalksBetween(seams: TalkSeams): Talks {
     },
   });
 
+  /*
+   * Whether a send failed in a way that may still have delivered: the host
+   * did not answer in time, and the message may already be queued. It is not
+   * sent again anywhere, or the bot reads it twice and answers twice.
+   */
+  const mayHaveTaken = (error: unknown): boolean => seams.unconfirmed?.(error) === true;
+
   /** Wake a bot in its chat for the talk, starting a new one where the one kept is gone. */
   const wakeIn = async (bot: BotRecord, other: BotRecord, action: Bag): Promise<void> => {
     const chat = await chatOf(bot, other);
@@ -232,6 +241,10 @@ export function botTalksBetween(seams: TalkSeams): Talks {
       await seams.send(chat, action);
     }
     catch (error) {
+      if (mayHaveTaken(error)) {
+        seams.problem(`${bot.id}'s chat ${chat} for its talk with ${other.id} did not confirm a message in time, and it is not sent again: ${reason(error)}`);
+        return;
+      }
       seams.problem(`${bot.id}'s chat ${chat} for its talk with ${other.id} did not take a message, so a new one starts: ${reason(error)}`);
       await seams.send(await chatOf(bot, other, true), action);
     }
@@ -308,6 +321,10 @@ export function botTalksBetween(seams: TalkSeams): Talks {
           return;
         }
         catch (error) {
+          if (mayHaveTaken(error)) {
+            seams.problem(`${asker.id}'s chat ${mark.replyTo} did not confirm ${bot.id}'s answer in time, and it is not sent again: ${reason(error)}`);
+            return;
+          }
           seams.problem(`${asker.id}'s chat ${mark.replyTo} did not take ${bot.id}'s answer, so its chat for the talk does: ${reason(error)}`);
         }
       }

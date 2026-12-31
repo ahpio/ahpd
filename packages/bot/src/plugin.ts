@@ -1301,6 +1301,7 @@ export const apply: Plugin['apply'] = (host, options) => {
     post: async (talk, slug, text) => { await host.conversationPost(talk, `${name}:${slug}`, text); },
     startChat: (bot, session, title) => wake.startChat(bot, session, title, ['send_message', ...(bot.tools ?? []).filter((one) => one !== 'post_message')]),
     send,
+    unconfirmed: (error) => error instanceof Error && error.message === UNCONFIRMED,
     running: async (chat) => {
       const { channels } = await connection();
       return await channels.hold(chat, (state) => markIn(((state?.['activeTurn'] as Bag | undefined)?.['message'] as Bag | undefined)?.['_meta']));
