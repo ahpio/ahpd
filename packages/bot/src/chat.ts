@@ -331,6 +331,15 @@ const markIn = (said: Bag): Bag | undefined => {
   return typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta as Bag : undefined;
 };
 
+/**
+ * The one model a chat with a bot offers: the model the bot answers with.
+ *
+ * A Front runs no model, but VS Code sends nothing from a chat whose agent
+ * lists none, so this row is there to be picked. Picking it changes nothing:
+ * the Back runs on the agent and model the bot names, whatever a turn names.
+ */
+export const BOT_MODEL = { id: 'default', name: "Bot's model" };
+
 /** The message a turn carries: what was said, who said it, and the model, agent and attachments it named. */
 const messageOf = (text: string, from?: MessageFrom, model?: Chosen, attachments?: MessageAttachment[]): ChatTurn['message'] => ({
   text,
@@ -1197,9 +1206,8 @@ export function botChatAgent(
       uri: start.uri,
       chatUri: start.chatUri,
 
-      // No model runs here, and there is nothing of this backend's own to show
-      // beside the host's. Empty lists are real answers.
-      models: () => [],
+      // No model runs here; the one row only lets a client send. See `BOT_MODEL`.
+      models: () => [BOT_MODEL],
       agentId: () => id,
       customizations: () => start.seedCustomizations ?? [],
 
@@ -1475,6 +1483,8 @@ export function botChatAgent(
       return true;
     },
     displayName: 'Bot chat',
+    // Offered before any session exists, so a client's model picker is not empty.
+    probe: async () => ({ models: [BOT_MODEL], customizations: [], commands: [] }),
     description: 'A chat with a bot. What you say is kept here; the bot answers through the work it is doing.',
 
     // The one key is the bot, and it cannot move: a chat is with the bot it was

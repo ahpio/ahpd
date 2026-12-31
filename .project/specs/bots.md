@@ -92,6 +92,12 @@ AND starts the Back with `startChat` when there is none, on the preset, or on th
 The origin of a new Back names the `subagent` call that the Front turn shows.
 The Back gets the tools `post_message` and `send_message`, and the opt-in tools that the bot's `tools` names. With no `chat`, `post_message` posts only into the Front that the origin of the Back names.
 
+### The model a Front offers
+
+WHEN a client reads the agents, or a talk's models
+THEN `bot-chat` offers one model, `default`, named "Bot's model", so a client that needs a model to send can send
+AND a turn that picks it changes nothing: the Back runs on the agent and model the bot names.
+
 ### The agent of a bot changes
 
 WHEN the bot's record names another agent or model than the Back of a Front was started on
