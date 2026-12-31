@@ -267,6 +267,13 @@ export function conversationAgent(store: ConversationStore, hooks: ConversationH
       return found === undefined ? undefined : rowOf(found.head);
     },
     transcript: async (id) => (await store.read(id) === undefined ? undefined : await store.turns(id) as Transcript),
+    /*
+     * A deleted conversation is forgotten by its store, so the list does not
+     * bring it back and a plugin that kept its URI finds it gone. A store that
+     * cannot forget leaves the delete to the host, which says it may be listed
+     * again.
+     */
+    ...(store.remove === undefined ? {} : { delete: async (id: string) => { await store.remove?.(id); } }),
 
     create: async (start) => {
       const id = start.resume ?? idOf(start.uri);

@@ -190,6 +190,25 @@ it('refuses participants of the wrong shape, and on a session that is no group',
     .toMatchObject({ code: -32602, message: expect.stringContaining('only of a conversation') });
 });
 
+/*
+ * A deleted conversation is forgotten by its store: kept, the listing brought
+ * it back, and a bot that kept its talk's URI went on posting in it.
+ */
+it('forgets a deleted group in its store, so no listing brings it back', async () => {
+  const groups = memoryConversations();
+  const made = hosting(groups);
+  const { luiz } = await group(made);
+  expect(await groups.read('g1')).toBeDefined();
+
+  expect(await call(luiz.client, 'disposeSession', { channel: 'group:/g1' })).toHaveProperty('result');
+
+  expect(await groups.read('g1')).toBeUndefined();
+  expect(await groups.turns('g1')).toEqual([]);
+  expect(await listed(luiz.client)).not.toContain('group:/g1');
+  const again = await withRole(made, 'maria');
+  expect(await listed(again.client)).not.toContain('group:/g1');
+});
+
 it('lists a group no message reached yet, to its participants', async () => {
   const made = hosting();
   const luiz = await withRole(made, 'luiz');

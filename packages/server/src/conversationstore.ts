@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { reason } from '@ahpd/sdk';
 import type { Bag, Conversation, ConversationHead, ConversationStore, Participant } from '@ahpd/sdk';
@@ -90,6 +90,12 @@ export function fileConversations(options: FileConversationsOptions): Conversati
     turns: async (id, last) => {
       const turns = (await readFileOf(fileOf(id)))?.turns ?? [];
       return last === undefined ? turns : turns.slice(-last);
+    },
+    remove: async (id) => {
+      // Only a file that holds this conversation: a hash names one id, and a head naming another is left alone.
+      const read = await readFileOf(fileOf(id));
+      if (read === undefined || read.head.id !== id) return;
+      await rm(fileOf(id), { force: true });
     },
   };
 }

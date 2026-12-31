@@ -28,5 +28,6 @@ export function memoryConversations(): ConversationStore {
       const turns = held.get(id)?.turns ?? [];
       return last === undefined ? [...turns] : turns.slice(-last);
     },
+    remove: async (id) => { held.delete(id); },
   };
 }
