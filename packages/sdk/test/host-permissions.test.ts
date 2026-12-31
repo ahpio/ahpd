@@ -353,6 +353,46 @@ it('reads a host tool on a call no client and no MCP server contributes, whateve
   await other.host.close();
 });
 
+it('offers the grant the session\'s agent keeps in place of Allow in this Session, and hands its rules to the agent rather than the session', async () => {
+  const answers: Answer[] = [];
+  const kept: [readonly string[], boolean][] = [];
+  let allow: string[] = [];
+  const agent: Agent = {
+    ...asking(answers),
+    permissionRules: () => ({ allow }),
+    permissionGrant: () => ({ label: 'Ember' }),
+    keepPermissionRules: async (_session, _config, rules, who) => {
+      kept.push([rules, who.root]);
+      allow = [...allow, ...rules];
+      return true;
+    },
+  };
+  const { host, p, dispatch, turn } = await serving(agent);
+  const ready = await turn('t1');
+  expect(ready['options']).toEqual([
+    { id: 'allow-once', label: 'Allow Once', kind: 'approve' },
+    { id: 'allow-agent-rules:["bash"]', label: 'Always Allow for Ember', kind: 'approve', group: 1 },
+    { id: 'skip', label: 'Skip', kind: 'deny', group: 2 },
+  ]);
+  p.heard.length = 0;
+  await dispatch(CHAT, { type: 'chat/toolCallConfirmed', turnId: 't1', toolCallId: 'call-t1', approved: true, confirmed: 'user-action', selectedOptionId: 'allow-agent-rules:["bash"]' });
+  await until(() => kept.length > 0, 'the grant kept');
+  expect(kept).toEqual([[['bash'], false]]);
+  // Nothing of it is in the session's own permissions.
+  expect(p.heard.some((one) => one.channel === SESSION && one.action.type === 'session/configChanged')).toBe(false);
+  await until(() => p.heard.some((one) => one.action.type === 'chat/turnComplete' && one.action.turnId === 't1'), 'the first turn');
+  // The agent's rules answer the next question.
+  expect((await turn('t2'))['confirmed']).toBe('not-needed');
+  await host.close();
+});
+
+it('leaves the options as they are where the session\'s agent offers no grant', async () => {
+  const answers: Answer[] = [];
+  const { host, turn } = await serving({ ...asking(answers), permissionGrant: () => undefined });
+  expect((await turn('t1'))['options']).toEqual(STANDARD);
+  await host.close();
+});
+
 it('keeps an Allow in this Session answer in the session\'s permissions, and answers the next question about the tool itself', async () => {
   const answers: Answer[] = [];
   const { host, p, dispatch, turn } = await serving(asking(answers));
@@ -368,6 +408,67 @@ it('keeps an Allow in this Session answer in the session\'s permissions, and ans
   expect(ready).toEqual({ type: 'chat/toolCallReady', turnId: 't2', toolCallId: 'call-t2', invocationMessage: 'Run ls', toolInput: 'ls', confirmed: 'not-needed' });
   expect(answers).toEqual([['call-t1', true, 'allow-session'], ['call-t2', true, undefined]]);
   await host.close();
+});
+
+/*
+ * An agent that serves many identities adds the rules of the one a session is
+ * for, read at each question for the session: the bot plugin's
+ * agent answers the `allow` of the session's bot, and no other bot's.
+ */
+it('answers a question by the rules the session\'s agent adds, read at each question', async () => {
+  const answers: Answer[] = [];
+  const asked: string[] = [];
+  let allow: string[] = [];
+  let mine = true;
+  const base = asking(answers);
+  const agent: Agent = {
+    ...base,
+    permissionRules: (session) => {
+      asked.push(session);
+      return mine ? { allow } : undefined;
+    },
+  };
+  const { host, p, dispatch, turn } = await serving(agent);
+
+  // Nothing allowed yet: the question goes to a client.
+  const first = await turn('t1');
+  expect(first['confirmed']).toBeUndefined();
+  await dispatch(CHAT, { type: 'chat/toolCallConfirmed', turnId: 't1', toolCallId: 'call-t1', approved: false, confirmed: 'user-action', selectedOptionId: 'skip' });
+  await until(() => p.heard.some((one) => one.action.type === 'chat/turnComplete' && one.action.turnId === 't1'), 'the first turn');
+
+  // The rule added while the session runs answers the next question itself.
+  allow = ['bash'];
+  const second = await turn('t2');
+  expect(second['confirmed']).toBe('not-needed');
+  expect(answers.at(-1)).toEqual(['call-t2', true, undefined]);
+  expect(asked.at(-1)).toBe(SESSION);
+  // Nothing of it is kept in the session's own permissions.
+  expect(p.heard.some((one) => one.channel === SESSION && one.action.type === 'session/configChanged' && (one.action.config as Bag)['permissions'] !== undefined)).toBe(false);
+  await until(() => p.heard.some((one) => one.action.type === 'chat/turnComplete' && one.action.turnId === 't2'), 'the second turn');
+
+  // When the session is no longer the identity's, it gets none of it.
+  mine = false;
+  const third = await turn('t3');
+  expect(third['confirmed']).toBeUndefined();
+  await host.close();
+});
+
+it('answers a host tool by the rule an agent adds under the name its backend calls it, and a deny of the session still refuses it', async () => {
+  const notify: HostTool = { definition: { name: 'notify', inputSchema: { type: 'object', properties: {} } }, run: () => 'sent' };
+  const allowing = (answers: Answer[]): Agent => ({ ...asking(answers, 'mcp__host__notify'), permissionRules: () => ({ allow: ['mcp__host__notify'] }) });
+
+  const allowedAnswers: Answer[] = [];
+  const allowed = await serving(allowing(allowedAnswers), { tools: [notify] });
+  expect((await allowed.turn('t1'))['confirmed']).toBe('not-needed');
+  await allowed.host.close();
+
+  const deniedAnswers: Answer[] = [];
+  const denied = await serving(allowing(deniedAnswers), { tools: [notify] });
+  await denied.dispatch(SESSION, { type: 'session/configChanged', config: { permissions: { allow: [], deny: ['mcp__host__notify'] } } });
+  await denied.dispatch(CHAT, { type: 'chat/turnStarted', turnId: 't1', startedAt: new Date().toISOString(), message: { text: 'a turn long enough to be asked about', origin: { kind: 'user' } } });
+  await until(() => deniedAnswers.length > 0, 'the refusal');
+  expect(deniedAnswers[0]).toEqual(['call-t1', false, undefined]);
+  await denied.host.close();
 });
 
 /*
@@ -518,6 +619,25 @@ it('gives no approvals to a turn that is no person\'s when a sender other than t
   const { host, bo, ask } = await whoseTurn();
   expect((await ask(bo, 't1', 'tool'))?.confirmed).toBeUndefined();
   await host.close();
+});
+
+/*
+ * A bot's Back turn is sent by its plugin, which owns no session: the rules
+ * the session's agent adds - the bot's `allow`, its owner's word for every
+ * talk of the bot - still answer it, and nothing else does.
+ */
+it('answers a turn somebody other than the owner sent by the rules the session\'s agent adds, and by no Allow All', async () => {
+  const answers: Answer[] = [];
+  const ruled = await whoseTurn({ agents: [{ ...asking(answers), permissionRules: () => ({ allow: ['bash'] }) }] });
+  expect((await ruled.ask(ruled.bo, 't1', 'tool'))?.confirmed).toBe('not-needed');
+  await until(() => answers.length > 0, 'the approval');
+  expect(answers).toEqual([['call-t1', true, undefined]]);
+  await ruled.host.close();
+
+  const unruled = await whoseTurn({ agents: [{ ...asking([]), permissionRules: () => ({ allow: ['notify'] }) }] });
+  await unruled.ana.client.handle({ method: 'dispatchAction', params: { channel: SESSION, action: { type: 'session/configChanged', config: { autoApprove: 'autoApprove' } } } });
+  expect((await unruled.ask(unruled.bo, 't1', 'tool'))?.confirmed).toBeUndefined();
+  await unruled.host.close();
 });
 
 /*

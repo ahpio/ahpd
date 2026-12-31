@@ -909,6 +909,19 @@ describe('a call over the channel', () => {
     expect(ran).toHaveLength(1);
   });
 
+  it('runs with no question where the session\'s agent adds an allow rule for the action', async () => {
+    const plain = echo({ path: mkdtempSync(join(tmpdir(), 'ahpd-mcpchannel-agent-')), pace: 0 });
+    const { put, as } = await world({ agents: [{ ...plain, provider: 'echo', permissionRules: () => ({ allow: ['Mcp(host/mail_send)'] }) }] });
+    await put('mine', 'user:ana');
+    const ana = await as('ana');
+    await ana.start('ahp-session:/ana');
+    const channel = channelOf(await ana.entry('ahp-session:/ana', 'connectors://mail/mine'));
+    expect(await ana.mcp(channel, 'tools/call', { name: 'mail_send', arguments: { to: 'x' } })).toEqual({ content: [{ type: 'text', text: 'send done' }] });
+    expect(await ana.approvals()).toEqual([]);
+    // Nothing of it is kept in the session's own permissions.
+    expect((await ana.state('ahp-session:/ana')).config?.values?.permissions).toBeUndefined();
+  });
+
   it('keeps Allow in this Session as the chat keeps it, so the next call runs with no question', async () => {
     const { put, as } = await world();
     await put('mine', 'user:ana');

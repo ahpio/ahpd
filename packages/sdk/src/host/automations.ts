@@ -1451,7 +1451,15 @@ export function createAutomations(ctx: HostContext): Automations {
         throw refusedRun(owner, 'chat:create', refusalReason(person.id, 'chat:create'), { resource: at, rule: 'grant', grant: 'chat:create' });
       }
     }
-    return (await ctx.openChat(at, { ...wanted, ...(by === undefined ? {} : { by }) })).chat;
+    // A session asleep in the catalogue is woken for the chat, and held awake
+    // until the chat is in it: a plugin keeps sessions it does not visit.
+    const release = ctx.hold(at);
+    try {
+      if (!sessions.has(at) && ctx.owners.has(at)) await ctx.wake(at);
+      return (await ctx.openChat(at, { ...wanted, ...(by === undefined ? {} : { by }) })).chat;
+    } finally {
+      release();
+    }
   };
 
   const startForPluginChat = (session: string, wanted: ChatRequest, by?: string): Promise<string> =>

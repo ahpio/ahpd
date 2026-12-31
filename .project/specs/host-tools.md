@@ -248,3 +248,17 @@ THEN the host reads the chat's turns from the transcript the session keeps, as a
 AND starts no agent to read it
 AND the answer says `asleep`, with no running turn and no pending messages.
 Before this, the answer was an empty transcript that did not say why.
+
+### A plugin takes a send_message target
+
+WHEN a plugin registers a send target for a prefix, such as `bot:`
+AND `send_message` names a `session` that starts with that prefix
+THEN the host asks the caller's `session:write` first
+AND hands the plugin the target, the message, and the session, chat and turn of the call
+AND answers what the plugin answers, or its refusal
+AND looks for no session of that name.
+WHEN the call is `replace` or `cancel`
+THEN it is refused, since the plugin keeps no queue for them.
+WHEN two plugins take one prefix, or one prefix starts another
+THEN the second is reported and left out.
+The reason: a bot is no session, and only the bot plugin knows where a message to a bot goes.

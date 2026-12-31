@@ -1164,6 +1164,55 @@ it('lets a host with no users directory change any bot', async () => {
   expect(await call(anyone, 'x-ahpd/bots/remove', { id: 'motion' })).toEqual({ result: {} });
 });
 
+/*
+ * What a bot runs without asking is its owner's to say.
+ *
+ * `allow` is a list of approval rules the bot's sessions answer by: a
+ * manager or an admin changes the bot, and not what it may do without a
+ * person. A team's bot is any member's, and the host sets any bot's.
+ */
+it('lets the owner set what their bot runs without asking, and keeps only valid rules', async () => {
+  const { host } = made({ soft: ['bot:*', 'session:create'] });
+  const soft = await as(host, 'soft');
+  await write(soft, 'bot://motion', { name: 'Motion', allow: ['Mcp(host/schedule_wakeup)', ' Read ', 'Read'] }, { createOnly: true });
+  expect((await record(soft, 'bot://motion'))['allow']).toEqual(['Mcp(host/schedule_wakeup)', 'Read']);
+
+  expect(await write(soft, 'bot://motion', { name: 'Motion', allow: ['Shell(ls'] })).toMatchObject({ code: -32602 });
+  expect(await write(soft, 'bot://motion', { name: 'Motion', allow: 'Read' })).toMatchObject({ code: -32602 });
+  expect(await write(soft, 'bot://motion', { name: 'Motion', allow: ['mcp__host__*'] })).toMatchObject({ code: -32602 });
+  // A write that leaves `allow` out keeps it, and an empty list clears it.
+  expect(await write(soft, 'bot://motion', { name: 'Moved' })).toEqual({ result: {} });
+  expect((await record(soft, 'bot://motion'))['allow']).toEqual(['Mcp(host/schedule_wakeup)', 'Read']);
+  expect(await write(soft, 'bot://motion', { name: 'Moved', allow: [] })).toEqual({ result: {} });
+  expect((await record(soft, 'bot://motion'))['allow']).toBeUndefined();
+});
+
+it('refuses an admin who is not the owner a change to what a bot runs without asking', async () => {
+  const { host } = made({ soft: ['bot:*', 'session:create'], ana: ['*:*'] });
+  const soft = await as(host, 'soft');
+  await write(soft, 'bot://motion', { name: 'Motion', allow: ['Read'] }, { createOnly: true });
+
+  const ana = await as(host, 'ana');
+  expect(await write(ana, 'bot://motion', { name: 'Motion', allow: ['Read', 'Edit'] }))
+    .toMatchObject({ code: -32009, message: expect.stringContaining('allow') });
+  // The rest of the bot is still the admin's to change, with `allow` as it was.
+  expect(await write(ana, 'bot://motion', { name: 'Moved' })).toEqual({ result: {} });
+  expect(await write(ana, 'bot://motion', { name: 'Moved', allow: ['Read'] })).toEqual({ result: {} });
+  expect((await record(soft, 'bot://motion'))['allow']).toEqual(['Read']);
+});
+
+it('lets a member of the owning team, and the host, set what a bot runs without asking', async () => {
+  const { host } = made({ soft: ['bot:*', 'session:create'], ana: ['bot:write'] }, { soft: ['backend'], ana: ['backend'] });
+  const soft = await as(host, 'soft');
+  await write(soft, 'bot://motion', { name: 'Motion', owner: 'team:backend' }, { createOnly: true });
+
+  const ana = await as(host, 'ana');
+  expect(await write(ana, 'bot://motion', { name: 'Motion', allow: ['Read'] })).toEqual({ result: {} });
+  const root = await door(host);
+  expect(await write(root, 'bot://motion', { name: 'Motion', allow: ['Edit'] })).toEqual({ result: {} });
+  expect((await record(soft, 'bot://motion'))['allow']).toEqual(['Edit']);
+});
+
 it('lets the host make a bot for a team it holds no membership of', async () => {
   const { host } = made({ soft: ['bot:*', 'session:create'] });
   const root = await door(host);

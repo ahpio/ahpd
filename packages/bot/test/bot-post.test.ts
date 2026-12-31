@@ -524,9 +524,9 @@ it('gives mainTurnPostMessageAbsent a default of post, and declares it', () => {
 it('declares the options something reads, and those alone', async () => {
   // A chat runs no model, so nothing opens a chat with a template: the count of
   // chats a first turn listed is an option nothing reads, gone with the builder.
-  expect(Object.keys(optionsSchema.properties)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange', 'permissionMode', 'mentionDelay', 'wakeMessages']);
+  expect(Object.keys(optionsSchema.properties)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange', 'permissionMode', 'mentionDelay', 'wakeMessages', 'talkHops']);
   // permissionMode has no default: a Back in a person's talk keeps its agent's own mode.
-  expect(Object.keys(defaults)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange', 'mentionDelay', 'wakeMessages']);
+  expect(Object.keys(defaults)).toEqual(['root', 'mainTurnPostMessageAbsent', 'instructionsIn', 'contextIn', 'askIn', 'secondSession', 'agentChange', 'mentionDelay', 'wakeMessages', 'talkHops']);
   // A mention waits 10 s, and its wake gives the last 20 messages.
   expect(defaults.mentionDelay).toBe(10);
   expect(defaults.wakeMessages).toBe(20);

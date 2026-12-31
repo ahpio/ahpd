@@ -32,7 +32,8 @@ import {
   alwaysAsks, asksByEffect, asksFor, asksForTool, confirmationOptions, getAutoApproval as autoApprovalOf, isDeniedByPermissions, isForbiddenSnapshotWrite, managedDecision,
   permissionRulesOf,
 } from './permissions.js';
-import { permissionRuleProblem } from '../access/permissionrules.js';
+import { parsePermissionGrantOptionId, permissionGrantOptionId, permissionRuleProblem } from '../access/permissionrules.js';
+import { ALLOW_SESSION_OPTION_ID } from './permissions.js';
 import { mcpServerOf } from './permissions.js';
 import { refusesWriteIn } from './folderlimit.js';
 import type { PermissionRules, ToolApproval } from './permissions.js';
@@ -743,7 +744,7 @@ export function createSpawn(ctx: HostContext): Spawn {
     const setting = (key: string): unknown => (Object.hasOwn(ownSettings, key) ? ownSettings[key] : ctx.rootConfig[key]);
     return {
       ...asked,
-      rules: permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions),
+      rules: permissionRulesOf(owning?.config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions),
       globalAutoApprove: ctx.rootConfig.globalAutoApproveEnabled === true,
       sessionAutoApprove: setting('autoApprovePolicyRestricted') !== true && owning?.config.autoApprove === 'autoApprove',
     };
@@ -770,7 +771,7 @@ export function createSpawn(ctx: HostContext): Spawn {
     const folders = (owning === undefined ? [] : ctx.leadOf(owning)?.workingDirectories() ?? []).map(localPath).filter((one) => one !== '');
     const approval: ToolApproval = {
       request: { kind: 'mcp', toolName: tool, mcpServerName: 'host', mcpToolName: tool },
-      rules: rulesSaid(permissionRulesOf(config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      rules: rulesSaid(permissionRulesOf(config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions)),
       context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
       workingDirectories: folders,
       attached: [],
@@ -790,7 +791,72 @@ export function createSpawn(ctx: HostContext): Spawn {
     if (managedSays === 'deny' || isDeniedByPermissions(approval, [])) return { decision: 'deny', options: offered };
     if (managed) return { decision: 'ask', options: offered };
     const personApproves = options.users === undefined || callerOwns;
-    return { decision: personApproves && autoApprovalOf(approval) !== undefined ? 'allow' : 'ask', options: offered };
+    const allowed = personApproves ? autoApprovalOf(approval) !== undefined : autoApprovalOf(agentOnly(approval, session)) === 'setting';
+    return { decision: allowed ? 'allow' : 'ask', options: offered };
+  };
+
+  /**
+   * The approval as the session's own agent alone allows it, for a turn whose
+   * sender does not own the session: a bot's Back turn is sent by its plugin,
+   * and the bot's `allow` is its owner's word for every talk of the bot. Only
+   * the agent's allow rules let a call run; every level's ask and deny rules
+   * still hold, and no Allow All does. The answer that counts is `setting`, a
+   * rule's, and not a call no rule was needed for.
+   */
+  const agentOnly = (approval: ToolApproval, session: string): ToolApproval => ({
+    ...approval,
+    rules: { ...approval.rules, allow: permissionRulesOf(agentRulesOf(session)).allow },
+    globalAutoApprove: false,
+    sessionAutoApprove: false,
+  });
+
+  /**
+   * The approval rules a session's own agent adds to it, as `permissionRules`
+   * answers for the session's config. An agent that throws adds none, and the
+   * question is asked as if it had said nothing.
+   */
+  const agentRulesOf = (session: string): unknown => {
+    const owning = sessions.get(session);
+    if (owning?.agent.permissionRules === undefined) return undefined;
+    try {
+      return owning.agent.permissionRules(session, owning.config);
+    }
+    catch (error) {
+      ctx.log.warn(`${owning.agent.provider}: the approval rules of ${session} were not read: ${String(error)}`);
+      return undefined;
+    }
+  };
+
+  /**
+   * The options with the session's grants swapped for the one its agent keeps,
+   * where the agent offers one: Allow in this Session becomes Always Allow
+   * for the identity the session is for, with the same rules, so a bot's
+   * answer holds in every session of the bot. An agent that throws offers
+   * none, and the options stay as they were.
+   */
+  const agentGrantIn = (session: string, options: Bag[], toolName: string | undefined): Bag[] => {
+    const owning = sessions.get(session);
+    if (owning?.agent.permissionGrant === undefined) return options;
+    let offer: { label: string } | undefined;
+    try {
+      offer = owning.agent.permissionGrant(session, owning.config, ctx.actingOwner(session));
+    }
+    catch (error) {
+      ctx.log.warn(`${owning.agent.provider}: the grant of ${session} was not read: ${String(error)}`);
+      return options;
+    }
+    if (offer === undefined) return options;
+    const forWhom = `for ${offer.label}`;
+    return options.flatMap((one): Bag[] => {
+      const id = typeof one.id === 'string' ? one.id : '';
+      if (id === ALLOW_SESSION_OPTION_ID) {
+        return toolName === undefined ? [] : [{ ...one, id: permissionGrantOptionId('agent', [toolName]), label: `Always Allow ${forWhom}` }];
+      }
+      const grant = parsePermissionGrantOptionId(id);
+      if (grant?.scope !== 'session') return [one];
+      const label = typeof one.label === 'string' ? one.label.replace(/^Allow /, 'Always Allow ').replace(/ in this Session$/, ` ${forWhom}`) : `Always Allow ${forWhom}`;
+      return [{ ...one, id: permissionGrantOptionId('agent', grant.rules), label }];
+    });
   };
 
   const toolReady = (session: string, chat: string, given: Bag, backend: () => Session | undefined): Bag | undefined => {
@@ -874,8 +940,8 @@ export function createSpawn(ctx: HostContext): Spawn {
       },
       ...(commandLine === undefined ? {} : { commandLine }),
       ...(signal.requestSandboxBypass === true ? { requestSandboxBypass: true } : {}),
-      // The session's rules, then its owner's own, then the host's.
-      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, personRulesOf(session), ctx.rootConfig.permissions)),
+      // The session's rules, then those its agent adds, then its owner's own, then the host's.
+      rules: rulesSaid(permissionRulesOf(owning?.config.permissions, agentRulesOf(session), personRulesOf(session), ctx.rootConfig.permissions)),
       context: { ...(folders[0] === undefined ? {} : { workingDirectory: folders[0] }), homeDirectory: homedir(), ignorePathCase: process.platform === 'win32' || process.platform === 'darwin' },
       workingDirectories: folders,
       ...(attachments === undefined ? {} : { attachmentsDirectory: attachments }),
@@ -987,13 +1053,17 @@ export function createSpawn(ctx: HostContext): Spawn {
      * held or refused it above.
      */
     const hostNoConfirm = boundHostTool?.confirm === false && !managed;
-    const approved = managed ? undefined : (hostNoConfirm ? 'host-tool' : (personApproves ? autoApprovalOf(asked) : undefined));
+    const approved = managed ? undefined
+      : hostNoConfirm ? 'host-tool'
+      : personApproves ? autoApprovalOf(asked)
+      : (autoApprovalOf(agentOnly(asked, session)) === 'setting' ? 'setting' : undefined);
     // A client's tool keeps its question, which the client that runs it answers, marked approved by the setting.
     const marked = approved !== undefined && contributor?.kind === 'client'
       ? { ...(call?._meta as Bag | undefined), ...(action._meta as Bag | undefined), autoApproveBySetting: true }
       : action._meta as Bag | undefined;
     if (approved === undefined || contributor?.kind === 'client') {
-      const { options: offered, meta } = confirmationOptions(asked, Array.isArray(action.options) ? action.options as Bag[] : undefined, marked);
+      const { options: given, meta } = confirmationOptions(asked, Array.isArray(action.options) ? action.options as Bag[] : undefined, marked);
+      const offered = agentGrantIn(session, given, toolName);
       const { _meta: _given, ...rest } = action;
       // Keep the question, so a grant, Allow All or a config change that now
       // allows it answers it without a person; it leaves once it is answered.
@@ -1003,9 +1073,11 @@ export function createSpawn(ctx: HostContext): Spawn {
         chat,
         asked,
         ready: action,
-        answerable: !managed && personApproves && contributor?.kind !== 'client',
+        answerable: !managed && contributor?.kind !== 'client',
         confirm: (id, ok, optionId, source) => backend()?.confirm(id, ok, optionId, source) ?? false,
-        refresh: () => refreshApproval(asked, session),
+        ...(personApproves
+          ? { refresh: () => refreshApproval(asked, session) }
+          : { refresh: () => agentOnly(refreshApproval(asked, session), session), needs: 'setting' as const }),
       });
       return { ...rest, options: offered, ...(meta === undefined ? {} : { _meta: meta }) };
     }

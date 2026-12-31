@@ -21,7 +21,7 @@ import type { Worktrees } from './worktrees.js';
 import type { PullRequests } from './github.js';
 import type { AutomationStore } from './automations.js';
 import type { EnablementStore } from '../plugins/enablement.js';
-import type { ChatPreamble, GrantEntry, PluginConnects, PluginStarts, PluginTriggers, ProviderConfiguration, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta } from './plugin.js';
+import type { ChatPreamble, GrantEntry, PluginConnects, SendTarget, PluginStarts, PluginTriggers, ProviderConfiguration, ServedBindings, ServedCanvases, ServedChannel, ServedMethod, ServedPlan, ServedSessionMeta } from './plugin.js';
 import type { ConnectorRef, ServedAdapter } from './connectors.js';
 import type { AgentOwner, ServedEngine } from './agents.js';
 import type { ServedTunnelKind } from './tunnels.js';
@@ -575,6 +575,12 @@ export interface HostOptions {
    * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/agentHostChangesetOperationService.ts#L88-L118
    */
   changesetOperations?: ChangesetOperationContribution[];
+  /**
+   * The `send_message` targets plugins take, by prefix, each with the plugin
+   * that registered it. The fold fills this from `registerSendTarget`; a
+   * target starting with one of them goes to that plugin, not to a session.
+   */
+  sendTargets?: Record<string, SendTarget & { by: string }>;
   /**
    * What this host can say about the directories it serves.
    *
@@ -2203,6 +2209,10 @@ export interface ToolCall {
    * delegated rather than typed. Answers in the reference host's own terms.
    */
   send(session: string, chatId: string | undefined, request: SendMessageRequest, from: Bag): Promise<SendMessageAnswer & AllowedMore>;
+  /** The plugin target a `send_message` target starts with, where a plugin took its prefix. */
+  sendTarget?(target: string): SendTarget | undefined;
+  /** What the plugins with send targets suggest for a session `send_message` was refused, joined, or nothing. */
+  sendSuggestion?(session: string): Promise<string | undefined>;
   /**
    * A new session, started with its first message.
    *

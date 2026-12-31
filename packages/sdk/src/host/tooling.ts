@@ -51,6 +51,7 @@ import type { Bag } from '../types/common.js';
 import type { Grant, Principal } from '../types/users.js';
 import type { Owner } from '../types/usage.js';
 import type { ClientPlugins, SyncedPlugin } from '../types/clientplugins.js';
+import type { SendTarget } from '../types/plugin.js';
 import type { AllowedMore, AskedQuestion, Connection, HostOptions, HostTool, SendMessageAnswer, SendMessageRequest, SessionlessToolCall, ToolCall, ToolCaller, TitleStrategy, ToolSession } from '../types/host.js';
 import type { Agent, BoundTool, McpServer, ToolCallFacts, ToolDisplay } from '../types/agent.js';
 import type { Chosen, MessageFrom, Session, TurnOptions } from '../types/session.js';
@@ -2818,6 +2819,28 @@ export function createTooling(ctx: HostContext): Tooling {
     return frozenCopy({ turns: kept.turns, hasMoreHistory: false, asleep: true as const });
   };
 
+  /** The plugin target a send_message target starts with, read from the options at each call, since a plugin reload replaces them. */
+  const sendTargetOf = (target: string): SendTarget | undefined => {
+    const targets = options.sendTargets ?? {};
+    const prefix = Object.keys(targets).find((one) => target.startsWith(one));
+    return prefix === undefined ? undefined : targets[prefix];
+  };
+
+  /** What each plugin's send target suggests for a session a send was refused, joined; one that throws says nothing. */
+  const sendSuggestionOf = async (session: string): Promise<string | undefined> => {
+    const said: string[] = [];
+    for (const target of Object.values(options.sendTargets ?? {})) {
+      try {
+        const one = await target.suggest?.(session);
+        if (one !== undefined && one.trim() !== '') said.push(one.trim());
+      }
+      catch (error) {
+        ctx.log.debug(`${target.by}: no suggestion for ${session}: ${String(error)}`);
+      }
+    }
+    return said.length === 0 ? undefined : said.join(' ');
+  };
+
   /** A chat's conversation, as its channel snapshot carries it. */
   const contextOf = async (
     session: string, chatId?: string,
@@ -3018,6 +3041,8 @@ export function createTooling(ctx: HostContext): Tooling {
       return usableAgents(person, person === undefined);
     },
     context: contextOf,
+    sendTarget: sendTargetOf,
+    sendSuggestion: sendSuggestionOf,
     send: async (at, chatId, request, from) => {
       /*
        * The budget of the session the call is made from, which is the one it
@@ -3468,6 +3493,8 @@ export function createTooling(ctx: HostContext): Tooling {
       providers: providersKnown,
       agents: () => usableAgents(caller.principal, caller.root === true),
       context: contextOf,
+      sendTarget: sendTargetOf,
+      sendSuggestion: sendSuggestionOf,
       send: async (at, chatId, request, from) => {
         // A session asleep in the catalogue is woken for the message, and held
         // awake until it has begun - the same road a call from a session takes.

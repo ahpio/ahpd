@@ -202,12 +202,58 @@ Your worker {{worker}} finished the turn you sent it in {{session}}. Its status 
 Read what it did with \`get_session_context\` before you decide what comes next. Do not post to your main chat with \`post_message\` unless there is news the person there needs to see; when there is none, end your turn without a post.
 `;
 
+/** The template a message from another bot fills, in the chat the bot keeps for its talk with that bot. */
+export const WAKE_TALK = 'wake-talk.md';
+
+/** The text ahpd ships as `wake-talk.md`: `{{from}}`, `{{fromSlug}}`, `{{talk}}`, `{{time}}`, `{{relation}}` and `{{message}}`. */
+export const DEFAULT_WAKE_TALK = `---
+title: A bot wrote to you
+---
+<context>
+from: {{from}} (bot:{{fromSlug}})
+talk: {{talk}}
+time: {{time}}
+</context>
+
+{{from}}, another bot of your owner, wrote to you in your talk with them. {{relation}}
+
+<message>
+{{message}}
+</message>
+
+Your answer is the text your turn ends with: it is posted in the talk as yours, and it goes back to the chat {{from}} wrote from. Do not use post_message for it. Answer what you can now. When the work takes longer, say so, and send the result later with send_message to \`bot:{{fromSlug}}\`.
+`;
+
+/** The template another bot's answer fills, in the chat that wrote to it. */
+export const WAKE_ANSWER = 'wake-answer.md';
+
+/** The text ahpd ships as `wake-answer.md`: `{{from}}`, `{{fromSlug}}`, `{{talk}}`, `{{time}}`, `{{relation}}` and `{{answer}}`. */
+export const DEFAULT_WAKE_ANSWER = `---
+title: A bot answered you
+---
+<context>
+from: {{from}} (bot:{{fromSlug}})
+talk: {{talk}}
+time: {{time}}
+</context>
+
+{{from}} answered the message you sent it with send_message:
+
+<answer>
+{{answer}}
+</answer>
+
+Go on with the work that message was for. To write to {{from}} again, use send_message with session \`bot:{{fromSlug}}\`.
+`;
+
 /** Each wake template ahpd ships, by its file name. */
 export const WAKE_TEMPLATES: Readonly<Record<string, string>> = {
   [WAKE_AUTOMATION]: DEFAULT_WAKE_AUTOMATION,
   [WAKE_FINISHED]: DEFAULT_WAKE_FINISHED,
   [WAKE_MENTION]: DEFAULT_WAKE_MENTION,
   [WAKE_WORKER]: DEFAULT_WAKE_WORKER,
+  [WAKE_TALK]: DEFAULT_WAKE_TALK,
+  [WAKE_ANSWER]: DEFAULT_WAKE_ANSWER,
 };
 
 /** Where one wake template sits, under the daemon's configuration folder. */

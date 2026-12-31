@@ -17,17 +17,20 @@ import { isUrlApproved } from '../vscode/urlapproval.js';
  * Where a grant picked from a question's options is kept: the session's
  * `permissions`, the rules of the person who answered, or the host's.
  */
-export type PermissionGrantScope = 'session' | 'person' | 'host';
+export type PermissionGrantScope = 'session' | 'person' | 'host' | 'agent';
 
 const SESSION_GRANT_OPTION_PREFIX = 'allow-session-rules:';
 const PERSON_GRANT_OPTION_PREFIX = 'allow-person-rules:';
 const HOST_GRANT_OPTION_PREFIX = 'allow-always-rules:';
+/** A grant the session's agent keeps, such as in a bot's own `allow`. */
+const AGENT_GRANT_OPTION_PREFIX = 'allow-agent-rules:';
 
 /** The option id prefix of each scope. */
 const GRANT_OPTION_PREFIXES: Readonly<Record<PermissionGrantScope, string>> = {
   session: SESSION_GRANT_OPTION_PREFIX,
   person: PERSON_GRANT_OPTION_PREFIX,
   host: HOST_GRANT_OPTION_PREFIX,
+  agent: AGENT_GRANT_OPTION_PREFIX,
 };
 const SHELL_REGEX_SPECIFIER = /^\/(?<pattern>.*)\/(?<flags>[dgimsuvy]*)$/;
 

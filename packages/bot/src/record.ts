@@ -1,4 +1,4 @@
-import { bindingTarget, isRecordSlug, RpcError } from '@ahpd/sdk';
+import { bindingTarget, isRecordSlug, permissionRuleProblem, RpcError } from '@ahpd/sdk';
 import type { Bag, Owner, StoredRecord } from '@ahpd/sdk';
 
 /**
@@ -158,6 +158,15 @@ export interface BotKept {
    */
   reaches?: string[];
   /**
+   * Approval rules its chats run without asking, in the grammar of a
+   * session's `permissions`: a tool's name, `Mcp(host/schedule_wakeup)`,
+   * `Shell(git status)`, `Edit(<path>)` and the rest. They hold in every
+   * session of this bot, each talk and its private session, and in no other
+   * bot's. Only its owner writes them, and `bot_update` does not take them.
+   * Absent is none.
+   */
+  allow?: string[];
+  /**
    * The bot this one works for, by slug, of the same owner. Its manager, and
    * each manager above it, reaches this bot's sessions; this bot reaches none
    * of theirs. Absent is none.
@@ -265,6 +274,8 @@ export interface BotDraft {
   readsGroups?: boolean | undefined;
   /** What its private session reaches beyond its own sessions; an empty list clears it. */
   reaches?: string[] | undefined;
+  /** Approval rules its chats run without asking; an empty list clears it. */
+  allow?: string[] | undefined;
   /** The bot this one works for; a blank clears it. */
   manager?: string | undefined;
   /** Whether a turn its manager sent wakes the manager when it ends; a blank clears it. */
@@ -279,7 +290,7 @@ export interface BotDraft {
 const FIELDS = [
   'id', 'name', 'labels', 'description', 'body', 'color', 'instructions', 'template',
   'provider', 'model', 'preset', 'permissionMode', 'folderOnly', 'workspace', 'computer', 'connectors', 'tools', 'owner',
-  'readsGroups', 'reaches', 'manager', 'wakesManager', 'mentionDelay', 'wakeMessages',
+  'readsGroups', 'reaches', 'allow', 'manager', 'wakesManager', 'mentionDelay', 'wakeMessages',
   // The two times are here rather than refused, because a client that read a
   // bot and wrote the whole record back is writing what it was given. Neither
   // is read: what they hold is the host's.
@@ -440,6 +451,22 @@ const reachesNamed = (said: unknown): string[] | undefined => {
   return named.length === 0 ? undefined : named;
 };
 
+/**
+ * The approval rules a body names, each once, in the order given, or the
+ * refusal a rule that names no request is owed. An empty list is none.
+ */
+const allowNamed = (said: unknown): string[] | undefined => {
+  if (!Array.isArray(said) || said.some((one) => typeof one !== 'string' || one.trim() === '')) {
+    throw new RpcError(INVALID_PARAMS, 'allow is a list of approval rules, such as Mcp(host/schedule_wakeup) or Shell(git status)');
+  }
+  for (const rule of said as string[]) {
+    const problem = permissionRuleProblem(rule);
+    if (problem !== undefined) throw new RpcError(INVALID_PARAMS, problem);
+  }
+  const named = [...new Set((said as string[]).map((one) => one.trim()))];
+  return named.length === 0 ? undefined : named;
+};
+
 /** The manager an edit names: a slug, nothing for a blank, and the bot's own where the body leaves it out. */
 const managerNamed = (body: Bag, held: string | undefined): string | undefined => {
   const said = body['manager'];
@@ -544,6 +571,7 @@ export function checkRecord(slug: string, said: unknown, existing?: BotRecord): 
     tools: body['tools'] === undefined ? existing?.tools : toolsNamed(body['tools']),
     readsGroups: yesNo(body, 'readsGroups', existing?.readsGroups),
     reaches: body['reaches'] === undefined ? existing?.reaches : reachesNamed(body['reaches']),
+    allow: body['allow'] === undefined ? existing?.allow : allowNamed(body['allow']),
     manager: managerNamed(body, existing?.manager),
     wakesManager: yesNo(body, 'wakesManager', existing?.wakesManager),
     mentionDelay: counted(body, 'mentionDelay', existing?.mentionDelay, false),

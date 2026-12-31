@@ -577,6 +577,46 @@ describe('the set itself', () => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  it('adds what a plugin suggests to a send_message refused a session, and leaves a refusal it has nothing for as it was', async () => {
+    const send = sessionTools().find((one) => one.definition.name === 'send_message');
+    if (send?.run === undefined) throw new Error('no send_message');
+    const row = { resource: 'ahp-session:/ember-talk', provider: 'bot-chat', title: 'Ember' };
+    const at = (suggest: (session: string) => Promise<string | undefined>): ToolCall => ({
+      session: 'ahp-session:/exo-private', chat: 'ahp-chat:/exo-back', turn: () => 't1', may: () => true, refusal: () => 'this turn may not session:others here',
+      sessions: async () => [row], chats: () => [], mayOpen: () => false, send: vi.fn(),
+      sendSuggestion: suggest,
+    } as unknown as ToolCall);
+    const asked: string[] = [];
+    await expect(send.run({ session: 'agent-host-session://bot-chat/ember-talk?chat=c1', message: 'hi' }, at(async (session) => { asked.push(session); return 'Write to bot:ember.'; })))
+      .rejects.toThrow('this turn may not session:others here Write to bot:ember.');
+    expect(asked).toEqual(['ahp-session:/ember-talk']);
+    await expect(send.run({ session: 'ahp-session:/ember-talk', message: 'hi' }, at(async () => undefined)))
+      .rejects.toThrow(/^this turn may not session:others here$/);
+  });
+
+  it('hands a send_message target a plugin takes to the plugin, with the chat and turn it was made in, and only to send', async () => {
+    const send = sessionTools().find((one) => one.definition.name === 'send_message');
+    if (send?.run === undefined) throw new Error('no send_message');
+    const sent = vi.fn(async () => ({ action: 'queued' }));
+    const taken = vi.fn(async () => ({ sent: true, talk: 'ahp-session:/pair' }));
+    const at = (over: Partial<ToolCall>): ToolCall => ({
+      session: 'ahp-session:/talk', chat: 'ahp-chat:/back', turn: () => 't1', may: () => true, refusal: () => 'refused',
+      sessions: async () => [], chats: () => [], send: sent,
+      sendTarget: (target: string) => (target.startsWith('bot:') ? { send: taken } : undefined),
+      ...over,
+    } as unknown as ToolCall);
+    const said = await send.run({ session: 'bot:exo', message: 'ideas?' }, at({}));
+    expect(JSON.parse(said)).toEqual({ sent: true, talk: 'ahp-session:/pair' });
+    expect(taken).toHaveBeenCalledWith({ target: 'bot:exo', message: 'ideas?', session: 'ahp-session:/talk', chat: 'ahp-chat:/back', turnId: 't1' });
+    // A subagent's call names its own chat.
+    await send.run({ session: 'bot:exo', message: 'again' }, at({ from: 'ahp-chat:/worker' }));
+    expect(taken).toHaveBeenLastCalledWith(expect.objectContaining({ chat: 'ahp-chat:/worker' }));
+    await expect(send.run({ session: 'bot:exo', operation: 'cancel', messageId: 'm1', expectedRevision: 1 }, at({}))).rejects.toThrow(/only a new message/);
+    // The grant is asked first, as for any target.
+    await expect(send.run({ session: 'bot:exo', message: 'hi' }, at({ may: () => false }))).rejects.toThrow();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   /*
    * The refusals, in VS Code's words where it has them: no turn, no `folders`
    * or a malformed list, a path the chat has not, and a path already in a

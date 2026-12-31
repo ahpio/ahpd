@@ -1258,6 +1258,34 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
    * use this agent. A bot's private session is the one user.
    */
   runsIn?(settings: Readonly<Record<string, unknown>>, run: RunAsked): Promise<RunsIn | undefined>;
+  /**
+   * Approval rules this agent adds to a session of its own, read at each
+   * question a tool call asks there, after the session's own and before its
+   * owner's and the host's.
+   *
+   * `config` is the session's config, so an agent that serves many identities
+   * answers the rules of the one this session is for: the bot plugin answers
+   * the `allow` of the session's bot. Read at every question, so an edit
+   * reaches a running session at its next question. Undefined adds none.
+   */
+  permissionRules?(session: string, config: Readonly<Record<string, unknown>>): { allow?: readonly string[]; deny?: readonly string[]; ask?: readonly string[] } | undefined;
+
+  /**
+   * A grant this agent keeps for a session in place of Allow in this
+   * Session: the bot plugin keeps it in the bot's own `allow`, so it holds in
+   * every session of that bot. `owner` is whom the session acts for. The
+   * answer names whom it is for, read as `Always Allow for <label>`; nothing
+   * leaves the session's own option. Read when a question is asked, so its
+   * options are the same for everyone who sees it.
+   */
+  permissionGrant?(session: string, config: Readonly<Record<string, unknown>>, owner: Owner | undefined): { label: string } | undefined;
+
+  /**
+   * Keep the rules of the grant `permissionGrant` offered, picked by `who`.
+   * Answers whether they were kept: an agent refuses a person who may not
+   * grant for this identity, and the call they approved still runs once.
+   */
+  keepPermissionRules?(session: string, config: Readonly<Record<string, unknown>>, rules: readonly string[], who: { root: boolean; principal?: Principal }): Promise<boolean>;
 
   /**
    * Whether a session in a machine runs in a host started inside it.

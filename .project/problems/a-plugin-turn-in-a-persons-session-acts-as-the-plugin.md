@@ -26,6 +26,8 @@ The policy check of the same turn answers the owner (`forOwner`), and the tool c
 - Reads: fixed by [the read plan](../plans/bots/20261223-0427-a-bot-reads-media-in-a-talk/plan.md).
 - `may`, `mayOpen`, `sessions`, `agents` and `teams` still answer the plugin's grants.
 - A bot plugin with no `grants` entry opens, writes and starts nothing from a talk.
+- Approvals: a Back turn takes the bot's `allow` alone, chosen 2026-12-31.
+  The owner's rules, session grants and Allow All answer only the owner's turns.
 
 ## Workaround
 

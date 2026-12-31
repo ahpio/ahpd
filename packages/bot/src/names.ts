@@ -48,6 +48,10 @@ export const currentBacksOf = (slug: string): string => `${BOTS_DIR}/${slug}/bac
 
 /** The collection one bot's private session row is kept in. */
 export const privatesOf = (slug: string): string => `${BOTS_DIR}/${slug}/private`;
+/** The talk of each pair of bots, by `pairOf`. */
+export const TALKS = 'bot-talks';
+/** The chat each bot keeps for its talk with another bot, by `rowId([bot, other])`. */
+export const TALK_CHATS = 'bot-talk-chats';
 
 /** The title of a Back of a bot's private session, where no person talks: `@main/<bot>/private`. */
 export const privateBackTitle = (bot: string): string => `@${HOST_TITLE}/${bot}/private`;

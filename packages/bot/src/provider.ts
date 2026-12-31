@@ -332,6 +332,12 @@ const manifest = (hostName: string) => ({
       uniqueItems: true,
       description: "What its private session may reach in the host's session tools beyond its own sessions: owner for its owner's own sessions, bot:<slug> for that bot's sessions. One way. Absent is nothing else.",
     },
+    allow: {
+      type: 'array',
+      items: { type: 'string', minLength: 1 },
+      uniqueItems: true,
+      description: 'Approval rules its chats run without asking, as a session\'s permissions write them: a tool name, Mcp(host/schedule_wakeup), Shell(git status), Edit(<path>). They hold in every talk with this bot and its private session, and in no other bot\'s. Only its owner may change them. Absent is none.',
+    },
     manager: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$', description: "The bot this one works for, of the same owner. Its manager and each manager above it reach this bot's sessions; this bot reaches none of theirs. Absent is none." },
     wakesManager: { type: 'boolean', description: 'Whether a turn its manager sent wakes the manager when it ends. Absent is yes.' },
     mentionDelay: { type: 'number', minimum: 1, description: "How many seconds a mention of it in a group waits before it wakes; a new mention starts the wait again. Absent is the plugin's mentionDelay, 10 by default." },
@@ -406,6 +412,21 @@ export const mayWrite = (bot: BotRecord, writer: Owner | undefined, reader: Prin
   const memberships = reader.memberships ?? [];
   if (bot.owner.startsWith('team:')) return covers(memberships, bot.owner.slice('team:'.length));
   if (bot.owner.startsWith('project:')) return covers(memberships, bot.owner.slice('project:'.length));
+  return false;
+};
+
+/**
+ * Whether a writer may change a bot's `allow`: this host, a host with no
+ * users, the bot's owner, or a member of the team or project that owns it.
+ * Unlike `mayWrite`, an admin who is not the owner may not.
+ */
+export const ownsAllow = (whose: Owner, writer: Owner | undefined, reader: Principal | undefined): boolean => {
+  if (writer === undefined || writer.startsWith('root:')) return true;
+  if (reader === undefined) return true;
+  if (whose === writer) return true;
+  const memberships = reader.memberships ?? [];
+  if (whose.startsWith('team:')) return covers(memberships, whose.slice('team:'.length));
+  if (whose.startsWith('project:')) return covers(memberships, whose.slice('project:'.length));
   return false;
 };
 
@@ -827,6 +848,14 @@ export function botProvider(options: BotOptions): BotProvider {
       const whose = ownerFor(draft.owner, owner, reader, existing);
       managerChecked(slug, draft.manager, whose);
       /*
+       * What the bot runs without asking is its owner's word alone: the owner,
+       * a member of its team or project, or this host. An admin who may edit
+       * the bot may not widen it, and neither may the bot itself.
+       */
+      if (JSON.stringify(draft.allow ?? []) !== JSON.stringify(existing?.allow ?? []) && !ownsAllow(whose, owner, reader)) {
+        throw new RpcError(-32009, `Only the owner of ${slug} may change what it runs without asking (allow)`);
+      }
+      /*
        * The agent the record names, checked against the bot's owner rather than
        * the person writing: a bot is the owner's work, and the host would ask
        * its own rule of whoever starts a session on it.
@@ -905,6 +934,7 @@ export function botProvider(options: BotOptions): BotProvider {
         ...(draft.tools === undefined ? {} : { tools: draft.tools }),
         ...(draft.readsGroups === undefined ? {} : { readsGroups: draft.readsGroups }),
         ...(draft.reaches === undefined ? {} : { reaches: draft.reaches }),
+        ...(draft.allow === undefined ? {} : { allow: draft.allow }),
         ...(draft.manager === undefined ? {} : { manager: draft.manager }),
         ...(draft.wakesManager === undefined ? {} : { wakesManager: draft.wakesManager }),
         ...(draft.mentionDelay === undefined ? {} : { mentionDelay: draft.mentionDelay }),

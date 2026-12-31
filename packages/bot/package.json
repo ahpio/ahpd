@@ -83,6 +83,7 @@
       "resourceProviders": ["bot"],
       "methods": ["x-ahpd/bots/put", "x-ahpd/bots/remove"],
       "tools": ["post_message", "bot_create", "bot_update", "group_create"],
+      "sendTargets": ["bot:"],
       "bindings": ["*"],
       "folders": ["the bots' workspaces, one folder per bot under root"],
       "closers": ["the watch on each bot's AGENTS.md", "the wait of each mention in a group chat"]
@@ -133,6 +134,11 @@
           "type": "integer",
           "minimum": 1,
           "description": "How many of a group chat's last messages a mention's wake gives the bot. Defaults to 20. A bot's own wakeMessages wins."
+        },
+        "talkHops": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many messages two bots may send each other with no person in between before the next is refused and the owner is told. Defaults to 10."
         }
       }
     }

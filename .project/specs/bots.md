@@ -25,6 +25,8 @@ refs:
   - "[code://packages/bot/src/mention.ts](../../packages/bot/src/mention.ts) - `botMentions`, the wait and the wake of a call in a group chat"
   - "[code://packages/bot/src/groups.ts](../../packages/bot/src/groups.ts) - `groupReads`, a bot's `readsGroups` on its entries"
   - "[code://packages/sdk/src/host/tooling.ts](../../packages/sdk/src/host/tooling.ts) - `seatShut`, where the session tools hold a bot to what it reaches"
+  - "[code://packages/bot/src/provider.ts](../../packages/bot/src/provider.ts) - `ownsAllow`, who may change a bot's `allow`"
+  - "[code://packages/bot/src/pairs.ts](../../packages/bot/src/pairs.ts) - `botTalksBetween`, the talk of two bots, their chats for it and the hops"
   - "[code://packages/bot/src/managers.ts](../../packages/bot/src/managers.ts) - `managers`, each bot's reach with its subtree, and the manager's wake"
   - "[code://packages/bot/src/chat.ts](../../packages/bot/src/chat.ts) - `botChatAgent`: `placeSession`, the one-talk refusal, the turn a restart left open, and a manager's folder limit"
   - "[code://packages/sdk/src/host/folderlimit.ts](../../packages/sdk/src/host/folderlimit.ts) - the check that holds a manager's writes to its folder"
@@ -301,6 +303,52 @@ AND an empty list clears it.
 WHEN the plugin loads, a bot is made with `reaches`, or an edit changes it
 THEN the plugin sets it on the host with `seatReaches`
 AND a removed bot is set back to nothing.
+
+### What a bot runs without asking
+
+`allow` is a list of approval rules, in the grammar of the host's `permissions`.
+WHEN a tool question is asked in a talk with the bot or in its private session
+THEN the bot plugin's agent answers the `allow` of the bot that the session's config names
+AND a rule that matches answers the question, and nobody is asked
+AND a session of another bot, or a session the bot starts on another agent, does not take them.
+WHEN the turn's sender does not own the session, as the plugin sends a Back turn
+THEN only the bot's `allow` answers a question, a waiting one too once a rule is added
+AND every level's ask and deny rules still hold, and neither the owner's own rules, the session's grants nor Allow All answer it.
+WHEN a write names `allow`
+THEN each entry is a rule that `permissionRuleProblem` takes, or the write is refused with -32602
+AND an empty list clears it.
+WHEN a write changes `allow`
+AND the writer is not the bot's owner, a member of its team or project owner, or a root connection
+THEN the write is refused with -32009, even for a manager or an admin.
+`bot_update` takes no `allow`, so a bot cannot allow itself more.
+WHEN a tool question is asked in a session that acts for the bot's owner
+THEN it offers `Always Allow for <bot>` in place of Allow in this Session, with the same rules
+AND an answer with it adds them to the bot's `allow`, where the person who answered may change it
+AND keeps nothing where they may not.
+A hand edit of `bot.md` keeps the valid rules and drops the rest.
+
+### Two bots talk
+
+WHEN a chat of a bot calls `send_message` with `session` `bot:<slug>`
+AND the other bot has the same owner
+THEN the plugin finds or makes the talk of the two bots, a conversation with both in it as `observe`
+AND posts the message in it as the bot that wrote
+AND wakes the other bot with `wake-talk.md` in its chat for the talk, a chat of its private session titled `<name> · with <other>`
+AND the call answers at once, so the turn that wrote does not wait.
+WHEN that chat's turn ends
+THEN its text is posted in the talk as that bot
+AND the chat that wrote is woken with `wake-answer.md`, or the asker's own chat for the talk where that chat takes no message.
+WHEN the turn failed or was stopped
+THEN nothing is posted in the talk, and the chat that wrote is told so.
+An answer wakes no other chat.
+Each message is one hop further from a person than the message or answer its chat runs on.
+WHEN a message would be more than `talkHops` hops from a person
+THEN it is refused and the plugin's page shows an alert for the bot that wrote.
+WHEN the chat is no bot's, the bot is not there, it is the bot itself, or it has another owner
+THEN the call is refused.
+Each wake says what the other bot is: its manager, a bot that works for it, or a colleague.
+The sentence is guidance for the bot, and the plugin enforces none of it.
+The reason: a session holds one bot's folder, machine and reach, so each bot works on a talk in its own private session.
 
 ### A bot's manager
 

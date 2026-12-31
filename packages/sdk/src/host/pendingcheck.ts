@@ -19,6 +19,8 @@ export interface PendingQuestion {
   confirm: Session['confirm'];
   /** The approval re-read against the rules and Allow All as they stand now. */
   refresh: () => ToolApproval;
+  /** `setting` where only a rule may answer it, not a call no rule was needed for. */
+  needs?: 'setting';
 }
 
 export interface PendingCheck {
@@ -79,7 +81,8 @@ export const createPendingCheck = (ctx: HostContext): PendingCheck => {
         waiting.delete(question.toolCallId);
         continue;
       }
-      if (getAutoApproval(question.refresh()) === undefined) continue;
+      const answer = getAutoApproval(question.refresh());
+      if (answer === undefined || (question.needs === 'setting' && answer !== 'setting')) continue;
       approve(question);
     }
   };

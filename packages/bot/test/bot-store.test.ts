@@ -241,6 +241,16 @@ it('answers a read of a bot that was put straight into the collection', async ()
   expect(await record(provider, 'bot://motion')).toMatchObject({ id: 'motion', name: 'motion' });
 });
 
+it('keeps the valid rules of an allow list edited by hand, so a typo allows nothing', async () => {
+  const { bots, store } = await made();
+  await bots.put({ ...bot('motion'), allow: [' Read ', 'Read', 'Shell(ls', 'mcp__host__*', 7] } as never);
+  await bots.put({ ...bot('otto'), allow: 'Read' } as never);
+  await store.ready();
+
+  expect(store.get('motion')?.allow).toEqual(['Read']);
+  expect(store.get('otto')?.allow).toBeUndefined();
+});
+
 /*
  * A change made where the store is not looking: a person editing the file, or a
  * program writing to the store. The collection's watch is the one road in, and
