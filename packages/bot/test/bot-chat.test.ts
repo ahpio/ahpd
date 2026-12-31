@@ -1155,6 +1155,28 @@ it('opens a turn of the bot\'s own with speak, whose message is the agent\'s, an
   expect(fronts.has(CHAT_OWN)).toBe(false);
 });
 
+it('titles the Front of a bot\'s private session with the private title, and a talk with the bot\'s name', async () => {
+  const { host, configDir, records } = made({}, ['session:trust']);
+  const client = await anyone(host);
+  await client.handle({ method: 'x-ahpd/bots/put', params: { id: 'backer', record: { name: 'Backer' }, createOnly: true } });
+  const store = botStore(await records.collection('bots'), await records.collection('bots-gone'), () => {}, { yaml: { parseYaml, stringifyYaml } });
+  await store.ready();
+  const start = (): Start => ({
+    uri: HELD, chatUri: CHAT_OWN, settings: { bot: 'backer' }, resume: 'own',
+    schema: () => ({}), emit: () => {}, clientToolTimeoutMs: 0,
+  } as Start);
+  const titles = (session: { title(): string; sessionState(): Bag; chatState(): Bag }): unknown[] =>
+    [session.title(), session.sessionState()['title'], (session.sessionState()['chats'] as Bag[])[0]?.['title'], session.chatState()['title']];
+
+  const kept = await botChatAgent(configDir, store, () => {}, undefined, undefined, undefined, undefined, undefined, (uri) => uri === HELD).create(start());
+  expect(titles(kept)).toEqual(['Backer · private', 'Backer · private', 'Backer · private', 'Backer · private']);
+  kept.close();
+
+  const talk = await botChatAgent(configDir, store, () => {}, undefined, undefined, undefined, undefined, undefined, () => false).create(start());
+  expect(titles(talk)).toEqual(['Backer', 'Backer', 'Backer', 'Backer']);
+  talk.close();
+});
+
 it('lists the talks whose log ends in a turn a restart left open, and no other', async () => {
   const { listener, chat } = hearing();
   const { host, configDir } = made({}, ['session:trust'], listener);

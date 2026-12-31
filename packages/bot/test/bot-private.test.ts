@@ -64,6 +64,8 @@ async function faked() {
   let refusal: string | undefined;
   let go: (() => void) | undefined;
   let waiting: Promise<void> | undefined;
+  /** The title each Front holds, by chat URI. */
+  const titles = new Map<string, string>();
   const seams: PrivateSeams = {
     rows,
     exists: async (uri) => held.has(uri),
@@ -75,10 +77,11 @@ async function faked() {
     },
     front: async (uri) => `${uri}#front`,
     send: async (chat, action) => { sent.push({ chat, action }); return undefined; },
+    title: async (front) => titles.get(front),
     problem: (line) => { problems.push(line); },
   };
   return {
-    privates: privateSessions(seams), rows, held, made, sent, problems,
+    privates: privateSessions(seams), rows, held, made, sent, problems, titles,
     refuse: (line: string) => { refusal = line; },
     hold: () => { waiting = new Promise<void>((resolve) => { go = resolve; }); },
     release: () => { go?.(); },
@@ -101,6 +104,28 @@ it('makes the private session at the first wake, and the second wake uses it', a
     [`${session}#front`, 'queued', 'first'],
     [`${session}#front`, 'queued', 'second'],
   ]);
+});
+
+it('names a Front that has the bot\'s name alone with the private title, once, and leaves another name', async () => {
+  const one = await faked();
+  await one.privates.wake(bot(), 'first');
+  const front = `${one.made[0]!}#front`;
+  one.sent.length = 0;
+
+  // A session made before the private title: the host kept "Ello" as the Front's title.
+  one.titles.set(front, 'Ello');
+  await one.privates.wake(bot(), 'second');
+  expect(one.sent.map((each) => each.action['type'])).toEqual(['session/titleChanged', 'chat/pendingMessageSet']);
+  expect(one.sent[0]).toEqual({ chat: front, action: { type: 'session/titleChanged', title: 'Ello · private' } });
+
+  // Renamed, or named by a person: the wake sends only the message.
+  for (const title of ['Ello · private', 'Ello inbox']) {
+    one.sent.length = 0;
+    one.titles.set(front, title);
+    await one.privates.wake(bot(), 'again');
+    expect(one.sent.map((each) => each.action['type'])).toEqual(['chat/pendingMessageSet']);
+  }
+  expect(one.problems).toEqual([]);
 });
 
 it('forwards attachments on a private wake into the Front queued message', async () => {
@@ -204,7 +229,7 @@ const until = async (check: () => Promise<boolean>): Promise<void> => {
 };
 
 /** A host with users and the bot plugin, soft signed in with a bot Ello on `base`, and private sessions over the plugin's connection. */
-async function hosted() {
+async function hosted(pace = 0) {
   const root = mkdtempSync(join(tmpdir(), 'ahpd-bot-private-'));
   loose.push(root);
   const context: LoaderContext = {
@@ -221,7 +246,7 @@ async function hosted() {
   apply(plugin, { root: join(root, 'bots') });
   const { options } = foldHostOptions({
     path: root,
-    agents: [{ ...echo({ path: root, pace: 0 }), provider: 'base', displayName: 'Base' }],
+    agents: [{ ...echo({ path: root, pace }), provider: 'base', displayName: 'Base' }],
     resources: fileResources(),
     sessions,
     records,
@@ -254,9 +279,13 @@ async function hosted() {
       return typeof front === 'string' ? front : undefined;
     },
     send: (chat, action) => channels.hold(chat, () => sender.dispatch(chat, action)),
+    title: async (front) => {
+      const title = await channels.hold(front, (state) => state?.['title']);
+      return typeof title === 'string' ? title : undefined;
+    },
     problem: (line) => { said.push(line); },
   });
-  return { host, plugin, client, sessions, rows, privates, said, channels, problems, configDir: context.configDir };
+  return { host, plugin, client, sessions, rows, privates, said, channels, sender, problems, configDir: context.configDir };
 }
 
 it('makes the private session on the plugin\'s connection, acting for the bot\'s owner', async () => {
@@ -283,6 +312,64 @@ it('starts the private session\'s Back in its agent\'s default where the bot nam
   await until(async () => await backs.get('ello', front) !== undefined);
 
   expect(await backs.get('ello', front)).toMatchObject({ agent: 'base', mode: '' });
+});
+
+it('renames on a host the Front a Back joined while it had the bot\'s name alone', async () => {
+  const one = await hosted();
+
+  await one.privates.wake(bot(), 'hello');
+  const session = (await one.rows.get('ello'))!;
+  const front = (await one.channels.hold(session, (state) => state?.['defaultChat'])) as string;
+  const backs = currentBacks((slug) => one.plugin.records(currentBacksOf(slug)));
+  await until(async () => await backs.get('ello', front) !== undefined);
+  // The session these seams made is none the plugin knows, so its agent named the Front "Ello", and the host kept that.
+  expect(await one.channels.hold(front, (state) => state?.['title'])).toBe('Ello');
+
+  await one.privates.wake(bot(), 'again');
+
+  expect(one.said).toEqual([]);
+  expect(await one.channels.hold(front, (state) => state?.['title'])).toBe('Ello · private');
+  expect(one.sessions.chatTitle(idOf(session), front)).toBe('Ello · private');
+});
+
+/*
+ * A Front turn waits on the turn its message becomes in the Back. On 2026-12-29
+ * one stayed open 20 hours after its Back had answered. A message that leaves
+ * the Back with no turn taking it up, here one removed while a turn ran, must
+ * not hold the Front turn open once that turn ends.
+ */
+it('ends the Front turn whose message was removed from the busy Back, once the Back\'s turn ends', async () => {
+  const one = await hosted(20);
+
+  await one.privates.wake(bot(), 'hello');
+  const session = (await one.rows.get('ello'))!;
+  const front = (await one.channels.hold(session, (state) => state?.['defaultChat'])) as string;
+  const active = async (chat: string): Promise<unknown> => one.channels.hold(chat, (state) => state?.['activeTurn']);
+  await until(async () => (await active(front)) === undefined);
+  const chats = (await one.channels.hold(session, (state) => state?.['chats'])) as { resource: string }[];
+  const back = chats.map((chat) => chat.resource).find((chat) => chat !== front)!;
+  await until(async () => (await active(back)) === undefined);
+
+  // A long turn somebody typed in the Back, so the next wake's message waits behind it.
+  const long = Array.from({ length: 60 }, (_, at) => `word${at}`).join(' ');
+  await one.channels.hold(back, () => one.sender.dispatch(back, {
+    type: 'chat/turnStarted', turnId: 'typed', startedAt: new Date().toISOString(), message: { text: long, origin: { kind: 'user' } },
+  }));
+  await until(async () => (await active(back)) !== undefined);
+
+  await one.privates.wake(bot(), 'second');
+  await until(async () => (await active(front)) !== undefined);
+  const queued = async (): Promise<{ id: string }[]> => ((await one.channels.hold(back, (state) => state?.['queuedMessages'])) ?? []) as { id: string }[];
+  await until(async () => (await queued()).length === 1);
+  const [waiting] = await queued();
+
+  // Removed before any turn takes it up: no turn of the Back answers it now.
+  await one.channels.hold(back, () => one.sender.dispatch(back, { type: 'chat/pendingMessageRemoved', kind: 'queued', id: waiting!.id }));
+  expect(await active(front)).toBeDefined();
+
+  await until(async () => (await active(back)) === undefined);
+  await until(async () => (await active(front)) === undefined);
+  expect(one.problems.some((line) => /no longer holds a message sent to it/.test(line))).toBe(true);
 });
 
 it('gives a bot whose owner the host cannot answer for no private session, and a problem line', async () => {

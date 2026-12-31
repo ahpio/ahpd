@@ -18,7 +18,7 @@ refs:
   - "[code://packages/bot/src/wake.ts](../../packages/bot/src/wake.ts) - `backOf`, the Back chat of a Front, found by its origin or started, and the mode it starts in"
   - "[code://packages/sdk/src/host/chatactions.ts](../../packages/sdk/src/host/chatactions.ts) - `chat/configChanged`, which a chat a plugin started takes"
   - "[code://packages/bot/src/talks.ts](../../packages/bot/src/talks.ts) - `botTalks`, the one talk for each bot and person"
-  - "[code://packages/bot/src/private.ts](../../packages/bot/src/private.ts) - `privateSessions`, the one private session for each bot"
+  - "[code://packages/bot/src/private.ts](../../packages/bot/src/private.ts) - `privateSessions`, the one private session for each bot, and `privateTitle`, the title of its Front"
   - "[code://packages/sdk/src/sessions/actsfor.ts](../../packages/sdk/src/sessions/actsfor.ts) - `ACTS_FOR_META`, the owner a plugin's session acts for"
   - "[code://packages/bot/src/template.ts](../../packages/bot/src/template.ts) - the default `AGENTS.md` and the two wake templates"
   - "[code://packages/bot/src/bottools.ts](../../packages/bot/src/bottools.ts) - `bot_create`, `bot_update` and `group_create`, the tools a Back changes bots and makes groups with"
@@ -122,6 +122,16 @@ A worker chat and a chat that a harness's own tool call made still refuse a conf
 WHEN an edit carries a blank `description`, `instructions`, `template`, `provider`, `model`, `preset`, `permissionMode`, `folderOnly` or `computer`
 THEN the bot has that field no more.
 A field that the edit leaves out stays.
+
+### A Front turn waits on its message in the Back
+
+WHEN a message arrives in the Front
+THEN the Front turn waits until the Back turn that takes up that message ends
+AND a Back turn that ends while the message is still queued in the Back does not end it.
+WHEN a Back turn ends with no turn running in the Back after it
+AND a message the plugin sent there is no longer pending, and no turn took it up
+THEN the Front turn waits on it no more, ends as that Back turn ended, and the plugin reports a problem.
+A message still on its way to the Back is not counted as gone.
 
 ### The Back reaches the Front at any time
 
@@ -340,6 +350,9 @@ WHEN a wake with no person behind it reaches a bot
 THEN the plugin sends it into the bot's private session, a `bot-chat` session on its own connection
 AND makes the session at the first wake, and again where the host no longer holds it
 AND keeps it in the bot's `private/` row, apart from the `fronts` rows.
+The Front of the private session is titled `<name> · private`, so it is not read as a person's talk with the bot.
+WHEN a wake reaches a private session whose Front still has the bot's name alone
+THEN the plugin renames the Front with that title, once, and a name a person gave stays.
 The session names the bot's owner under `ahpd.actsFor`, so each of its turns is checked as that owner and never as the host.
 The host asks that owner's `session:create` and use of `bot-chat`, so the plugin's entry needs no grants.
 A bot whose owner the host cannot answer for gets no private session, and the wake is a problem line.

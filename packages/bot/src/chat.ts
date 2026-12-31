@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Status, bag, idOf, steerOf, steerPart, str, uriOf } from '@ahpd/sdk';
 import type { Agent, Bag, Chosen, Listed, MessageAttachment, MessageFrom, Owner, Session, Start } from '@ahpd/sdk';
 import { BOTS_DIR, CHAT_PROVIDER, chatLogsOf, logsOf } from './names.js';
+import { privateTitle } from './private.js';
 import { mayChat, mayRead } from './provider.js';
 import type { BotRecord } from './record.js';
 import type { BotStore } from './store.js';
@@ -584,6 +585,8 @@ export function botChatAgent(
   fronts?: Map<string, TurnHandle>,
   self?: string,
   runsIn?: Agent['runsIn'],
+  /** Whether the session at this URI is a bot's private session, whose Front is titled with `privateTitle`. */
+  privateOf?: (uri: string) => boolean,
 ): Agent<Promise<Session>> {
   /**
    * One chat: the turns it holds and the bot it is a chat with.
@@ -654,6 +657,8 @@ export function botChatAgent(
      * on a person, as a listed entry other than a client's execution implies.
      * https://github.com/microsoft/agent-host-protocol/blob/v1.0.0/types/channels-session/state.ts#L229-L247
      */
+    /** The chat's title: the bot's name, and `privateTitle` in the bot's private session. */
+    const titleNow = (): string => privateOf?.(start.uri) === true ? privateTitle(bot.name) : bot.name;
     const statusNow = (): number => {
       if (open === undefined) return Status.Idle;
       return [...listed.values()].some((one) => one['kind'] !== 'toolClientExecution') ? Status.InputNeeded : Status.InProgress;
@@ -1202,7 +1207,7 @@ export function botChatAgent(
       allTurns: () => turns,
       status: () => statusNow(),
       activity: () => undefined,
-      title: () => bot.name,
+      title: () => titleNow(),
       modifiedAt: () => modified,
       workingDirectories: () => [uriOf(bot.workspace)],
 
@@ -1210,12 +1215,12 @@ export function botChatAgent(
         // No `resource`: it is declared on `SessionSummary` and not on
         // `SessionState`, and a client subscribed to this channel named it.
         provider: CHAT_PROVIDER,
-        title: bot.name,
+        title: titleNow(),
         status: statusNow(),
         ...(listed.size === 0 ? {} : { inputNeeded: [...listed.values()] }),
         lifecycle: 'ready',
         defaultChat: start.chatUri,
-        chats: [{ resource: start.chatUri, title: bot.name }],
+        chats: [{ resource: start.chatUri, title: titleNow() }],
         workingDirectories: [uriOf(bot.workspace)],
         customizations: start.seedCustomizations ?? [],
         // The schema *and* what is in force: a client reads
@@ -1227,7 +1232,7 @@ export function botChatAgent(
 
       chatState: () => ({
         resource: start.chatUri,
-        title: bot.name,
+        title: titleNow(),
         status: open === undefined ? Status.Idle : Status.InProgress,
         modifiedAt: modified,
         turns,

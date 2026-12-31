@@ -343,7 +343,7 @@ const serializeCall = (call: Bag, cut: (text: string, max: number) => string | u
 export const serializeContext = (
   session: Summary,
   chatId: string | undefined,
-  snapshot: { turns: Bag[]; activeTurn?: Bag; hasMoreHistory: boolean; pendingMessages?: PendingMessages },
+  snapshot: { turns: Bag[]; activeTurn?: Bag; hasMoreHistory: boolean; pendingMessages?: PendingMessages; asleep?: true },
   detail: Detail,
   limit: number,
   source?: { chat?: string; harness?: string },
@@ -416,6 +416,8 @@ export const serializeContext = (
     ...(messagesSentByMe !== undefined ? { messagesSentByMe } : {}),
     hasMoreHistory: snapshot.hasMoreHistory,
     truncated,
+    // A session that is not running, read from the transcript it keeps.
+    ...(snapshot.asleep === true ? { asleep: true } : {}),
   };
 };
 

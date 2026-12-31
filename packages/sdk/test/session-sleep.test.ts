@@ -25,7 +25,8 @@ import { createHost } from '../src/host.js';
 import { memorySessions } from '../src/sessions/sessions.js';
 import { shellTerminals } from '../src/machines/terminals.js';
 import { echo } from '../../../examples/echo/agent.js';
-import type { Agent, Start } from '../src/types/agent.js';
+import type { Agent, BoundTool, Start } from '../src/types/agent.js';
+import { hostTools } from '../src/tools/index.js';
 import type { Bag } from '../src/types/common.js';
 import type { HostOptions } from '../src/types/host.js';
 import type { Session } from '../src/types/session.js';
@@ -87,6 +88,8 @@ interface Knobs {
   exiting?: Promise<void>;
   /** What a read of the record answers in place of the turns the backend kept. */
   read?: (turns: Bag[]) => Bag[];
+  /** The host's tools each session was handed, by its channel. */
+  tools?: Map<string, BoundTool[]>;
 }
 
 /** The echo backend, with the knobs a case turns. */
@@ -103,6 +106,7 @@ const wrapped = (dir: string, knobs: Knobs): Agent => {
     create: (start: Start): Session => {
       const session = base.create(start);
       knobs.starts = (knobs.starts ?? 0) + 1;
+      knobs.tools?.set(start.uri, start.tools ?? []);
       return {
         ...session,
         close: (reason?: 'dispose' | 'stopping') => {
@@ -153,7 +157,7 @@ const clock = () => {
   };
 };
 
-type Options = Partial<Pick<HostOptions, 'sleepAfterMinutes' | 'sessionResidencyLimit' | 'terminals' | 'onEvent' | 'agentOffSessions' | 'disabledAgents'>> & {
+type Options = Partial<Pick<HostOptions, 'sleepAfterMinutes' | 'sessionResidencyLimit' | 'terminals' | 'onEvent' | 'agentOffSessions' | 'disabledAgents' | 'tools'>> & {
   /** Agents served beside `echo`. */
   also?: Agent[];
 };
@@ -565,6 +569,32 @@ it('reads a chat back after its release with no queue where nothing is queued, a
   const back = await other.handle({ method: 'subscribe', params: { channel: one.chatUri } }) as { snapshot: { state: Bag } };
   expect(live.snapshot.state).not.toHaveProperty('queuedMessages');
   expect(back.snapshot.state).not.toHaveProperty('queuedMessages');
+});
+
+/*
+ * Another session's agent reads a session the residency let go from the
+ * transcript it keeps, as a client's snapshot reads it, and starts no agent to
+ * do it. It once read an empty transcript, which said nothing of why.
+ */
+it('reads a session it let go with get_session_context from its kept transcript, and says it is asleep', async () => {
+  const knobs: Knobs = { closes: [], closed: [], tools: new Map() };
+  const { open } = await serving(knobs, { sessionResidencyLimit: 1, tools: hostTools() });
+  const one = await open('one');
+  await one.say('what is here');
+  await one.leave();
+  const two = await open('two');
+  await until(() => knobs.closes.length > 0);
+  expect(knobs.closed).toEqual(['one']);
+  const starts = knobs.starts;
+
+  const read = knobs.tools?.get(two.channel)?.find((tool) => tool.definition.name === 'get_session_context');
+  const said = JSON.parse(String(await read?.run?.({ session: one.channel, detail: 'digest' }))) as {
+    transcript: { user?: string; state: string }[]; asleep?: boolean;
+  };
+
+  expect(said.asleep).toBe(true);
+  expect(said.transcript.map((turn) => [turn.user, turn.state])).toEqual([['hello', 'complete'], ['what is here', 'complete']]);
+  expect(knobs.starts).toBe(starts);
 });
 
 /*

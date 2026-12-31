@@ -489,6 +489,25 @@ const textOf = (state: unknown, turn: string): string => {
   return parts.filter((part) => part.kind === 'markdown').map((part) => String(part.content ?? '')).join('');
 };
 
+/**
+ * What a Back chat holds when one of its turns has ended: the ids of the
+ * messages still pending there, queued or the steer, and the turn running
+ * now, where one is. A message this wake sent that is not pending and that no
+ * running turn may have taken up is one no turn will take up.
+ */
+const pendingOf = (state: unknown): { pending: Set<string>; running?: string } => {
+  const held = (state ?? {}) as { queuedMessages?: unknown; steeringMessage?: unknown; activeTurn?: unknown };
+  const pending = new Set<string>();
+  const add = (one: unknown): void => {
+    const id = (one as { id?: unknown } | undefined)?.id;
+    if (typeof id === 'string') pending.add(id);
+  };
+  if (Array.isArray(held.queuedMessages)) for (const one of held.queuedMessages) add(one);
+  if (typeof held.steeringMessage === 'object' && held.steeringMessage !== null) add(held.steeringMessage);
+  const running = (held.activeTurn as { id?: unknown } | undefined)?.id;
+  return { pending, ...(typeof running === 'string' ? { running } : {}) };
+};
+
 /** The session a turn's message was sent from, read off its `vscode.chat.delegation`, where it was sent from one. */
 const sourceOf = (state: unknown, turn: string): string | undefined => {
   const turns = (state as { turns?: unknown } | undefined)?.turns;
@@ -920,6 +939,11 @@ export const apply: Plugin['apply'] = (host, options) => {
       return typeof front === 'string' ? front : undefined;
     },
     send,
+    title: async (front) => {
+      const { channels } = await connection();
+      const title = await channels.hold(front, (state) => state?.['title']);
+      return typeof title === 'string' ? title : undefined;
+    },
     problem: (line) => { host.problem(`${name}: ${line}`); },
   });
   void store.ready().then(async () => {
@@ -1348,12 +1372,18 @@ export const apply: Plugin['apply'] = (host, options) => {
       const now = wake.main(event.channel);
       return now !== undefined && now.handle === held.handle && now.turnId === held.turnId;
     };
-    const read = (async (): Promise<string> => {
+    const read = (async (): Promise<{ text: string; pending: Set<string>; running?: string }> => {
       const { channels } = await connection();
-      return await channels.hold(event.channel, (state) => textOf(state, event.turnId));
+      return await channels.hold(event.channel, (state) => ({ text: textOf(state, event.turnId), ...pendingOf(state) }));
     })();
-    read.then((text) => {
+    read.then(({ text, pending, running }) => {
       if (!still()) return;
+      /*
+       * A message the wake sent that the Back holds no more, with no turn
+       * running that could have taken it up, is one no turn answers: the
+       * Front turn waits on it no more, or it would wait for ever.
+       */
+      if (running === undefined) wake.lost(event.channel, pending);
       const failed = event.reason.kind === 'error' || event.reason.kind === 'rejected' ? event.reason.error.message : undefined;
       wake.finished(event.channel, text, failed);
     }, (error: unknown) => {
@@ -1422,5 +1452,5 @@ export const apply: Plugin['apply'] = (host, options) => {
       instructions: run.text,
     });
     return { session, chat: front, text };
-  }));
+  }, (uri) => privates.is(uri)));
 };

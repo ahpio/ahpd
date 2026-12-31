@@ -240,3 +240,11 @@ See [Agent backends](agent-backends.md).
 WHEN a bound host tool sets `confirm: false`
 THEN `toolReady` in [`code://packages/sdk/src/host/spawn.ts`](../../packages/sdk/src/host/spawn.ts) approves the call automatically across every backend, including MCP-prefixed names and `call_mcp_tool` wrappers for `ServerName: "host"`
 AND an explicit deny rule, managed ask rule, or `eligibleForAutoApproval: false` still refuses or asks as usual.
+
+### An agent reads a sleeping session
+
+WHEN `get_session_context` names a session that this host does not run now
+THEN the host reads the chat's turns from the transcript the session keeps, as a client's snapshot of it reads them
+AND starts no agent to read it
+AND the answer says `asleep`, with no running turn and no pending messages.
+Before this, the answer was an empty transcript that did not say why.
