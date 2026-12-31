@@ -66,10 +66,17 @@ async function faked() {
   let waiting: Promise<void> | undefined;
   /** The title each Front holds, by chat URI. */
   const titles = new Map<string, string>();
+  /** Whether each session was known as private while the host made it, as the agent asks when it titles the Front. */
+  const knownWhileMade: boolean[] = [];
+  /** Each session the host was asked to make, made or refused. */
+  const asked: string[] = [];
+  let privates: ReturnType<typeof privateSessions> | undefined;
   const seams: PrivateSeams = {
     rows,
     exists: async (uri) => held.has(uri),
     create: async (uri, _bot, owner) => {
+      asked.push(uri);
+      knownWhileMade.push(privates?.is(uri) === true);
       if (waiting !== undefined) await waiting;
       if (refusal !== undefined) throw new Error(refusal);
       made.push(uri);
@@ -80,13 +87,32 @@ async function faked() {
     title: async (front) => titles.get(front),
     problem: (line) => { problems.push(line); },
   };
+  privates = privateSessions(seams);
   return {
-    privates: privateSessions(seams), rows, held, made, sent, problems, titles,
+    privates, rows, held, made, sent, problems, titles, knownWhileMade, asked,
     refuse: (line: string) => { refusal = line; },
     hold: () => { waiting = new Promise<void>((resolve) => { go = resolve; }); },
     release: () => { go?.(); },
   };
 }
+
+/*
+ * The agent titles a session's Front while the host makes it, asking whether
+ * it is a private session. One made for a talk between bots is not woken, so
+ * nothing renamed it after: it must be known already while it is made.
+ */
+it('knows a private session while the host makes it, and forgets one the host refused', async () => {
+  const one = await faked();
+  const session = await one.privates.session(bot());
+  expect(one.knownWhileMade).toEqual([true]);
+  expect(one.privates.is(session!)).toBe(true);
+
+  const other = await faked();
+  other.refuse('no delegation');
+  expect(await other.privates.session(bot())).toBeUndefined();
+  expect(other.knownWhileMade).toEqual([true]);
+  expect(other.privates.is(other.asked[0]!)).toBe(false);
+});
 
 it('makes the private session at the first wake, and the second wake uses it', async () => {
   const one = await faked();

@@ -90,10 +90,19 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
       return kept;
     }
     const uri = `ahp-session:/${randomUUID()}`;
+    /*
+     * Known before it is made: the agent titles the Front while the session is
+     * created, by asking whether it is a private session, and a session not
+     * yet known was titled with the bot's name alone - looking like a talk
+     * with a person. Only the wake renamed it, so one a talk between bots made
+     * kept that name.
+     */
+    known.set(bot.id, uri);
     try {
       await seams.create(uri, bot.id, bot.owner);
     }
     catch (error) {
+      if (known.get(bot.id) === uri) known.delete(bot.id);
       /*
        * A bot wakes as its owner through a standing delegation, made when the
        * owner saves it. One made before there were delegations has none until
@@ -104,7 +113,6 @@ export function privateSessions(seams: PrivateSeams): PrivateSessions {
       seams.problem(`${bot.id} has no private session, so its wake was dropped: ${said}${hint}`);
       return undefined;
     }
-    known.set(bot.id, uri);
     await seams.rows.put(bot.id, uri);
     return uri;
   };
