@@ -1,6 +1,6 @@
 ---
 title: A sign-in session is a module of its own
-status: todo
+status: done
 depends: []
 layer: "sdk"
 refs:
@@ -32,3 +32,6 @@ The connectors channel is not changed by this task.
 
 ## Resume
 
+The session has three flows, not two: `poll` and `code` as the connectors have them, and `wait`, a promise the flow keeps, for a program that holds its own connection (Codex over ACP).
+A repeated start answers the same state, and another caller gets the same error as for no sign-in.
+The connectors channel was not touched.

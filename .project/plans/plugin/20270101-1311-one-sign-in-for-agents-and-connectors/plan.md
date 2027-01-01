@@ -1,7 +1,7 @@
 ---
 title: One sign-in for agents and connectors
 domain: plugin
-status: draft
+status: active
 priority: high
 created: 2027-01-01
 revalidated: 2027-01-01
@@ -89,7 +89,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 
 | Task | Status | Depends on |
 | --- | --- | --- |
-| [01 - a shared sign-in session](task-01-a-shared-sign-in-session.md) | todo | - |
+| [01 - a shared sign-in session](task-01-a-shared-sign-in-session.md) | done | - |
 | [02 - an agent declares its sign-in](task-02-an-agent-declares-its-sign-in.md) | todo | 01 |
 | [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | todo | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | todo | 02 |
@@ -109,8 +109,8 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 
 ## Resume state
 
-- **Done so far:** nothing. The plan is a draft.
-- **Next action:** [task-01-a-shared-sign-in-session.md](task-01-a-shared-sign-in-session.md).
+- **Done so far:** task 01, 2027-01-01: `packages/sdk/src/signin/session.ts` with three flows (`poll`, `wait`, `code`) and 17 tests.
+- **Next action:** [task-02-an-agent-declares-its-sign-in.md](task-02-an-agent-declares-its-sign-in.md).
 - **Open questions:**
   1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
   2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
