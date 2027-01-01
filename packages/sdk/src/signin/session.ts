@@ -19,6 +19,8 @@
  *
  * A session belongs to the caller who started it, and only that caller reads
  * it or finishes it: whoever enters a device code signs their own account in.
+ * Another caller's finish is refused as not theirs, and the state stays, so a
+ * stranger may not burn a sign-in somebody else started.
  * A start the same caller repeats for the same key while it waits answers the
  * same state, so a page that reloaded asks again and gets its code back. A
  * settled sign-in answers the same outcome until its time is over. Nothing here
@@ -28,6 +30,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { INTERNAL_ERROR, INVALID_PARAMS, RpcError } from '../rpc.js';
+import { DENIED } from '../channels/owners.js';
 
 /** What a client shows a person: the page, the code if there is one, and how long it lasts. */
 export interface SignInShown {
@@ -79,8 +82,8 @@ export interface SignInSessions<R> {
    * Wait for the sign-in's outcome, or for a `code` flow, exchange the pasted code.
    *
    * It answers the result or throws the flow's `RpcError`. A state that does
-   * not exist, or that another caller started, is one error, so a caller learns
-   * nothing about another's sign-ins.
+   * not exist is refused as missing, and one that another caller started as
+   * not theirs to finish, with `DENIED`, and it stays for its starter.
    */
   finish(caller: SignInCaller, state: string, code?: string): Promise<R>;
   /** What the caller's waiting sign-in under `key` shows, or nothing. */
@@ -110,6 +113,7 @@ interface Entry<R> {
 }
 
 const gone = (): RpcError => new RpcError(INVALID_PARAMS, 'This host has no such sign-in, or it has already finished');
+const notYours = (): RpcError => new RpcError(DENIED, 'This sign-in is not yours to finish');
 const expired = (): RpcError => new RpcError(INVALID_PARAMS, 'This sign-in has expired; start it again');
 const failed = (error: unknown): RpcError => (error instanceof RpcError ? error : new RpcError(INTERNAL_ERROR, 'The sign-in did not finish'));
 const slot = (caller: SignInCaller, key: string): string => `${caller === undefined ? '' : `u:${caller}`}\u0000${key}`;
@@ -184,7 +188,8 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
 
   const find = (caller: SignInCaller, state: string): Entry<R> => {
     const entry = entries.get(state);
-    if (entry === undefined || entry.caller !== caller) throw gone();
+    if (entry === undefined) throw gone();
+    if (entry.caller !== caller) throw notYours();
     return entry;
   };
 
