@@ -178,14 +178,14 @@ describe('a capture line that carries a credential', () => {
     expect(readFileSync(at, 'utf8')).not.toContain('sesame');
   });
 
-  it('writes a sign-in code as redacted, sent by its command or as an operation\'s input, and another operation\'s input as it came', () => {
+  it('writes a sign-in code as redacted, and another request\'s params as they came', () => {
     const write = writerFor(at);
-    write(said(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'x-ahpd/agents/loginCode', params: { id: 'mine', code: '4/0Ab-sesame' } })));
-    write(said(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'x-ahpd/invokeOperation', params: { channel: 'x-ahpd-agents://', operationId: 'loginCode', target: { id: 'mine' }, input: { code: '4/0Ab-sesame' } } })));
+    write(said(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'x-ahpd/agents/signin-finish', params: { id: 'mine', state: 's1', code: '4/0Ab-sesame' } })));
+    write(said(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'x-ahpd/agents/signin-finish', params: { id: 'mine', state: 's1' } })));
     write(said(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'x-ahpd/invokeOperation', params: { channel: 'x-ahpd-agents://', operationId: 'check', target: { id: 'mine' }, input: { note: 'kept' } } })));
-    const [command, operation, other] = lines(at);
-    expect(command?.params).toEqual({ id: 'mine', code: '<redacted>' });
-    expect(operation?.params).toEqual({ channel: 'x-ahpd-agents://', operationId: 'loginCode', target: { id: 'mine' }, input: '<redacted>' });
+    const [command, waiting, other] = lines(at);
+    expect(command?.params).toEqual({ id: 'mine', state: 's1', code: '<redacted>' });
+    expect(waiting?.params).toEqual({ id: 'mine', state: 's1' });
     expect(other?.params).toMatchObject({ input: { note: 'kept' } });
     expect(readFileSync(at, 'utf8')).not.toContain('sesame');
   });

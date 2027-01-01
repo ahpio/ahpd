@@ -85,21 +85,10 @@
  * frame with `total` whether it worked or not. Each frame names the terminal
  * in `_meta`. A host with no terminals runs the installer's own `run`.
  *
- * `x-ahpd/agents/login` takes `{ id }` and runs, in a host terminal the caller
- * owns, the sign-in the agent's `loginer` names: the program it found, with
- * its shipped row's arguments and never the record's text. It needs
- * `config:change`, because it signs in the daemon's own user for every
- * session of the program, and it is offered while the record is on, its
- * program is found, its row names a login and the host has terminals. The
- * login runs with the terminal's echo off. Its answer comes once the program
- * prints a sign-in link at a host its row allows, exits, or 30 seconds pass:
- * the terminal, the token, the link where one was read, and whether it waits
- * for a code. Its frames are an install's, and name the link in `_meta`.
- * `x-ahpd/agents/loginCode` takes `{ id, code }` from the person who started
- * that login, and nobody else, and types the code and Enter into it. The
- * terminal writes `<secret>` wherever its output holds the code, and the code
- * is never logged, kept or answered. A zero exit drops the `login` alert and
- * checks the agent again; a failure raises it with the last line.
+ * `x-ahpd/agents/signin` takes `{ id }` and starts the sign-in the agent's
+ * `signer` names, as a flow the host keeps for the person who started it, and
+ * answers the page to open and the code to enter there. `signin-finish` takes
+ * `{ id, state, code? }` and waits for it, or sends the code a person pasted.
  *
  * Beside the commands, the channel lists the same operations for
  * `x-ahpd/invokeOperation`, and each row carries `operations`, the ids it
@@ -136,7 +125,7 @@ import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentSignOut, AgentSigner, AgentVerifier } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller, AgentSignIn, AgentSignInState, AgentSignOut, AgentSigner, AgentVerifier } from '../types/agent.js';
 import { linkAt } from './links.js';
 import { createSignInSessions, type SignInFlow } from '../signin/session.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
@@ -161,8 +150,6 @@ const ENABLE = `${DOMAIN}/enable`;
 const PAUSE = `${DOMAIN}/pause`;
 const DISABLE = `${DOMAIN}/disable`;
 const INSTALL = `${DOMAIN}/install`;
-const LOGIN = `${DOMAIN}/login`;
-const LOGIN_CODE = `${DOMAIN}/loginCode`;
 const SIGNIN = `${DOMAIN}/signin`;
 const SIGNIN_FINISH = `${DOMAIN}/signin-finish`;
 const VERIFY = `${DOMAIN}/verify`;
@@ -185,12 +172,6 @@ export const INSTALL_LIMIT_MS = 10 * 60_000;
 
 /** How much of what an install wrote is answered, from its end. */
 export const INSTALL_OUTPUT_CHARS = 8000;
-
-/** How long one sign-in may run before its process tree is ended. */
-export const LOGIN_LIMIT_MS = 10 * 60_000;
-
-/** How long a sign-in that names a link is waited on to print one before it is answered without. */
-const LINK_WAIT_MS = 30_000;
 
 /** The longest code a sign-in is typed: a pasted full address fits. */
 const CODE_MAX_CHARS = 8192;
@@ -283,10 +264,6 @@ export interface AgentsChannelOptions {
   progress?(owner: Principal | undefined, frame: ProgressFrame): void;
   /** How long an install in a terminal may run. `INSTALL_LIMIT_MS` when absent. */
   installLimitMs?: number;
-  /** How long a sign-in may run. `LOGIN_LIMIT_MS` when absent. */
-  loginLimitMs?: number;
-  /** How long a sign-in is waited on to print its link before it is answered without. 30 seconds when absent. */
-  linkWaitMs?: number;
 }
 
 /** The live values one opened record is read through. */
@@ -322,33 +299,11 @@ interface Opened {
   edits: Set<() => void>;
 }
 
-/**
- * The line a sign-in runs: its program by its absolute path and its row's
- * arguments, quoted as the store quotes them for `shell`. On POSIX the
- * terminal's echo is turned off first, so a code typed into it is not written
- * back; Windows has no switch for another program's console.
- */
-export const loginLine = (shell: string, login: Pick<AgentLogin, 'program' | 'args'>, platform: string = process.platform): string => {
-  const program = commandLine(shell, [login.program, ...login.args]);
-  return platform === 'win32' ? program : `stty -echo 2>/dev/null; exec ${program}`;
-};
-
-/** One sign-in running on a record. */
-interface SigningIn {
-  /** Who started it, as an owned terminal names its owner: the one caller who may send its code. */
-  owner: string | undefined;
-  terminal: OwnedTerminal;
-  /** Every value its output must never show; a code sent is added. */
-  secrets: string[];
-  /** Whether its row says it reads a code. */
-  code: boolean;
-}
-
 /** An agents channel, the commands beside it, and the agents it has open. */
 export interface AgentsChannel {
   /** What `servedRecords` takes. */
   channel: RecordsChannel;
-  /** `x-ahpd/agents/put`, `remove`, `check`, `enable`, `pause`, `disable`, `install`, `login` and `loginCode`, by name. */
+  /** `x-ahpd/agents/put`, `remove`, `check`, `enable`, `pause`, `disable`, `install`, `signin`, `signin-finish`, `verify` and `logout`, by name. */
   methods: Record<string, PluginMethod>;
   /** The `x-ahpd-agents://` side of `x-ahpd/invokeOperation`. */
   operations: OperationChannel;
@@ -479,18 +434,11 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * read, until the next install of the record or its removal.
    */
   const installTerminals = new Map<string, OwnedTerminal>();
-  /** The sign-ins running, by record id: one at a time for each record. */
-  const signingIn = new Map<string, SigningIn>();
   /** The sign-ins kept by state for who started them, and the records that have one waiting. */
   const signIns = createSignInSessions<void>();
   const signingSession = new Set<string>();
   /** The ids a sign-out is running for, so a second request is refused rather than run beside it. */
   const loggingOut = new Set<string>();
-  /**
-   * The terminal of each record's last sign-in, kept so what it wrote can be
-   * read, until the next sign-in of the record or its removal.
-   */
-  const loginTerminals = new Map<string, OwnedTerminal>();
   /**
    * The sentence each record's `verify` alert says, by id, while its agent's
    * program says its account waits on a verification. Never the link.
@@ -579,13 +527,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     catch { return undefined; }
   };
 
-  /** The sign-in one open agent's row names, while its program is found; nothing when it throws. */
-  const loginerOf = (id: string): AgentLogin | undefined => {
-    if (missing.has(id)) return undefined;
-    try { return open.get(id)?.agent.loginer?.(); }
-    catch { return undefined; }
-  };
-
   /** The flow-based sign-in one open agent offers, while its program is found; nothing when it throws. */
   const signerOf = (id: string): AgentSigner | undefined => {
     if (missing.has(id)) return undefined;
@@ -602,7 +543,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
 
   /** Where the sign-in of one open agent's row stands, and a way to note it, while it names a login; nothing when it throws. */
   const signInHookOf = (id: string): AgentSignIn | undefined => {
-    if (loginerOf(id) === undefined && signerOf(id) === undefined) return undefined;
+    if (signerOf(id) === undefined) return undefined;
     try { return open.get(id)?.agent.signIn?.(); }
     catch { return undefined; }
   };
@@ -622,7 +563,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * the row's `signIn` and its `verify` operation stay one fact.
    */
   const signInOf = (record: StoredRecord): AgentSignInState | undefined => {
-    if (loginerOf(record.id) === undefined && signerOf(record.id) === undefined) return undefined;
+    if (signerOf(record.id) === undefined) return undefined;
     if (verifying.has(record.id)) return 'verify';
     const state = signInHookOf(record.id)?.state;
     return state === 'verify' ? undefined : state;
@@ -762,10 +703,9 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   /**
    * The ids the operations one record offers now: what its mode offers,
    * `install` while it is on, its program is missing and its agent ships a
-   * line, `login` while it is on, its program is found, its row names a login
-   * and the host has terminals, `loginCode` while a sign-in of it reads a
-   * code, `verify` while its `verify` alert stands, which on a record whose
-   * row names a login is while its `signIn` is `verify`, and `logout` while
+   * line, `signin` while it is on, its program is found and its agent names a
+   * signer, `verify` while its `verify` alert stands, which on a record whose
+   * agent names a signer is while its `signIn` is `verify`, and `logout` while
    * its program takes a sign-out and its `signIn` is `ready` or `verify`.
    * Asked after `programOf` and `verificationOf`, which keep `missing` and
    * `verifying` current.
@@ -773,10 +713,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   const offersOf = (record: StoredRecord): string[] => {
     const ids = offersOn(modeOf(record));
     if (modeOf(record) === 'enabled' && installerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'install');
-    if (modeOf(record) === 'enabled' && options.terminal !== undefined && loginerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'login');
     if (modeOf(record) === 'enabled' && signerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'signin');
-    if (signingIn.get(record.id)?.code === true) ids.splice(ids.indexOf('remove'), 0, 'loginCode');
-    const verifies = verifying.has(record.id) && (loginerOf(record.id) === undefined || signInOf(record) === 'verify');
+    const verifies = verifying.has(record.id) && (signerOf(record.id) === undefined || signInOf(record) === 'verify');
     if (modeOf(record) === 'enabled' && verifies) ids.splice(ids.indexOf('remove'), 0, 'verify');
     const state = signInOf(record);
     if (modeOf(record) === 'enabled' && signOutHookOf(record.id) !== undefined && (state === 'ready' || state === 'verify')) {
@@ -855,8 +793,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       // The call running on it, as a list's row says one.
       ...(installing.has(record.id)
         ? { operation: { id: 'install', status: 'running' } }
-        : signingIn.has(record.id) ? { operation: { id: 'login', status: 'running' } }
-          : signingSession.has(record.id) ? { operation: { id: 'signin', status: 'running' } } : {}),
+        : signingSession.has(record.id) ? { operation: { id: 'signin', status: 'running' } } : {}),
       ...(icons.length === 0 ? {} : { icons }),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -1553,8 +1490,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     views.drop(id);
     installTerminals.get(id)?.dispose();
     installTerminals.delete(id);
-    loginTerminals.get(id)?.dispose();
-    loginTerminals.delete(id);
     signIns.drop(id);
     try {
       await take(await sync());
@@ -1885,138 +1820,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   };
 
   /**
-   * Start one record's sign-in, and answer once it says where to sign in.
-   *
-   * Not queued with the other commands: a sign-in waits on a person. A second
-   * sign-in of the same record while one runs is refused. The program runs
-   * in a terminal the caller owns, which replaces the record's last sign-in
-   * terminal, and the caller is sent `root/progress` while it runs. The
-   * answer comes once a link at a host the row allows is read, the program
-   * exits, or `linkWaitMs` passes, at once for a row that names no link. The
-   * run goes on after it: a zero exit drops the `login` alert and checks the
-   * agent again, a failure raises it, and the last frame closes the token.
-   */
-  const loginOne = async (params: Record<string, unknown>, reader: Principal | undefined, client: string): Promise<unknown> => {
-    const id = idParam(LOGIN, params);
-    const before = await options.collection.get(id);
-    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
-    const mode = modeOf(before);
-    if (mode !== 'enabled') throw new RpcError(INVALID_PARAMS, `${id} is ${mode === 'disabled' ? 'turned off' : 'paused'}, so it does not sign in.`);
-    programOf(before);
-    if (missing.has(id)) throw new RpcError(INVALID_PARAMS, `${id} cannot sign in until its program is found: ${missing.get(id) ?? ''}`);
-    const login = loginerOf(id);
-    if (login === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no sign-in this host runs, so it signs in by hand.`);
-    if (options.terminal === undefined) throw new RpcError(INVALID_PARAMS, 'This host has no terminal to run a sign-in in.');
-    if (signingIn.has(id)) throw new RpcError(INVALID_PARAMS, `A sign-in of ${id} is already running.`);
-    const name = typeof before.name === 'string' && before.name !== '' ? before.name : id;
-    const title = `Signing in to ${name}`;
-    let opened: OwnedTerminal | undefined;
-    try {
-      opened = options.terminal({ name: `Log in to ${name}`, command: loginLine(installShell(), login), shell: installShell(), ...(login.env === undefined ? {} : { env: login.env }), owner: reader, client });
-    } catch (error) {
-      throw new RpcError(INTERNAL_ERROR, `${id}'s sign-in terminal could not be opened: ${reason(error)}`);
-    }
-    if (opened === undefined) throw new RpcError(INVALID_PARAMS, 'This host has no terminal to run a sign-in in.');
-    const terminal = opened;
-    loginTerminals.get(id)?.dispose();
-    loginTerminals.set(id, terminal);
-    const running: SigningIn = { owner: ownerKey(reader), terminal, secrets: secretsOf(login), code: login.code === true };
-    signingIn.set(id, running);
-    const token = `${SCHEME}/login/${id}/${crypto.randomUUID()}`;
-    let link: string | undefined;
-    let ended: AgentInstall | undefined;
-    let step = 0;
-    const frame = (message: string, last = false): void => {
-      step += 1;
-      try {
-        options.progress?.(reader, {
-          progressToken: token,
-          progress: step,
-          ...(last ? { total: step } : {}),
-          message,
-          _meta: {
-            'x-ahpd.agent': id,
-            'x-ahpd.title': title,
-            'x-ahpd.terminal': terminal.uri,
-            ...(link === undefined ? {} : { 'x-ahpd.link': link }),
-            ...(running.code && !last ? { 'x-ahpd.code': true } : {}),
-          },
-        });
-      } catch (error) {
-        problem(`a progress frame of ${id}'s sign-in could not be sent: ${reason(error)}`);
-      }
-    };
-    let answerNow: () => void = () => {};
-    const answerable = new Promise<void>((done) => { answerNow = done; });
-    if (login.link === undefined) answerNow();
-    frame(title);
-    // The row says the sign-in runs; a refresh that fails leaves the run to go on.
-    await channel.refresh().catch(() => {});
-    const heard = (text: string): void => {
-      if (link !== undefined || login.link === undefined) return;
-      link = linkAt(text, login.link.hosts, running.secrets);
-      if (link === undefined) return;
-      frame(`Open the sign-in page for ${name}`);
-      answerNow();
-    };
-    const finished = (async (): Promise<void> => {
-      let ran: AgentInstall;
-      try {
-        ran = await runInTerminal(terminal, running.secrets, (line) => { frame(line); }, {
-          limitMs: options.loginLimitMs ?? LOGIN_LIMIT_MS,
-          noun: 'sign-in',
-          heard,
-        });
-      } catch (error) {
-        ran = { ok: false, exitCode: null, output: secretsReplaced(reason(error), running.secrets) };
-      } finally {
-        signingIn.delete(id);
-      }
-      ended = ran;
-      answerNow();
-      frame(ran.ok ? `Signed in to ${name}` : `The sign-in to ${name} failed`, true);
-      try {
-        const after = await options.collection.get(id);
-        // A record removed while it signed in keeps nothing of it.
-        if (after === undefined) return;
-        if (ran.ok) {
-          if (alerts.get(id)?.drop('login') === true) settle(id);
-          // Signed in; the check below reads the account, and may find a verification it waits on.
-          noteSignIn(id, 'ready');
-          const owner = asOwner(after.owner);
-          const engine = engineOf(after);
-          if (owner !== undefined && engine !== undefined && modeOf(after) !== 'disabled') await inTurn(() => buildAndProbe(after, owner, engine));
-          probeAgain(id);
-        } else {
-          const code = ran.exitCode === null ? '' : ` with exit code ${String(ran.exitCode)}`;
-          const said = lastLine(ran.output);
-          alertsOf(id).add({ level: 'error', ref: 'login', text: `The sign-in failed${code}${said === '' ? '.' : `: ${said}`}` });
-          noteSignIn(id, 'required');
-        }
-        await channel.refresh();
-      } catch (error) {
-        problem(`${id}'s sign-in ended, but the record could not be checked again: ${reason(error)}`);
-      }
-    })();
-    const waited = new Promise<void>((done) => {
-      const timer = setTimeout(done, options.linkWaitMs ?? LINK_WAIT_MS);
-      timer.unref?.();
-      void answerable.then(() => { clearTimeout(timer); });
-    });
-    await Promise.race([answerable, waited, finished]);
-    const now = ended;
-    return {
-      terminal: terminal.uri,
-      progressToken: token,
-      ...(link === undefined ? {} : { link }),
-      code: running.code && now === undefined,
-      running: now === undefined,
-      ...(now === undefined ? {} : { ok: now.ok, exitCode: now.exitCode, output: now.output }),
-      row: row(await options.collection.get(id) ?? before),
-    };
-  };
-
-  /**
    * What a finished sign-in does to its record, whichever way it ran.
    *
    * A sign-in that worked drops the `login` alert, notes the agent signed in
@@ -2083,7 +1886,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (missing.has(id)) throw new RpcError(INVALID_PARAMS, `${id} cannot sign in until its program is found: ${missing.get(id) ?? ''}`);
     const signer = signerOf(id);
     if (signer === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no sign-in this host runs, so it signs in by hand.`);
-    if (signingIn.has(id)) throw new RpcError(INVALID_PARAMS, `A sign-in of ${id} is already running.`);
     if (params.resume === true) {
       // A page that reloaded asks for its own sign-in back, and never starts one for a person who only looks.
       const waiting = signIns.shown(ownerKey(reader), id);
@@ -2127,54 +1929,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       description: 'Waits for the sign-in the caller started, or sends it the code a person pasted, and answers the agent row once it is signed in.',
     }),
     handle: (params, reader) => signinFinishOne(params, reader),
-  };
-
-  const login: PluginMethod = {
-    grant: INSTALL_GRANT,
-    describe: () => ({
-      title: "Sign an agent's program in",
-      description: "Runs the sign-in an agent's row names, in a terminal only the caller may open, and answers its sign-in link. It signs in the daemon's own user, for every session of the program.",
-    }),
-    handle: (params, reader, client) => loginOne(params, reader, client),
-  };
-
-  /**
-   * Type the code a sign-in page showed into the sign-in its caller started.
-   *
-   * Only who started that sign-in may send its code, whatever else they hold.
-   * The terminal hides the code before it is typed, the code joins the
-   * sign-in's secrets, and nothing that says it is written: no log line, no
-   * refusal that quotes it, and an answer of `{ sent: true }`.
-   */
-  const loginCodeOne = async (params: Record<string, unknown>, reader: Principal | undefined): Promise<unknown> => {
-    const id = idParam(LOGIN_CODE, params);
-    const running = signingIn.get(id);
-    if (running === undefined) throw new RpcError(INVALID_PARAMS, `No sign-in of ${id} is running.`);
-    if (ownerKey(reader) !== running.owner) {
-      throw new RpcError(-32009, `Only who started the sign-in of ${id} may send its code.`, {});
-    }
-    if (!running.code) throw new RpcError(INVALID_PARAMS, `The sign-in of ${id} reads no code.`);
-    const code = typeof params.code === 'string' ? params.code.trim() : '';
-    if (code === '') throw new RpcError(INVALID_PARAMS, `${LOGIN_CODE} needs code, the code the sign-in page shows.`);
-    if (code.length > CODE_MAX_CHARS) throw new RpcError(INVALID_PARAMS, `The code is longer than ${String(CODE_MAX_CHARS)} characters, so it was not sent.`);
-    if (/[\u0000-\u001f\u007f]/.test(code)) throw new RpcError(INVALID_PARAMS, 'The code holds a line break or another control character, so it was not sent.');
-    // A secret before it is typed, so a frame of what the program says next never shows it.
-    running.secrets.push(code);
-    try {
-      running.terminal.typeHidden(code);
-    } catch (error) {
-      throw new RpcError(INVALID_PARAMS, `The code could not be typed into the sign-in: ${reason(error)}`);
-    }
-    return { sent: true };
-  };
-
-  const loginCode: PluginMethod = {
-    grant: INSTALL_GRANT,
-    describe: () => ({
-      title: 'Send a sign-in code',
-      description: 'Types the code a sign-in page showed into the sign-in the caller started, and never shows it.',
-    }),
-    handle: (params, reader) => loginCodeOne(params, reader),
   };
 
   /**
@@ -2340,8 +2094,6 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     [PAUSE]: toggle(PAUSE, 'paused'),
     [DISABLE]: toggle(DISABLE, 'disabled'),
     [INSTALL]: install,
-    [LOGIN]: login,
-    [LOGIN_CODE]: loginCode,
     [SIGNIN]: signin,
     [SIGNIN_FINISH]: signinFinish,
     [VERIFY]: verify,
@@ -2365,43 +2117,11 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       status: 'idle',
     },
     {
-      id: 'login',
-      kind: 'host',
-      label: 'Log in',
-      description: "Runs the agent's own sign-in on this host, in a terminal only you can open, and answers the page to sign in on.",
-      confirmation: "Sign this agent's program in on this host? The sign-in is the daemon user's, so every session of this agent that runs on no login connector uses it.",
-      scopes: ['agent'],
-      grant: INSTALL_GRANT,
-      status: 'idle',
-    },
-    {
       id: 'signin',
       kind: 'host',
       label: 'Sign in',
       description: "Starts the sign-in of the agent's program and shows the page to open, and the code to enter there.",
       confirmation: "Sign in the program of this agent on this host? The sign-in is the daemon user's, so every session of this agent that does not run on a login connector uses it.",
-      scopes: ['agent'],
-      grant: INSTALL_GRANT,
-      status: 'idle',
-    },
-    {
-      id: 'loginCode',
-      kind: 'host',
-      label: 'Send code',
-      description: 'Types the code the sign-in page shows into the sign-in you started.',
-      input: {
-        type: 'object',
-        properties: {
-          code: {
-            type: 'string',
-            title: 'Code',
-            description: 'The code the sign-in page shows, or the full address of the page you land on.',
-            secret: true,
-            writeOnly: true,
-          },
-        },
-        required: ['code'],
-      },
       scopes: ['agent'],
       grant: INSTALL_GRANT,
       status: 'idle',
@@ -2458,9 +2178,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     // Outside the queue: an install may take minutes.
     if (operation.id === 'install') return await installOne(params, reader, client ?? '');
     // Outside the queue too: a sign-in waits on a person.
-    if (operation.id === 'login') return await loginOne(params, reader, client ?? '');
     if (operation.id === 'signin') return await signinOne(params, reader);
-    if (operation.id === 'loginCode') return await loginCodeOne({ ...params, code: input?.['code'] }, reader);
     // Outside the queue: the read runs the program.
     if (operation.id === 'verify') return await verifyOne(params);
     // Outside the queue too: the sign-out spawns the program.

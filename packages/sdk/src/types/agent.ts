@@ -1364,18 +1364,6 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   installer?(): AgentInstaller | undefined;
 
   /**
-   * The sign-in the program's shipped row names, while the program is found:
-   * the program, the row's arguments, and what the sign-in prints and reads.
-   *
-   * Only a login a backend ships may be answered here, never one its record
-   * holds, for the reason `installer` gives. The agents channel offers it as
-   * the `login` operation, for `config:change` alone, runs it in a terminal
-   * the caller owns, and offers `loginCode` while it reads a code. Absent, or
-   * nothing, offers no login.
-   */
-  loginer?(): AgentLogin | undefined;
-
-  /**
    * The sign-in of the program's account as a flow the host keeps for the
    * person who started it, while the program is found.
    *
@@ -1666,7 +1654,7 @@ export interface AgentInstall {
  * its program's own sign-in was read. `link` says the program prints a sign-in
  * link, and which hosts that link may be at; a URL at any other host is never
  * offered. `code` says the program then reads one line, a code the sign-in
- * page shows. A row with neither is a plain terminal sign-in.
+ * page shows. A row with neither names no sign-in this host runs.
  */
 export interface AgentLoginShape {
   /** The arguments that run the program's sign-in and nothing else, such as `['acp', '--login']`. */
@@ -1675,16 +1663,6 @@ export interface AgentLoginShape {
   link?: { hosts: string[] };
   /** The program reads one line on its input, the code the sign-in page shows. */
   code?: boolean;
-}
-
-/** One agent's sign-in, which nothing runs but a person's request. */
-export interface AgentLogin extends AgentLoginShape {
-  /** The program, absolute, as it was found on the PATH the agent's sessions run with. */
-  program: string;
-  /** The variables it runs with, over the host's child environment allowlist. Their credential values are replaced wherever its output is shown. */
-  env?: Readonly<Record<string, string>>;
-  /** Values replaced wherever its output is shown, beside the credentials of `env`, such as a record's keys. */
-  secrets?: readonly string[];
 }
 
 /**

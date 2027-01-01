@@ -93,7 +93,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | [02 - an agent declares its sign-in](task-02-an-agent-declares-its-sign-in.md) | done | 01 |
 | [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | done | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | done | 02 |
-| [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | todo | 03, 04 |
+| [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | doing | 03, 04 |
 | [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | todo | 05 |
 
 ## Risks and tradeoffs
@@ -105,7 +105,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 - The daemon user's sign-in is shared by every record of a program.
   A connector's sign-in is for one record.
   The plan keeps both, and *Resume state* asks which one Codex uses.
-- Open pull requests ahpd #863 and ahpw #261 add a side channel for the code - they stay unmerged, and task 05 closes them.
+- Pull requests ahpd #863 and ahpw #261 added a side channel for the code - they were closed, unmerged.
 
 ## Resume state
 
@@ -117,11 +117,13 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
   After a reload it asks for its own sign-in with `signin` and `resume`.
   Task 03, 2027-01-01: Antigravity's program is a `code` flow (`programSigner`), checked live against agy without a sign-in.
   Task 03, Codex half, 2027-01-01: `packages/agent-acp/src/signin.ts` signs in by ACP `authenticate` with no terminal, checked live against codex-acp 2.18.0 without finishing a sign-in.
-  Task 02, 2027-01-01: `Agent.signer`, the `signin` operation and `signin` and `signin-finish` commands on the agents channel, beside `login`.
-- **Next action:** Softov validates tasks 01 to 04 by hand.
-  Then [task-05-the-second-mechanism-goes.md](task-05-the-second-mechanism-goes.md) and [task 06](task-06-connectors-move-onto-the-session.md), if the design stays.
+  Task 02, 2027-01-01: `Agent.signer`, the `signin` operation and `signin` and `signin-finish` commands on the agents channel.
+  Softov validated tasks 01 to 04 by hand and merged ahpd #864 and ahpw #262, 2027-01-01.
+  Task 05, ahpd half, 2027-01-01: the terminal `login`, `loginCode` and `devicelogin.ts` are removed.
+- **Next action:** finish the ahpw half of [task 05](task-05-the-second-mechanism-goes.md).
+  Then [task 06](task-06-connectors-move-onto-the-session.md), if Softov keeps the design.
 - **Open questions:**
-  1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
+  1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - answered: no, it is removed.
   2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
   3. Should a session survive a daemon restart? - proposed: no, a restart ends the sign-in and the person starts again.
 - **Watch out for:** ahpw is another repository, and its pull request needs the host's one. A device code is sensitive while it waits, so no log, frame or row may carry it to anyone but the caller.

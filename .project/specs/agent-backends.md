@@ -16,7 +16,7 @@ decisions:
   - decisions/agent-package-only-when-it-brings-a-runtime.md
   - decisions/an-acp-agents-terminal-in-a-machine-runs-in-the-machine.md
 refs:
-  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `login`, `loginCode`, `verify` and `logout`"
+  - "[code://packages/sdk/src/agents/channel.ts](../../packages/sdk/src/agents/channel.ts) - the agents channel asks `missingProgram`, raises the `program` alert, and offers `install`, `signin`, `verify` and `logout`"
   - "[code://packages/agent-acp/src/install.ts](../../packages/agent-acp/src/install.ts) - one run of a shipped install line"
   - "[code://packages/agent-claude/src/options.ts#L27-L36](../../packages/agent-claude/src/options.ts#L27-L36) - `Declaration`, one Claude option with its schema and its place"
   - "[code://packages/agent-claude/src/options.ts#L156](../../packages/agent-claude/src/options.ts#L156) - `DECLARED`, the options a session and a preset share"
@@ -394,6 +394,7 @@ AND a flow that fails raises the `login` alert, and the finish answers the flow'
 WHEN a sign-in waits
 THEN the row carries `operation: { id: 'signin', status: 'running' }`
 AND a record removed meanwhile ends it.
+The reason: a person signs an agent in with no shell on the host, as plan [an agent signs in with a link](../plans/acp/20261207-1713-an-agent-signs-in-with-a-link/plan.md) asks, and the agents and the connectors share one mechanism for it, as plan [one sign-in for agents and connectors](../plans/plugin/20270101-1311-one-sign-in-for-agents-and-connectors/plan.md) asks.
 
 ### A row signs in by an ACP method as a flow
 
@@ -421,43 +422,12 @@ AND the pasted code is typed into the program as one line, and the program's exi
 AND a code that holds a line break or passes 8192 characters is refused and not typed
 AND a program that ends without a link at a host the row names fails the start.
 
-### An ACP agent signs in from a client
+### A sign-in reads the agent again
 
-WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in
-AND the host has a terminal store
-THEN the row offers `login`, which needs `config:change` and asks a confirmation
-AND the operation runs the program with the row's arguments, never the record's text
-AND the run has the record's environment over the child environment allowlist, and a limit of 10 minutes that ends its process group
-AND the program runs in a host terminal the caller owns, with the echo off on POSIX
-AND the answer comes once a link is read, the program exits, or 30 seconds pass
-AND it names the terminal, the token, and the first `https:` link whose host the row names, with no user name, password or port
-AND the frames are an install's, with the link and `x-ahpd.code` in `_meta`
-AND the row carries `operation: { id: 'login', status: 'running' }` while it runs
-AND a second sign-in of the record while one runs is refused.
-WHEN the row names `loginMethod: { methodId, link: { hosts } }` and no `login`, as the `codex` row names `chat-gpt-device-code`
-THEN the row offers `login` the same way, and the program is `devicelogin`, a small ACP client run with the record's own command
-AND it says it takes a URL elicitation, sends `authenticate` with the method, and prints the page and the server's message with its code
-AND it exits 0 once `authenticate` answers, so the row reads signed in
-AND a server that does not offer the method fails it, naming the methods the server does offer
-AND a form elicitation is declined, and a page nobody finishes ends it in 9 minutes.
-WHEN the row says the sign-in reads a code
-THEN the row offers `loginCode` while it runs, with a `code` input marked `secret` and `writeOnly`
-AND only the caller who started the sign-in may send it, and anybody else is refused `-32009`
-AND a code that is not one line of at most 8192 characters is refused
-AND the terminal writes `<secret>` for the code in what it keeps and sends, before the code and Enter are typed
-AND the code is in no log line, answer, alert, frame or `--wire` capture.
-WHEN the program exits 0
-THEN the `login` alert is dropped and the agent is checked again.
-WHEN it fails or runs past its limit
-THEN a `login` alert says the last line, every secret and the code replaced.
-The reason: a person signs an agent in with no shell on the host, as plan [an agent signs in with a link](../plans/acp/20261207-1713-an-agent-signs-in-with-a-link/plan.md) asks.
-
-### A login reads the agent again
-
-WHEN a `login` exits 0, or an `install` ends well
+WHEN a sign-in finishes, or an `install` ends well
 THEN the host probes the agent it serves for the record again
 AND sends `root/agentsChanged` with what the probe answers.
-The reason: the check a login runs builds a backend of its own, and a client's page would show the old models and account until a session opened the agent, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
+The reason: the check a sign-in runs builds a backend of its own, and a client's page would show the old models and account until a session opened the agent, as plan [a login reads the agent again](../plans/acp/20261208-0015-a-login-refreshes-and-verification-links/plan.md) asks.
 
 ### An ACP agent's account waits on a verification
 
@@ -481,12 +451,12 @@ The reason: a person reads "⚠ Verification Required" in a chat and nothing els
 WHEN a record's shipped row names a sign-in and its program is found
 THEN its row carries `signIn`, `required`, `verify` or `ready`, once anything is known, and none before
 AND every record that runs the same program carries the same state
-AND `login` stays in its `operations` as it was offered before
+AND `signin` stays in its `operations` as it was offered before
 AND `verify` is in its `operations` only while `signIn` is `verify`
 AND `logout` is in its `operations` only while `signIn` is `ready` or `verify` and the initialize facts say the program takes ACP `logout`.
-WHEN a `login` exits 0, the verification read exits 0 or finds neither a failure nor a page, or a turn on no `acp-login` connector completes
+WHEN a sign-in finishes, the verification read exits 0 or finds neither a failure nor a page, or a turn on no `acp-login` connector completes
 THEN `signIn` is `ready`.
-WHEN a `login` fails, the verification read holds the row's `signedOut` words, or a turn on no `acp-login` connector ends `authRequired`, meets a refused `authenticate` or fails saying "Authentication required"
+WHEN a sign-in fails, the verification read holds the row's `signedOut` words, or a turn on no `acp-login` connector ends `authRequired`, meets a refused `authenticate` or fails saying "Authentication required"
 THEN `signIn` is `required`.
 WHEN the verification read finds a page
 THEN `signIn` is `verify`.

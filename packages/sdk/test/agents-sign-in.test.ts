@@ -1,7 +1,8 @@
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RpcError } from '../src/rpc.js';
 import { agentsChannel } from '../src/agents/channel.js';
 import { invokeOperation } from '../src/kinds/operations.js';
 import { createHost } from '../src/host.js';
@@ -10,21 +11,19 @@ import { memoryRecords } from '../src/resources/records.js';
 import { servedRecords } from '../src/resources/recordschannel.js';
 import { shellTerminals } from '../src/machines/terminals.js';
 import { echo } from '../../../examples/echo/agent.js';
-import type { Agent, AgentLogin, AgentSignInState, AgentVerifyRead } from '../src/types/agent.js';
+import type { Agent, AgentSigner, AgentSignInState, AgentVerifyRead } from '../src/types/agent.js';
 import type { AgentView, ServedEngine } from '../src/types/agents.js';
 import type { HostOptions, Users } from '../src/types/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
 import { clearFolder } from '../../../tools/holders.ts';
-import { posix } from '../../../tools/posix.ts';
 
 /*
  * An agent record whose row names a sign-in says where its sign-in stands.
  *
  * The agent is a stand-in: its sign-in state, its verification and what a
  * read of it answers are what each case sets, as agent-acp keeps them for a
- * program. The sign-in program is a script that prints the shape `agy acp
- * --login` prints and exits 0 for the right code. No case runs `agy`. The
- * host is in this process, over a real users file, with a real shell on pipes.
+ * program. The sign-in is a flow that takes the right code and refuses any
+ * other. The host is in this process, over a real users file.
  */
 
 const URI = 'x-ahpd-agents://';
@@ -37,8 +36,8 @@ type Bag = Record<string, any>;
 
 let home: string;
 let usersFile: string;
-/** The sign-in the agent's row names, or nothing. */
-let login: AgentLogin | undefined;
+/** The sign-in the agent names, or nothing. */
+let signer: AgentSigner | undefined;
 /** Where the agent says its sign-in stands, what its verifier says, and what a read answers. */
 let state: AgentSignInState | undefined;
 let pending: string | undefined;
@@ -48,23 +47,16 @@ let verifies = true;
 /** The listener the channel handed the agent's `probeChanged`, once it asked. */
 let changed: (() => void) | undefined;
 
-/** A program that prints `agy acp --login`'s shape, reads one line, and exits 0 when it is `CODE`. */
-function program(): string {
-  const file = join(home, 'fake-login');
-  writeFileSync(file, [
-    '#!/bin/sh',
-    'echo "Open this link in a browser to log in with Google:"',
-    `printf '    %s\\n' '${LINK}'`,
-    'echo "Then paste the authorization code, or the full URL of the page you land on, and press Enter:"',
-    'read code',
-    `[ "$code" = '${CODE}' ] && { echo "Signed in."; exit 0; }`,
-    'echo "Error: the code was refused"',
-    'exit 4',
-    '',
-  ].join('\n'));
-  chmodSync(file, 0o755);
-  return file;
-}
+/** A sign-in that takes `CODE` and refuses any other code. */
+const codeFlow = (): AgentSigner => ({
+  begin: async () => ({
+    kind: 'code',
+    shown: { url: LINK, expires: 600 },
+    exchange: async (code) => {
+      if (code !== CODE) throw new RpcError(-32602, 'The code was refused');
+    },
+  }),
+});
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'ahpd-sign-in-'));
@@ -73,7 +65,7 @@ beforeEach(() => {
     roles: { admin: ['agent:list', 'agent:put', 'agent:remove', 'agent:host', 'config:change', 'terminal:*'] },
     users: [{ id: 'ad', roles: ['admin'] }],
   }));
-  login = { program: program(), args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true };
+  signer = codeFlow();
   state = undefined;
   pending = undefined;
   answer = { verified: false, link: 'https://accounts.google.com/v3/signin/continue?plt=FAKE' };
@@ -94,7 +86,7 @@ const engine = (): ServedEngine => ({
     displayName: record.name,
     probe: async () => ({ models: [], customizations: [], commands: [] }),
     probeChanged: (onChange) => { changed = onChange; return () => { changed = undefined; }; },
-    loginer: () => login,
+    ...(signer === undefined ? {} : { signer: () => signer }),
     verifier: () => (verifies
       ? {
         pending,
@@ -137,8 +129,6 @@ async function served() {
     },
     endSessionsOf: async (id) => { await host?.endSessionsOf(id); },
     probeAgain: (id) => { host?.probeAgain(id); },
-    terminal: (asked) => host?.ownedTerminal(asked),
-    progress: (owner, frame) => { host?.progress(owner, frame); },
   });
   wire = servedRecords('ahpd', [lists.channel], {
     ...lists.methods,
@@ -153,12 +143,10 @@ async function served() {
 const as = async (host: ReturnType<typeof createHost>, users: Users, id: string) => {
   const token = await users.mint(id);
   const heard: string[] = [];
-  const frames: Bag[] = [];
   const client = host.accept({
     send: () => {}, request: async () => ({}), answered: () => {}, close: () => {},
     notify: (method, params) => {
       heard.push(JSON.stringify({ method, params }));
-      if (method === 'root/progress') frames.push(params as Bag);
     },
   });
   await client.handle({ method: 'initialize', params: { clientId: id, protocolVersions: ['0.9.0'], initialSubscriptions: [ROOT] } });
@@ -172,10 +160,8 @@ const as = async (host: ReturnType<typeof createHost>, users: Users, id: string)
     const records = (answered['result'] as Bag)['snapshot'].state.records as { id: string; record: Bag }[];
     return records.find((one) => one.id === 'mine')?.record;
   };
-  const logIn = () => call('x-ahpd/invokeOperation', { channel: URI, operationId: 'login', target: { id: 'mine' } });
-  const sendCode = (code: string) => call('x-ahpd/invokeOperation', { channel: URI, operationId: 'loginCode', target: { id: 'mine' }, input: { code } });
   const verify = () => call('x-ahpd/invokeOperation', { channel: URI, operationId: 'verify', target: { id: 'mine' } });
-  return { call, row, logIn, sendCode, verify, heard, frames };
+  return { call, row, verify, heard };
 };
 
 const until = async (check: () => boolean | Promise<boolean>, ms = WAIT_MS): Promise<void> => {
@@ -189,30 +175,27 @@ const until = async (check: () => boolean | Promise<boolean>, ms = WAIT_MS): Pro
 
 const put = { id: 'mine', engine: 'checker', owner: 'host', name: 'Mine', config: { target: 'a' } };
 
-/** Sign in with `code`, and wait for the sign-in's last frame. */
+/** Start the sign-in and finish it with `code`, whichever way it ends. */
 const signIn = async (ad: Awaited<ReturnType<typeof as>>, code: string): Promise<void> => {
-  const started = await ad.logIn();
-  const token = String(started['result']?.['progressToken']);
-  expect(started['result']).toMatchObject({ link: LINK, code: true });
-  await ad.sendCode(code);
-  await until(() => ad.frames.some((one) => one['progressToken'] === token && one['total'] !== undefined));
+  const started = await ad.call('x-ahpd/agents/signin', { id: 'mine' });
+  expect(started['result']).toMatchObject({ kind: 'code', url: LINK });
+  await ad.call('x-ahpd/agents/signin-finish', { id: 'mine', state: started['result']?.['state'], code });
 };
 
-// POSIX only: the sign-in program is a `/bin/sh` script.
-describe.skipIf(!posix)('an agent row says its sign-in state', () => {
-  it('carries no signIn while nothing is known, and offers login', async () => {
+describe('an agent row says its sign-in state', () => {
+  it('carries no signIn while nothing is known, and offers signin', async () => {
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
     await ad.call('x-ahpd/agents/put', put);
     const row = await ad.row();
     expect(row).toBeDefined();
     expect('signIn' in (row ?? {})).toBe(false);
-    expect(row?.['operations']).toContain('login');
+    expect(row?.['operations']).toContain('signin');
     expect(row?.['operations']).not.toContain('verify');
     await close();
   });
 
-  it('says ready once a sign-in ends well, keeps login, and adds no other key', async () => {
+  it('says ready once a sign-in ends well, keeps signin, and adds no other key', async () => {
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
     await ad.call('x-ahpd/agents/put', put);
@@ -220,13 +203,13 @@ describe.skipIf(!posix)('an agent row says its sign-in state', () => {
     await signIn(ad, CODE);
     await until(async () => (await ad.row())?.['signIn'] === 'ready');
     const row = await ad.row();
-    expect(row?.['operations']).toContain('login');
+    expect(row?.['operations']).toContain('signin');
     expect(row?.['operations']).not.toContain('verify');
     expect(Object.keys(row ?? {}).sort()).toEqual([...before, 'signIn'].sort());
     await close();
   });
 
-  it('says required once a sign-in fails, beside the login alert, and keeps login', async () => {
+  it('says required once a sign-in fails, beside the login alert, and keeps signin', async () => {
     state = 'ready';
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
@@ -236,7 +219,7 @@ describe.skipIf(!posix)('an agent row says its sign-in state', () => {
     await until(async () => (await ad.row())?.['signIn'] === 'required');
     const row = await ad.row();
     expect(row?.['alerts']).toEqual([expect.objectContaining({ ref: 'login' })]);
-    expect(row?.['operations']).toContain('login');
+    expect(row?.['operations']).toContain('signin');
     await close();
   });
 
@@ -248,13 +231,13 @@ describe.skipIf(!posix)('an agent row says its sign-in state', () => {
     await ad.call('x-ahpd/agents/put', put);
     let row = await ad.row();
     expect(row?.['signIn']).toBe('verify');
-    expect(row?.['operations']).toEqual(expect.arrayContaining(['login', 'verify']));
+    expect(row?.['operations']).toEqual(expect.arrayContaining(['signin', 'verify']));
     expect(row?.['alerts']).toEqual([expect.objectContaining({ ref: 'verify', operation: 'verify' })]);
     answer = { verified: true };
     expect(await ad.verify()).toMatchObject({ result: { verified: true } });
     row = await ad.row();
     expect(row?.['signIn']).toBe('ready');
-    expect(row?.['operations']).toContain('login');
+    expect(row?.['operations']).toContain('signin');
     expect(row?.['operations']).not.toContain('verify');
     await close();
   });
@@ -285,8 +268,8 @@ describe.skipIf(!posix)('an agent row says its sign-in state', () => {
     await close();
   });
 
-  it('carries no signIn on a row that names no login, which keeps verify while its alert stands', async () => {
-    login = undefined;
+  it('carries no signIn on a row that names no sign-in, which keeps verify while its alert stands', async () => {
+    signer = undefined;
     state = 'verify';
     pending = SENTENCE;
     const { host, users, close } = await served();
@@ -295,11 +278,11 @@ describe.skipIf(!posix)('an agent row says its sign-in state', () => {
     const row = await ad.row();
     expect('signIn' in (row ?? {})).toBe(false);
     expect(row?.['operations']).toContain('verify');
-    expect(row?.['operations']).not.toContain('login');
+    expect(row?.['operations']).not.toContain('signin');
     await close();
   });
 
-  it('carries no signIn for an agent that names a login and answers no state', async () => {
+  it('carries no signIn for an agent that names a sign-in and answers no state', async () => {
     verifies = false;
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
