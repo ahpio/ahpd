@@ -64,6 +64,12 @@ export interface AcpPreset {
    */
   login?: AgentLoginShape;
   /**
+   * The sign-in the server carries itself, by an ACP `authenticate` method:
+   * its id, and the hosts the page it sends may be at. A row sets this or
+   * `login`, and only `codex` sets this.
+   */
+  loginMethod?: { methodId: string; link: { hosts: string[] } };
+  /**
    * How the program says the account it signs in as waits on a verification:
    * a command that only reads, the hosts its page may be at, and the words
    * its output holds when the page is one.
@@ -189,6 +195,13 @@ export const presets: Record<string, AcpPreset> = {
       { id: 'agent-full-access', name: 'Full access' },
     ],
     authenticate: { methodId: 'api-key', fromEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'] },
+    /*
+     * codex-acp offers `chat-gpt-device-code` to a client that takes a URL
+     * elicitation, and then sends `https://auth.openai.com/codex/device` and a
+     * one-time code, read on 2027-01-01. `chat-gpt` opens a browser on the
+     * host, which a person at a client cannot see, so it is not used.
+     */
+    loginMethod: { methodId: 'chat-gpt-device-code', link: { hosts: ['auth.openai.com'] } },
     machine: {
       part: 'codex',
       env: { CODEX_HOME: '/ahpd/codex' },
