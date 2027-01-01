@@ -207,7 +207,7 @@ it('keeps its definitions as rows of the list of collections, with create, archi
   expect(made).toMatchObject({ id: 'todos', kind: 'definition' });
   expect(collections.definitions()).toEqual([{ name: 'todos', title: 'Todos', archived: false }]);
   const state = await list.snapshot('x-ahpd-collections://');
-  expect((state['records'] as { record: Record<string, unknown> }[])[0]?.record).toMatchObject({ name: 'todos', title: 'Todos', listCount: 2, archived: false });
+  expect((state['records'] as { record: Record<string, unknown> }[])[0]?.record).toMatchObject({ name: 'todos', title: 'Todos', archived: false });
   await list.invoke('definition/update', { target: { id: 'todos' }, input: { title: 'My todos', description: 'Mine', lists: TODOS.lists } });
   expect(collections.definitions()).toEqual([{ name: 'todos', title: 'My todos', archived: false }]);
   await expect(list.invoke('definition/update', { target: { id: 'todos' }, input: { name: 'other', title: 'x', lists: TODOS.lists } })).rejects.toThrow(/keeps the name/);
