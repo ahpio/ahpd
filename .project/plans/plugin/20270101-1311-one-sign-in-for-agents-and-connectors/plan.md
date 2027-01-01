@@ -70,6 +70,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | Nothing merges before Softov validates it. The code already merged may be replaced. | "I will validate before any merge... the new code will replace some of it" (Softov, 2027-01-01) | 05 |
 | A start that a caller repeats while its sign-in waits answers the same state. | (defaulted: a reload must not start a second sign-in) | 01 |
 | Only the caller who started a sign-in reads its state, with the owner rule the host's terminals use. | (defaulted: whoever enters a device code signs their own account in to the host) | 01 |
+| Codex and Antigravity sign in as the daemon user for now. The connector sign-in follows later with the same flow. | "lets go 1 for now" (Softov, 2027-01-01) | 03 |
 | The terminal stays an implementation detail of an agent that needs one. The channel does not name it. | (defaulted: a later method must replace it without a channel change) | 03 |
 | ahpw draws an agent's sign-in with the connectors' step. | (defaulted: one component is the point of this plan) | 04 |
 
@@ -107,11 +108,9 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 - **Done so far:** nothing. The plan is a draft.
 - **Next action:** [task-01-a-shared-sign-in-session.md](task-01-a-shared-sign-in-session.md).
 - **Open questions:**
-  1. Does Codex sign in as an `acp-login` connector or the daemon user? - proposed: the daemon user now, the connector later.
-     The brief [Codex takes several logins](../../../briefs/codex-takes-several-logins.md) says the connector.
-  2. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
-  3. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
-  4. Should a session survive a daemon restart? - proposed: no, a restart ends the sign-in and the person starts again.
+  1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
+  2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
+  3. Should a session survive a daemon restart? - proposed: no, a restart ends the sign-in and the person starts again.
 - **Watch out for:** ahpw is another repository, and its pull request needs the host's one. A device code is sensitive while it waits, so no log, frame or row may carry it to anyone but the caller.
 
 ## Final verification checklist
