@@ -110,7 +110,9 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 ## Resume state
 
 - **Done so far:** task 01, 2027-01-01: `packages/sdk/src/signin/session.ts` with three flows (`poll`, `wait`, `code`) and 18 tests.
-  Task 04, 2027-01-01: ahpw branch `feat/agent-sign-in-step` in `/github/ahpw.worktrees/shared-sign-in` draws the flow with a `StartedFlow` that the connectors' step shares, and asks for its own sign-in back after a reload with `signin` and `resume`.
+  Task 04, 2027-01-01: ahpw branch `feat/agent-sign-in-step`, in `/github/ahpw.worktrees/shared-sign-in`.
+  It draws the flow with a `StartedFlow` that the connectors' step shares.
+  After a reload it asks for its own sign-in with `signin` and `resume`.
   Task 03, 2027-01-01: Antigravity's program is a `code` flow (`programSigner`), checked live against agy without a sign-in.
   Task 03, Codex half, 2027-01-01: `packages/agent-acp/src/signin.ts` signs in by ACP `authenticate` with no terminal, checked live against codex-acp 2.18.0 without finishing a sign-in.
   Task 02, 2027-01-01: `Agent.signer`, the `signin` operation and `signin` and `signin-finish` commands on the agents channel, beside `login`.
