@@ -2782,7 +2782,7 @@ The link is the first `https:` address at one of the row's hosts, whole, with no
 `signin` takes `{ id }` and answers `{ state, kind, url, code?, expires, resumed, row }`: the page to open, the one-time code to enter there when the flow has one, and the seconds left.
 `signin` with `resume: true` starts nothing: it answers the caller's own waiting sign-in, or is refused when they have none, so a page that reloaded asks for it back.
 The host keeps the sign-in by `state` for the person who started it, so a start they repeat while it waits answers the same `state` and code, which is how a page that reloaded shows them again.
-Another person's start is their own sign-in, and their `signin-finish` for a state that is not theirs is refused with the error a missing sign-in gets.
+Another person's start is their own sign-in, and their `signin-finish` for a state that is not theirs is refused with `-32009`, and the state stays for its starter.
 `signin-finish` takes `{ id, state, code? }`, sends a pasted `code` to a `code` flow, waits for the others, and answers `{ signedIn: true, row }`.
 A sign-in that settles drops the `login` alert and has the agent checked again, and one that fails raises the `login` alert.
 While one waits, the row carries `operation: { id: 'signin', status: 'running' }`.

@@ -212,7 +212,7 @@ describe('an agent signs in as a flow', () => {
     const mine = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
     const theirs = await ed.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
     expect(theirs['result']['state']).not.toBe(mine['result']['state']);
-    expect(await ed.call('x-ahpd/agents/signin-finish', { id: 'mine', state: mine['result']['state'] })).toMatchObject({ code: -32602 });
+    expect(await ed.call('x-ahpd/agents/signin-finish', { id: 'mine', state: mine['result']['state'] })).toMatchObject({ code: -32009 });
     await close();
   });
 

@@ -35,5 +35,5 @@ The connectors channel is not changed by this task.
 The session has three flows, not two.
 `poll` and `code` are the connectors' flows.
 `wait` is a promise the flow keeps, for a program that holds its own connection, such as Codex over ACP.
-A repeated start answers the same state, and another caller gets the same error as for no sign-in.
+A repeated start answers the same state, and another caller is refused as not theirs, as the connectors refuse.
 The connectors channel was not touched.

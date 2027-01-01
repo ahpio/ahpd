@@ -74,12 +74,15 @@ describe('a wait flow', () => {
 });
 
 describe('the caller', () => {
-  it('is the only one who finishes a sign-in, and another gets the same error as for no sign-in', async () => {
+  it('is the only one who finishes a sign-in, and another is refused as not theirs, and burns nothing', async () => {
     const started = await sessions.start('ad', 'codex', () => Promise.resolve({ kind: 'wait', shown, done: new Promise<string>(() => {}) }));
     const wrong = await caught(sessions.finish('ed', started.state));
+    expect(wrong.code).toBe(-32009);
+    expect(wrong.message).toBe('This sign-in is not yours to finish');
     const none = await caught(sessions.finish('ad', 'no-such-state'));
-    expect(wrong.message).toBe(none.message);
+    expect(none.code).toBe(-32602);
     expect(sessions.shown('ed', 'codex')).toBeUndefined();
+    expect(sessions.shown('ad', 'codex')?.state).toBe(started.state);
   });
 
   it('is nothing for the root connection, which has its own sign-ins', async () => {

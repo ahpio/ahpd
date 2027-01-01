@@ -93,7 +93,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | [02 - an agent declares its sign-in](task-02-an-agent-declares-its-sign-in.md) | done | 01 |
 | [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | done | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | done | 02 |
-| [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | doing | 03, 04 |
+| [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | done | 03, 04 |
 | [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | todo | 05 |
 
 ## Risks and tradeoffs
@@ -119,9 +119,9 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
   Task 03, Codex half, 2027-01-01: `packages/agent-acp/src/signin.ts` signs in by ACP `authenticate` with no terminal, checked live against codex-acp 2.18.0 without finishing a sign-in.
   Task 02, 2027-01-01: `Agent.signer`, the `signin` operation and `signin` and `signin-finish` commands on the agents channel.
   Softov validated tasks 01 to 04 by hand and merged ahpd #864 and ahpw #262, 2027-01-01.
-  Task 05, ahpd half, 2027-01-01: the terminal `login`, `loginCode` and `devicelogin.ts` are removed.
-- **Next action:** finish the ahpw half of [task 05](task-05-the-second-mechanism-goes.md).
-  Then [task 06](task-06-connectors-move-onto-the-session.md), if Softov keeps the design.
+  Task 05, 2027-01-01: the terminal `login`, `loginCode` and `devicelogin.ts` are removed in ahpd #865, and the page's terminal sign-in in ahpw #263.
+  The session refuses another caller's finish as the connectors do, ahpd #866.
+- **Next action:** [task 06](task-06-connectors-move-onto-the-session.md), the connectors move onto the session, in its own pull request.
 - **Open questions:**
   1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - answered: no, it is removed.
   2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
