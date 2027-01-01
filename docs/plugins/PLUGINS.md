@@ -2782,6 +2782,7 @@ The sign-in runs in a host terminal named `Log in to <agent name>`, which belong
 
 An agent that offers a flow-based sign-in, through its `signer`, also offers the `signin` operation and the commands `x-ahpd/agents/signin` and `x-ahpd/agents/signin-finish`, for `config:change`, beside `login`.
 `signin` takes `{ id }` and answers `{ state, kind, url, code?, expires, resumed, row }`: the page to open, the one-time code to enter there when the flow has one, and the seconds left.
+`signin` with `resume: true` starts nothing: it answers the caller's own waiting sign-in, or is refused when they have none, so a page that reloaded asks for it back.
 The host keeps the sign-in by `state` for the person who started it, so a start they repeat while it waits answers the same `state` and code, which is how a page that reloaded shows them again.
 Another person's start is their own sign-in, and their `signin-finish` for a state that is not theirs is refused with the error a missing sign-in gets.
 `signin-finish` takes `{ id, state, code? }`, sends a pasted `code` to a `code` flow, waits for the others, and answers `{ signedIn: true, row }`.

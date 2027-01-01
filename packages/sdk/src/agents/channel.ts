@@ -2084,6 +2084,12 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const signer = signerOf(id);
     if (signer === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no sign-in this host runs, so it signs in by hand.`);
     if (signingIn.has(id)) throw new RpcError(INVALID_PARAMS, `A sign-in of ${id} is already running.`);
+    if (params.resume === true) {
+      // A page that reloaded asks for its own sign-in back, and never starts one for a person who only looks.
+      const waiting = signIns.shown(ownerKey(reader), id);
+      if (waiting === undefined) throw new RpcError(INVALID_PARAMS, `No sign-in of ${id} that you started is waiting.`);
+      return { ...waiting, row: row(await options.collection.get(id) ?? before) };
+    }
     const started = await signIns.start(ownerKey(reader), id, async () => {
       const flow = settling(id, await signer.begin());
       signingSession.add(id);

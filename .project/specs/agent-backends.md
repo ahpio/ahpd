@@ -385,6 +385,7 @@ WHEN an agent's `signer` answers a flow, and its record is on with its program f
 THEN the row offers `signin`, which needs `config:change` and asks a confirmation
 AND `x-ahpd/agents/signin` answers `{ state, kind, url, code?, expires, resumed, row }`, and keeps the sign-in by `state` for the person who started it
 AND a start that person repeats while it waits answers the same `state` and code with `resumed: true`
+AND `signin` with `resume: true` answers only the caller's own waiting sign-in, and is refused with none, so a reload never starts one
 AND another person's start is their own sign-in, and their finish of a state that is not theirs is refused like a missing sign-in.
 WHEN `x-ahpd/agents/signin-finish` takes `{ id, state, code? }`
 THEN a `code` flow exchanges the pasted code once, and the other flows wait for the person

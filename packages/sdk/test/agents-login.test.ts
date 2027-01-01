@@ -556,6 +556,20 @@ describe('an agent signs in as a flow', () => {
     await close();
   });
 
+  it('resumes only the caller\'s own waiting sign-in, and never starts one', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    const ed = await as(host, users, 'ed');
+    flowing();
+    await ad.call('x-ahpd/agents/put', put);
+    expect(await ad.call('x-ahpd/agents/signin', { id: 'mine', resume: true })).toMatchObject({ code: -32602 });
+    const first = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    const back = await ad.call('x-ahpd/agents/signin', { id: 'mine', resume: true }) as Bag;
+    expect(back['result']).toMatchObject({ state: first['result']['state'], code: SHOWN.code });
+    expect(await ed.call('x-ahpd/agents/signin', { id: 'mine', resume: true })).toMatchObject({ code: -32602 });
+    await close();
+  });
+
   it('keeps a sign-in for who started it: another person starts their own and cannot finish it', async () => {
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
