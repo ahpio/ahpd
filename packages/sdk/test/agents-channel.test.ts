@@ -1765,8 +1765,8 @@ it('lists its operations in the locale the client sent, and in English for one t
 
   // One client id has one locale, so the English client comes after the Portuguese one is read.
   const inPt = await operationsOf(await as(host, users, 'cy', 'pt-BR'));
-  expect(Object.keys(inPt)).toEqual(['enable', 'pause', 'disable', 'check', 'install', 'login', 'signin', 'loginCode', 'verify', 'logout', 'remove']);
-  expect(inPt['login']).toMatchObject({ label: 'Entrar' });
+  expect(Object.keys(inPt)).toEqual(['enable', 'pause', 'disable', 'check', 'install', 'signin', 'verify', 'logout', 'remove']);
+  expect(inPt['signin']).toMatchObject({ label: 'Entrar' });
   expect(inPt['verify']).toMatchObject({ label: 'Abrir página de verificação' });
   expect(inPt['logout']).toMatchObject({ label: 'Sair' });
   expect(inPt['install']).toMatchObject({ label: 'Instalar' });

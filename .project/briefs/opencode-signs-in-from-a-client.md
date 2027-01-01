@@ -6,7 +6,6 @@ refs:
   - "[code://packages/agent-acp/src/presets.ts#L239-L251](../../packages/agent-acp/src/presets.ts#L239-L251) - the `opencode` preset: `acp`, auto-update off, models and stats, no sign-in"
   - "[code://packages/agent-acp/src/presets.ts#L363-L411](../../packages/agent-acp/src/presets.ts#L363-L411) - the `antigravity` preset, the one row with a `login`, a `verify`, `models` and `usage`"
   - "[code://packages/sdk/src/types/agent.ts#L1596-L1623](../../packages/sdk/src/types/agent.ts#L1596-L1623) - `AgentLoginShape` and `AgentLogin`: arguments, an optional link host list, an optional code"
-  - "[code://packages/sdk/src/agents/channel.ts#L88-L101](../../packages/sdk/src/agents/channel.ts#L88-L101) - `x-ahpd/agents/login` and `loginCode`: a host terminal with echo off, an answer at a link, an exit or 30 seconds"
   - "[code://packages/sdk/src/agents/links.ts#L18-L30](../../packages/sdk/src/agents/links.ts#L18-L30) - `linkAt`, which takes only an `https:` link at a host the row allows"
   - "[code://packages/sdk/src/machines/agents.ts#L152-L168](../../packages/sdk/src/machines/agents.ts#L152-L168) - the `opencode` row of `knownAgents`, with no key variable"
   - file:///github/externals/orca/src/shared/agent-session/lifecycle/launch/agent-session-setup-commands.ts - Orca's sign-in commands, `opencode auth login` at lines 35-39, read at `137019ab`
@@ -15,6 +14,10 @@ refs:
 ---
 
 # OpenCode signs in from a client
+
+The terminal `x-ahpd/agents/login` this brief builds on was removed by plan [one sign-in for agents and connectors](../plans/plugin/20270101-1311-one-sign-in-for-agents-and-connectors/plan.md).
+A row with a `login` that has neither `link` nor `code` now names no sign-in, so the change below needs a flow of its own.
+The facts below were checked before that.
 
 Softov wants a person to sign OpenCode in from an ahpd client, as Antigravity already does.
 Today an OpenCode record runs only with the sign-ins its program already has, made in a terminal by hand.

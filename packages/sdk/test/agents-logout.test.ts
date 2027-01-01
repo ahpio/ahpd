@@ -78,7 +78,7 @@ const engine = (): ServedEngine => ({
     provider: record.id,
     displayName: record.name,
     probe: async () => ({ models: [], customizations: [], commands: [] }),
-    loginer: () => ({ program: '/bin/true', args: ['acp', '--login'] }),
+    signer: () => ({ begin: async () => { throw new Error('this test signs nobody in'); } }),
     verifier: () => ({
       pending,
       read: async (): Promise<AgentVerifyRead> => ({ verified: pending === undefined }),

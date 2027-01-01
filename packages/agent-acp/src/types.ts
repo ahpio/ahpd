@@ -418,14 +418,14 @@ export interface AcpOptions {
   installLine?: string;
   /**
    * The sign-in the shipped row names, set only when the record runs that
-   * row's own command, as `installLine` is. The one login this agent's
-   * `loginer` answers; a record's own text never reaches it.
+   * row's own command, as `installLine` is. The program this agent's
+   * `signer` runs as a code flow; a record's own text never reaches it.
    */
   login?: AgentLoginShape;
   /**
    * The sign-in the shipped row names by an ACP `authenticate` method, set
    * only when the record runs that row's own command, as `login` is. The
-   * `login` operation runs it through `devicelogin.ts`, for a server whose
+   * `signin` operation runs it as a wait flow, for a server whose
    * sign-in the server itself carries, such as `chat-gpt-device-code`. `link`
    * is the hosts the page it sends may be at. A row with a `login` of its own
    * program has no use for it.

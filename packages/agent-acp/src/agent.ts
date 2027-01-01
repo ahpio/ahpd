@@ -19,7 +19,6 @@ import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, 
 import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import { turnsOf } from './transcript.js';
-import { deviceLoginOf } from './devicelogin.js';
 import { acpSigner, programSigner } from './signin.js';
 import { effortSchemaOf, modelsOf } from './models.js';
 import { readOptionsModels } from './preview.js';
@@ -352,39 +351,6 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
         ...(base === undefined ? {} : { env: base }),
         secrets,
         run: () => runInstall({ line, ...(base === undefined ? {} : { base }), secrets }),
-      };
-    },
-
-    /*
-     * The shipped row's own sign-in, while the command is found: the program
-     * as a session would spawn it, by its absolute path, with the row's
-     * arguments and never the record's. Its environment is a session's, the
-     * child allowlist with the record's `env` over it, because the sign-in is
-     * for the program the sessions run, as they run it.
-     */
-    loginer: () => {
-      const now = current();
-      const login = now.login ?? deviceLoginOf(now);
-      if (login === undefined) return undefined;
-      const program = onPath(now.command, now.env?.PATH ?? process.env.PATH ?? '');
-      if (program === undefined) return undefined;
-      const secrets = Object.entries(now.env ?? {}).filter(([name]) => looksLikeCredentialName(name)).map(([, value]) => value);
-      const env = { ...(now.childEnv?.() ?? {}), ...now.env };
-      if (now.login === undefined) {
-        // The sign-in is the server's own, so the program that runs is this one, told which server and method.
-        return {
-          ...login,
-          program: process.execPath,
-          args: [...login.args, '--command', program, ...(now.args ?? []).flatMap((one) => ['--arg', one])],
-          ...(Object.keys(env).length === 0 ? {} : { env }),
-          secrets,
-        };
-      }
-      return {
-        ...structuredClone(login),
-        program,
-        ...(Object.keys(env).length === 0 ? {} : { env }),
-        secrets,
       };
     },
 
