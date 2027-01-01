@@ -170,7 +170,7 @@ export interface Lifecycle {
   /** The name a backend is handed for one chat, which is the id a restart resumes it by. */
   chatIdOf(uri: string, chatUri: string, own: string | undefined): string | undefined;
   /** The backend's own copy of one chat's conversation disposed, as VS Code's provider disposes a chat. */
-  disposeProviderChat(backendId: string, agent: Agent, directory: string | undefined, ran: RanIn | undefined): Promise<unknown>;
+  disposeProviderChat(backendId: string, agent: Agent, directory: string | undefined, ran: RanIn | undefined, why: string): Promise<unknown>;
   /** The machine a session runs in, while this host holds it; nothing for one on this host. */
   ranIn(uri: string): RanIn | undefined;
   /**
@@ -679,12 +679,17 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
    * is gone - before the failure is reported. A delete that failed silently is
    * the bug this exists for, so it is never swallowed: the error goes back to
    * the request that asked, and the row may be listed again.
+   *
+   * A delete that worked is logged too, with `why`: the backend's copy is the
+   * conversation itself, and one that goes without a line is a session nobody
+   * can later say what happened to.
    */
   const deleted = async (
     uri: string,
     agent: Agent,
     directory: string | undefined,
     ran: RanIn | undefined,
+    why: string,
   ): Promise<unknown> => {
     if (agent.delete === undefined) {
       if (!cannotDelete.has(agent.provider)) {
@@ -710,6 +715,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
         machine = { id: ran.id, computers: computersFor(options.computers, agent.provider, ran.session, ran.owner) };
       }
       await agent.delete(idOf(uri), directory, machine);
+      log(`deleted ${uri} from ${agent.provider}: ${why}`);
       return undefined;
     }
     catch (error) {
@@ -726,8 +732,8 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
    * same question and so the same answer, one log line and one returned
    * failure included.
    */
-  const disposeProviderChat = (backendId: string, agent: Agent, directory: string | undefined, ran: RanIn | undefined): Promise<unknown> =>
-    deleted(uriFor(backendId), agent, directory, ran);
+  const disposeProviderChat = (backendId: string, agent: Agent, directory: string | undefined, ran: RanIn | undefined, why: string): Promise<unknown> =>
+    deleted(uriFor(backendId), agent, directory, ran, why);
 
   /**
    * The machine a session runs in, read off what this host kept of its config.
@@ -945,7 +951,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
     else {
       if (held !== undefined) await teardown(held, uri);
       else await deletedInside(uri);
-      failure = await deleted(uri, agent, directory, ran);
+      failure = await deleted(uri, agent, directory, ran, 'the session was deleted');
       /*
        * And every chat of it, each a conversation of its own that the backend
        * keeps under an id of its own. Closed ones included: their conversation
@@ -965,7 +971,7 @@ export function createLifecycle(ctx: HostContext): Lifecycle {
         const served = chat.provider !== undefined
           ? ctx.agents.get(chat.provider) ?? agent
           : held === undefined ? agent : getProviderForChat(held, chat.uri);
-        const gone = await disposeProviderChat(chat.backendId, served, directory, ran);
+        const gone = await disposeProviderChat(chat.backendId, served, directory, ran, `a chat of ${uri}, which was deleted`);
         if (failure === undefined) failure = gone;
       }
     }

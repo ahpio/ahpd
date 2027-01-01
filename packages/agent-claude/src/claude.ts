@@ -728,7 +728,7 @@ export function claude(options: ClaudeOptions): Agent<Session> {
      * where that is.
      */
     stateFile: (id, directory) => transcriptOf(id, directory),
-    delete: (id, directory) => forgetSession(id, directory),
+    delete: (id, directory) => forgetSession(id, directory, options.log),
 
     // What to probe when the network is in question: the API, which answers
     // an unauthenticated request with 401 - reached, and refusing - and the

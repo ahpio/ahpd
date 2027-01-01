@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { posix } from '../../../tools/posix.ts';
 import { claude } from '../src/claude.js';
-import { forgetSession, transcriptOf } from '../src/catalog.js';
+import { clearFor, forgetSession, transcriptOf } from '../src/catalog.js';
 import { clearFolder } from '../../../tools/holders.ts';
 
 /*
@@ -59,11 +59,15 @@ const FOUR = '44444444-4444-4444-8444-444444444444';
 it('removes the transcript and the subagent folder it wrote under', async () => {
   const file = written(ONE);
 
-  await forgetSession(ONE, ran);
+  const log = vi.fn();
+  await forgetSession(ONE, ran, log);
 
   expect(existsSync(file)).toBe(false);
   expect(existsSync(join(project(ran), ONE))).toBe(false);
   expect(transcriptOf(ONE, ran)).toBeUndefined();
+  // Said, with the file: a transcript that goes without a line is a session
+  // nobody can later say what happened to.
+  expect(log).toHaveBeenCalledWith(expect.stringContaining(`deleted the transcript ${file}`), 'info');
 });
 
 it('deletes a session it has no directory for, by looking through every project', async () => {
@@ -130,4 +134,69 @@ it('is on the agent, for every variant of it', async () => {
   await agent.delete?.(TWO, ran);
 
   expect(existsSync(file)).toBe(false);
+});
+
+/*
+ * Clearing a transcript before a new conversation starts under its id.
+ *
+ * Only the SDK's answer that it holds no session there deletes. A read that
+ * failed has said nothing about the file, and taking it for "none" deleted a
+ * conversation that was there.
+ */
+
+/** A transcript the SDK holds a session in: one prompt, as the CLI writes it. */
+const conversation = (id: string, dir = ran): string => {
+  const file = join(project(dir), `${id}.jsonl`);
+  writeFileSync(file, `${JSON.stringify({
+    type: 'user', uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', parentUuid: null, sessionId: id, cwd: dir,
+    timestamp: '2026-12-31T20:00:00.000Z', message: { role: 'user', content: 'hello' },
+  })}\n`);
+  return file;
+};
+
+it('keeps a transcript the SDK holds a session in', async () => {
+  const file = conversation(ONE);
+  const log = vi.fn();
+
+  await clearFor(ONE, ran, log);
+
+  expect(existsSync(file)).toBe(true);
+  expect(log).not.toHaveBeenCalled();
+});
+
+it('moves a transcript the SDK holds no session in out of the way, and says where', async () => {
+  // Nothing the SDK counts as a session: a CLI that started and was never sent a message.
+  const file = join(project(ran), `${TWO}.jsonl`);
+  writeFileSync(file, '');
+  mkdirSync(join(project(ran), TWO), { recursive: true });
+  const log = vi.fn();
+
+  await clearFor(TWO, ran, log);
+
+  expect(existsSync(file)).toBe(false);
+  const left = readdirSync(project(ran));
+  const aside = left.find((name) => name.startsWith(`${TWO}.jsonl.cleared-`));
+  expect(aside).toBeDefined();
+  expect(left.some((name) => name.startsWith(`${TWO}.cleared-`))).toBe(true);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining(`moved the transcript ${file}`), 'warn');
+  // Out of every listing: the store does not hold it any more.
+  expect(transcriptOf(TWO, ran)).toBeUndefined();
+});
+
+// An unreadable file is a POSIX file mode; Windows lets the read through.
+it.skipIf(!posix || process.getuid?.() === 0)('keeps a transcript it could not read, and raises the read', async () => {
+  const file = conversation(THREE);
+  chmodSync(file, 0o000);
+  const log = vi.fn();
+  try {
+    // The SDK answers "no session" for a file it cannot read, the same answer
+    // as for an empty one, so that answer must not be what moves it.
+    await expect(clearFor(THREE, ran, log)).rejects.toThrow('so it was kept');
+    chmodSync(file, 0o644);
+    expect(readFileSync(file, 'utf8')).toContain('hello');
+    expect(log).not.toHaveBeenCalled();
+  }
+  finally {
+    if (existsSync(file)) chmodSync(file, 0o644);
+  }
 });

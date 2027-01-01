@@ -1,10 +1,10 @@
 import { deleteSession, getSessionInfo, listSessions } from '@anthropic-ai/claude-agent-sdk';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, realpathSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import { uriOf } from '@ahpd/sdk';
-import type { Listed } from '@ahpd/sdk';
+import type { Listed, LogLevel } from '@ahpd/sdk';
 
 /**
  * Claude's own sessions, as rows a host can list.
@@ -62,9 +62,6 @@ const projectsDir = (): string => join(process.env.CLAUDE_CONFIG_DIR ?? join(hom
 /** Whether an id can name a transcript file, which is all an id here is ever looked up as. */
 const fileNamed = (id: string): boolean => /^[A-Za-z0-9-]+$/.test(id);
 
-/** The transcript for `id` in `project`, where the CLI writes it. */
-const transcriptIn = (project: string, id: string): string => join(projectsDir(), project, `${id}.jsonl`);
-
 /** The longest name the CLI gives a project folder before it cuts the name and adds the path's hash. */
 const NAME_MAX = 200;
 
@@ -101,17 +98,44 @@ export const projectOf = (folder: string): string => {
  * ends at startup with `Session ID <id> is already in use` when the project of
  * its folder holds a transcript for that id, whatever the transcript holds. So
  * a transcript there in which the SDK's `getSessionInfo` finds no session is
- * deleted first, through the SDK's `deleteSession`, as VS Code's Claude deletes
- * a transcript through the SDK before it starts a conversation over under the
- * same id; the caller has waited for the CLI that could write it to exit, as VS
- * Code shuts the live query down first. One the SDK holds a session in is kept.
+ * moved out of its way first, as VS Code's Claude deletes a transcript through
+ * the SDK before it starts a conversation over under the same id; the caller
+ * has waited for the CLI that could write it to exit, as VS Code shuts the live
+ * query down first. One the SDK holds a session in is kept.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L1148-L1160
+ *
+ * Moved aside, never deleted. The SDK answers "no session" for a transcript it
+ * could not read as well as for one with nothing in it, so that answer alone
+ * has deleted whole conversations. Renamed to `<id>.jsonl.cleared-<time>` (and
+ * its subagent folder to `<id>.cleared-<time>`), the file is out of the CLI's
+ * way and out of every listing, and still on disk to be put back. A transcript
+ * this process cannot read is not touched at all: the start fails with the
+ * reason. A `getSessionInfo` that throws fails it the same way. Every move is
+ * logged with both names.
  */
-export async function clearFor(id: string, folder: string): Promise<void> {
+export async function clearFor(id: string, folder: string, log?: (line: string, level?: LogLevel) => void): Promise<void> {
   if (!fileNamed(id)) return;
-  if (!existsSync(transcriptIn(projectOf(folder), id))) return;
-  if (await getSessionInfo(id, { dir: folder }).catch(() => undefined) !== undefined) return;
-  await deleteSession(id, { dir: folder });
+  const project = join(projectsDir(), projectOf(folder));
+  const file = join(project, `${id}.jsonl`);
+  if (!existsSync(file)) return;
+  const kept = (reason: string): Error =>
+    new Error(`Could not read the transcript ${file} to decide whether to clear it, so it was kept: ${reason}`);
+  try { accessSync(file, constants.R_OK); }
+  catch (error) { throw kept(error instanceof Error ? error.message : String(error)); }
+  let info: SDKSessionInfo | undefined;
+  try {
+    info = await getSessionInfo(id, { dir: folder });
+  }
+  catch (error) {
+    throw kept(error instanceof Error ? error.message : String(error));
+  }
+  if (info !== undefined) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const aside = `${file}.cleared-${stamp}`;
+  renameSync(file, aside);
+  const subagents = join(project, id);
+  if (existsSync(subagents)) renameSync(subagents, `${subagents}.cleared-${stamp}`);
+  log?.(`@ahpd/agent-claude: moved the transcript ${file}, in which the SDK holds no session, to ${aside}, to start a new conversation under ${id}`, 'warn');
 }
 
 /**
@@ -188,9 +212,15 @@ export function transcriptOf(id: string, directory: string | undefined): string 
  * host failing a request it had in fact carried out. Anything else is raised,
  * because a transcript that would not go is a delete that did not happen.
  */
-export async function forgetSession(id: string, directory: string | undefined): Promise<void> {
+export async function forgetSession(
+  id: string,
+  directory: string | undefined,
+  log?: (line: string, level?: LogLevel) => void,
+): Promise<void> {
+  const file = transcriptOf(id, directory);
   try {
     await deleteSession(id, {});
+    if (file !== undefined) log?.(`@ahpd/agent-claude: deleted the transcript ${file} of session ${id}`, 'info');
   }
   catch (error) {
     if (transcriptOf(id, directory) === undefined) return;
