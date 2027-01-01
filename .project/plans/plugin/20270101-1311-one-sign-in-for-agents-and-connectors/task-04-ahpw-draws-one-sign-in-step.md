@@ -1,6 +1,6 @@
 ---
 title: ahpw draws an agent's sign-in with the connectors' step
-status: todo
+status: done
 depends: [02]
 layer: "ahpw"
 refs:
@@ -31,3 +31,7 @@ The agent page shows the connectors' sign-in step, and it reads the state again 
 
 ## Resume
 
+The connectors' `SignInStep` is tied to connector rows, so the shared part is the view of a started sign-in, `src/resources/signin/StartedFlow.tsx`.
+Each side keeps its own start and finish.
+`SignIn.tsx` stays as the panel and draws the flow when the host keeps one.
+The old box stays for `login` until task 05.
