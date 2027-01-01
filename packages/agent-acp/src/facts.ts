@@ -23,7 +23,7 @@ import { NAME_CHARS, plainText, readInitialize, INITIALIZE_READ_MS, type AgentAb
 import type { PlanNote } from './logins.js';
 import { maskedEmail } from './views.js';
 import type { AcpOptions, AcpUsageShape } from './types.js';
-import { rowProgramOf, runRead, verifyEnvOf, type RowRun, type RowRuns } from './verification.js';
+import { noteSignIn, rowProgramOf, runRead, verifyEnvOf, type RowRun, type RowRuns } from './verification.js';
 
 /** How long between two usage command reads for one account, in milliseconds. */
 const USAGE_MS = 60_000;
@@ -396,4 +396,12 @@ export const readAndKeepAbout = async (options: AcpOptions, limitMs: number = IN
     options.log?.(`${name}: the initialize read missed: ${reason}`);
   });
   if (read.about !== undefined) noteAbout(program, read.about);
+  /*
+   * A row that signs in by an ACP method has no command that tells if it is
+   * signed in, so the server's own report says: an account, or a key or a
+   * gateway it cannot speak for, is signed in, and none is signed out.
+   */
+  if (options.loginMethod !== undefined && read.account !== undefined) {
+    noteSignIn(program, read.account.status === 'signedOut' ? 'required' : 'ready');
+  }
 };

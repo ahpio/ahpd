@@ -1,5 +1,6 @@
 /** An agent backend, and everything the host asks one for. */
 
+import type { SignInFlow } from '../signin/session.js';
 import type { ActionOrigin, ModelSelection, Turn } from '@microsoft/agent-host-protocol';
 import type { Bag } from './common.js';
 import type { ContentRef, FileEdit } from './changes.js';
@@ -1375,6 +1376,18 @@ export interface Agent<Started extends Session | Promise<Session> = Session | Pr
   loginer?(): AgentLogin | undefined;
 
   /**
+   * The sign-in of the program's account as a flow the host keeps for the
+   * person who started it, while the program is found.
+   *
+   * The agents channel offers it as the `signin` operation and the
+   * `x-ahpd/agents/signin` and `signin-finish` commands, for `config:change`
+   * alone, and keeps the flow by state as a connector's sign-in is kept. A
+   * flow that settles marks the agent signed in and checks it again. Absent,
+   * or nothing, offers no such sign-in.
+   */
+  signer?(): AgentSigner | undefined;
+
+  /**
    * The verification the program's account waits on, from the shipped row,
    * while the program is found.
    *
@@ -1714,6 +1727,17 @@ export interface AgentSignIn {
   state: AgentSignInState | undefined;
   /** Note what a sign-in run by the host found: `ready` when it exited 0, `required` when it failed. */
   note(state: 'required' | 'ready'): void;
+}
+
+/**
+ * One program's sign-in as a flow.
+ *
+ * The flow settles with nothing: the program keeps its own credentials, so
+ * there is no value for the host to write.
+ */
+export interface AgentSigner {
+  /** Start the sign-in, and answer the flow the host keeps: what to show and how it ends. */
+  begin(): Promise<SignInFlow<void>>;
 }
 
 /** A sign-out of the daemon user's own sign-in, which nothing runs but a person's request. */

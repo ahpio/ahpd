@@ -136,8 +136,9 @@ import { removeAnsiEscapeCodes } from '../host/shellcommand.js';
 import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
-import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentSignOut, AgentVerifier } from '../types/agent.js';
+import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentSignOut, AgentSigner, AgentVerifier } from '../types/agent.js';
 import { linkAt } from './links.js';
+import { createSignInSessions, type SignInFlow } from '../signin/session.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
 import type { OwnedTerminal, OwnedTerminalOptions, ProgressFrame } from '../types/host.js';
@@ -162,6 +163,8 @@ const DISABLE = `${DOMAIN}/disable`;
 const INSTALL = `${DOMAIN}/install`;
 const LOGIN = `${DOMAIN}/login`;
 const LOGIN_CODE = `${DOMAIN}/loginCode`;
+const SIGNIN = `${DOMAIN}/signin`;
+const SIGNIN_FINISH = `${DOMAIN}/signin-finish`;
 const VERIFY = `${DOMAIN}/verify`;
 const LOGOUT = `${DOMAIN}/logout`;
 
@@ -478,6 +481,9 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
   const installTerminals = new Map<string, OwnedTerminal>();
   /** The sign-ins running, by record id: one at a time for each record. */
   const signingIn = new Map<string, SigningIn>();
+  /** The sign-ins kept by state for who started them, and the records that have one waiting. */
+  const signIns = createSignInSessions<void>();
+  const signingSession = new Set<string>();
   /** The ids a sign-out is running for, so a second request is refused rather than run beside it. */
   const loggingOut = new Set<string>();
   /**
@@ -580,6 +586,13 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     catch { return undefined; }
   };
 
+  /** The flow-based sign-in one open agent offers, while its program is found; nothing when it throws. */
+  const signerOf = (id: string): AgentSigner | undefined => {
+    if (missing.has(id)) return undefined;
+    try { return open.get(id)?.agent.signer?.(); }
+    catch { return undefined; }
+  };
+
   /** The verification one open agent's row names, while its program is found; nothing when it throws. */
   const verifierOf = (id: string): AgentVerifier | undefined => {
     if (missing.has(id)) return undefined;
@@ -589,7 +602,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
 
   /** Where the sign-in of one open agent's row stands, and a way to note it, while it names a login; nothing when it throws. */
   const signInHookOf = (id: string): AgentSignIn | undefined => {
-    if (loginerOf(id) === undefined) return undefined;
+    if (loginerOf(id) === undefined && signerOf(id) === undefined) return undefined;
     try { return open.get(id)?.agent.signIn?.(); }
     catch { return undefined; }
   };
@@ -609,7 +622,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
    * the row's `signIn` and its `verify` operation stay one fact.
    */
   const signInOf = (record: StoredRecord): AgentSignInState | undefined => {
-    if (loginerOf(record.id) === undefined) return undefined;
+    if (loginerOf(record.id) === undefined && signerOf(record.id) === undefined) return undefined;
     if (verifying.has(record.id)) return 'verify';
     const state = signInHookOf(record.id)?.state;
     return state === 'verify' ? undefined : state;
@@ -761,6 +774,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     const ids = offersOn(modeOf(record));
     if (modeOf(record) === 'enabled' && installerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'install');
     if (modeOf(record) === 'enabled' && options.terminal !== undefined && loginerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'login');
+    if (modeOf(record) === 'enabled' && signerOf(record.id) !== undefined) ids.splice(ids.indexOf('remove'), 0, 'signin');
     if (signingIn.get(record.id)?.code === true) ids.splice(ids.indexOf('remove'), 0, 'loginCode');
     const verifies = verifying.has(record.id) && (loginerOf(record.id) === undefined || signInOf(record) === 'verify');
     if (modeOf(record) === 'enabled' && verifies) ids.splice(ids.indexOf('remove'), 0, 'verify');
@@ -841,7 +855,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       // The call running on it, as a list's row says one.
       ...(installing.has(record.id)
         ? { operation: { id: 'install', status: 'running' } }
-        : signingIn.has(record.id) ? { operation: { id: 'login', status: 'running' } } : {}),
+        : signingIn.has(record.id) ? { operation: { id: 'login', status: 'running' } }
+          : signingSession.has(record.id) ? { operation: { id: 'signin', status: 'running' } } : {}),
       ...(icons.length === 0 ? {} : { icons }),
       ...(shows === undefined ? {} : { views: shows }),
       ...(held.length === 0 ? {} : { alerts: held }),
@@ -1540,6 +1555,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     installTerminals.delete(id);
     loginTerminals.get(id)?.dispose();
     loginTerminals.delete(id);
+    signIns.drop(id);
     try {
       await take(await sync());
     } catch (error) {
@@ -2000,6 +2016,119 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     };
   };
 
+  /**
+   * What a finished sign-in does to its record, whichever way it ran.
+   *
+   * A sign-in that worked drops the `login` alert, notes the agent signed in
+   * and has it checked again, which may find a verification it waits on. One
+   * that failed raises the `login` alert with a sentence and notes the agent
+   * signed out. A record removed meanwhile keeps nothing of it.
+   */
+  const afterSignIn = async (id: string, result: { ok: true } | { ok: false; text: string }): Promise<void> => {
+    try {
+      const after = await options.collection.get(id);
+      if (after === undefined) return;
+      if (result.ok) {
+        if (alerts.get(id)?.drop('login') === true) settle(id);
+        noteSignIn(id, 'ready');
+        const owner = asOwner(after.owner);
+        const engine = engineOf(after);
+        if (owner !== undefined && engine !== undefined && modeOf(after) !== 'disabled') await inTurn(() => buildAndProbe(after, owner, engine));
+        probeAgain(id);
+      } else {
+        alertsOf(id).add({ level: 'error', ref: 'login', text: result.text });
+        noteSignIn(id, 'required');
+      }
+      await channel.refresh();
+    } catch (error) {
+      problem(`${id}'s sign-in ended, but the record could not be checked again: ${reason(error)}`);
+    }
+  };
+
+  /** A flow that settles by `afterSignIn`, and tells the row when the record no longer has one waiting. */
+  const settling = (id: string, flow: SignInFlow<void>): SignInFlow<void> => {
+    const ok = (): Promise<void> => afterSignIn(id, { ok: true });
+    const bad = async (error: unknown): Promise<never> => {
+      await afterSignIn(id, { ok: false, text: error instanceof RpcError ? `The sign-in failed: ${error.message}` : 'The sign-in failed.' });
+      throw error;
+    };
+    const close = (): void | Promise<void> => {
+      signingSession.delete(id);
+      void channel.refresh().catch(() => {});
+      return flow.close?.();
+    };
+    if (flow.kind === 'wait') return { ...flow, done: flow.done.then(ok, bad), close };
+    if (flow.kind === 'code') return { ...flow, exchange: (code) => flow.exchange(code).then(ok, bad), close };
+    return {
+      ...flow,
+      poll: () => flow.poll().then(async (step) => {
+        if ('done' in step) await ok();
+        return step;
+      }, bad),
+      close,
+    };
+  };
+
+  /**
+   * Start an agent's sign-in as a flow kept for the caller, or answer the one
+   * already waiting, so a page that reloaded asks again and gets its code back.
+   */
+  const signinOne = async (params: Record<string, unknown>, reader: Principal | undefined): Promise<unknown> => {
+    const id = idParam(SIGNIN, params);
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const mode = modeOf(before);
+    if (mode !== 'enabled') throw new RpcError(INVALID_PARAMS, `${id} is ${mode === 'disabled' ? 'turned off' : 'paused'}, so it does not sign in.`);
+    programOf(before);
+    if (missing.has(id)) throw new RpcError(INVALID_PARAMS, `${id} cannot sign in until its program is found: ${missing.get(id) ?? ''}`);
+    const signer = signerOf(id);
+    if (signer === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no sign-in this host runs, so it signs in by hand.`);
+    if (signingIn.has(id)) throw new RpcError(INVALID_PARAMS, `A sign-in of ${id} is already running.`);
+    if (params.resume === true) {
+      // A page that reloaded asks for its own sign-in back, and never starts one for a person who only looks.
+      const waiting = signIns.shown(ownerKey(reader), id);
+      if (waiting === undefined) throw new RpcError(INVALID_PARAMS, `No sign-in of ${id} that you started is waiting.`);
+      return { ...waiting, row: row(await options.collection.get(id) ?? before) };
+    }
+    const started = await signIns.start(ownerKey(reader), id, async () => {
+      const flow = settling(id, await signer.begin());
+      signingSession.add(id);
+      return flow;
+    });
+    await channel.refresh();
+    return { ...started, row: row(await options.collection.get(id) ?? before) };
+  };
+
+  const signin: PluginMethod = {
+    grant: INSTALL_GRANT,
+    describe: () => ({
+      title: "Start an agent's sign-in",
+      description: "Starts the sign-in of an agent's program and answers the page to open, and the code to enter there when there is one. It signs in the daemon's own user, for every session of the program. A second start by the same person answers the same sign-in.",
+    }),
+    handle: (params, reader) => signinOne(params, reader),
+  };
+
+  /** Wait for the sign-in the caller started, or send it the code a person pasted, and answer the row. */
+  const signinFinishOne = async (params: Record<string, unknown>, reader: Principal | undefined): Promise<unknown> => {
+    const id = idParam(SIGNIN_FINISH, params);
+    const state = typeof params.state === 'string' ? params.state : '';
+    if (state === '') throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} needs state, the value the start answered`);
+    const code = typeof params.code === 'string' ? params.code : undefined;
+    if (code !== undefined && code.length > CODE_MAX_CHARS) throw new RpcError(INVALID_PARAMS, `The code is longer than ${String(CODE_MAX_CHARS)} characters.`);
+    await signIns.finish(ownerKey(reader), state, code);
+    const after = await options.collection.get(id);
+    return { signedIn: true, ...(after === undefined ? {} : { row: row(after) }) };
+  };
+
+  const signinFinish: PluginMethod = {
+    grant: INSTALL_GRANT,
+    describe: () => ({
+      title: "Finish an agent's sign-in",
+      description: 'Waits for the sign-in the caller started, or sends it the code a person pasted, and answers the agent row once it is signed in.',
+    }),
+    handle: (params, reader) => signinFinishOne(params, reader),
+  };
+
   const login: PluginMethod = {
     grant: INSTALL_GRANT,
     describe: () => ({
@@ -2213,6 +2342,8 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     [INSTALL]: install,
     [LOGIN]: login,
     [LOGIN_CODE]: loginCode,
+    [SIGNIN]: signin,
+    [SIGNIN_FINISH]: signinFinish,
     [VERIFY]: verify,
     [LOGOUT]: logout,
   };
@@ -2239,6 +2370,16 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
       label: 'Log in',
       description: "Runs the agent's own sign-in on this host, in a terminal only you can open, and answers the page to sign in on.",
       confirmation: "Sign this agent's program in on this host? The sign-in is the daemon user's, so every session of this agent that runs on no login connector uses it.",
+      scopes: ['agent'],
+      grant: INSTALL_GRANT,
+      status: 'idle',
+    },
+    {
+      id: 'signin',
+      kind: 'host',
+      label: 'Sign in',
+      description: "Starts the sign-in of the agent's program and shows the page to open, and the code to enter there.",
+      confirmation: "Sign in the program of this agent on this host? The sign-in is the daemon user's, so every session of this agent that does not run on a login connector uses it.",
       scopes: ['agent'],
       grant: INSTALL_GRANT,
       status: 'idle',
@@ -2318,6 +2459,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     if (operation.id === 'install') return await installOne(params, reader, client ?? '');
     // Outside the queue too: a sign-in waits on a person.
     if (operation.id === 'login') return await loginOne(params, reader, client ?? '');
+    if (operation.id === 'signin') return await signinOne(params, reader);
     if (operation.id === 'loginCode') return await loginCodeOne({ ...params, code: input?.['code'] }, reader);
     // Outside the queue: the read runs the program.
     if (operation.id === 'verify') return await verifyOne(params);

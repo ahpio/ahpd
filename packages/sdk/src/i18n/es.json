@@ -83,6 +83,11 @@
         "description": "Ejecuta en este host el inicio de sesión del propio agente, en un terminal que solo tú puedes abrir, y responde la página donde iniciarla.",
         "confirmation": "¿Iniciar sesión en el programa de este agente en este host? La sesión es del usuario del daemon, así que toda sesión de este agente que no corre en un conector de inicio de sesión la usa."
       },
+      "signin": {
+        "label": "Iniciar sesión",
+        "description": "Inicia el inicio de sesión del programa del agente y muestra la página que se abre, y el código que se escribe allí.",
+        "confirmation": "¿Iniciar sesión en el programa de este agente en este host? El inicio de sesión es del usuario del daemon, así que toda sesión de este agente que no corre en un conector de inicio de sesión lo usa."
+      },
       "loginCode": {
         "label": "Enviar código",
         "description": "Escribe en el inicio de sesión que iniciaste el código que muestra la página."

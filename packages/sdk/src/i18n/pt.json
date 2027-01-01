@@ -83,6 +83,11 @@
         "description": "Executa neste host o login do próprio agente, num terminal que só você pode abrir, e responde a página onde entrar.",
         "confirmation": "Fazer o login do programa deste agente neste host? O login é do usuário do daemon, então toda sessão deste agente que não roda num conector de login o usa."
       },
+      "signin": {
+        "label": "Entrar",
+        "description": "Inicia o login do programa do agente e mostra a página a abrir, e o código a digitar nela.",
+        "confirmation": "Fazer o login do programa deste agente neste host? O login é do usuário do daemon, então toda sessão deste agente que não roda num conector de login o usa."
+      },
       "loginCode": {
         "label": "Enviar código",
         "description": "Digita no login que você iniciou o código que a página de login mostra."

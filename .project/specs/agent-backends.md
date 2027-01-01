@@ -379,6 +379,48 @@ THEN it offers no install.
 The reason: the line is a vendor's script from the internet, and a record's text is its owner's to edit.
 The terminal shows what the script writes, as plan [an install shows its progress and its terminal](../plans/acp/20261207-0752-an-install-shows-its-progress-and-terminal/plan.md) asks.
 
+### An agent signs in as a flow
+
+WHEN an agent's `signer` answers a flow, and its record is on with its program found
+THEN the row offers `signin`, which needs `config:change` and asks a confirmation
+AND `x-ahpd/agents/signin` answers `{ state, kind, url, code?, expires, resumed, row }`, and keeps the sign-in by `state` for the person who started it
+AND a start that person repeats while it waits answers the same `state` and code with `resumed: true`
+AND `signin` with `resume: true` answers only the caller's own waiting sign-in, and is refused with none, so a reload never starts one
+AND another person's start is their own sign-in, and their finish of a state that is not theirs is refused like a missing sign-in.
+WHEN `x-ahpd/agents/signin-finish` takes `{ id, state, code? }`
+THEN a `code` flow exchanges the pasted code once, and the other flows wait for the person
+AND a flow that settles drops the `login` alert, notes the agent signed in and has it checked again
+AND a flow that fails raises the `login` alert, and the finish answers the flow's own refusal.
+WHEN a sign-in waits
+THEN the row carries `operation: { id: 'signin', status: 'running' }`
+AND a record removed meanwhile ends it.
+
+### A row signs in by an ACP method as a flow
+
+WHEN the row names `loginMethod: { methodId, link: { hosts } }`, as the `codex` row names `chat-gpt-device-code` at `auth.openai.com`
+THEN the agent's `signer` starts the server as a session would, with no terminal, and sends `authenticate` with that method
+AND it answers a `wait` flow that shows the server's page and message, and the code read out of the message
+AND it settles when `authenticate` answers, and closes the server when the flow ends
+AND a page that is not `https:` at a host the row names is never shown, and the start fails.
+WHEN the server does not offer the method
+THEN the start fails naming the methods it does offer
+AND a form elicitation is declined, and a refusal is the agent's own sentence, never the server's words.
+WHEN `authenticate` answers before any page is sent
+THEN the agent is signed in already, and the flow is done at once.
+WHEN the agent's probe reads a row that names a login method, and its server advertises `auth.status`
+THEN the row's `signIn` is `ready` for a ChatGPT account, a key or a gateway, and `required` for none
+AND a server that does not answer within 3 seconds, or does not advertise it, leaves the state as it was
+AND a sign-in that settles notes `ready`, so the page hides Sign in as it does for Antigravity.
+
+### A row that signs in by its own program does it as a code flow
+
+WHEN the row names a `login` with link hosts that reads a code, as the `antigravity` row does
+THEN the agent's `signer` starts that program with its input held open and no terminal
+AND it answers a `code` flow that shows the first link the program prints at a host the row names
+AND the pasted code is typed into the program as one line, and the program's exit 0 is the sign-in
+AND a code that holds a line break or passes 8192 characters is refused and not typed
+AND a program that ends without a link at a host the row names fails the start.
+
 ### An ACP agent signs in from a client
 
 WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in
