@@ -249,3 +249,7 @@ export type {
 export type * from './types/index.js';
 export { DEV_CONTAINER_ENVIRONMENT_IMAGES, DEV_CONTAINER_ENVIRONMENT_ID, isDevContainerEnvironmentId } from './types/containers.js';
 export type { PluginView, RecordSurface, ViewComponent, ViewHandle, ViewSurface } from './types/plugin.js';
+export * from './collections/index.js';
+export * from './apps/index.js';
+export { channelsChannel } from './channels/moved.js';
+export type { ChannelsChannel, ChannelsRevision } from './channels/moved.js';

@@ -17,6 +17,7 @@
  *   the host reporting what it did.
  */
 
+import { COLLECTION_PREFIX } from './collections/definition.js';
 import { slotted } from './repo/diskusage.js';
 import { sessionTokens } from './session-tokens.js';
 import { resolve } from 'node:path';
@@ -2265,7 +2266,14 @@ export function createHost(options: HostOptions): Host {
     }
     const was = Object.keys(options.resourceProviders ?? {});
     const is = Object.keys(folded.resourceProviders ?? {});
-    const schemes = [...was.filter((scheme) => !is.includes(scheme)), ...is.filter((scheme) => !was.includes(scheme))];
+    /*
+     * The lists a collection makes come and go while the host runs: a person
+     * or an agent writes a definition, and its rows are a scheme of their own.
+     * A client is handed no stable address of such a scheme beyond its rows, so
+     * a scheme that is new is new, and one that went answers nothing.
+     */
+    const schemes = [...was.filter((scheme) => !is.includes(scheme)), ...is.filter((scheme) => !was.includes(scheme))]
+      .filter((scheme) => !scheme.startsWith(COLLECTION_PREFIX));
     if (schemes.length > 0)
       return `The change adds or removes the resource scheme ${schemes.join(', ')}; restart the daemon to load it.`;
     return undefined;

@@ -612,7 +612,9 @@ export function listChannel(
       scope: list.name,
       status,
       update: true,
-      words: { confirmation: `Remove this ${kind.title.toLowerCase()}?` },
+      words: kind.removeWords === undefined
+        ? { confirmation: `Remove this ${kind.title.toLowerCase()}?` }
+        : { confirmation: kind.removeWords.confirmation, removeLabel: kind.removeWords.label, ...(kind.removeWords.description === undefined ? {} : { remove: kind.removeWords.description }) },
     })),
     ...addedOnList().map(listOperation),
   ];
@@ -1099,6 +1101,7 @@ export function listChannel(
       const description = kind.description === undefined ? undefined : translated(['kinds', kind.name, 'description'], kind.description, locale, kind.catalogs);
       return { ...operation, label: title, ...(description === undefined ? {} : { description }) };
     }
+    if (name === 'remove' && kind.removeWords !== undefined) return operation;
     if (name === 'update' || name === 'remove') {
       const said = words(['operations', 'list', name], [HOST_CATALOGS]);
       if (name !== 'remove') return said;

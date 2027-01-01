@@ -69,12 +69,41 @@ export interface KindOperation {
    */
   input?: Record<string, unknown>;
   /**
-   * The question to ask before running it.
+   * The words of the question a client asks before running it.
    *
-   * Its presence is also how a client is told the operation is destructive:
-   * it must ask, and should style the affirmative answer as the warning.
+   * A client asks before an operation that runs at once, with no form, and
+   * asks its own question when this is absent. This changes the words and
+   * nothing else. `ask` says whether to ask, and `danger` and `tone` say how
+   * the operation is drawn.
+   *
+   * A kind that sets none of `danger` and `tone` keeps what this field meant
+   * before they existed: a client draws an operation with a confirmation as
+   * destructive. A kind that sets `danger` says it itself.
    */
   confirmation?: string;
+  /**
+   * Whether a client asks before running it. `true` when absent.
+   *
+   * `false` runs it at once, with no question, for an operation a person would
+   * only click by choice and can undo, such as parking an idea.
+   */
+  ask?: boolean;
+  /**
+   * `danger` draws the operation's button red, among the others.
+   *
+   * It is a colour and nothing else: it does not ask, and it does not move the
+   * button. `danger` below is what moves it.
+   */
+  tone?: 'danger';
+  /**
+   * Whether the operation goes in the record's danger zone, apart from the
+   * other actions, with the warning that it cannot be undone.
+   *
+   * For an operation that removes what a person made. Absent, a client falls
+   * back on `confirmation`, as it did before this field existed; a kind that
+   * sets it, to `true` or `false`, is not read that way.
+   */
+  danger?: boolean;
   /**
    * The grant a caller holds to invoke it.
    *

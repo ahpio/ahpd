@@ -29,6 +29,9 @@ const READ_ONLY: Record<string, string> = {
   'x-ahpd-plans': 'a plan is written in its repository',
   'x-ahpd-plugins': 'the configuration file is changed with x-ahpd/plugins/write',
   'x-ahpd-tunnels': 'a tunnel is what a plugin opens',
+  'x-ahpd-channels': 'one revision that says the host offers something new',
+  'x-ahpd-collections': 'a list channel: its rows are made with the list\'s own create, update and remove operations',
+  'x-ahpd-apps': 'a list channel: its rows are made with the list\'s own create, update and remove operations',
 };
 
 let home: string;

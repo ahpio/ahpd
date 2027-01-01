@@ -380,6 +380,7 @@ const RESERVED_PREFIXES: readonly (readonly [string, string])[] = [
   ['ahp-', 'ahp- names the protocol\'s own channels'],
   ['ahpd-', 'ahpd- names this host\'s own channels'],
   ['x-', 'x- names a protocol extension'],
+  ['col-', 'col- names the lists a collection makes'],
 ];
 
 /** Names a URI or a grant already means on this host. */
@@ -1251,6 +1252,14 @@ const checkKindOperations = (
     if (operation.long !== undefined && typeof operation.long !== 'boolean') {
       throw new Error(miss(by, method, `operation ${id} long`, 'true, false or nothing'));
     }
+    for (const member of ['ask', 'danger']) {
+      if (operation[member] !== undefined && typeof operation[member] !== 'boolean') {
+        throw new Error(miss(by, method, `operation ${id} ${member}`, 'true, false or nothing'));
+      }
+    }
+    if (operation.tone !== undefined && operation.tone !== 'danger') {
+      throw new Error(miss(by, method, `operation ${id} tone`, 'danger, or nothing'));
+    }
   }
 };
 
@@ -1277,7 +1286,8 @@ export const checkList = (value: unknown, by: string): string => {
   for (const member of ['name', 'channel', 'title']) stringy(object, member, by, method);
   const name = object.name as string;
   if (!isRecordSlug(name)) throw new Error(miss(by, method, name, `a slug, ${RECORD_SLUG}`));
-  const reserved = reservedName(name);
+  // The daemon's own lists are checked by the same rules, except the prefix it keeps for the lists a collection makes.
+  const reserved = by === 'the daemon' && name.startsWith('col-') ? undefined : reservedName(name);
   if (reserved !== undefined) throw new Error(miss(by, method, name, `a name the host does not use: ${reserved}`));
   const channel = checkScheme(object.channel, by, method).toLowerCase();
   if (!channel.startsWith('x-') || channel === 'x-') {
@@ -1331,8 +1341,8 @@ export const checkList = (value: unknown, by: string): string => {
         throw new Error(miss(by, method, `display.${member}`, 'a string, or nothing'));
       }
     }
-    if (display.placement !== undefined && display.placement !== 'primary' && display.placement !== 'secondary' && display.placement !== 'manage') {
-      throw new Error(miss(by, method, 'display.placement', 'primary, secondary or manage'));
+    if (display.placement !== undefined && display.placement !== 'primary' && display.placement !== 'secondary' && display.placement !== 'manage' && display.placement !== 'hidden') {
+      throw new Error(miss(by, method, 'display.placement', 'primary, secondary, manage or hidden'));
     }
     if (display.meta !== undefined && (!Array.isArray(display.meta) || display.meta.some((one) => typeof one !== 'string'))) {
       throw new Error(miss(by, method, 'display.meta', 'a list of field names, or nothing'));
