@@ -70,6 +70,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | Nothing merges before Softov validates it. The code already merged may be replaced. | "I will validate before any merge... the new code will replace some of it" (Softov, 2027-01-01) | 05 |
 | A start that a caller repeats while its sign-in waits answers the same state. | (defaulted: a reload must not start a second sign-in) | 01 |
 | Only the caller who started a sign-in reads its state, with the owner rule the host's terminals use. | (defaulted: whoever enters a device code signs their own account in to the host) | 01 |
+| The session is built beside the connectors, and they move onto it last, after Softov has validated the agents' sign-in. | "after what I asked is implemented then I see it working I can choose to delete work or follow another path" (Softov, 2027-01-01) | 01, 06 |
 | Codex and Antigravity sign in as the daemon user for now. The connector sign-in follows later with the same flow. | "lets go 1 for now" (Softov, 2027-01-01) | 03 |
 | The terminal stays an implementation detail of an agent that needs one. The channel does not name it. | (defaulted: a later method must replace it without a channel change) | 03 |
 | ahpw draws an agent's sign-in with the connectors' step. | (defaulted: one component is the point of this plan) | 04 |
@@ -93,10 +94,13 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | todo | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | todo | 02 |
 | [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | todo | 03, 04 |
+| [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | todo | 05 |
 
 ## Risks and tradeoffs
 
-- A shared session touches the connectors channel, which works today - task 01 changes no connector behaviour and its tests run first.
+- A shared session could disturb the connectors channel, which works today.
+  Task 01 leaves it alone, and task 06 moves it only after validation, with its tests as the guard.
+- The session and the connectors' table are two copies of one logic until task 06 lands.
 - An agent's flow ends without values - the session takes a `settle` each channel gives, not a connector's `values`.
 - The daemon user's sign-in is shared by every record of a program.
   A connector's sign-in is for one record.
