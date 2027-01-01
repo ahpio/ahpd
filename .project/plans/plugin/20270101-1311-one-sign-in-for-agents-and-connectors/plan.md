@@ -110,6 +110,8 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 ## Resume state
 
 - **Done so far:** task 01, 2027-01-01: `packages/sdk/src/signin/session.ts` with three flows (`poll`, `wait`, `code`) and 18 tests.
+  Fix after Softov's first try, 2027-01-01: a Codex row had no sign-in state, so Sign in never hid.
+  The initialize read now asks `auth/status` and the row's `signIn` hook answers for a row with a login method.
   Task 04, 2027-01-01: ahpw branch `feat/agent-sign-in-step`, in `/github/ahpw.worktrees/shared-sign-in`.
   It draws the flow with a `StartedFlow` that the connectors' step shares.
   After a reload it asks for its own sign-in with `signin` and `resume`.

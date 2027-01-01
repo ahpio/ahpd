@@ -307,7 +307,7 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
      */
     signIn: () => {
       const now = current();
-      if (now.login === undefined) return undefined;
+      if (now.login === undefined && now.loginMethod === undefined) return undefined;
       const program = rowProgramOf(now);
       if (program === undefined) return undefined;
       return {

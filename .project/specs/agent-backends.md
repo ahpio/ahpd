@@ -407,6 +407,10 @@ THEN the start fails naming the methods it does offer
 AND a form elicitation is declined, and a refusal is the agent's own sentence, never the server's words.
 WHEN `authenticate` answers before any page is sent
 THEN the agent is signed in already, and the flow is done at once.
+WHEN the agent's probe reads a row that names a login method, and its server advertises `auth.status`
+THEN the row's `signIn` is `ready` for a ChatGPT account, a key or a gateway, and `required` for none
+AND a server that does not answer within 3 seconds, or does not advertise it, leaves the state as it was
+AND a sign-in that settles notes `ready`, so the page hides Sign in as it does for Antigravity.
 
 ### A row that signs in by its own program does it as a code flow
 

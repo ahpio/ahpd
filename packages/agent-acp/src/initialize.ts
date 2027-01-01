@@ -23,6 +23,7 @@
 
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
 import { isRecord } from '@ahpd/sdk';
+import type { Account } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
 import type { AcpConnection } from './types.js';
 
@@ -39,8 +40,13 @@ export const INITIALIZE_READ_MS = 20_000;
 /** How many reads spawn a program at once. */
 const READ_SLOTS = 2;
 
+/** How long a read waits for a server's `auth/status` after `initialize`, for one that advertises it. */
+export const ACCOUNT_WAIT_MS = 3_000;
+
 /** What a read found: the facts it kept, or why it found none. */
 export interface InitializeRead {
+  /** The sign-in the server reported, for one that advertises `auth.status`, and only when it answered in time. */
+  account?: Account;
   /** What the program said of itself, for an answer that named a protocol version. */
   about?: AgentAbout;
   /** Why the read found nothing: `timed out`, `could not start`, or how the program exited. */
@@ -222,10 +228,12 @@ export const readInitialize = async (
     try {
       let connection: AcpConnection;
       try {
-        connection = connectAcp({ command: program, args: [...args], base: { ...env }, handlers: { update: () => {} } });
+        connection = connectAcp({ command: program, args: [...args], base: { ...env }, handlers: { update: () => {}, account: (said) => { gotAccount(said); } } });
       } catch {
         return missed('could not start');
       }
+      let gotAccount: (said: Account) => void = () => {};
+      const account = new Promise<Account>((resolve) => { gotAccount = resolve; });
       let timer: ReturnType<typeof setTimeout> | undefined;
       const limit = new Promise<undefined>((resolve) => {
         timer = setTimeout(() => { resolve(undefined); }, limitMs);
@@ -239,7 +247,15 @@ export const readInitialize = async (
         if (answer === undefined) return missed('timed out');
         if ('failed' in answer) return missed(goneReason(connection));
         const about = aboutOf(answer.reply);
-        return about === undefined ? {} : { about };
+        // A server that advertises `auth.status` is asked, as a session's connection asks, and told in a moment or not at all.
+        const auth = (answer.reply.agentCapabilities as { auth?: { status?: unknown } } | undefined)?.auth;
+        let said: Account | undefined;
+        if (auth !== undefined && auth !== null && typeof auth === 'object' && auth.status !== undefined && auth.status !== null) {
+          let waited: ReturnType<typeof setTimeout> | undefined;
+          said = await Promise.race([account, new Promise<undefined>((resolve) => { waited = setTimeout(() => { resolve(undefined); }, ACCOUNT_WAIT_MS); waited.unref?.(); })]);
+          if (waited !== undefined) clearTimeout(waited);
+        }
+        return { ...(about === undefined ? {} : { about }), ...(said === undefined ? {} : { account: said }) };
       } finally {
         if (timer !== undefined) clearTimeout(timer);
         await connection.close().catch(() => {});
