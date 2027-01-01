@@ -1,6 +1,6 @@
 ---
 title: An agent row declares its sign-in as a flow
-status: todo
+status: done
 depends: [01]
 layer: "sdk"
 refs:
@@ -9,19 +9,19 @@ refs:
 
 ## Objective
 
-An agent declares `signIn` with the connectors' flows and the agents channel serves `signin` and `signin-finish` through the shared session.
+An agent declares `signer` with the connectors' flows and the agents channel serves `signin` and `signin-finish` through the shared session.
 A settled sign-in marks the agent ready and probes it again.
 
 ## Files
 
-- `UPDATE: packages/sdk/src/types/agent.ts` - `Agent.signIn` beside `loginer`, with the flow types.
+- `UPDATE: packages/sdk/src/types/agent.ts` - `Agent.signer` beside `loginer`, with the flow types.
 - `UPDATE: packages/sdk/src/agents/channel.ts` - the commands, the operations and `settle`.
 - `UPDATE: packages/sdk/test/agents-login.test.ts` - cases for both flows and for a reload.
 - `UPDATE: docs/plugins/PLUGINS.md` - the commands and the answer.
 
 ## Steps
 
-1. Add `signIn` to `Agent` with a settle that carries no values.
+1. Add `signer` to `Agent` with a settle that carries no values.
 2. Serve `signin` and `signin-finish` on the agents channel over the session.
 3. Offer the operations while the record may sign in, and the sign-in state while one waits.
 4. Keep `login` working until task 05.
@@ -33,3 +33,5 @@ A settled sign-in marks the agent ready and probes it again.
 
 ## Resume
 
+`Agent.signIn` already names the sign-in state hook, so the new hook is `signer`.
+The channel answers `{ state, kind, url, code?, expires, resumed, row }` and keeps `login` until task 05, as Softov chose on 2027-01-01.

@@ -379,6 +379,21 @@ THEN it offers no install.
 The reason: the line is a vendor's script from the internet, and a record's text is its owner's to edit.
 The terminal shows what the script writes, as plan [an install shows its progress and its terminal](../plans/acp/20261207-0752-an-install-shows-its-progress-and-terminal/plan.md) asks.
 
+### An agent signs in as a flow
+
+WHEN an agent's `signer` answers a flow, and its record is on with its program found
+THEN the row offers `signin`, which needs `config:change` and asks a confirmation
+AND `x-ahpd/agents/signin` answers `{ state, kind, url, code?, expires, resumed, row }`, and keeps the sign-in by `state` for the person who started it
+AND a start that person repeats while it waits answers the same `state` and code with `resumed: true`
+AND another person's start is their own sign-in, and their finish of a state that is not theirs is refused like a missing sign-in.
+WHEN `x-ahpd/agents/signin-finish` takes `{ id, state, code? }`
+THEN a `code` flow exchanges the pasted code once, and the other flows wait for the person
+AND a flow that settles drops the `login` alert, notes the agent signed in and has it checked again
+AND a flow that fails raises the `login` alert, and the finish answers the flow's own refusal.
+WHEN a sign-in waits
+THEN the row carries `operation: { id: 'signin', status: 'running' }`
+AND a record removed meanwhile ends it.
+
 ### An ACP agent signs in from a client
 
 WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in

@@ -171,6 +171,18 @@ describe('time and release', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('drops every caller\'s sign-in under a key', async () => {
+    const close = vi.fn();
+    const begin = (): Promise<SignInFlow<string>> => Promise.resolve({ kind: 'wait', shown, done: new Promise<string>(() => {}), close });
+    const mine = await sessions.start('ad', 'codex', begin);
+    await sessions.start('ed', 'codex', begin);
+    const other = await sessions.start('ad', 'agy', begin);
+    sessions.drop('codex');
+    expect(close).toHaveBeenCalledTimes(2);
+    await caught(sessions.finish('ad', mine.state));
+    expect(sessions.shown('ad', 'agy')?.state).toBe(other.state);
+  });
+
   it('counts the seconds left in a repeated start', async () => {
     await sessions.start('ad', 'codex', () => Promise.resolve({ kind: 'wait', shown: { ...shown, expires: 100 }, done: new Promise<string>(() => {}) }));
     await vi.advanceTimersByTimeAsync(40_000);

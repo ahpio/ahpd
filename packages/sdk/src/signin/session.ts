@@ -82,6 +82,8 @@ export interface SignInSessions<R> {
   finish(caller: SignInCaller, state: string, code?: string): Promise<R>;
   /** What the caller's waiting sign-in under `key` shows, or nothing. */
   shown(caller: SignInCaller, key: string): SignInStarted | undefined;
+  /** End every caller's sign-in under `key`, as when the thing they sign in to is removed. */
+  drop(key: string): void;
   /** End every sign-in and free what they hold. */
   dispose(): void;
 }
@@ -259,6 +261,9 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
       const state = byKey.get(slot(caller, key));
       const entry = state === undefined ? undefined : entries.get(state);
       return entry === undefined || entry.outcome !== undefined ? undefined : shownOf(entry, true);
+    },
+    drop: (key) => {
+      for (const entry of [...entries.values()]) if (entry.key === key) forget(entry);
     },
     dispose: () => {
       for (const entry of [...entries.values()]) forget(entry);

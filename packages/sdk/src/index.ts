@@ -114,6 +114,8 @@ export { checkReferences, memoryAutomations, pluginTriggerTypes, RUN_HISTORY_LIM
 export { COMPLETIONS_COMMAND, COMPLETIONS_MARK, CONNECTOR_MARK, completionsCommand, connectorRefusal, markedAdapter, sameOwnerOrHost, withConnectorChoices } from './connectors/fields.js';
 export type { CompletionsOptions, ConnectorRefusal } from './connectors/fields.js';
 export type { AutomationsOptions } from './automations/automations.js';
+export { createSignInSessions } from './signin/session.js';
+export type { SignInCaller, SignInFlow, SignInSessions, SignInShown, SignInStarted, SignInStep } from './signin/session.js';
 export type { CallOutcome, CheckResult, CodeSignIn, ConnectorAccount, ConnectorModel, ConnectorModels, ConnectorOwner, ConnectorRef, DeviceSignIn, DeviceSignInPoll, DeviceSignInStart, ModelDialect, ModelPricing, ModelProvider, ProviderConnector, ProviderModel, QuotaSnapshot, QuotaSnapshots, RedirectExchangeAsked, RedirectSignIn, RedirectUrlAsked, SignIn } from './types/connectors.js';
 export { ACTION_EFFECTS, MODEL_DIALECTS } from './types/connectors.js';
 export { AGENT_RECORD_VARIABLE, GATEWAY_SOCKET, GATEWAY_URL_VARIABLES, GATEWAY_VARIABLES } from './types/computers.js';

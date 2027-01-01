@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentsChannel } from '../src/agents/channel.js';
 import { invokeOperation } from '../src/kinds/operations.js';
 import { createHost } from '../src/host.js';
+import { RpcError } from '../src/rpc.js';
 import { fileUsers } from '../src/access/users.js';
 import { memoryRecords } from '../src/resources/records.js';
 import { servedRecords } from '../src/resources/recordschannel.js';
 import { commandLine, shellTerminals } from '../src/machines/terminals.js';
 import { echo } from '../../../examples/echo/agent.js';
-import type { Agent, AgentLogin } from '../src/types/agent.js';
+import type { Agent, AgentLogin, AgentSigner } from '../src/types/agent.js';
 import type { AgentView, ServedEngine } from '../src/types/agents.js';
 import type { HostOptions, OwnedTerminalOptions, Users } from '../src/types/index.js';
 import { WAIT_MS } from '../../../tools/wait.ts';
@@ -42,6 +43,8 @@ let seen: string;
 let argsSeen: string;
 /** The sign-in each case's agent answers, or nothing. */
 let login: AgentLogin | undefined;
+/** The flow-based sign-in the checker agent offers, when a case sets one. */
+let signer: AgentSigner | undefined;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'ahpd-login-'));
@@ -62,6 +65,7 @@ beforeEach(() => {
     ],
   }));
   fake = program();
+  signer = undefined;
   login = { program: fake, args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true };
 });
 afterEach(() => { clearFolder(home); });
@@ -113,6 +117,7 @@ const engine = (): ServedEngine => ({
       displayName: record.name,
       probe: async () => { probes += 1; return { models: [], customizations: [], commands: [] }; },
       loginer: () => login,
+      ...(signer === undefined ? {} : { signer: () => signer }),
     };
   },
 });
@@ -490,6 +495,85 @@ describe.skipIf(!posix)('an agent signs in with a link', () => {
     // The person types into the terminal themselves.
     await ad.call('dispatchAction', { channel: answer['result']['terminal'], clientSeq: 1, action: { type: 'terminal/input', data: `${CODE}\n` } });
     await until(() => endedFor(ad.frames, String(answer['result']['progressToken'])));
+    await close();
+  });
+});
+
+describe('an agent signs in as a flow', () => {
+  const SHOWN = { url: 'https://auth.example.test/device', code: 'WXYZ-5678', expires: 600 };
+
+  /** A flow the case settles: `done` resolves it, `fail` refuses it. */
+  const flowing = (): { done: () => void; fail: (why: string) => void } => {
+    let done!: () => void;
+    let fail!: (why: string) => void;
+    const waits = new Promise<void>((resolve, reject) => { done = resolve; fail = (why) => { reject(new RpcError(-32602, why)); }; });
+    waits.catch(() => {});
+    signer = { begin: () => Promise.resolve({ kind: 'wait', shown: SHOWN, done: waits }) };
+    return { done, fail };
+  };
+
+  it('offers signin, answers the page and the code, and answers them again to a repeated start', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    flowing();
+    await ad.call('x-ahpd/agents/put', put);
+    const first = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    expect(first['result']).toMatchObject({ kind: 'wait', url: SHOWN.url, code: SHOWN.code, resumed: false });
+    expect(first['result']['row']['operations']).toContain('signin');
+    expect(first['result']['row']).toMatchObject({ operation: { id: 'signin', status: 'running' } });
+    const again = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    expect(again['result']).toMatchObject({ state: first['result']['state'], code: SHOWN.code, resumed: true });
+    await close();
+  });
+
+  it('finishes when the flow settles, drops the login alert, and checks the agent again', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    const flow = flowing();
+    await ad.call('x-ahpd/agents/put', put);
+    const started = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    const before = probes;
+    const finished = ad.call('x-ahpd/agents/signin-finish', { id: 'mine', state: started['result']['state'] });
+    flow.done();
+    const answer = await finished as Bag;
+    expect(answer['result']).toMatchObject({ signedIn: true });
+    expect(answer['result']['row']).not.toHaveProperty('operation');
+    expect(probes).toBeGreaterThan(before);
+    await close();
+  });
+
+  it('raises the login alert with the flow\'s refusal, and answers it', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    const flow = flowing();
+    await ad.call('x-ahpd/agents/put', put);
+    const started = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    const finished = ad.call('x-ahpd/agents/signin-finish', { id: 'mine', state: started['result']['state'] });
+    flow.fail('The page was refused');
+    expect(await finished).toMatchObject({ code: -32602 });
+    const row = (await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag)['result']['row'];
+    expect(row['alerts']).toEqual(expect.arrayContaining([expect.objectContaining({ ref: 'login', level: 'error', text: expect.stringContaining('The page was refused') })]));
+    await close();
+  });
+
+  it('keeps a sign-in for who started it: another person starts their own and cannot finish it', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    const ed = await as(host, users, 'ed');
+    flowing();
+    await ad.call('x-ahpd/agents/put', put);
+    const mine = await ad.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    const theirs = await ed.call('x-ahpd/agents/signin', { id: 'mine' }) as Bag;
+    expect(theirs['result']['state']).not.toBe(mine['result']['state']);
+    expect(await ed.call('x-ahpd/agents/signin-finish', { id: 'mine', state: mine['result']['state'] })).toMatchObject({ code: -32602 });
+    await close();
+  });
+
+  it('is refused for an agent that offers no flow, and while the terminal sign-in runs', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    await ad.call('x-ahpd/agents/put', put);
+    expect(await ad.call('x-ahpd/agents/signin', { id: 'mine' })).toMatchObject({ code: -32602 });
     await close();
   });
 });
