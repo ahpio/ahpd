@@ -681,6 +681,20 @@ export function createSnapshots(ctx: HostContext): Snapshots {
     // The chat's session read again, once `restoreSession` has named the row.
     const owning = chat ? sessionFor(channel) : channel;
     const owner = owners.get(nameOf(id)) ?? ctx.first;
+    /*
+     * A session this host keeps a record of, whose backend is running (the
+     * check above) and holds no transcript of it, is not a session with no
+     * agent: it is a conversation gone from under its record. The code is the
+     * same final one; the reason says what it is, so nobody goes looking for an
+     * agent that is running.
+     */
+    const recordedUnder = kept.provider(id);
+    if (!turns && nameOf(id) === owning && recordedUnder !== undefined) {
+      throw new RpcError(
+        AhpErrorCodes.SessionNotFound,
+        `No transcript for session: ${owning}: its ${recordedUnder} backend holds no conversation for it, so it was deleted or moved`,
+      );
+    }
     if (owner === undefined || !turns || nameOf(id) !== owning) throw new RpcError(AhpErrorCodes.SessionNotFound, `No agent for session: ${owning}`);
     const title = titles.get(id) ?? 'Session';
     /*

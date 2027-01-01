@@ -1707,7 +1707,11 @@ describe('more than one chat in a session', () => {
         items: { resource: string }[];
       };
       expect(rows.items).toEqual([]);
-      await expect(opened(second.client, LIVE)).rejects.toMatchObject({ message: `No agent for session: ${LIVE}` });
+      // Still the final not-found code, with the reason it is: the host has the record, the backend no transcript.
+      await expect(opened(second.client, LIVE)).rejects.toMatchObject({
+        code: -32001,
+        message: `No transcript for session: ${LIVE}: its echo backend holds no conversation for it, so it was deleted or moved`,
+      });
     }
     finally {
       clearFolder(root);

@@ -288,6 +288,22 @@ it('passes no directory for a row that ran in none', async () => {
   client.close();
 });
 
+it('logs a delete that worked, with why the backend was asked', async () => {
+  const said: string[] = [];
+  const order: string[] = [];
+  const deleted: Deleted[] = [];
+  const { client } = await serving(recording(order, deleted), (line) => said.push(line));
+  await open(client, 'ahp-session:/logged');
+
+  await dispose(client, 'ahp-session:/logged');
+
+  // The backend's copy is the conversation itself: one that goes without a
+  // line is a session nobody can later say what happened to.
+  expect(deleted.map((one) => one.id)).toEqual(['logged']);
+  expect(said.some((line) => line.includes('deleted ahp-session:/logged from echo: the session was deleted'))).toBe(true);
+  client.close();
+});
+
 it('answers a delete that failed, and the session is gone all the same', async () => {
   const said: string[] = [];
   const base = echo({ path: dir, pace: 0 });

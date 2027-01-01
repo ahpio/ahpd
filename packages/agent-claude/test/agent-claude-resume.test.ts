@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import { clearFolder } from '../../../tools/holders.ts';
 
@@ -199,10 +199,17 @@ it('resumes a conversation the SDK holds, written under another folder\'s projec
 });
 
 /*
- * A transcript the SDK holds no session in goes through the SDK's own delete,
- * as VS Code's Claude deletes one before it starts a conversation over.
+ * A transcript the SDK holds no session in is moved out of the new
+ * conversation's way, where VS Code's Claude deletes one before it starts a
+ * conversation over. Moved, never deleted: the SDK gives the same answer for a
+ * transcript it could not read.
  * https://github.com/microsoft/vscode/blob/6b68d3fe7dd7db9a3aaa052efc1f3a1fd4432eb2/src/vs/platform/agentHost/node/claude/claudeAgent.ts#L1148-L1160
  */
+
+/** Whether `file` was renamed aside, to `<file>.cleared-<time>` beside it. */
+const clearedAside = (file: string): boolean =>
+  !existsSync(file) && readdirSync(dirname(file)).some((name) => name.startsWith(`${basename(file)}.cleared-`));
+
 it('starts a conversation whose transcript the SDK holds no session in under its id, on a transcript the SDK cleared', async () => {
   const file = unheld(LEFT, FOLDER);
   sdk.deleted = [];
@@ -210,8 +217,8 @@ it('starts a conversation whose transcript the SDK holds no session in under its
   const options = await started({ resume: LEFT });
   expect(options).not.toHaveProperty('resume');
   expect(options).toMatchObject({ sessionId: LEFT });
-  expect(sdk.deleted).toEqual([[LEFT, FOLDER]]);
-  expect(existsSync(file)).toBe(false);
+  expect(sdk.deleted).toEqual([]);
+  expect(clearedAside(file)).toBe(true);
 });
 
 it('has the SDK clear a transcript it holds no session in under the id a session starts its own under', async () => {
@@ -220,8 +227,8 @@ it('has the SDK clear a transcript it holds no session in under the id a session
   sdk.held = [];
   const options = await started({ uri: `ahp-session:/${OWN}` });
   expect(options).toMatchObject({ sessionId: OWN });
-  expect(sdk.deleted).toEqual([[OWN, FOLDER]]);
-  expect(existsSync(file)).toBe(false);
+  expect(sdk.deleted).toEqual([]);
+  expect(clearedAside(file)).toBe(true);
 });
 
 /*
@@ -272,12 +279,12 @@ it('clears a transcript only once the CLI of a closed session of the same conver
   sdk.deleted = [];
   agent.create(start).sendMessage('t1', 'again');
   await settle();
-  expect(sdk.deleted).toEqual([]);
+  expect(existsSync(file)).toBe(true);
   exit();
   await closed;
   await settle();
-  expect(sdk.deleted).toEqual([[EXITING, FOLDER]]);
-  expect(existsSync(file)).toBe(false);
+  expect(sdk.deleted).toEqual([]);
+  expect(clearedAside(file)).toBe(true);
   sdk.exiting = Promise.resolve();
 });
 

@@ -840,7 +840,7 @@ export function createQuery(ctx: SessionContext): Query {
     const running = clisOn(ctx.options.clis, [writes], ctx.query);
     if (running.length > 0) await stopClis(ctx.options.clis, running);
     if (ctx.disposed || mine !== bound) throw new Error('The CLI was stopped while it started');
-    if (sessionId !== undefined && ctx.options.spawn === undefined) await clearFor(sessionId, ctx.options.cwd);
+    if (sessionId !== undefined && ctx.options.spawn === undefined) await clearFor(sessionId, ctx.options.cwd, ctx.options.log);
     const warm = await startup({ options, initializeTimeoutMs: ctx.options.handshakeTimeoutMs ?? HANDSHAKE_MS });
     if (ctx.disposed || mine !== bound) {
       try { await warm[Symbol.asyncDispose](); }

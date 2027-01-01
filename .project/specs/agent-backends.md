@@ -115,8 +115,12 @@ THEN the backend resumes it.
 WHEN the backend starts a new conversation under an id
 AND the project folder of the session's folder holds a transcript of that id in which the SDK's `getSessionInfo` finds no session
 THEN the backend waits until the CLI that could write that transcript has exited
-AND it deletes the transcript through the SDK's `deleteSession` before the new CLI starts.
+AND it renames the transcript to `<id>.jsonl.cleared-<time>`, and its subagent folder to `<id>.cleared-<time>`, before the new CLI starts
+AND it logs both names.
+WHEN the backend cannot read that transcript, or `getSessionInfo` throws
+THEN the backend leaves the transcript as it is, and the start fails with the reason.
 The reason: the CLI writes a conversation when its first message reaches it.
+The SDK answers "no session" for a transcript it cannot read, so that answer alone deleted whole conversations.
 VS Code's Claude agent asks `getSessionInfo` as it starts a chat's CLI at its first send, and resumes what the SDK holds.
 The CLI ends at startup when it is told to resume an id it holds no conversation under.
 It also ends at startup when it is told to start a conversation under an id that its folder's project holds a transcript for.
