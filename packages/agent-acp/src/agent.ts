@@ -20,6 +20,7 @@ import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import { turnsOf } from './transcript.js';
 import { effortSchemaOf, modelsOf } from './models.js';
+import { readOptionsModels } from './preview.js';
 import type { Choice } from './models.js';
 import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
 import { readAndKeepAbout, readAndKeepUsage } from './facts.js';
@@ -250,7 +251,20 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
          */
         readAndKeepAbout(now),
       ]);
-      const resolvedModels = models.map((one) => {
+      /*
+       * A row with no model reader has its server asked `session/options`, if
+       * it advertises it, so its models are known before a session and after a
+       * restart. Only a record that runs its shipped row's own command is
+       * spawned here, as for the initialize read. A miss is said once, in a
+       * word, and the host keeps what it had.
+       */
+      const offered = models.length > 0 || now.models !== undefined || now.rowArgs === undefined || program === undefined
+        ? models
+        : await readOptionsModels(now).then((read) => {
+          if (read.missed !== undefined) now.log?.(`${now.displayName ?? now.command}: the session options read missed: ${read.missed}`);
+          return read.models;
+        });
+      const resolvedModels = offered.map((one) => {
         if (!liveLevels.has(one.id)) return one;
         const live = levels.get(one.id);
         if (live === undefined || live.length === 0) return { id: one.id, name: one.name };

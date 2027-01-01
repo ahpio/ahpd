@@ -166,6 +166,8 @@ const agentOf = (agy: { dir: string }, over: Over = {}) => {
     command: 'agy',
     args: ROW_ARGS,
     rowArgs: ROW_ARGS,
+    // The row's own model reader, so the probe reads models with it and not with `session/options`.
+    models: { args: ['models'] },
     env: { PATH: agy.dir },
     provider: 'antigravity',
     displayName: 'Antigravity',
@@ -194,6 +196,7 @@ function optionsOver(path: string, over: Over = {}): { options: AcpOptions; logg
     command: 'agy',
     args: ROW_ARGS,
     rowArgs: ROW_ARGS,
+    models: { args: ['models'] },
     env: { PATH: path },
     provider: 'antigravity',
     displayName: 'Antigravity',

@@ -180,6 +180,13 @@ const AUTH_STATUS_UPDATE = '_auth/status_update';
 const SESSION_STEERING = '_session/steering';
 
 /**
+ * `session/options`, which the SDK has no method for: the modes and config
+ * options a server would offer a new session, asked with no session. Only sent
+ * to a server whose `initialize` named `sessionCapabilities.options`.
+ */
+const SESSION_OPTIONS = 'session/options';
+
+/**
  * The sentence for a server that could not be started at all.
  *
  * A program not found is said as the agents channel says it on the record's
@@ -705,6 +712,7 @@ export function connectAcp(options: AcpConnectionOptions): AcpConnection {
      * before the config options - which is the only kind this is asked of.
      */
     setModel: (request): Promise<unknown> => heard(() => connection.agent.request('session/set_model', request)),
+    sessionOptions: (request): Promise<unknown> => heard(() => connection.agent.request(SESSION_OPTIONS, request) as Promise<unknown>),
     prompt: (sessionId: string, prompt: ContentBlock[]): Promise<PromptResponse> => heard(() => connection.agent.request(methods.agent.session.prompt, {
       sessionId,
       prompt,
