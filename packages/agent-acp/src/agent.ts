@@ -20,7 +20,7 @@ import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import { turnsOf } from './transcript.js';
 import { deviceLoginOf } from './devicelogin.js';
-import { acpSigner } from './signin.js';
+import { acpSigner, programSigner } from './signin.js';
 import { effortSchemaOf, modelsOf } from './models.js';
 import { readOptionsModels } from './preview.js';
 import type { Choice } from './models.js';
@@ -396,10 +396,21 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
     signer: () => {
       const now = current();
       const method = now.loginMethod;
-      if (method === undefined) return undefined;
+      const own = now.login;
+      // A row signs in by an ACP method, or by a program that prints its own link and reads the code back.
+      if (method === undefined && (own?.link === undefined || own.code !== true)) return undefined;
       const program = onPath(now.command, now.env?.PATH ?? process.env.PATH ?? '');
       if (program === undefined) return undefined;
       const base = now.childEnv?.();
+      if (method === undefined) {
+        return programSigner({
+          program,
+          args: own?.args ?? [],
+          ...(base === undefined ? {} : { base }),
+          ...(now.env === undefined ? {} : { env: now.env }),
+          hosts: own?.link?.hosts ?? [],
+        });
+      }
       return acpSigner({
         command: program,
         ...(now.args === undefined ? {} : { args: now.args }),

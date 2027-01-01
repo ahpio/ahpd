@@ -20,6 +20,7 @@
  * host the row names, whole, as a terminal sign-in's link is.
  */
 
+import { spawn } from 'node:child_process';
 import { linkAt, RpcError } from '@ahpd/sdk';
 import type { AgentSigner, SignInFlow, SignInShown } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
@@ -119,5 +120,85 @@ export const acpSigner = (input: AcpSignerInput): AgentSigner => ({
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+  },
+});
+
+/** What a program that signs in by itself runs, and how its page is known. */
+export interface ProgramSignerInput {
+  program: string;
+  args: readonly string[];
+  base?: Record<string, string>;
+  env?: Record<string, string>;
+  /** The hosts the page may be at, each a whole host name. */
+  hosts: readonly string[];
+}
+
+/** The longest code or address a person may paste, as the terminal sign-in allows. */
+const PASTE_MAX_CHARS = 8192;
+
+const windows = process.platform === 'win32';
+
+/**
+ * A program that prints its own sign-in link and reads the code the page shows
+ * from its input, as `agy acp --login` does, as a `code` flow.
+ *
+ * `begin` starts it with its input held open and waits for a link at a host
+ * the row names. `exchange` types the pasted code as one line and waits for
+ * the program to exit: zero is signed in. The code goes only to the program's
+ * input, and nothing the program prints is kept, logged or said. A program
+ * that prints its link only to a terminal needs one, and this does not give it
+ * one.
+ */
+export const programSigner = (input: ProgramSignerInput): AgentSigner => ({
+  begin: async (): Promise<SignInFlow<void>> => {
+    const child = spawn(input.program, [...input.args], {
+      env: { ...input.base, ...input.env },
+      stdio: ['pipe', 'pipe', 'ignore'],
+      ...(windows ? {} : { detached: true }),
+      windowsHide: true,
+    });
+    let output = '';
+    const exited = new Promise<number | null>((resolve) => {
+      child.once('exit', (code) => { resolve(code); });
+      child.once('error', () => { resolve(null); });
+    });
+    const end = (): void => {
+      try {
+        if (child.pid !== undefined && !windows) process.kill(-child.pid, 'SIGTERM');
+        else child.kill('SIGTERM');
+      } catch { /* it was gone already */ }
+    };
+    child.stdin.on('error', () => {});
+    let found!: (link: string | undefined) => void;
+    const linked = new Promise<string | undefined>((resolve) => { found = resolve; });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      output = (output + chunk).slice(-16_384);
+      const link = linkAt(output, [...input.hosts]);
+      if (link !== undefined) found(link);
+    });
+    void exited.then(() => { found(undefined); });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => { resolve('late'); }, START_LIMIT_MS);
+      timer.unref?.();
+    });
+    const link = await Promise.race([linked, late]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (link === undefined || link === 'late') {
+      end();
+      throw refusal(link === 'late' ? 'The agent did not offer a page in time' : 'The agent program ended without a sign-in page');
+    }
+    return {
+      kind: 'code',
+      shown: { url: link, expires: SIGN_IN_LIMIT_S },
+      exchange: async (code: string): Promise<void> => {
+        if (code.length > PASTE_MAX_CHARS || /[\u0000-\u001f\u007f]/.test(code)) throw refusal('The code is not one line of text, so it was not sent');
+        child.stdin.write(`${code}\n`);
+        const status = await exited;
+        if (status !== 0) throw refusal('The sign-in was refused');
+      },
+      close: end,
+    };
   },
 });

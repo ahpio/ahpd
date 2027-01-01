@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { codeOf, acpSigner } from '../src/signin.js';
+import { codeOf, acpSigner, programSigner } from '../src/signin.js';
 import { acpAgent } from '../src/agent.js';
 import type { SignInFlow } from '@ahpd/sdk';
 import type { AcpOptions } from '../src/types.js';
@@ -111,3 +111,64 @@ describe('the agent', () => {
     expect(named.signer?.()).toBeDefined();
   });
 });
+
+/*
+ * A program that signs in by itself, as `agy acp --login` does: it prints a
+ * link, reads one line, and exits 0 when the line is the code. The program is
+ * a script each case writes.
+ */
+const PROGRAM = `
+const mode = process.argv[2];
+const link = mode === 'evil' ? 'https://evil.example/o/auth' : 'https://accounts.google.com/o/oauth2/auth?state=s1';
+process.stdout.write('Open this link in a browser to log in with Google:\\n\\n    ' + link + '\\n\\n');
+if (mode === 'evil') process.exit(1);
+if (mode === 'silent') setInterval(() => {}, 1000);
+process.stdin.setEncoding('utf8');
+let line = '';
+process.stdin.on('data', (chunk) => {
+  line += chunk;
+  if (!line.includes('\\n')) return;
+  process.exit(line.trim() === 'right-code' ? 0 : 1);
+});
+`;
+
+const programFor = (mode: string) => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-program-sign-in-'));
+  made.push(dir);
+  const file = join(dir, 'login.mjs');
+  writeFileSync(file, PROGRAM);
+  return programSigner({ program: process.execPath, args: [file, mode], hosts: ['accounts.google.com'] });
+};
+
+describe('the program signer', () => {
+  it('shows the link the program printed, and signs in when the code is right', async () => {
+    const flow = await programFor('ok').begin() as Extract<SignInFlow<void>, { kind: 'code' }>;
+    expect(flow.kind).toBe('code');
+    expect(flow.shown).toMatchObject({ url: 'https://accounts.google.com/o/oauth2/auth?state=s1', expires: 540 });
+    expect(flow.shown.code).toBeUndefined();
+    await expect(flow.exchange('right-code')).resolves.toBeUndefined();
+  });
+
+  it('refuses a code the program refuses, in its own sentence', async () => {
+    const flow = await programFor('ok').begin() as Extract<SignInFlow<void>, { kind: 'code' }>;
+    expect(await refused(flow.exchange('wrong-code'))).toBe('The sign-in was refused');
+  });
+
+  it('does not type a code that holds a line break', async () => {
+    const flow = await programFor('ok').begin() as Extract<SignInFlow<void>, { kind: 'code' }>;
+    expect(await refused(flow.exchange('right-code\nrm -rf'))).toContain('not one line');
+    await flow.close?.();
+  });
+
+  it('fails when the program prints a link at another host, and ends it', async () => {
+    expect(await refused(programFor('evil').begin())).toBe('The agent program ended without a sign-in page');
+  });
+
+  it('is a code flow for a row that names a login that reads a code', () => {
+    const row = acpAgent(options2({ login: { args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true } }));
+    expect(row.signer?.()).toBeDefined();
+    expect(acpAgent(options2({ login: { args: ['acp', '--login'] } })).signer?.()).toBeUndefined();
+  });
+});
+
+const options2 = (over: Partial<AcpOptions>): AcpOptions => ({ command: process.execPath, args: [], ...over } as AcpOptions);

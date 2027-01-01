@@ -407,6 +407,15 @@ AND a form elicitation is declined, and a refusal is the agent's own sentence, n
 WHEN `authenticate` answers before any page is sent
 THEN the agent is signed in already, and the flow is done at once.
 
+### A row that signs in by its own program does it as a code flow
+
+WHEN the row names a `login` with link hosts that reads a code, as the `antigravity` row does
+THEN the agent's `signer` starts that program with its input held open and no terminal
+AND it answers a `code` flow that shows the first link the program prints at a host the row names
+AND the pasted code is typed into the program as one line, and the program's exit 0 is the sign-in
+AND a code that holds a line break or passes 8192 characters is refused and not typed
+AND a program that ends without a link at a host the row names fails the start.
+
 ### An ACP agent signs in from a client
 
 WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in

@@ -91,7 +91,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | --- | --- | --- |
 | [01 - a shared sign-in session](task-01-a-shared-sign-in-session.md) | done | - |
 | [02 - an agent declares its sign-in](task-02-an-agent-declares-its-sign-in.md) | done | 01 |
-| [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | doing | 02 |
+| [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | done | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | todo | 02 |
 | [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | todo | 03, 04 |
 | [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | todo | 05 |
@@ -110,9 +110,10 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 ## Resume state
 
 - **Done so far:** task 01, 2027-01-01: `packages/sdk/src/signin/session.ts` with three flows (`poll`, `wait`, `code`) and 18 tests.
+  Task 03, 2027-01-01: Antigravity's program is a `code` flow (`programSigner`), checked live against agy without a sign-in.
   Task 03, Codex half, 2027-01-01: `packages/agent-acp/src/signin.ts` signs in by ACP `authenticate` with no terminal, checked live against codex-acp 2.18.0 without finishing a sign-in.
   Task 02, 2027-01-01: `Agent.signer`, the `signin` operation and `signin` and `signin-finish` commands on the agents channel, beside `login`.
-- **Next action:** Antigravity's code flow in [task-03-acp-agents-use-the-flows.md](task-03-acp-agents-use-the-flows.md), then [task 04](task-04-ahpw-draws-one-sign-in-step.md).
+- **Next action:** [task-04-ahpw-draws-one-sign-in-step.md](task-04-ahpw-draws-one-sign-in-step.md).
 - **Open questions:**
   1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
   2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
