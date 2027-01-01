@@ -394,6 +394,19 @@ WHEN a sign-in waits
 THEN the row carries `operation: { id: 'signin', status: 'running' }`
 AND a record removed meanwhile ends it.
 
+### A row signs in by an ACP method as a flow
+
+WHEN the row names `loginMethod: { methodId, link: { hosts } }`, as the `codex` row names `chat-gpt-device-code` at `auth.openai.com`
+THEN the agent's `signer` starts the server as a session would, with no terminal, and sends `authenticate` with that method
+AND it answers a `wait` flow that shows the server's page and message, and the code read out of the message
+AND it settles when `authenticate` answers, and closes the server when the flow ends
+AND a page that is not `https:` at a host the row names is never shown, and the start fails.
+WHEN the server does not offer the method
+THEN the start fails naming the methods it does offer
+AND a form elicitation is declined, and a refusal is the agent's own sentence, never the server's words.
+WHEN `authenticate` answers before any page is sent
+THEN the agent is signed in already, and the flow is done at once.
+
 ### An ACP agent signs in from a client
 
 WHEN a record is on, runs its shipped row's own command, finds it, and the row names a sign-in

@@ -1,6 +1,6 @@
 ---
 title: Codex and Antigravity sign in through the flows
-status: todo
+status: doing
 depends: [02]
 layer: "agent-acp"
 refs:
@@ -34,3 +34,5 @@ Antigravity signs in by a pasted code, its terminal program wrapped as a code fl
 
 ## Resume
 
+Codex is done: `acpSigner` in `packages/agent-acp/src/signin.ts`, wired as `signer` on the agent.
+Antigravity waits for a check that `agy acp --login` runs without a terminal, since its login may need one.

@@ -35,6 +35,8 @@ export interface SignInShown {
   url: string;
   /** The code the person enters there, for a device sign-in. */
   code?: string;
+  /** What the vendor said to do, as it said it, for a client that has a place for words. */
+  message?: string;
   /** How long the sign-in lasts, in seconds from its start. */
   expires: number;
 }
@@ -54,6 +56,7 @@ export interface SignInStarted {
   kind: SignInFlow<unknown>['kind'];
   url: string;
   code?: string;
+  message?: string;
   /** Seconds left, counted from now. */
   expires: number;
   /** Whether this answers a sign-in that was already waiting. */
@@ -123,6 +126,7 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
     kind: entry.flow.kind,
     url: entry.flow.shown.url,
     ...(entry.flow.shown.code === undefined ? {} : { code: entry.flow.shown.code }),
+    ...(entry.flow.shown.message === undefined ? {} : { message: entry.flow.shown.message }),
     expires: Math.max(0, Math.ceil((entry.expires - Date.now()) / 1000)),
     resumed,
   });
