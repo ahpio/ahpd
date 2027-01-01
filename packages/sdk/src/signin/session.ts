@@ -47,11 +47,25 @@ export interface SignInShown {
 /** One poll's answer: the result, or how long to wait before asking again, in seconds. */
 export type SignInStep<R> = { done: R } | { wait: number };
 
-/** How a started sign-in learns it is done. `close` frees what the flow holds, once. */
+/**
+ * What every flow may add to how it is kept.
+ *
+ * `close` frees what the flow holds, once. `busy` says the flow is writing its
+ * result, so the time running out does not answer in the write's place. `once`
+ * says the state is used once: it is forgotten as soon as it is finished, even
+ * when the finish is refused, as a pasted code is.
+ */
+interface FlowKept {
+  close?(): void | Promise<void>;
+  busy?(): boolean;
+  once?: boolean;
+}
+
+/** How a started sign-in learns it is done. */
 export type SignInFlow<R> =
-  | { kind: 'poll'; shown: SignInShown; interval: number; poll(): Promise<SignInStep<R>>; close?(): void | Promise<void> }
-  | { kind: 'wait'; shown: SignInShown; done: Promise<R>; close?(): void | Promise<void> }
-  | { kind: 'code'; shown: SignInShown; exchange(code: string): Promise<R>; close?(): void | Promise<void> };
+  | ({ kind: 'poll'; shown: SignInShown; interval: number; poll(): Promise<SignInStep<R>> } & FlowKept)
+  | ({ kind: 'wait'; shown: SignInShown; done: Promise<R> } & FlowKept)
+  | ({ kind: 'code'; shown: SignInShown; exchange(code: string, context?: unknown): Promise<R> } & FlowKept);
 
 /** What `start` answers: the state the client keeps, and what it shows. */
 export interface SignInStarted {
@@ -74,18 +88,28 @@ export interface SignInSessions<R> {
   /**
    * Start a sign-in for `caller` under `key`, or answer the one already waiting.
    *
-   * `begin` builds the flow and runs only when none waits. Two starts of one
-   * key at once run it once.
+   * `begin` builds the flow and runs only when none waits. It is given the
+   * state the sign-in will have, for a flow whose page must name it. Two
+   * starts of one key at once run it once.
    */
-  start(caller: SignInCaller, key: string, begin: () => Promise<SignInFlow<R>>): Promise<SignInStarted>;
+  start(caller: SignInCaller, key: string, begin: (state: string) => Promise<SignInFlow<R>>): Promise<SignInStarted>;
   /**
    * Wait for the sign-in's outcome, or for a `code` flow, exchange the pasted code.
+   *
+   * A `context` is handed to a `code` flow's `exchange`, for what only the
+   * finish knows, such as who asked.
    *
    * It answers the result or throws the flow's `RpcError`. A state that does
    * not exist is refused as missing, and one that another caller started as
    * not theirs to finish, with `DENIED`, and it stays for its starter.
    */
-  finish(caller: SignInCaller, state: string, code?: string): Promise<R>;
+  finish(caller: SignInCaller, state: string, code?: string, context?: unknown): Promise<R>;
+  /**
+   * The sign-in under `state`, whoever started it, for a page the person's
+   * browser comes back to, which carries the state and nothing else. Nothing
+   * when it is missing or over; `settled` says its outcome is already known.
+   */
+  peek(state: string): { caller: SignInCaller; flow: SignInFlow<R>; settled: boolean } | undefined;
   /** What the caller's waiting sign-in under `key` shows, or nothing. */
   shown(caller: SignInCaller, key: string): SignInStarted | undefined;
   /** End every caller's sign-in under `key`, as when the thing they sign in to is removed. */
@@ -93,6 +117,9 @@ export interface SignInSessions<R> {
   /** End every sign-in and free what they hold. */
   dispose(): void;
 }
+
+/** How long to wait before asking again whether a flow is still writing its result, in milliseconds. */
+const BUSY_RECHECK_MS = 50;
 
 /** The most sign-ins one caller keeps; the oldest goes first. */
 const KEPT = 10;
@@ -189,11 +216,17 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
   const find = (caller: SignInCaller, state: string): Entry<R> => {
     const entry = entries.get(state);
     if (entry === undefined) throw gone();
+    // The time is read here too, since a timer that is late does not make a sign-in finishable.
+    if (entry.outcome === undefined && entry.expires <= Date.now() && entry.flow.busy?.() !== true) {
+      settle(entry, { ok: false, error: expired() });
+      forget(entry);
+      throw expired();
+    }
     if (entry.caller !== caller) throw notYours();
     return entry;
   };
 
-  const begun = async (caller: SignInCaller, key: string, begin: () => Promise<SignInFlow<R>>): Promise<SignInStarted> => {
+  const begun = async (caller: SignInCaller, key: string, begin: (state: string) => Promise<SignInFlow<R>>): Promise<SignInStarted> => {
     const place = slot(caller, key);
     const before = byKey.get(place);
     const held = before === undefined ? undefined : entries.get(before);
@@ -201,10 +234,11 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
       if (held.outcome === undefined) return shownOf(held, true);
       forget(held);
     }
-    const flow = await begin();
+    const state = randomBytes(32).toString('base64url');
+    const flow = await begin(state);
     room(caller);
     const entry: Entry<R> = {
-      state: randomBytes(24).toString('base64url'),
+      state,
       key,
       caller,
       flow,
@@ -217,11 +251,18 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
     };
     entries.set(entry.state, entry);
     byKey.set(place, entry.state);
-    entry.expiry = setTimeout(() => {
+    const lapse = (): void => {
       entry.expiry = undefined;
+      // A flow writing its result answers in the expiry's place; the time is asked again once it has.
+      if (entry.outcome === undefined && flow.busy?.() === true) {
+        entry.expiry = setTimeout(lapse, BUSY_RECHECK_MS);
+        entry.expiry.unref?.();
+        return;
+      }
       settle(entry, { ok: false, error: expired() });
       forget(entry);
-    }, Math.max(0, flow.shown.expires * 1000));
+    };
+    entry.expiry = setTimeout(lapse, Math.max(0, flow.shown.expires * 1000));
     entry.expiry.unref?.();
     if (flow.kind === 'wait') {
       flow.done.then((value) => { settle(entry, { ok: true, value }); }, (error: unknown) => { settle(entry, { ok: false, error: failed(error) }); });
@@ -231,7 +272,7 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
     return shownOf(entry, false);
   };
 
-  const start = (caller: SignInCaller, key: string, begin: () => Promise<SignInFlow<R>>): Promise<SignInStarted> => {
+  const start = (caller: SignInCaller, key: string, begin: (state: string) => Promise<SignInFlow<R>>): Promise<SignInStarted> => {
     const place = slot(caller, key);
     const running = starting.get(place);
     if (running !== undefined) return running.then((one) => ({ ...one, resumed: true }));
@@ -240,14 +281,16 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
     return made;
   };
 
-  const finish = async (caller: SignInCaller, state: string, code?: string): Promise<R> => {
+  const finish = async (caller: SignInCaller, state: string, code?: string, context?: unknown): Promise<R> => {
     const entry = find(caller, state);
     const flow = entry.flow;
     if (flow.kind === 'code' && entry.outcome === undefined) {
       const pasted = typeof code === 'string' ? code.trim() : '';
       if (pasted === '') throw new RpcError(INVALID_PARAMS, 'This sign-in needs the code the page showed');
+      // A state used once is forgotten before the exchange runs, so a second finish finds none.
+      if (flow.once === true) forget(entry);
       // A pasted code is used once; a second finish waits for the first.
-      entry.exchanging ??= flow.exchange(pasted).then(
+      entry.exchanging ??= flow.exchange(pasted, context).then(
         (value): Outcome<R> => ({ ok: true, value }),
         (error: unknown): Outcome<R> => ({ ok: false, error: failed(error) }),
       ).then((outcome) => { settle(entry, outcome); return outcome; });
@@ -266,6 +309,10 @@ export function createSignInSessions<R>(options: { kept?: number } = {}): SignIn
   return {
     start,
     finish,
+    peek: (state) => {
+      const entry = entries.get(state);
+      return entry === undefined ? undefined : { caller: entry.caller, flow: entry.flow, settled: entry.outcome !== undefined };
+    },
     shown: (caller, key) => {
       const state = byKey.get(slot(caller, key));
       const entry = state === undefined ? undefined : entries.get(state);
