@@ -423,6 +423,15 @@ export interface AcpOptions {
    */
   login?: AgentLoginShape;
   /**
+   * The sign-in the shipped row names by an ACP `authenticate` method, set
+   * only when the record runs that row's own command, as `login` is. The
+   * `login` operation runs it through `devicelogin.ts`, for a server whose
+   * sign-in the server itself carries, such as `chat-gpt-device-code`. `link`
+   * is the hosts the page it sends may be at. A row with a `login` of its own
+   * program has no use for it.
+   */
+  loginMethod?: { methodId: string; link: { hosts: string[] } };
+  /**
    * How the shipped row reads a verification the account waits on, set only
    * when the record runs that row's own command, as `login` is. A record's
    * own text never reaches it.

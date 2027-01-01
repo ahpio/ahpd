@@ -19,6 +19,7 @@ import { catalogueOf, deletes, findListed, forgetSession, forks, loadedSession, 
 import { runInstall } from './install.js';
 import { acpSession } from './session.js';
 import { turnsOf } from './transcript.js';
+import { deviceLoginOf } from './devicelogin.js';
 import { effortSchemaOf, modelsOf } from './models.js';
 import type { Choice } from './models.js';
 import { noteSignIn, readAndNote, rowProgramOf, runsOf, signInProgramOf, signInStateOf, verificationSentence, verificationWaits, verifyEnvOf, verifyProgramOf, watchSignIn } from './verification.js';
@@ -348,12 +349,22 @@ export function acpAgent(options: AcpOptions): Agent<Promise<Session>> {
      */
     loginer: () => {
       const now = current();
-      const login = now.login;
+      const login = now.login ?? deviceLoginOf(now);
       if (login === undefined) return undefined;
       const program = onPath(now.command, now.env?.PATH ?? process.env.PATH ?? '');
       if (program === undefined) return undefined;
       const secrets = Object.entries(now.env ?? {}).filter(([name]) => looksLikeCredentialName(name)).map(([, value]) => value);
       const env = { ...(now.childEnv?.() ?? {}), ...now.env };
+      if (now.login === undefined) {
+        // The sign-in is the server's own, so the program that runs is this one, told which server and method.
+        return {
+          ...login,
+          program: process.execPath,
+          args: [...login.args, '--command', program, ...(now.args ?? []).flatMap((one) => ['--arg', one])],
+          ...(Object.keys(env).length === 0 ? {} : { env }),
+          secrets,
+        };
+      }
       return {
         ...structuredClone(login),
         program,
