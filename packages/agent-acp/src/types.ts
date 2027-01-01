@@ -689,6 +689,8 @@ export interface AcpConnection {
    * named no model option ever sends it.
    */
   setModel(request: { sessionId: string; modelId: string }): Promise<unknown>;
+  /** `session/options`: what a new session would offer, with no session. Only for a server that advertises it. */
+  sessionOptions(request: { cwd: string }): Promise<unknown>;
   /**
    * Send one prompt and wait for the turn to stop.
    *

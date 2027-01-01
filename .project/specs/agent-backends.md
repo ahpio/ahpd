@@ -466,9 +466,18 @@ AND each level the row names is folded off an id and a name, so the ids are the 
 AND folded levels are kept as that model's `thinkingLevel` `configSchema` and seed the agent until a live session reports that model's own levels
 AND a line with no name is its own name, so `opencode models` and `kilo models` answer the session's ids unchanged
 AND an exit other than 0 answers no models, and the host keeps what it had.
-WHEN the row names no model reader
+WHEN the row names no model reader, the record runs its shipped row's own command, and the server advertises `sessionCapabilities.options` in its `initialize` answer
+THEN the probe asks `session/options` once, in the record's folder or the daemon user's home
+AND it answers the values of the `model` option, in the server's order
+AND a group of values is flattened, a value with no name is its own name, and a value named twice is listed once
+AND no session is opened, so nothing is kept in the agent's history
+AND a server that answers `auth_required` is signed in with the record's own method, when the server offers it, and asked once more
+AND a miss leaves the host its models and logs one line, `the session options read missed: <reason>`
+AND the reason is one word or phrase (`timed out`, `sign-in needed`, `refused`, `exited with code N`), never what the program wrote.
+WHEN the row names no model reader and the server does not advertise it
 THEN the probe answers no models, and the models come from a session.
-The reason: ACP names models only on `session/new`, and a page showed "Models 0" after a sign-in until a session opened the agent.
+The reason: a page showed "Models 0" after a sign-in, and after every restart, until a session opened the agent.
+codex-acp 2.18.0 advertises `session/options`, and on 2027-01-01 it answered the same 12 ids as `session/new`, signed out and signed in.
 
 ### An ACP agent's row reads its local stats
 
