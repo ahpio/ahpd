@@ -107,7 +107,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 - **Done so far:** nothing. The plan is a draft.
 - **Next action:** [task-01-a-shared-sign-in-session.md](task-01-a-shared-sign-in-session.md).
 - **Open questions:**
-  1. Should Codex sign in as an `acp-login` connector, or stay the daemon user's own login? - proposed: keep the daemon user's login now, and give the connector the same flow later.
+  1. Does Codex sign in as an `acp-login` connector or the daemon user? - proposed: the daemon user now, the connector later.
      The brief [Codex takes several logins](../../../briefs/codex-takes-several-logins.md) says the connector.
   2. Should `x-ahpd/agents/login` keep its name as an alias for a while? - proposed: no, since nothing outside this repository calls it yet.
   3. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.
