@@ -304,6 +304,8 @@ it('carries an emoji on a collection, its lists and its kinds, and refuses what 
     one.lists[1].emoji = bad;
     expect(() => checkDefinition(one), bad).toThrow(/emoji must be one emoji/);
   }
+  // A list with no emoji of its own takes its collection's; one that names its own keeps it.
+  expect(collections.lists['col-todos-groups']!.emoji).toBe('✅');
   const top = clone(made) as Record<string, any>;
   top.emoji = 'todo';
   expect(() => checkDefinition(top)).toThrow(/definition: emoji must be one emoji/);

@@ -275,8 +275,9 @@ export function createCollections(options: CollectionsOptions): Collections {
       channel,
       title: list.title,
       ...(list.description === undefined ? {} : { description: list.description }),
-      ...(list.icon === undefined ? {} : { icon: list.icon }),
-      ...(list.emoji === undefined ? {} : { emoji: list.emoji }),
+      // A list that names no icon or emoji of its own takes its collection's.
+      ...((list.icon ?? definition.icon) === undefined ? {} : { icon: list.icon ?? definition.icon }),
+      ...((list.emoji ?? definition.emoji) === undefined ? {} : { emoji: list.emoji ?? definition.emoji }),
       ...(list.filters === undefined ? {} : { filters: list.filters }),
       ...(list.search === undefined ? {} : { search: list.search }),
       ...(list.sorts === undefined ? {} : { sorts: list.sorts }),

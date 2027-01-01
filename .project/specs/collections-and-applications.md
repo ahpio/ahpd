@@ -70,6 +70,9 @@ WHEN a definition, a list, a kind or an application sets `emoji`
 THEN the host refuses it unless it is exactly one emoji, such as ✅, 👩‍💻 or 🇧🇷
 AND a client draws it before `icon`, and draws `icon` when it does not draw emoji.
 
+WHEN a list of a definition sets no `emoji` or `icon`
+THEN it takes the definition's.
+
 ### A condition tests fields and joins tests
 
 WHEN `when` is one test of a field
