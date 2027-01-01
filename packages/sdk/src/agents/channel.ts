@@ -137,7 +137,7 @@ import { tagsOf, tagsProblem } from '../utils/tags.js';
 import type { Icon } from '@microsoft/agent-host-protocol';
 import { hostOperationText, withOperations, type OperationChannel } from '../kinds/operations.js';
 import type { Agent, AgentInstall, AgentInstaller, AgentLogin, AgentSignIn, AgentSignInState, AgentSignOut, AgentVerifier } from '../types/agent.js';
-import { linkAt } from './links.js';
+import { codeIn, linkAt } from './links.js';
 import type { AgentMode, AgentOwner, AgentState, AgentTemplate, ServedEngine } from '../types/agents.js';
 import type { HandedAgent } from '../types/computers.js';
 import type { OwnedTerminal, OwnedTerminalOptions, ProgressFrame } from '../types/host.js';
@@ -1908,6 +1908,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     signingIn.set(id, running);
     const token = `${SCHEME}/login/${id}/${crypto.randomUUID()}`;
     let link: string | undefined;
+    let userCode: string | undefined;
     let ended: AgentInstall | undefined;
     let step = 0;
     const frame = (message: string, last = false): void => {
@@ -1924,6 +1925,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
             'x-ahpd.terminal': terminal.uri,
             ...(link === undefined ? {} : { 'x-ahpd.link': link }),
             ...(running.code && !last ? { 'x-ahpd.code': true } : {}),
+            ...(userCode === undefined ? {} : { 'x-ahpd.userCode': userCode }),
           },
         });
       } catch (error) {
@@ -1937,6 +1939,7 @@ export function agentsChannel(options: AgentsChannelOptions): AgentsChannel {
     // The row says the sign-in runs; a refresh that fails leaves the run to go on.
     await channel.refresh().catch(() => {});
     const heard = (text: string): void => {
+      if (userCode === undefined && login.userCode !== undefined) userCode = codeIn(text, login.userCode);
       if (link !== undefined || login.link === undefined) return;
       link = linkAt(text, login.link.hosts, running.secrets);
       if (link === undefined) return;

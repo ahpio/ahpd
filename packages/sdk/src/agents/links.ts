@@ -9,6 +9,18 @@
  */
 
 /**
+ * The code the output holds, by a row's own expression with one group matched per line, or nothing.
+ * A bad expression finds nothing, and a code over 64 characters is not one.
+ */
+export const codeIn = (line: string, source: string): string | undefined => {
+  try {
+    const found = new RegExp(source, 'm').exec(line)?.[1];
+    return found !== undefined && found !== '' && found.length <= 64 ? found : undefined;
+  }
+  catch { return undefined; }
+};
+
+/**
  * The first link in `text` at one of `hosts`, or nothing.
  *
  * A host matches only whole, case folded: `accounts.google.com.evil.example`

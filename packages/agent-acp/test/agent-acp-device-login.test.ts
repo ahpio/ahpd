@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deviceLogin, deviceLoginOf, inputOf } from '../src/devicelogin.js';
+import { codeIn } from '../../sdk/src/agents/links.js';
+import { CODE_PATTERN, deviceLogin, deviceLoginOf, inputOf } from '../src/devicelogin.js';
 import { presets } from '../src/presets.js';
 
 /*
@@ -62,8 +63,9 @@ describe('deviceLogin', () => {
     const { lines, result } = await run('url');
     expect(result).toEqual({ ok: true });
     expect(lines).toEqual([
-      'Open this page in a browser: https://auth.openai.com/codex/device',
       'Sign in to ChatGPT and enter this code: AAAA-BBBB',
+      'Code: AAAA-BBBB',
+      'Open this page in a browser: https://auth.openai.com/codex/device',
       'Signed in.',
     ]);
   });
@@ -109,6 +111,8 @@ describe('deviceLoginOf', () => {
   it('runs this program with the method and the page hosts', () => {
     const login = deviceLoginOf({ loginMethod: { methodId: 'chat-gpt-device-code', link: { hosts: ['auth.openai.com'] } } });
     expect(login?.link).toEqual({ hosts: ['auth.openai.com'] });
+    expect(codeIn('Code: AAAA-BBBB', login?.userCode ?? '')).toBe('AAAA-BBBB');
+    expect(codeIn('Sign in: AAAA-BBBB', CODE_PATTERN)).toBeUndefined();
     expect(login?.args.slice(-2)).toEqual(['--method', 'chat-gpt-device-code']);
     expect(login?.args.some((one) => /devicelogin\.(js|ts)$/.test(one))).toBe(true);
   });

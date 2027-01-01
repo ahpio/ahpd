@@ -397,6 +397,8 @@ THEN the row offers `login` the same way, and the program is `devicelogin`, a sm
 AND it says it takes a URL elicitation, sends `authenticate` with the method, and prints the page and the server's message with its code
 AND it exits 0 once `authenticate` answers, so the row reads signed in
 AND a server that does not offer the method fails it, naming the methods the server does offer
+AND it also prints the code alone as `Code: <code>` before the page, and the row's `userCode` pattern reads it
+AND each frame after that carries `x-ahpd.userCode` in `_meta`, so a client shows the code beside the link.
 AND a form elicitation is declined, and a page nobody finishes ends it in 9 minutes.
 WHEN the row says the sign-in reads a code
 THEN the row offers `loginCode` while it runs, with a `code` input marked `secret` and `writeOnly`

@@ -1662,6 +1662,13 @@ export interface AgentLoginShape {
   link?: { hosts: string[] };
   /** The program reads one line on its input, the code the sign-in page shows. */
   code?: boolean;
+  /**
+   * A one-time code the program prints for the person to enter on the page,
+   * as a regular expression with one group that holds the code, matched
+   * against each line of the output. The host sends the code with each later frame as
+   * `x-ahpd.userCode`, so a client shows it beside the link.
+   */
+  userCode?: string;
 }
 
 /** One agent's sign-in, which nothing runs but a person's request. */

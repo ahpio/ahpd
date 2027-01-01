@@ -28,6 +28,10 @@ import type { AgentLoginShape } from '@ahpd/sdk';
 import { connectAcp } from './connection.js';
 import type { AcpOptions } from './types.js';
 
+/** The line that holds the code alone, and the expression the host reads it by. */
+const CODE_LINE = 'Code: ';
+export const CODE_PATTERN = '^Code: ([A-Z0-9-]+)\\s*$';
+
 /** How long a sign-in may wait for the person, a little under the host's own limit for a sign-in. */
 export const DEVICE_LOGIN_LIMIT_MS = 9 * 60_000;
 
@@ -62,8 +66,11 @@ export const deviceLogin = async (
         update: () => {},
         elicitation: (request) => {
           if (request.mode !== 'url') return Promise.resolve({ action: 'decline' });
-          say(`Open this page in a browser: ${request.url}`);
+          // The code goes before the page, so the frame that first offers the page already carries it.
           say(request.message);
+          const code = /\b[A-Z0-9]{3,}-[A-Z0-9]{3,}\b/.exec(request.message)?.[0];
+          if (code !== undefined) say(`${CODE_LINE}${code}`);
+          say(`Open this page in a browser: ${request.url}`);
           return Promise.resolve({ action: 'accept' });
         },
         elicitationComplete: () => {},
@@ -137,7 +144,7 @@ const helperPath = (): string => {
 export const deviceLoginOf = (options: Pick<AcpOptions, 'loginMethod'>): AgentLoginShape | undefined => {
   const method = options.loginMethod;
   if (method === undefined) return undefined;
-  return { args: [...nodeFlags(), helperPath(), '--method', method.methodId], link: { hosts: [...method.link.hosts] } };
+  return { args: [...nodeFlags(), helperPath(), '--method', method.methodId], link: { hosts: [...method.link.hosts] }, userCode: CODE_PATTERN };
 };
 
 /** The flags of a run, or nothing for a line that is not one. */

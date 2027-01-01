@@ -290,6 +290,18 @@ describe.skipIf(!posix)('an agent signs in with a link', () => {
     await close();
   });
 
+  it('sends a one-time code a row names with each frame after its line', async () => {
+    const { host, users, close } = await served();
+    const ad = await as(host, users, 'ad');
+    login = { program: program({ before: 'Code: ABCD-1234' }), args: ['acp', '--login'], link: { hosts: ['accounts.google.com'] }, code: true, userCode: '^Code: ([A-Z0-9-]+)\\s*$' };
+    await ad.call('x-ahpd/agents/put', put);
+    await ad.logIn();
+    const linked = ad.frames.find((one) => one['_meta']?.['x-ahpd.link'] !== undefined);
+    expect(linked?.['_meta']['x-ahpd.userCode']).toBe('ABCD-1234');
+    expect(ad.frames[0]?.['_meta']['x-ahpd.userCode']).toBeUndefined();
+    await close();
+  });
+
   it('answers the link, and tells only the owner, the root connection and *:*', async () => {
     const { host, users, close } = await served();
     const ad = await as(host, users, 'ad');
