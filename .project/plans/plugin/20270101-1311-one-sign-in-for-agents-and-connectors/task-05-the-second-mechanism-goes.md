@@ -1,6 +1,6 @@
 ---
 title: The terminal sign-in and its side channel are removed
-status: doing
+status: done
 depends: [03, 04]
 layer: "sdk"
 refs:
@@ -31,7 +31,6 @@ Only the shared mechanism is left, the specs say so, and the open pull requests 
 
 ## Resume
 
-- **Done so far:** the ahpd half, 2027-01-01, in `/github/ahpd.worktrees/sign-in-drops-login`.
-  `login`, `loginCode`, `loginer`, `AgentLogin`, `devicelogin.ts`, the echo test and the translations are gone.
-  Pull requests ahpd #863 and ahpw #261 are closed.
-- **Next action:** the ahpw half, the terminal sign-in in `src/resources/agents`.
+- **Done so far:** 2027-01-01.
+  ahpd #865 and ahpw #263 removed `login`, `loginCode`, `loginer`, `devicelogin.ts` and the page's terminal sign-in, and closed #863 and #261.
+- **Next action:** none.
