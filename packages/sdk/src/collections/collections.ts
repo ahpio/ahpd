@@ -175,6 +175,7 @@ export function createCollections(options: CollectionsOptions): Collections {
       title: kind.title,
       ...(kind.description === undefined ? {} : { description: kind.description }),
       ...(kind.icon === undefined ? {} : { icon: kind.icon }),
+      ...(kind.emoji === undefined ? {} : { emoji: kind.emoji }),
       class: 'data',
       schema,
       operations: (kind.operations ?? []).map((operation): KindOperation => operationOf(operation, listNameOf(definition.name, list.name))),
@@ -275,6 +276,7 @@ export function createCollections(options: CollectionsOptions): Collections {
       title: list.title,
       ...(list.description === undefined ? {} : { description: list.description }),
       ...(list.icon === undefined ? {} : { icon: list.icon }),
+      ...(list.emoji === undefined ? {} : { emoji: list.emoji }),
       ...(list.filters === undefined ? {} : { filters: list.filters }),
       ...(list.search === undefined ? {} : { search: list.search }),
       ...(list.sorts === undefined ? {} : { sorts: list.sorts }),
@@ -327,6 +329,7 @@ export function createCollections(options: CollectionsOptions): Collections {
       title: stored.document.title,
       description: stored.document.description ?? '',
       icon: stored.document.icon ?? '',
+      emoji: stored.document.emoji ?? '',
       lists: stored.document.lists,
       listCount: stored.document.lists.length,
       archived: stored.archived === true,
@@ -337,13 +340,14 @@ export function createCollections(options: CollectionsOptions): Collections {
   /** The document a form's fields make: the fixed fields, and the lists as the one part written as JSON. */
   const documentOf = (input: Record<string, unknown> | undefined): unknown => {
     if (input === undefined) throw new Error('a collection needs a name, a title and lists');
-    const { name, title, description, icon, lists: made } = input;
+    const { name, title, description, icon, emoji, lists: made } = input;
     return {
       version: 1,
       name,
       title,
       ...(typeof description === 'string' && description !== '' ? { description } : {}),
       ...(typeof icon === 'string' && icon !== '' ? { icon } : {}),
+      ...(typeof emoji === 'string' && emoji !== '' ? { emoji } : {}),
       lists: made,
     };
   };
@@ -378,6 +382,7 @@ export function createCollections(options: CollectionsOptions): Collections {
         title: { type: 'string', title: 'Title' },
         description: { type: 'string', title: 'Description' },
         icon: { type: 'string', title: 'Icon' },
+        emoji: { type: 'string', title: 'Emoji', description: 'One emoji a client draws for the collection, before the icon.' },
         lists: {
           type: 'array',
           title: 'Lists',

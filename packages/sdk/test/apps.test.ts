@@ -80,3 +80,8 @@ it('keeps an application as a row of the list of applications, and removes it', 
   await invoke('application/remove', { target: { id: 'todos' } });
   expect(apps.descriptors()).toEqual([]);
 });
+
+it('takes one emoji for an application and refuses what is not one', () => {
+  expect(checkApp({ ...clone(TODOS), emoji: '✅' }).id).toBe('todos');
+  expect(() => checkApp({ ...clone(TODOS), emoji: 'todo' })).toThrow(/emoji must be one emoji/);
+});

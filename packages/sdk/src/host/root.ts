@@ -725,7 +725,7 @@ export function createRoot(ctx: HostContext): Root {
    * The title is the scheme where the channel does not describe itself.
    * Absent when no plugin serves one, as `ahpd.resourceProviders` is.
    */
-  const advertisedChannels = (locale?: string): (Record<string, unknown> & { scheme: string; title: string; description?: string; icon?: string; grant: string; kinds?: Record<string, unknown>; operations?: unknown[] })[] | undefined => {
+  const advertisedChannels = (locale?: string): (Record<string, unknown> & { scheme: string; title: string; description?: string; icon?: string; emoji?: string; grant: string; kinds?: Record<string, unknown>; operations?: unknown[] })[] | undefined => {
     const served = Object.values(options.channels ?? {});
     if (served.length === 0) return undefined;
     return served.map(({ scheme, channel }) => {
@@ -739,6 +739,7 @@ export function createRoot(ctx: HostContext): Root {
         title: said?.title ?? scheme,
         ...(said?.description === undefined ? {} : { description: said.description }),
         ...(said?.icon === undefined ? {} : { icon: said.icon }),
+        ...(said?.emoji === undefined ? {} : { emoji: said.emoji }),
         grant: channel.grant,
         ...(kinds === undefined ? {} : { kinds }),
         ...(operations === undefined || operations.length === 0 ? {} : { operations }),

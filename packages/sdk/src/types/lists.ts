@@ -114,6 +114,8 @@ export interface ListDeclaration {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws for the list, before `icon`; a client that does not draw emoji uses `icon`. */
+  emoji?: string;
   /**
    * Whether a row comes from one of several instances of its kind, such as
    * one Desk connector each. A row is then `<name>://<instance>/<id>`, and a
@@ -238,6 +240,8 @@ export interface ListKind {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws for the kind, before `icon`. */
+  emoji?: string;
   /**
    * The host's remove, in this kind's own words, for a kind whose remove is
    * not a deletion, such as one that archives. Said in English, as given.

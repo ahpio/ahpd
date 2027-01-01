@@ -1146,6 +1146,7 @@ export function listChannel(
       title: list.title,
       ...(list.description === undefined ? {} : { description: list.description }),
       ...(list.icon === undefined ? {} : { icon: list.icon }),
+      ...(list.emoji === undefined ? {} : { emoji: list.emoji }),
     }),
     listMeta: () => ({
       name: list.name,
@@ -1164,6 +1165,7 @@ export function listChannel(
         title: translated(['kinds', kind.name, 'title'], kind.title, locale, kind.catalogs),
         ...(description === undefined ? {} : { description }),
         ...(kind.icon === undefined ? {} : { icon: kind.icon }),
+        ...(kind.emoji === undefined ? {} : { emoji: kind.emoji }),
         schema: schemaFor(kind),
         operations: operations().filter((one) => one.kind === kind.name)
           .map((one) => inLocale(one, locale, kind, addedOnto(kind).find((added) => `${kind.name}/${added.operation.id}` === one.id)))

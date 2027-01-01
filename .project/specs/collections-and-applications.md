@@ -64,6 +64,12 @@ WHEN the host takes a new fold, such as a collection made or archived
 THEN `x-ahpd-channels` sends `x-ahpd-channels/changed` with a higher revision
 AND every connection may subscribe, and a client reads the host's offers again when it sees the revision move.
 
+### A collection, a list, a kind or an application can carry an emoji
+
+WHEN a definition, a list, a kind or an application sets `emoji`
+THEN the host refuses it unless it is exactly one emoji, such as ✅, 👩‍💻 or 🇧🇷
+AND a client draws it before `icon`, and draws `icon` when it does not draw emoji.
+
 ### A condition tests fields and joins tests
 
 WHEN `when` is one test of a field

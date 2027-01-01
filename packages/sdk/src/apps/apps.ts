@@ -12,6 +12,7 @@
  * discovers them, and the channel is the only part this shares with the lists.
  */
 
+import { checkEmoji } from '../utils/emoji.js';
 import { isRecordSlug } from '../resources/records.js';
 import type { KindOperation } from '../types/kinds.js';
 import type { ListRow, OperationCaller, ServedList, ServedListKind } from '../types/lists.js';
@@ -64,6 +65,8 @@ export interface AppDescriptor {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws, before `icon`. */
+  emoji?: string;
   placement?: 'primary' | 'secondary' | 'manage';
   /** Channels and grants it expects. A missing one shows as unavailable and never refuses a registration. */
   requires?: { channels?: string[]; grants?: string[] };
@@ -115,6 +118,7 @@ export const checkApp = (value: unknown): AppDescriptor => {
   const where = `application ${value.id}`;
   text(value, 'title', where, true);
   for (const member of ['description', 'icon']) text(value, member, where, false);
+  checkEmoji(value, 'emoji', where);
   if (value.placement !== undefined && value.placement !== 'primary' && value.placement !== 'secondary' && value.placement !== 'manage') {
     throw new Error(`${where}: placement must be primary, secondary or manage`);
   }

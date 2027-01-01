@@ -17,6 +17,7 @@
  * `Agent` with no `probe` are all valid.
  */
 
+import { isEmoji } from '../utils/emoji.js';
 import type { StartSession } from '../types/automations.js';
 import type { ChatRequest, PluginContracts, PortKey, SessionRequest } from '../types/plugin.js';
 import type { Owner } from '../types/usage.js';
@@ -1298,6 +1299,7 @@ export const checkList = (value: unknown, by: string): string => {
       throw new Error(miss(by, method, member, 'a string, or nothing'));
     }
   }
+  if (object.emoji !== undefined && !isEmoji(object.emoji)) throw new Error(miss(by, method, 'emoji', 'one emoji, or nothing'));
   if (object.instances !== undefined && typeof object.instances !== 'boolean') {
     throw new Error(miss(by, method, 'instances', 'true, false or nothing'));
   }
@@ -1445,6 +1447,7 @@ export const checkListKind = (value: unknown, by: string): { channel: string; na
       throw new Error(miss(by, method, member, 'a string, or nothing'));
     }
   }
+  if (object.emoji !== undefined && !isEmoji(object.emoji)) throw new Error(miss(by, method, 'emoji', 'one emoji, or nothing'));
   if (object.class !== undefined && object.class !== 'data' && object.class !== 'runtime') {
     throw new Error(miss(by, method, 'class', 'data, runtime or nothing'));
   }

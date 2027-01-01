@@ -12,6 +12,7 @@
  */
 
 import { checkCondition, type Condition } from './condition.js';
+import { checkEmoji } from '../utils/emoji.js';
 import { isRecordSlug } from '../resources/records.js';
 
 /** The version of the definition format this host reads. */
@@ -61,6 +62,8 @@ export interface DefinitionKind {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws, before `icon`. */
+  emoji?: string;
   /** The fields of a row, as JSON Schema with `enumLabels`. */
   schema: Record<string, unknown>;
   /** Where the rows are kept. Only `managed`, by the host. */
@@ -74,6 +77,8 @@ export interface DefinitionList {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws, before `icon`. */
+  emoji?: string;
   filters?: { field: string; type: 'enum' | 'boolean' }[];
   search?: string[];
   sorts?: string[];
@@ -90,6 +95,8 @@ export interface CollectionDefinition {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws, before `icon`. */
+  emoji?: string;
   lists: DefinitionList[];
 }
 
@@ -201,6 +208,7 @@ export const checkDefinition = (value: unknown): CollectionDefinition => {
   const name = slug(value.name, 'definition');
   text(value, 'title', 'definition', true);
   for (const member of ['description', 'icon']) text(value, member, 'definition', false);
+  checkEmoji(value, 'emoji', 'definition');
   if (!Array.isArray(value.lists) || value.lists.length === 0 || value.lists.length > MAX_LISTS) {
     throw new Error(`definition ${name}: lists must hold between 1 and ${String(MAX_LISTS)} lists`);
   }
@@ -215,6 +223,7 @@ export const checkDefinition = (value: unknown): CollectionDefinition => {
     if (!isRecordSlug(listNameOf(name, listName))) throw new Error(`${where}: ${listNameOf(name, listName)} is longer than a slug may be`);
     text(held, 'title', where, true);
     for (const member of ['description', 'icon']) text(held, member, where, false);
+    checkEmoji(held, 'emoji', where);
     if (!Array.isArray(held.kinds) || held.kinds.length === 0 || held.kinds.length > MAX_KINDS) {
       throw new Error(`${where}: kinds must hold between 1 and ${String(MAX_KINDS)} kinds`);
     }
@@ -227,6 +236,7 @@ export const checkDefinition = (value: unknown): CollectionDefinition => {
       seenKinds.add(kindName);
       text(kind, 'title', here, true);
       for (const member of ['description', 'icon']) text(kind, member, here, false);
+      checkEmoji(kind, 'emoji', here);
       const fields = checkSchema(kind, here);
       if (kind.storage !== undefined) {
         if (!isObject(kind.storage) || (kind.storage.type !== undefined && kind.storage.type !== 'managed') || (kind.storage.timestamps !== undefined && typeof kind.storage.timestamps !== 'boolean')) {
@@ -291,6 +301,7 @@ export const LIST_FORM_SCHEMA: Record<string, unknown> = {
     title: str('Title'),
     description: str('Description'),
     icon: str('Icon'),
+    emoji: str('Emoji', { description: 'One emoji a client draws for the list, before the icon.' }),
     filters: {
       type: 'array',
       title: 'Filters',
@@ -332,6 +343,7 @@ export const LIST_FORM_SCHEMA: Record<string, unknown> = {
           title: str('Title'),
           description: str('Description'),
           icon: str('Icon'),
+          emoji: str('Emoji', { description: 'One emoji a client draws for the kind, before the icon.' }),
           storage: {
             type: 'object',
             title: 'Storage',

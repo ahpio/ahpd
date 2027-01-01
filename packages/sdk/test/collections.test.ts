@@ -287,3 +287,24 @@ it('marks an operation that has its own input as not starting from the row, and 
   });
   expect(mine.find((one) => one.id === 'definition/remove')).toMatchObject({ label: 'Archive', danger: true });
 });
+
+it('carries an emoji on a collection, its lists and its kinds, and refuses what is not one', async () => {
+  const made = clone(TODOS) as Record<string, any>;
+  made.emoji = '✅';
+  made.lists[1].emoji = '📋';
+  made.lists[1].kinds[0].emoji = '👩‍💻';
+  expect(() => checkDefinition(made)).not.toThrow();
+  const { collections } = served();
+  await collections.put(made);
+  const tasks = collections.lists['col-todos-tasks']!;
+  expect(tasks.emoji).toBe('📋');
+  expect(tasks.kinds['task']!.emoji).toBe('👩‍💻');
+  for (const bad of ['done', '✅✅', '✓']) {
+    const one = clone(made) as Record<string, any>;
+    one.lists[1].emoji = bad;
+    expect(() => checkDefinition(one), bad).toThrow(/emoji must be one emoji/);
+  }
+  const top = clone(made) as Record<string, any>;
+  top.emoji = 'todo';
+  expect(() => checkDefinition(top)).toThrow(/definition: emoji must be one emoji/);
+});
