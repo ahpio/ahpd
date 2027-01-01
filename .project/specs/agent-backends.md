@@ -390,7 +390,7 @@ AND the row carries `operation: { id: 'login', status: 'running' }` while it run
 AND a second sign-in of the record while one runs is refused.
 WHEN the row names `loginMethod: { methodId, link: { hosts } }` and no `login`, as the `codex` row names `chat-gpt-device-code`
 THEN the row offers `login` the same way, and the program is `devicelogin`, a small ACP client run with the record's own command
-AND it says it takes a URL elicitation, sends `authenticate` with the method, and prints the page and the server's own message with its one-time code
+AND it says it takes a URL elicitation, sends `authenticate` with the method, and prints the page and the server's message with its code
 AND it exits 0 once `authenticate` answers, so the row reads signed in
 AND a server that does not offer the method fails it, naming the methods the server does offer
 AND a form elicitation is declined, and a page nobody finishes ends it in 9 minutes.
