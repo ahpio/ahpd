@@ -49,6 +49,9 @@ row create on x-ahpd-collections:// -> createCollections.put -> record store
 | `collection:put` creates and only root holds it by default | Softov, 2027-01-01, "Nobody but root" | 01 |
 | A list may have no shortcut: `display.placement: 'hidden'` | Softov, 2027-01-01 | 02 |
 | Applications are independent of lists and kinds | Softov, 2027-01-01 | 03 |
+| Group by, open link, relations, paging and row limits are wanted | Softov, 2027-01-01, "group is good to have, open, relation, paging, row-level limit" | 04 to 08 |
+| `ui://` pages follow the MCP Apps mechanism and are not designed apart | Softov, 2027-01-01 | idea `ui-pages-and-mcp-apps` |
+| The open design questions are answered after the next fixes | Softov, 2027-01-01 | - |
 
 ## Proposed architecture
 
@@ -64,6 +67,11 @@ row create on x-ahpd-collections:// -> createCollections.put -> record store
 | [01 - collections](task-01-collections.md) | done | - |
 | [02 - hidden placement](task-02-hidden-placement.md) | done | - |
 | [03 - applications](task-03-applications.md) | done | - |
+| [04 - group by](task-04-group-by.md) | todo | - |
+| [05 - open link](task-05-open-link.md) | todo | - |
+| [06 - relations](task-06-relations.md) | todo | - |
+| [07 - paging](task-07-paging.md) | todo | - |
+| [08 - row limits](task-08-row-limits.md) | todo | - |
 
 ## Risks and tradeoffs
 
