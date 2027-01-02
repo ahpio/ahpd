@@ -167,6 +167,7 @@ const UPDATE_OP = opId('update');
 export const CONNECTOR_UPDATE_OPERATION = UPDATE_OP;
 const CHECK_OP = opId('check');
 const SIGNIN_OP = opId('signin');
+const LOGOUT_OP = opId('logout');
 const ENABLE_OP = opId('enable');
 const DISABLE_OP = opId('disable');
 const REMOVE_OP = opId('remove');
@@ -252,6 +253,16 @@ export const connectorOperations = (): Operation[] => [
     kind: KIND,
     label: 'Sign in',
     description: 'Signs in to the connector\'s account again, and keeps the key the sign-in answers.',
+    scopes: ['connector'],
+    grant: 'connector:put',
+    status: 'idle',
+  },
+  {
+    id: LOGOUT_OP,
+    kind: KIND,
+    label: 'Sign out',
+    description: 'Forgets the key or token the connector signed in with, and keeps the rest of its settings.',
+    confirmation: 'Sign this connector out? Its saved key or token is deleted from the vault, and it stops working until it signs in again. Its other settings stay.',
     scopes: ['connector'],
     grant: 'connector:put',
     status: 'idle',
@@ -915,8 +926,25 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const adapterOf = (record: StoredRecord): ServedAdapter | undefined => options.adapters()[String(record.adapter)];
 
   /**
+   * The fields of a record that hold what its adapter's sign-in gave, and
+   * that the record holds a value for now. A sign-in fills its key and the
+   * token it refreshes by, and nothing else: the account it names is who the
+   * connector is for, not a credential. An adapter with no sign-in has none,
+   * so a key a person only types is never signed out.
+   */
+  const credentialsHeld = (record: StoredRecord): string[] => {
+    const signIn = adapterOf(record)?.signIn;
+    if (signIn === undefined) return [];
+    const config = configOf(record);
+    const refresh = signIn.flow === 'redirect' ? signIn.refreshField : undefined;
+    return [signIn.field, ...(refresh === undefined ? [] : [refresh])]
+      .filter((field) => secretRef(config[field]) !== undefined || (typeof config[field] === 'string' && config[field] !== ''));
+  };
+
+  /**
    * The ids one record offers now: Edit, Check while it is open, Sign in where
-   * its adapter signs in, the toggle its state calls for, and Remove.
+   * its adapter signs in, Sign out while it holds what the sign-in gave, the
+   * toggle its state calls for, and Remove.
    *
    * Sign in is for an adapter with a sign-in of its own, a code, a device code
    * or a redirect. A key a person types is not a sign-in: Edit takes it.
@@ -925,6 +953,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     UPDATE_OP,
     ...(open.has(record.id) ? [CHECK_OP] : []),
     ...(adapterOf(record)?.signIn === undefined ? [] : [SIGNIN_OP]),
+    ...(credentialsHeld(record).length === 0 ? [] : [LOGOUT_OP]),
     state === 'disabled' ? ENABLE_OP : DISABLE_OP,
     REMOVE_OP,
   ];
@@ -2068,6 +2097,50 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     },
   };
 
+  /**
+   * Sign one connector out: forget the key and the refresh token its sign-in
+   * gave, from the record and from the vault, and keep every other setting.
+   *
+   * It asks what Edit asks, the grant and the owner's rule. The connector is
+   * opened again without the key, so its row says why it stopped.
+   */
+  const logoutOne = async (params: Record<string, unknown>, reader: Principal | undefined): Promise<unknown> => {
+    const id = idParam(LOGOUT_OP, params);
+    const before = await options.collection.get(id);
+    if (before === undefined) throw new RpcError(INVALID_PARAMS, `${SCHEME} holds no ${id}`);
+    const owner = asOwner(before.owner);
+    if (owner === undefined) throw new RpcError(INVALID_PARAMS, `${id} names no owner, so it is not signed out`);
+    await ownerChecks(id, owner, reader);
+    const adapter = adapterOf(before);
+    if (adapter === undefined || adapter.signIn === undefined) throw new RpcError(INVALID_PARAMS, `${id} has no sign-in to sign out of`);
+    const fields = credentialsHeld(before);
+    if (fields.length === 0) throw new RpcError(INVALID_PARAMS, `${id} is not signed in`);
+    const config = { ...configOf(before) };
+    const names: string[] = [];
+    for (const field of fields) {
+      const name = secretRef(config[field]);
+      if (name !== undefined) names.push(name);
+      delete config[field];
+    }
+    const { signedIn: _gone, ...rest } = before;
+    const next: StoredRecord = { ...rest, config };
+    await close(id);
+    await options.collection.put(next);
+    learn(next);
+    for (const name of names) await forgetSecret(options.vault(), name, id, problem);
+    if (next.enabled !== false) {
+      try {
+        await openOne(adapter, next, owner);
+        await checkOne(id);
+      } catch (error) {
+        // A connector with no key may refuse to open; the row says so.
+        problem(`${id} was signed out and could not be opened again: ${reason(error)}`);
+      }
+    }
+    await channel.refresh();
+    return connectorRow(next);
+  };
+
   /** Close one connector, forget its secrets and take its record out. */
   const removeOne = async (params: Record<string, unknown>, reader: Principal | undefined): Promise<unknown> => {
     const id = idParam(REMOVE, params);
@@ -2720,6 +2793,7 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       const started = bag(await signin.handle(updated(before, {}), reader, client ?? '', owner));
       return { ...started, flow: adapterOf(before)?.signIn?.flow ?? 'code' };
     }
+    if (operation.id === LOGOUT_OP) return await logoutOne(params, reader);
     if (operation.id === CHECK_OP) return await checkRow(target, reader);
     if (operation.id === ENABLE_OP) return await toggleOne(ENABLE, true, params, reader);
     if (operation.id === DISABLE_OP) return await toggleOne(DISABLE, false, params, reader);

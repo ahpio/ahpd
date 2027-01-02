@@ -115,6 +115,11 @@
         "label": "Iniciar sesión",
         "description": "Vuelve a iniciar sesión en la cuenta del conector, y guarda la clave que devuelve el inicio de sesión."
       },
+      "logout": {
+        "label": "Cerrar sesión",
+        "description": "Olvida la clave o el token con que el conector inició sesión, y conserva el resto de su configuración.",
+        "confirmation": "¿Cerrar la sesión de este conector? Su clave o token guardado se elimina de la bóveda y deja de funcionar hasta que inicie sesión de nuevo. Su otra configuración se conserva."
+      },
       "enable": {
         "label": "Activar",
         "description": "Activa el conector y lo comprueba."

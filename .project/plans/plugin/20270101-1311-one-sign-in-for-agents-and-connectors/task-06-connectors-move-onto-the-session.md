@@ -1,6 +1,6 @@
 ---
 title: Connectors move onto the shared session
-status: doing
+status: done
 depends: [05]
 layer: "sdk"
 refs:
@@ -35,4 +35,4 @@ It starts only after Softov has validated the agents' sign-in.
   The session gained `begin(state)`, `peek`, a `busy` flow, a `once` flow and a finish `context`, with a test for each.
   The redirect callback finds its sign-in by `peek` and settles it through the flow's own promise.
   No connector test was edited, and `packages/sdk` and `packages/server` pass.
-- **Next action:** Softov tries a connector sign-in by hand, then the pull request merges.
+- **Next action:** none, the pull request is merged.

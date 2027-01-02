@@ -115,6 +115,11 @@
         "label": "Entrar",
         "description": "Entra de novo na conta do conector, e guarda a chave que a entrada devolve."
       },
+      "logout": {
+        "label": "Sair",
+        "description": "Esquece a chave ou o token com que o conector entrou, e mantém o resto da configuração dele.",
+        "confirmation": "Sair deste conector? A chave ou o token salvo dele é excluído do cofre, e ele para de funcionar até entrar de novo. O resto da configuração dele fica."
+      },
       "enable": {
         "label": "Ativar",
         "description": "Ativa o conector e o verifica."

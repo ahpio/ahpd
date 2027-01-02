@@ -753,3 +753,69 @@ it('accepts a signIn whose field is marked writeOnly alone, as a plugin written 
 
   expect(() => host.registerAdapter(adapter)).not.toThrow();
 });
+
+const LOGOUT = { channel: CONNECTORS, operationId: 'connector/logout', target: { id: 'ci' } };
+
+it('signs out: forgets the key the sign-in gave, and keeps every other setting', async () => {
+  const { host, users, collection, vault, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const first = await started(cy);
+  await cy.call(FINISH, { state: first.state, code: CODE });
+  expect((await cy.rows())['ci']?.['operations']).toContain('connector/logout');
+  expect(await vault.get('user:cy/connector/ci/secret')).toBe(KEY);
+
+  const out = await cy.call('x-ahpd/invokeOperation', LOGOUT);
+  expect(out).toMatchObject({ result: { id: 'ci', title: 'CI', owner: 'user:cy', config: { target: 'bot://motion' } } });
+  // The key is gone from the record and from the vault; the target and the title stay.
+  expect(await vault.get('user:cy/connector/ci/secret')).toBeUndefined();
+  const stored = await collection.get('ci');
+  expect(stored?.['config']).toEqual({ target: 'bot://motion' });
+  expect(stored?.['title']).toBe('CI');
+  // The connector is not offered a second sign-out, and its sign-in stays offered.
+  const row = (await cy.rows())['ci'];
+  expect(row?.['operations']).not.toContain('connector/logout');
+  expect(row?.['operations']).toContain('connector/signin');
+  expect(await cy.call('x-ahpd/invokeOperation', LOGOUT)).toMatchObject({ code: -32602 });
+  await close();
+});
+
+it('signs out a device sign-in of its token, and keeps the account it names', async () => {
+  const { host, users, collection, vault, device, close } = await served();
+  const cy = await as(host, users, 'cy');
+  device.answer = async () => ({ values: { token: DEVICE_TOKEN, account: DEVICE_ACCOUNT } });
+  vi.useFakeTimers();
+  try {
+    const { state } = await startedDevice(cy);
+    const finished = cy.call(FINISH, { state });
+    await vi.advanceTimersByTimeAsync(DEVICE_INTERVAL * 1000);
+    await finished;
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(await vault.get('user:cy/connector/dc/token')).toBe(DEVICE_TOKEN);
+  await cy.call('x-ahpd/invokeOperation', { ...LOGOUT, target: { id: 'dc' } });
+  expect(await vault.get('user:cy/connector/dc/token')).toBeUndefined();
+  expect((await collection.get('dc'))?.['config']).toEqual({ target: 'bot://motion', account: DEVICE_ACCOUNT });
+  await close();
+});
+
+it('offers no sign-out where the adapter has no sign-in, and refuses one asked for', async () => {
+  const { host, users, vault, close } = await served();
+  const cy = await as(host, users, 'cy');
+  await cy.call('x-ahpd/connectors/put', { id: 'pl', adapter: 'plain', owner: 'user:cy', config: { secret: 'sk-typed' } });
+  expect((await cy.rows())['pl']?.['operations']).not.toContain('connector/logout');
+  expect(await cy.call('x-ahpd/invokeOperation', { ...LOGOUT, target: { id: 'pl' } })).toMatchObject({ code: -32602 });
+  expect(await vault.get('user:cy/connector/pl/secret')).toBe('sk-typed');
+  await close();
+});
+
+it('refuses a sign-out to somebody who may not change the connector', async () => {
+  const { host, users, vault, close } = await served();
+  const cy = await as(host, users, 'cy');
+  const di = await as(host, users, 'di');
+  const first = await started(cy);
+  await cy.call(FINISH, { state: first.state, code: CODE });
+  expect(await di.call('x-ahpd/invokeOperation', LOGOUT)).toMatchObject({ code: -32009 });
+  expect(await vault.get('user:cy/connector/ci/secret')).toBe(KEY);
+  await close();
+});

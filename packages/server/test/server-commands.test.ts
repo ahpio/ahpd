@@ -907,6 +907,7 @@ describe('what a served command says it does', () => {
       ['connector.disable', 'change', { kind: 'connector', key: 'id' }],
       ['connector.enable', 'change', { kind: 'connector', key: 'id' }],
       ['connector.list', 'read', { kind: 'connector' }],
+      ['connector.logout', 'change', { kind: 'connector', key: 'id' }],
       ['connector.remove', 'remove', { kind: 'connector', key: 'id' }],
       ['connector.signin', 'change', { kind: 'connector', key: 'id' }],
       ['connector.signin-finish', 'change', { kind: 'connector' }],
