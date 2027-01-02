@@ -190,6 +190,13 @@ describe('a capture line that carries a credential', () => {
     expect(readFileSync(at, 'utf8')).not.toContain('sesame');
   });
 
+  it("writes a connector sign-in's pasted code as redacted", () => {
+    const write = writerFor(at);
+    write(said(JSON.stringify({ jsonrpc: '2.0', id: 13, method: 'x-ahpd/connectors/signin-finish', params: { state: 's1', code: 'pasted-sesame' } })));
+    expect(lines(at)[0]?.params).toEqual({ state: 's1', code: '<redacted>' });
+    expect(readFileSync(at, 'utf8')).not.toContain('sesame');
+  });
+
   it('writes the query of a verification or sign-in link as redacted, in an answer, a turn\'s error and a frame', () => {
     const write = writerFor(at);
     const link = 'https://accounts.google.com/v3/signin/continue?plt=FAKEplt-sesame&continue=https%3A%2F%2Fdevelopers.google.com%2F&authuser=0';

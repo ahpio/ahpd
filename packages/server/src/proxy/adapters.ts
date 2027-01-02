@@ -295,8 +295,8 @@ export function hostAdapters(options: HostAdapterOptions = {}): Record<string, A
     schema: {
       type: 'object',
       properties: {
-        key: KEY,
         endpoint: endpointField(OPENROUTER_ENDPOINT, 'Where OpenRouter answers. Leave it for the public endpoint.'),
+        key: KEY,
       },
       required: ['key'],
     },

@@ -192,3 +192,74 @@ describe('time and release', () => {
     expect(sessions.shown('ad', 'codex')?.expires).toBe(60);
   });
 });
+
+describe('what a channel whose page names the state needs', () => {
+  it('hands the state to `begin`, and it is the state the start answers', async () => {
+    let given = '';
+    const started = await sessions.start('ad', 'k', (state) => {
+      given = state;
+      return Promise.resolve<SignInFlow<string>>({ kind: 'wait', shown, done: new Promise<string>(() => {}) });
+    });
+    expect(given).not.toBe('');
+    expect(started.state).toBe(given);
+  });
+
+  it('peeks at a sign-in by its state alone, says when it settled, and finds none once it is gone', async () => {
+    const flow: SignInFlow<string> = { kind: 'wait', shown, done: Promise.resolve('x') };
+    const waiting = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({ kind: 'wait', shown, done: new Promise<string>(() => {}) }));
+    expect(sessions.peek(waiting.state)).toMatchObject({ caller: 'ad', settled: false });
+    const settled = await sessions.start('ad', 'j', () => Promise.resolve(flow));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sessions.peek(settled.state)).toMatchObject({ settled: true });
+    expect(sessions.peek('no-such-state')).toBeUndefined();
+  });
+
+  it('does not let the time running out answer while the flow writes its result', async () => {
+    let busy = true;
+    let done!: (value: string) => void;
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({
+      kind: 'wait', shown: { ...shown, expires: 10 }, done: new Promise<string>((resolve) => { done = resolve; }), busy: () => busy,
+    }));
+    const finished = sessions.finish('ad', started.state);
+    await vi.advanceTimersByTimeAsync(11_000);
+    busy = false;
+    done('written');
+    await expect(finished).resolves.toBe('written');
+  });
+
+  it('answers the time running out once a busy flow is no longer writing', async () => {
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({
+      kind: 'wait', shown: { ...shown, expires: 10 }, done: new Promise<string>(() => {}), busy: () => false,
+    }));
+    const finished = caught(sessions.finish('ad', started.state));
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect((await finished).message).toBe('This sign-in has expired; start it again');
+  });
+
+  it('uses a `once` state once, even when the exchange refuses, and a second finish finds none', async () => {
+    const exchange = vi.fn((code: string, context?: unknown) => Promise.reject<string>(new RpcError(-32603, `refused ${code} ${String(context)}`)));
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({ kind: 'code', shown, once: true, exchange }));
+    expect((await caught(sessions.finish('ad', started.state, 'c1', 'ctx'))).message).toBe('refused c1 ctx');
+    expect((await caught(sessions.finish('ad', started.state, 'c1'))).code).toBe(-32602);
+    expect(exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the context of a finish to the exchange', async () => {
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({ kind: 'code', shown, exchange: (code, context) => Promise.resolve(`${code}:${String(context)}`) }));
+    await expect(sessions.finish('ad', started.state, 'c1', 'reader')).resolves.toBe('c1:reader');
+  });
+});
+
+describe('the time', () => {
+  it('is read at a finish, so a timer that is late does not make a sign-in finishable', async () => {
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({ kind: 'code', shown: { ...shown, expires: 10 }, exchange: () => Promise.resolve('x') }));
+    vi.setSystemTime(Date.now() + 20_000);
+    expect((await caught(sessions.finish('ad', started.state, 'c'))).message).toBe('This sign-in has expired; start it again');
+    expect((await caught(sessions.finish('ad', started.state, 'c'))).code).toBe(-32602);
+  });
+
+  it('makes a state of 43 characters, as the connectors always made one', async () => {
+    const started = await sessions.start('ad', 'k', () => Promise.resolve<SignInFlow<string>>({ kind: 'wait', shown, done: new Promise<string>(() => {}) }));
+    expect(started.state).toHaveLength(43);
+  });
+});
