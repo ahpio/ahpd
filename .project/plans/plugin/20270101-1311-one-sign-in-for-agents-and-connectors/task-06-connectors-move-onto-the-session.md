@@ -1,6 +1,6 @@
 ---
 title: Connectors move onto the shared session
-status: todo
+status: doing
 depends: [05]
 layer: "sdk"
 refs:
@@ -9,7 +9,7 @@ refs:
 
 ## Objective
 
-The connectors channel uses the shared session for its device and code flows, and keeps no copy of the logic.
+The connectors channel uses the shared session for its device, code and redirect flows, and keeps no copy of the logic.
 It starts only after Softov has validated the agents' sign-in.
 
 ## Files
@@ -30,3 +30,9 @@ It starts only after Softov has validated the agents' sign-in.
 
 ## Resume
 
+- **Done so far:** 2027-01-01, branch `feat/connectors-use-sign-in-session`.
+  The connectors' table, polling and waiters are gone.
+  The session gained `begin(state)`, `peek`, a `busy` flow, a `once` flow and a finish `context`, with a test for each.
+  The redirect callback finds its sign-in by `peek` and settles it through the flow's own promise.
+  No connector test was edited, and `packages/sdk` and `packages/server` pass.
+- **Next action:** Softov tries a connector sign-in by hand, then the pull request merges.

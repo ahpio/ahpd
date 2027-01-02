@@ -148,6 +148,27 @@ describe('a piece becomes an adapter', () => {
     expect(adapterOf(piece({ auth: { type: 'SECRET_TEXT', displayName: 'API Key' } }), undefined, undefined, async () => ({ valid: true })).adapter).not.toHaveProperty('check');
   });
 
+  it('says which required fields are empty, and never hands the piece a credential it cannot read', async () => {
+    const auth: AuthDescription = {
+      type: 'CUSTOM_AUTH',
+      displayName: 'GitHub App',
+      validates: true,
+      props: {
+        appId: { type: 'SHORT_TEXT', displayName: 'App ID', required: true },
+        privateKey: { type: 'SECRET_TEXT', displayName: 'Private Key', required: true },
+        note: { type: 'SHORT_TEXT', displayName: 'Note', required: false },
+      },
+    };
+    const asked: Record<string, unknown>[] = [];
+    const mapped = adapterOf(piece({ auth, actions: [action()] }), undefined, undefined, async (value) => { asked.push(value); return { valid: true }; });
+    const check = (config: Record<string, unknown>) => mapped.adapter?.check?.({ id: 'work', adapter: 'ap-demo', owner: 'host', config });
+
+    expect(await check({})).toEqual({ result: 'failed', message: 'These fields are empty: App ID, Private Key.' });
+    expect(await check({ appId: '1', privateKey: '' })).toEqual({ result: 'failed', message: 'This field is empty: Private Key.' });
+    expect(asked).toEqual([]);
+    expect(await check({ appId: '1', privateKey: 'pem' })).toEqual({ result: 'ok' });
+  });
+
   it('leaves out an action its piece marks for humans alone, as Activepieces hides it from agents', () => {
     const mapped = adapterOf(piece({
       auth: { type: 'SECRET_TEXT', displayName: 'API Key' },

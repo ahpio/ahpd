@@ -258,6 +258,28 @@ export function authOf(entries: AuthDescription[], connector: Connector): Record
   return { type: 'CUSTOM_AUTH', props };
 }
 
+/**
+ * The titles of the fields the connector's kind requires and holds no value
+ * for, so a check says which ones are empty instead of handing the piece a
+ * credential it then fails to read.
+ */
+export function emptyRequired(entries: AuthDescription[], connector: Connector): string[] {
+  const config = connector.config;
+  const kind = config[KIND] ?? entries[0]?.type;
+  const auth = entries.length === 1 ? entries[0] : entries.find((entry) => entry.type === kind);
+  if (auth === undefined) return [];
+  const form = formOf(auth);
+  return form.required
+    .filter((name) => {
+      const value = config[name];
+      return value === undefined || value === null || value === '';
+    })
+    .map((name) => {
+      const title = (form.properties[name] as { title?: unknown } | undefined)?.title;
+      return typeof title === 'string' && title !== '' ? title : name;
+    });
+}
+
 /** One call of an action, as the plugin's engine runs it. */
 export interface RunCallArgs {
   /** The connector the call is for, which is also its store's key. */
@@ -348,6 +370,8 @@ export function adapterOf(piece: PieceDescription, run?: RunCall, icon?: Icon, v
   }
   if (validate !== undefined && entries.some((entry) => entry.validates === true)) {
     adapter.check = async (connector) => {
+      const empty = emptyRequired(entries, connector);
+      if (empty.length > 0) return { result: 'failed', message: `${empty.length === 1 ? 'This field is' : 'These fields are'} empty: ${empty.join(', ')}.` };
       try {
         const said = await validate(authOf(entries, connector));
         return said.valid ? { result: 'ok' } : { result: 'denied', ...(said.error === undefined ? {} : { message: said.error }) };

@@ -94,7 +94,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
 | [03 - acp agents use the flows](task-03-acp-agents-use-the-flows.md) | done | 02 |
 | [04 - ahpw draws one sign-in step](task-04-ahpw-draws-one-sign-in-step.md) | done | 02 |
 | [05 - the second mechanism goes](task-05-the-second-mechanism-goes.md) | done | 03, 04 |
-| [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | todo | 05 |
+| [06 - connectors move onto the session](task-06-connectors-move-onto-the-session.md) | doing | 05 |
 
 ## Risks and tradeoffs
 
@@ -121,7 +121,8 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
   Softov validated tasks 01 to 04 by hand and merged ahpd #864 and ahpw #262, 2027-01-01.
   Task 05, 2027-01-01: the terminal `login`, `loginCode` and `devicelogin.ts` are removed in ahpd #865, and the page's terminal sign-in in ahpw #263.
   The session refuses another caller's finish as the connectors do, ahpd #866.
-- **Next action:** [task 06](task-06-connectors-move-onto-the-session.md), the connectors move onto the session, in its own pull request.
+  Task 06, 2027-01-01: the connectors use the session, with no connector test edited.
+- **Next action:** Softov tries a connector sign-in by hand, then [task 06](task-06-connectors-move-onto-the-session.md) merges.
 - **Open questions:**
   1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - answered: no, it is removed.
   2. Where does the shared session live, `packages/sdk/src/signin/` or beside the connectors? - proposed: its own folder, since agents use it too.

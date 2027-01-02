@@ -97,6 +97,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { INVALID_PARAMS, INTERNAL_ERROR, ownerRefusal, RpcError } from '../rpc.js';
+import { createSignInSessions, type SignInFlow } from '../signin/session.js';
 import { sameOwnerOrHost } from './fields.js';
 import { fromEnvRef, scopeOf, secretRef, vaultRefusal, type VaultRefusal } from '../access/vault.js';
 import {
@@ -545,55 +546,33 @@ interface Opened {
   stop?: () => void | Promise<void>;
 }
 
-/** The outcome a device sign-in settles on once, and a finish waits for. */
-type DeviceOutcome =
-  | { ok: true; row: Record<string, unknown> }
-  | { ok: false; error: RpcError };
+/** A row a put answered, which a finished sign-in answers in turn. */
+type Row = Record<string, unknown>;
 
-/** The device half of a started sign-in: its poll, its outcome and who waits. */
-interface StartedDevice {
+/** What a sign-in writes once the person is done: what the start kept, and who asked for it. */
+interface SignInJob {
   /** The adapter's sign-in, as it was declared when the sign-in started. */
   signIn: DeviceSignIn | RedirectSignIn;
-  /** The handle `poll` takes, sent to nothing but the adapter. */
-  handle: string;
-  /** The poll's next run, or the cleanup that forgets a settled sign-in. */
-  timer: ReturnType<typeof setTimeout> | undefined;
-  /** The finishes waiting for the outcome, told once it settles. */
-  waiting: ((outcome: DeviceOutcome) => void)[];
-  /** The row or the error, kept until the expiry so a late finish answers it. */
-  outcome: DeviceOutcome | undefined;
-  /** Whether the values are being written, which an expiry does not cut off. */
-  finishing?: boolean;
-}
-
-/**
- * One sign-in a caller started, kept in memory until its code arrives.
- *
- * The verifier is the PKCE secret the challenge was made from, and the params
- * are what the start was asked to make, with the sign-in's field left out so
- * only the exchange can fill it. A device sign-in keeps the adapter's handle
- * and its poll instead of a verifier: the host asks the adapter, not a person.
- */
-interface StartedSignIn {
-  /** Which sign-in this is: the pasted code, the device flow or the redirect. */
-  flow: 'code' | 'device' | 'redirect';
-  /** The PKCE verifier, sent to nothing but the adapter's exchange. */
-  verifier: string;
-  /** What the put is made with once the code is exchanged. */
+  /** What the put is made with: the id, the adapter, the owner and the config, with the sign-in's fields left out. */
   params: Record<string, unknown>;
-  /** Who started it: the owner their connection works as, or nothing on a host with no users. */
-  caller: Owner | undefined;
   /** Who started it, as a reader the owner's rule is asked of again when it writes. */
   reader: Principal | undefined;
+}
+
+/** What a redirect sign-in keeps for the page the browser comes back to. */
+interface RedirectArrival {
+  job: SignInJob;
+  /** The PKCE verifier, sent to nothing but the adapter's exchange. */
+  verifier: string;
+  /** The redirect URI the URL named, and the config the exchange reads, each secret read back. */
+  uri: string;
+  config: Record<string, unknown>;
   /** When it stops being finishable, in epoch milliseconds. */
-  expires: number;
-  /**
-   * The device half, on a device sign-in. A redirect sign-in keeps its outcome
-   * and its waiters here too, and never polls.
-   */
-  device?: StartedDevice;
-  /** The redirect half: the redirect URI the URL named, and the config the exchange reads, each secret read back. */
-  redirect?: { uri: string; config: Record<string, unknown> };
+  until: number;
+  /** Whether a browser came back and the exchange or the write is running, which the time running out does not cut off. */
+  taking: boolean;
+  resolve(row: Row): void;
+  reject(error: RpcError): void;
 }
 
 /** What a put and a sign-in both check before anything is written. */
@@ -802,8 +781,10 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
   const openFailures = new Set<string>();
   /** The provider problems already said, so a route on every call says each one once. */
   const providerProblems = new Set<string>();
-  /** The sign-ins this host has started, by state, in memory only: a restart loses them. */
-  const started = new Map<string, StartedSignIn>();
+  /** The sign-ins this host has started, kept for who started them, in memory only: a restart loses them. */
+  const sessions = createSignInSessions<Row>({ kept: SIGNIN_KEPT });
+  /** What each redirect sign-in keeps for the callback, which finds it by its flow. */
+  const arrivals = new WeakMap<object, RedirectArrival>();
 
   const problem = (message: string): void => { options.onProblem?.(`${SCHEME}: ${message}`); };
 
@@ -1676,189 +1657,63 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       : `${signIn.title} answered ${status}`);
   };
 
-  /** Tell the finishes waiting on one device sign-in its outcome, once. */
-  const settleDevice = (device: StartedDevice, outcome: DeviceOutcome): void => {
-    if (device.outcome !== undefined) return;
-    device.outcome = outcome;
-    for (const done of device.waiting.splice(0)) done(outcome);
-  };
-
-  /** The outcome a sign-in answers once its code has expired. */
-  const expiredOutcome = (): DeviceOutcome => ({
-    ok: false,
-    error: new RpcError(INVALID_PARAMS, 'This sign-in has expired; start it again'),
-  });
-
-  /** Stop one started sign-in's poll and forget it, telling a finish that waits. */
-  const dropStarted = (state: string, outcome?: DeviceOutcome): void => {
-    const entry = started.get(state);
-    if (entry === undefined) return;
-    // The values arrived and are being written: the put's own result settles
-    // this entry, so an expiry or a full table does not answer in its place.
-    if (entry.device?.finishing === true) return;
-    started.delete(state);
-    const device = entry.device;
-    if (device === undefined) return;
-    if (device.timer !== undefined) {
-      clearTimeout(device.timer);
-      device.timer = undefined;
-    }
-    settleDevice(device, outcome ?? {
-      ok: false,
-      error: new RpcError(INVALID_PARAMS, 'This host has no such sign-in, or it has already finished'),
-    });
-  };
-
   /**
-   * Settle one device sign-in on its one outcome.
-   *
-   * The poll stops, and the row or the error is kept until the expiry, so a
-   * finish that comes after the poll still answers it. At the expiry the entry
-   * is forgotten, after every waiter has been told.
+   * Write what a finished sign-in answered: the grant and the owner are asked
+   * again, with the reader that started it, and the put runs as that reader.
    */
-  const endDevice = (state: string, entry: StartedSignIn, outcome: DeviceOutcome): void => {
-    const device = entry.device;
-    if (device === undefined || device.outcome !== undefined) return;
-    if (device.timer !== undefined) {
-      clearTimeout(device.timer);
-      device.timer = undefined;
-    }
-    settleDevice(device, outcome);
-    const left = entry.expires - Date.now();
-    if (left <= 0) {
-      started.delete(state);
-      return;
-    }
-    device.timer = setTimeout(() => { started.delete(state); }, left);
-    device.timer.unref?.();
-  };
-
-  /** Schedule one poll, no later than the code's expiry. */
-  const scheduleDevice = (state: string, entry: StartedSignIn, waitMs: number): void => {
-    const device = entry.device;
-    if (device === undefined || device.outcome !== undefined) return;
-    if (device.timer !== undefined) clearTimeout(device.timer);
-    const left = Math.max(0, entry.expires - Date.now());
-    device.timer = setTimeout(() => { void pollDevice(state, entry); }, Math.min(waitMs, left));
-    device.timer.unref?.();
-  };
-
-  /** Run the put with the values a device sign-in answered, and settle on it. */
-  const finishDevice = async (state: string, entry: StartedSignIn, values: Record<string, string>, signedIn?: SignedIn): Promise<void> => {
-    const device = entry.device;
-    if (device === undefined || device.outcome !== undefined) return;
-    const signIn = device.signIn;
-    // An expiry may not answer in the put's place while it is writing.
-    device.finishing = true;
+  const writeSignedIn = async (job: SignInJob, values: Record<string, string>, signedIn?: SignedIn): Promise<Row> => {
     try {
-      const id = String(entry.params['id']);
-      const owner = asOwner(entry.params['owner']);
+      const id = String(job.params['id']);
+      const owner = asOwner(job.params['owner']);
       if (owner === undefined) throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} holds a sign-in with no owner`);
-      // The grant and the owner are asked again, as the pasted-code finish asks
-      // them, and with the reader that started the sign-in: the poll runs with
-      // no caller of its own.
-      const { before, was } = await ownerChecks(id, owner, entry.reader);
-      if (signIn.account !== undefined) {
-        const now = values[signIn.account];
-        const then = before !== undefined && was === owner ? bag(configOf(before))[signIn.account] : undefined;
-        if (typeof now === 'string' && typeof then === 'string' && now !== then && signIn.switchAccount !== true) {
+      const { before, was } = await ownerChecks(id, owner, job.reader);
+      const account = job.signIn.account;
+      if (account !== undefined) {
+        const now = values[account];
+        const then = before !== undefined && was === owner ? bag(configOf(before))[account] : undefined;
+        if (typeof now === 'string' && typeof then === 'string' && now !== then && job.signIn.switchAccount !== true) {
           throw new RpcError(INVALID_PARAMS, `signed in as ${now}, this connector is ${then}`);
         }
       }
-      const config = { ...bag(entry.params['config']), ...bag(values) };
-      const row = await putOne({ ...entry.params, config }, entry.reader, signedIn);
-      endDevice(state, entry, { ok: true, row });
+      const config = { ...bag(job.params['config']), ...bag(values) };
+      return await putOne({ ...job.params, config }, job.reader, signedIn);
     } catch (error) {
-      endDevice(state, entry, {
-        ok: false,
-        error: error instanceof RpcError ? error : new RpcError(INTERNAL_ERROR, reason(error)),
-      });
+      throw error instanceof RpcError ? error : new RpcError(INTERNAL_ERROR, reason(error));
     }
   };
 
-  /** Ask one device sign-in's adapter once, and schedule the next ask. */
-  const pollDevice = async (state: string, entry: StartedSignIn): Promise<void> => {
-    const device = entry.device;
-    if (device === undefined || device.outcome !== undefined) return;
-    device.timer = undefined;
-    if (Date.now() >= entry.expires) {
-      dropStarted(state, expiredOutcome());
-      return;
+  /**
+   * Finish a pasted-code sign-in: the put's owner checks are asked again before
+   * the exchange, because a grant may be gone by now, and the put runs as the
+   * reader who finishes it.
+   */
+  const exchangeCode = async (params: Record<string, unknown>, verifier: string, code: string, reader: Principal | undefined): Promise<Row> => {
+    const adapterName = String(params['adapter']);
+    const adapter = options.adapters()[adapterName];
+    const signIn = adapter?.signIn;
+    if (signIn === undefined || (signIn.flow !== undefined && signIn.flow !== 'code')) {
+      throw new RpcError(INVALID_PARAMS, `${adapterName} has no sign-in`);
     }
-    let answer: DeviceSignInPoll;
+    const id = String(params['id']);
+    const owner = asOwner(params['owner']);
+    if (owner === undefined) {
+      throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} holds a sign-in with no owner`);
+    }
+    await ownerChecks(id, owner, reader);
+    let key: string;
     try {
-      answer = await (device.signIn as DeviceSignIn).poll(device.handle);
+      key = await exchangeWithin(signIn.exchange(code, verifier));
     } catch (error) {
-      endDevice(state, entry, { ok: false, error: refusalOf(device.signIn, error) });
-      return;
+      const status = statusOf(error);
+      throw new RpcError(INTERNAL_ERROR, status === undefined
+        ? `${signIn.title} did not finish the sign-in`
+        : `${signIn.title} answered ${status}`);
     }
-    // The entry may have been dropped or settled while the adapter was answering.
-    if (started.get(state) !== entry || device.outcome !== undefined) return;
-    if ('values' in answer) {
-      await finishDevice(state, entry, bag(answer.values) as Record<string, string>);
-      return;
+    if (typeof key !== 'string' || key === '') {
+      throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`);
     }
-    const wait = secondsOf(answer.wait);
-    if (wait === undefined) {
-      endDevice(state, entry, {
-        ok: false,
-        error: new RpcError(INTERNAL_ERROR, `${device.signIn.title} answered no wait`),
-      });
-      return;
-    }
-    scheduleDevice(state, entry, wait * 1000);
-  };
-
-  /**
-   * Wait for one device sign-in's outcome, which the poll settles.
-   *
-   * The wait never outlives the code: its own timer answers the expiry, so a
-   * vendor's poll that never returns still leaves the caller an answer.
-   */
-  const waitForDevice = async (state: string, entry: StartedSignIn): Promise<DeviceOutcome> => {
-    const device = entry.device;
-    if (device === undefined) {
-      return { ok: false, error: new RpcError(INVALID_PARAMS, 'This host has no such sign-in, or it has already finished') };
-    }
-    if (device.outcome !== undefined) return device.outcome;
-    const left = Math.max(0, entry.expires - Date.now());
-    return await new Promise<DeviceOutcome>((done) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const settle = (outcome: DeviceOutcome): void => {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-          timer = undefined;
-        }
-        done(outcome);
-      };
-      device.waiting.push(settle);
-      timer = setTimeout(() => {
-        timer = undefined;
-        // While the values are being written, that put answers this wait.
-        if (device.finishing !== true) dropStarted(state, expiredOutcome());
-      }, left);
-      timer.unref?.();
-    });
-  };
-
-  /**
-   * Drop the expired sign-ins, and the oldest of one caller's when they hold
-   * ten, before another one takes its place.
-   */
-  const makeRoom = (caller: Owner | undefined): number => {
-    const now = Date.now();
-    for (const [key, one] of started) if (one.expires <= now) dropStarted(key);
-    let mine = 0;
-    for (const one of started.values()) if (one.caller === caller) mine += 1;
-    if (mine >= SIGNIN_KEPT) {
-      // A map keeps insertion order, so the oldest of this caller's goes.
-      for (const [key, one] of started) {
-        if (one.caller !== caller) continue;
-        dropStarted(key);
-        break;
-      }
-    }
-    return now;
+    const config = { ...bag(params['config']), [signIn.field]: key };
+    return await putOne({ ...params, config }, reader);
   };
 
   /** Start one device-code sign-in, and answer what a client shows. */
@@ -1896,14 +1751,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     }
     if (expires === undefined) throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no expiry`);
     if (interval === undefined) throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no interval`);
-    const now = makeRoom(caller);
-    const state = random();
     const config = { ...ready.config };
     // Only the device flow may fill these, so nothing a client sent is kept.
     for (const field of filled) delete config[field];
-    const entry: StartedSignIn = {
-      flow: 'device',
-      verifier: '',
+    const job: SignInJob = {
+      signIn,
       params: {
         id: ready.id,
         adapter: adapterName,
@@ -1912,20 +1764,41 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
         ...(ready.tags === undefined ? {} : { tags: ready.tags }),
         config,
       },
-      caller,
       reader,
-      expires: now + expires * 1000,
-      device: {
-        signIn,
-        handle: first.handle,
-        timer: undefined,
-        waiting: [],
-        outcome: undefined,
-      },
     };
-    started.set(state, entry);
-    scheduleDevice(state, entry, interval * 1000);
-    return { state, code: first.code, url: first.url, expires };
+    const until = Date.now() + expires * 1000;
+    let writing = false;
+    let closed = false;
+    const started = await sessions.start(caller, `device:${random()}`, () => Promise.resolve<SignInFlow<Row>>({
+      kind: 'poll',
+      shown: { url: first.url, code: first.code, expires },
+      interval,
+      busy: () => writing,
+      close: () => { closed = true; },
+      poll: async () => {
+        if (Date.now() >= until) throw new RpcError(INVALID_PARAMS, 'This sign-in has expired; start it again');
+        let answer: DeviceSignInPoll;
+        try {
+          answer = await signIn.poll(first.handle);
+        } catch (error) {
+          throw refusalOf(signIn, error);
+        }
+        // The sign-in may have ended while the adapter was answering, and then nothing is written.
+        if (closed) throw new RpcError(INVALID_PARAMS, 'This host has no such sign-in, or it has already finished');
+        if ('values' in answer) {
+          writing = true;
+          try {
+            return { done: await writeSignedIn(job, bag(answer.values) as Record<string, string>) };
+          } finally {
+            writing = false;
+          }
+        }
+        const wait = secondsOf(answer.wait);
+        if (wait === undefined) throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no wait`);
+        return { wait };
+      },
+    }));
+    return { state: started.state, code: first.code, url: first.url, expires };
   };
 
   /**
@@ -1962,25 +1835,11 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const filled = [signIn.field, ...(signIn.refreshField === undefined ? [] : [signIn.refreshField]), ...(signIn.account === undefined ? [] : [signIn.account])];
     const ready = await prepare(params, reader, { command: SIGNIN, filled });
     const config = await exchangeConfig(ready, secrets);
-    const now = makeRoom(caller);
-    const state = random();
     const verifier = signIn.pkce === false ? '' : random();
-    let url: string;
-    try {
-      url = authorizeUrl(signIn, {
-        state,
-        ...(verifier === '' ? {} : { challenge: challengeOf(verifier) }),
-        redirectUri: uri,
-        config,
-      });
-    } catch (error) {
-      throw new RpcError(INTERNAL_ERROR, `${signIn.title} could not make its sign-in URL: ${reason(error)}`);
-    }
     const kept = { ...ready.config };
     for (const field of filled) delete kept[field];
-    started.set(state, {
-      flow: 'redirect',
-      verifier,
+    const job: SignInJob = {
+      signIn,
       params: {
         id: ready.id,
         adapter: adapterName,
@@ -1989,13 +1848,29 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
         ...(ready.tags === undefined ? {} : { tags: ready.tags }),
         config: kept,
       },
-      caller,
       reader,
-      expires: now + SIGNIN_LIMIT_MS,
-      device: { signIn, handle: '', timer: undefined, waiting: [], outcome: undefined },
-      redirect: { uri, config },
+    };
+    const started = await sessions.start(caller, `redirect:${random()}`, (state) => {
+      let url: string;
+      try {
+        url = authorizeUrl(signIn, {
+          state,
+          ...(verifier === '' ? {} : { challenge: challengeOf(verifier) }),
+          redirectUri: uri,
+          config,
+        });
+      } catch (error) {
+        throw new RpcError(INTERNAL_ERROR, `${signIn.title} could not make its sign-in URL: ${reason(error)}`);
+      }
+      let resolve!: (row: Row) => void;
+      let reject!: (error: RpcError) => void;
+      const done = new Promise<Row>((ok, no) => { resolve = ok; reject = no; });
+      const arrival: RedirectArrival = { job, verifier, uri, config, until: Date.now() + SIGNIN_LIMIT_MS, taking: false, resolve, reject };
+      const flow: SignInFlow<Row> = { kind: 'wait', shown: { url, expires: SIGNIN_LIMIT_MS / 1000 }, done, busy: () => arrival.taking };
+      arrivals.set(flow, arrival);
+      return Promise.resolve(flow);
     });
-    return { url, state, expires: SIGNIN_LIMIT_MS / 1000 };
+    return { url: started.url, state: started.state, expires: SIGNIN_LIMIT_MS / 1000 };
   };
 
   /** A page the callback answers a browser with, its words escaped. */
@@ -2031,26 +1906,26 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.pathname !== CONNECTORS_CALLBACK_PATH) return page(404, 'Not found', 'This host serves no page here.');
     const state = url.searchParams.get('state') ?? '';
-    const entry = state === '' ? undefined : started.get(state);
-    const device = entry?.device;
-    if (entry === undefined || entry.flow !== 'redirect' || device === undefined || entry.redirect === undefined) {
+    const found = state === '' ? undefined : sessions.peek(state);
+    const arrival = found === undefined ? undefined : arrivals.get(found.flow);
+    if (found === undefined || arrival === undefined) {
       return page(400, 'Sign-in not found', 'This host has no such sign-in, or it has already finished. Start it again.');
     }
     // Used once: a second arrival of the same state is refused.
-    if (device.finishing === true || device.outcome !== undefined) {
+    if (arrival.taking || found.settled) {
       return page(400, 'Sign-in already used', 'This sign-in has already come back. Start it again.');
     }
-    if (entry.expires <= Date.now()) {
-      dropStarted(state, expiredOutcome());
+    if (arrival.until <= Date.now()) {
+      arrival.reject(new RpcError(INVALID_PARAMS, 'This sign-in has expired; start it again'));
       return page(400, 'Sign-in expired', 'This sign-in has expired. Start it again.');
     }
-    const signIn = device.signIn as RedirectSignIn;
+    const signIn = arrival.job.signIn as RedirectSignIn;
     // Held while the provider answers, so a second arrival is refused and an
     // expiry does not answer in the exchange's place.
-    device.finishing = true;
+    arrival.taking = true;
     const refuse = (error: RpcError): Response => {
-      device.finishing = false;
-      endDevice(state, entry, { ok: false, error });
+      arrival.taking = false;
+      arrival.reject(error);
       return page(400, 'Sign-in not finished', error.message);
     };
     let session: Owner | undefined;
@@ -2059,12 +1934,12 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     } catch (error) {
       // Closed rather than open: the state stays, so the browser may come back.
       problem(`the browser's session at the callback could not be read: ${reason(error)}`);
-      device.finishing = false;
+      arrival.taking = false;
       return page(500, 'Sign-in not finished', 'This host could not read who this browser is signed in as. Try again.');
     }
-    if (session !== undefined && session !== entry.caller) {
-      device.finishing = false;
-      endDevice(state, entry, { ok: false, error: new RpcError(DENIED, 'This sign-in came back to a browser signed in to this host as somebody else') });
+    if (session !== undefined && session !== found.caller) {
+      arrival.taking = false;
+      arrival.reject(new RpcError(DENIED, 'This sign-in came back to a browser signed in to this host as somebody else'));
       return page(403, 'Sign-in refused', 'This browser is signed in to this host as somebody other than the person who started this sign-in. Start it again from your own session.');
     }
     const code = url.searchParams.get('code') ?? '';
@@ -2075,9 +1950,9 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     try {
       ({ values, expiresIn: lasts } = await exchangeWithin(exchangeToken(signIn, {
         code,
-        ...(entry.verifier === '' ? {} : { verifier: entry.verifier }),
-        redirectUri: entry.redirect.uri,
-        config: entry.redirect.config,
+        ...(arrival.verifier === '' ? {} : { verifier: arrival.verifier }),
+        redirectUri: arrival.uri,
+        config: arrival.config,
       }, options.fetch ?? fetch)));
     } catch (error) {
       return refuse(refusalOf(signIn, error));
@@ -2088,11 +1963,14 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
     // Only the fields the sign-in fills are taken from the exchange.
     const fills = [signIn.field, signIn.refreshField, signIn.account].filter((one): one is string => one !== undefined);
     const taken = Object.fromEntries(Object.entries(values).filter(([field, value]) => fills.includes(field) && typeof value === 'string' && value !== ''));
-    device.finishing = false;
-    await finishDevice(state, entry, taken, lasts === undefined ? undefined : signedInFor(lasts));
-    const outcome = device.outcome as DeviceOutcome | undefined;
-    if (outcome?.ok === true) return page(200, 'Signed in', `${signIn.title} is connected. You can close this window.`);
-    return page(400, 'Sign-in not finished', outcome?.error.message ?? `${signIn.title} did not finish the sign-in`);
+    try {
+      arrival.resolve(await writeSignedIn(arrival.job, taken, lasts === undefined ? undefined : signedInFor(lasts)));
+      return page(200, 'Signed in', `${signIn.title} is connected. You can close this window.`);
+    } catch (error) {
+      const refused = error instanceof RpcError ? error : new RpcError(INTERNAL_ERROR, reason(error));
+      arrival.reject(refused);
+      return page(400, 'Sign-in not finished', refused.message);
+    }
   };
 
   /*
@@ -2134,31 +2012,26 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
         throw new RpcError(INVALID_PARAMS, `${adapterName} signs in to a field its schema does not keep`);
       }
       const ready = await prepare(params, reader, { command: SIGNIN, filled: signIn.field });
-      // An expired state is gone before a new one takes its place, so the map
-      // holds no more than the sign-ins somebody may still finish.
-      const now = makeRoom(caller);
       const verifier = random();
-      const state = random();
-      const url = signIn.url(challengeOf(verifier), state);
       const config = { ...ready.config };
       // Only the exchange may fill the field, so nothing a client sent is kept.
       delete config[signIn.field];
-      started.set(state, {
-        flow: 'code',
-        verifier,
-        params: {
-          id: ready.id,
-          adapter: adapterName,
-          owner: ready.owner,
-          ...(ready.title === undefined ? {} : { title: ready.title }),
-          ...(ready.tags === undefined ? {} : { tags: ready.tags }),
-          config,
-        },
-        caller,
-        reader,
-        expires: now + SIGNIN_LIMIT_MS,
-      });
-      return { url, state };
+      const kept = {
+        id: ready.id,
+        adapter: adapterName,
+        owner: ready.owner,
+        ...(ready.title === undefined ? {} : { title: ready.title }),
+        ...(ready.tags === undefined ? {} : { tags: ready.tags }),
+        config,
+      };
+      // The state is used once, even when the exchange refuses, and a full table drops the oldest of this caller's.
+      const started = await sessions.start(caller, `code:${random()}`, (state) => Promise.resolve<SignInFlow<Row>>({
+        kind: 'code',
+        once: true,
+        shown: { url: signIn.url(challengeOf(verifier), state), expires: SIGNIN_LIMIT_MS / 1000 },
+        exchange: (code, finisher) => exchangeCode(kept, verifier, code, finisher as Principal | undefined),
+      }));
+      return { url: started.url, state: started.state };
     },
   };
 
@@ -2180,64 +2053,18 @@ export function connectorsChannel(options: ConnectorsChannelOptions): Connectors
       if (typeof state !== 'string' || state === '') {
         throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} needs state, the value the start answered`);
       }
-      const entry = started.get(state);
-      if (entry === undefined) {
-        throw new RpcError(INVALID_PARAMS, 'This host has no such sign-in, or it has already finished');
-      }
-      // An entry whose values are being written settles on that put instead.
-      if (entry.expires <= Date.now() && entry.device?.finishing !== true) {
-        dropStarted(state);
-        throw new RpcError(INVALID_PARAMS, 'This sign-in has expired; start it again');
-      }
-      /*
-       * A state is its starter's. A caller it is not gets nothing, and the
-       * state stays: a stranger may not burn a sign-in somebody else started.
-       */
-      if (entry.caller !== caller) {
-        throw new RpcError(DENIED, 'This sign-in is not yours to finish');
-      }
-      if (entry.flow === 'device' || entry.flow === 'redirect') {
-        // The device flow takes no code, and a client that sends one is told so.
-        // A redirect's code comes to the callback, never through a client.
-        if (typeof params.code === 'string' && params.code !== '') {
-          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a ${entry.flow} sign-in`);
+      const code = typeof params.code === 'string' && params.code !== '' ? params.code : undefined;
+      // A state is its starter's: anybody else is refused by the session, and the state stays.
+      const found = sessions.peek(state);
+      if (found !== undefined && found.caller === caller) {
+        if (found.flow.kind === 'code') {
+          if (code === undefined) throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} needs code, the code the provider showed`);
+        } else if (code !== undefined) {
+          // The device flow takes no code, and a redirect's code comes to the callback, never through a client.
+          throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} takes state alone for a ${found.flow.kind === 'poll' ? 'device' : 'redirect'} sign-in`);
         }
-        const outcome = await waitForDevice(state, entry);
-        if (!outcome.ok) throw outcome.error;
-        return outcome.row;
       }
-      const code = params.code;
-      if (typeof code !== 'string' || code === '') {
-        throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} needs code, the code the provider showed`);
-      }
-      // From here the state is used once, even when the exchange refuses.
-      dropStarted(state);
-      const adapterName = String(entry.params['adapter']);
-      const adapter = options.adapters()[adapterName];
-      const signIn = adapter?.signIn;
-      if (signIn === undefined || (signIn.flow !== undefined && signIn.flow !== 'code')) {
-        throw new RpcError(INVALID_PARAMS, `${adapterName} has no sign-in`);
-      }
-      const id = String(entry.params['id']);
-      const owner = asOwner(entry.params['owner']);
-      if (owner === undefined) {
-        throw new RpcError(INVALID_PARAMS, `${SIGNIN_FINISH} holds a sign-in with no owner`);
-      }
-      await ownerChecks(id, owner, reader);
-      let key: string;
-      try {
-        key = await exchangeWithin(signIn.exchange(code, entry.verifier));
-      } catch (error) {
-        const status = statusOf(error);
-        throw new RpcError(INTERNAL_ERROR, status === undefined
-          ? `${signIn.title} did not finish the sign-in`
-          : `${signIn.title} answered ${status}`);
-      }
-      if (typeof key !== 'string' || key === '') {
-        throw new RpcError(INTERNAL_ERROR, `${signIn.title} answered no key`);
-      }
-      const config = { ...bag(entry.params['config']), [signIn.field]: key };
-      return await putOne({ ...entry.params, config }, reader);
+      return await sessions.finish(caller, state, code, reader);
     },
   };
 
