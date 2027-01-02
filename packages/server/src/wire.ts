@@ -114,7 +114,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * the `token` and the ID token of an `authenticate` (one already written as a
  * redaction marker is left as it is), the `answer` of a
  * `vscode/answerShellAuthentication`, the code of an ahpd sign-in, sent with
- * `x-ahpd/agents/signin-finish`, the `input` of a
+ * `x-ahpd/agents/signin-finish` or `x-ahpd/connectors/signin-finish`, the `input` of a
  * `vscode/forwarding/gitCredential` and its and a
  * `vscode/forwarding/gitConfig` result, and a canvas's source URL, in a
  * `canvas/stateChanged` action and in the state of an `ahp-canvas:` resource,
@@ -157,7 +157,7 @@ const redacted = (_key: string, value: unknown): unknown => {
     return { ...value, params: { ...value.params, answer: '<redacted>' } };
   }
   // A sign-in code a person pastes, which nothing keeps.
-  if (value.method === 'x-ahpd/agents/signin-finish' && isRecord(value.params) && value.params.code !== undefined) {
+  if ((value.method === 'x-ahpd/agents/signin-finish' || value.method === 'x-ahpd/connectors/signin-finish') && isRecord(value.params) && value.params.code !== undefined) {
     return { ...value, params: { ...value.params, code: '<redacted>' } };
   }
   // Git credentials and configuration forwarded to an agent host, which can hold tokens.
