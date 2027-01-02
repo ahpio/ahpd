@@ -69,8 +69,10 @@ export interface ListFilter {
  * - `'primary'`: top/main activity bar alongside everyday workspaces (e.g. Contacts, Inbox).
  * - `'secondary'`: bottom/secondary activity bar alongside builders & resources (default, e.g. Flows).
  * - `'manage'`: inside the settings / Manage menu alongside host admin lists (Tunnels, Clients, Users, Teams).
+ * - `'hidden'`: no shortcut at all. The list is served and granted as any other, and a client shows it only
+ *   where something else brings it in, such as an application.
  */
-export type ListPlacement = 'primary' | 'secondary' | 'manage';
+export type ListPlacement = 'primary' | 'secondary' | 'manage' | 'hidden';
 
 /** How a client maps row fields into list-item slots when drawing a list generically. */
 export interface ListDisplay {
@@ -112,6 +114,8 @@ export interface ListDeclaration {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws for the list, before `icon`; a client that does not draw emoji uses `icon`. */
+  emoji?: string;
   /**
    * Whether a row comes from one of several instances of its kind, such as
    * one Desk connector each. A row is then `<name>://<instance>/<id>`, and a
@@ -236,6 +240,13 @@ export interface ListKind {
   title: string;
   description?: string;
   icon?: string;
+  /** One emoji a client draws for the kind, before `icon`. */
+  emoji?: string;
+  /**
+   * The host's remove, in this kind's own words, for a kind whose remove is
+   * not a deletion, such as one that archives. Said in English, as given.
+   */
+  removeWords?: { label: string; confirmation: string; description?: string };
   /**
    * - `data` (default): a record a person reads and changes.
    * - `runtime`: a record of something that runs (such as a systemd unit,

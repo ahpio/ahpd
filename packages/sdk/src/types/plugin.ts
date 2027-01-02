@@ -390,7 +390,7 @@ export interface PluginChannel {
    */
   reconcile?(): void | Promise<void>;
   /** What a client shows for the channel, read when the host advertises it. */
-  describe?(): { title: string; description?: string; icon?: string };
+  describe?(): { title: string; description?: string; icon?: string; emoji?: string };
   /**
    * Optional list presentation metadata (filters, search, sorts, display hints,
    * open behaviour) advertised on `ahpd.channels` for list channels.

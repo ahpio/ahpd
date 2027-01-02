@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalFromCli, check, createRegistry, optionTable, optionsOf, tokenize } from '@cofold/commands';
 import type { Command, JsonSchema, Registry } from '@cofold/commands';
-import { childEnvironment } from '@ahpd/sdk';
+import { childEnvironment, createApps, createCollections } from '@ahpd/sdk';
+import type { GrantEntry } from '@ahpd/sdk';
 import type { Agent, Alert, Audit, LogLevel, AutomationStore, AutomationsOptions, ClientCounts, ClientRegistry, CommandSplitter, Connected, Contribution, DoorOptions, Host, HostEventOf, HostHandlers, HostOptions, Loaded, Opened, Peer, PluginContext, Principal, Raw, RequestHandler, Route, ServedAdapter, ServedEngine, ServedTunnelKind, OperationChannel, SessionStore, Tap, TunnelsChannel, Usage, Users, Vault } from '@ahpd/sdk';
 import { parseYaml, stringifyYaml } from '@cofold/yaml';
 import {
@@ -72,6 +73,7 @@ import {
   servedRecords,
   shellTerminals,
   summaryChannel,
+  channelsChannel,
   signInRecord,
   delegationMethods,
   meMethods,
@@ -1122,6 +1124,36 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
    */
   const agentRecords = await recordStore.collection('agents', { format: 'json' });
   /*
+   * The collections: lists a person or an agent wrote as data, which the host
+   * serves over its own record store. Their lists and grants are objects the
+   * base reads on every fold, so a change reaches the running host through
+   * `refoldCollections`, as a stored agent does through `refoldAgents`.
+   */
+  let refoldCollections: () => Promise<void> = async () => {};
+  const collectionGrants: Record<string, GrantEntry> = {};
+  const collections = createCollections({
+    store: recordStore,
+    grants: collectionGrants,
+    taken: (name, channel) => {
+      const now = pluginHoldings.fold().options;
+      if (Object.values(now.lists ?? {}).some((list) => list.channel === channel && collections.lists[list.name] === undefined)) return `a list already serves ${channel}`;
+      if (now.lists?.[name] !== undefined && collections.lists[name] === undefined) return 'a list of that name exists';
+      if (now.channels?.[channel] !== undefined) return `a plugin already serves ${channel}`;
+      if (now.resourceProviders?.[name] !== undefined) return `${name} is the scheme of a resource`;
+      return undefined;
+    },
+    changed: async () => { await refoldCollections(); },
+    problem: (line) => { stamp(line); },
+  });
+  await collections.load();
+  /*
+   * The applications: compositions of views, resources and operations, kept as
+   * data and served as rows of `x-ahpd-apps://`. They share the objects the
+   * base reads with the collections, and share nothing else with them.
+   */
+  const apps = createApps({ store: recordStore, lists: collections.lists, grants: collectionGrants, problem: (line) => { stamp(line); } });
+  await apps.load();
+  /*
    * The adapters the load folds in, read through the closure: both channels
    * are built before the plugins are loaded, and an adapter row answers from
    * the first listing after it, as the plugin channel's manifest does.
@@ -1388,9 +1420,10 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     { name: 'tunnels', list: tunnels.channel, state: 'status' },
     { name: 'clients', list: clients.channel },
   ], { onProblem: listProblem });
+  const channelsMoved = channelsChannel();
   const lists = servedRecords(
     'ahpd',
-    [...(peopleLists?.channels ?? []), ...policyLists.channels, pluginLists.channel, adapterLists.channel, engineLists.channel, connectorLists.channel, agentLists.channel, tunnels.channel, clients.channel, summary],
+    [...(peopleLists?.channels ?? []), ...policyLists.channels, pluginLists.channel, adapterLists.channel, engineLists.channel, connectorLists.channel, agentLists.channel, tunnels.channel, clients.channel, summary, channelsMoved],
     { ...peopleLists?.methods, ...policyLists.methods, ...pluginLists.methods, ...connectorLists.methods, ...agentLists.methods, [OPERATION_COMMAND]: operationCommand, [OPERATION_FORM_COMMAND]: operationForm({ channels: () => ({ ...pluginOperations.channels(), ...daemonOperations() }) }), [COMPLETIONS_COMMAND]: completionsCommand({ connectors: () => connectorLists.refs() }) },
   );
 
@@ -1624,7 +1657,8 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
      * `describe`. What a client's role editor shows for `client`, `tunnel` and
      * `operation` is these operations, and a role may hold any of them.
      */
-    grants: {
+    lists: collections.lists,
+    grants: Object.assign(collectionGrants, {
       client: {
         title: 'Clients',
         description: 'The clients this host is serving, and the connection each one holds.',
@@ -1644,6 +1678,12 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
         description: 'How many rows each area holds, by state and by alert.',
         operations: [],
       },
+      // Like the summary, open to every connection: it holds one number.
+      channels: {
+        title: 'Channels',
+        description: 'A number that moves when the channels, lists and operations the host offers move.',
+        operations: [],
+      },
       /*
        * The one command over the channels that offer operations. It is served
        * by the daemon too, so its grant is listed here rather than by a plugin.
@@ -1653,7 +1693,7 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
         description: 'The operations a channel offers, and the command that runs one of them.',
         operations: ['invoke'],
       },
-    },
+    }),
     /*
      * The host's own tools, offered to every session's model.
      *
@@ -2486,8 +2526,18 @@ export async function runForeground(options: Options, typed: Readonly<Record<str
     if (refused !== undefined) throw new Error(refused);
     // After the host took the fold, so a refused one offers nothing it does not serve.
     pluginOperations.serve(now.channels);
+    // Every client reads what the host offers again: a list or a kind may have come or gone.
+    channelsMoved.moved();
     recordAgents = agents;
     return new Set(next.records);
+  };
+  /*
+   * The collections folded into the running host: the lists a definition made
+   * or took away. The base holds the live lists and grants, so a fold with the
+   * agents the host already has is all it takes.
+   */
+  refoldCollections = async (): Promise<void> => {
+    await refoldAgents(recordAgents);
   };
   /*
    * Every stored agent of an engine a plugin registered, opened and folded into the

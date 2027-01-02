@@ -612,7 +612,9 @@ export function listChannel(
       scope: list.name,
       status,
       update: true,
-      words: { confirmation: `Remove this ${kind.title.toLowerCase()}?` },
+      words: kind.removeWords === undefined
+        ? { confirmation: `Remove this ${kind.title.toLowerCase()}?` }
+        : { confirmation: kind.removeWords.confirmation, removeLabel: kind.removeWords.label, ...(kind.removeWords.description === undefined ? {} : { remove: kind.removeWords.description }) },
     })),
     ...addedOnList().map(listOperation),
   ];
@@ -1099,6 +1101,7 @@ export function listChannel(
       const description = kind.description === undefined ? undefined : translated(['kinds', kind.name, 'description'], kind.description, locale, kind.catalogs);
       return { ...operation, label: title, ...(description === undefined ? {} : { description }) };
     }
+    if (name === 'remove' && kind.removeWords !== undefined) return operation;
     if (name === 'update' || name === 'remove') {
       const said = words(['operations', 'list', name], [HOST_CATALOGS]);
       if (name !== 'remove') return said;
@@ -1143,6 +1146,7 @@ export function listChannel(
       title: list.title,
       ...(list.description === undefined ? {} : { description: list.description }),
       ...(list.icon === undefined ? {} : { icon: list.icon }),
+      ...(list.emoji === undefined ? {} : { emoji: list.emoji }),
     }),
     listMeta: () => ({
       name: list.name,
@@ -1161,6 +1165,7 @@ export function listChannel(
         title: translated(['kinds', kind.name, 'title'], kind.title, locale, kind.catalogs),
         ...(description === undefined ? {} : { description }),
         ...(kind.icon === undefined ? {} : { icon: kind.icon }),
+        ...(kind.emoji === undefined ? {} : { emoji: kind.emoji }),
         schema: schemaFor(kind),
         operations: operations().filter((one) => one.kind === kind.name)
           .map((one) => inLocale(one, locale, kind, addedOnto(kind).find((added) => `${kind.name}/${added.operation.id}` === one.id)))

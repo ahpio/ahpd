@@ -137,7 +137,7 @@ export interface KindOperationsOptions {
   /** Whether the kind is updated, so `<kind>/update` is listed. */
   update: boolean;
   /** What update and remove say: their descriptions, where the channel has them, and the question before a remove. */
-  words: { update?: string; remove?: string; confirmation: string };
+  words: { update?: string; remove?: string; confirmation: string; removeLabel?: string };
 }
 
 /**
@@ -174,9 +174,10 @@ export const kindOperations = (kind: KindShape, options: KindOperationsOptions):
   out.push({
     id: named('remove'),
     kind: kind.name,
-    label: 'Remove',
+    label: options.words.removeLabel ?? 'Remove',
     ...(options.words.remove === undefined ? {} : { description: options.words.remove }),
     confirmation: options.words.confirmation,
+    danger: true,
     scopes: [options.scope],
     grant: `${options.subject}:delete`,
     ...options.status(named('remove')),
@@ -190,6 +191,9 @@ export const kindOperations = (kind: KindShape, options: KindOperationsOptions):
       ...(operation.icon === undefined ? {} : { icon: operation.icon }),
       ...(operation.input === undefined ? {} : { input: operation.input }),
       ...(operation.confirmation === undefined ? {} : { confirmation: operation.confirmation }),
+      ...(operation.ask === undefined ? {} : { ask: operation.ask }),
+      ...(operation.tone === undefined ? {} : { tone: operation.tone }),
+      ...(operation.danger === undefined ? {} : { danger: operation.danger }),
       ...(operation.long === true ? { long: true } : {}),
       scopes: [options.scope],
       grant: operation.grant ?? put,
