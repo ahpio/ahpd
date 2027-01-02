@@ -228,7 +228,7 @@ describe('connector commands at the terminal', () => {
   it('declares every operation of the list as a command', () => {
     const ids = cliRegistry().commands.map((one) => one.id).filter((id) => id.startsWith('connector.'));
     expect(ids.sort()).toEqual([
-      'connector.check', 'connector.create', 'connector.disable', 'connector.enable', 'connector.list', 'connector.remove',
+      'connector.check', 'connector.create', 'connector.disable', 'connector.enable', 'connector.list', 'connector.logout', 'connector.remove',
       'connector.signin', 'connector.signin-finish', 'connector.update',
     ]);
   });

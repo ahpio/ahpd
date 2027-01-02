@@ -121,6 +121,7 @@ agent:     login  -> terminal -> program prints -> host reads link from lines ->
   Softov validated tasks 01 to 04 by hand and merged ahpd #864 and ahpw #262, 2027-01-01.
   Task 05, 2027-01-01: the terminal `login`, `loginCode` and `devicelogin.ts` are removed in ahpd #865, and the page's terminal sign-in in ahpw #263.
   The session refuses another caller's finish as the connectors do, ahpd #866.
+  Connectors gain `connector/logout`, 2027-01-01: it forgets the key and refresh token the adapter's sign-in fills, asks a confirmation, keeps every other setting and the account, and is offered only where the adapter signs in.
 - **Next action:** [task 06](task-06-connectors-move-onto-the-session.md), the connectors move onto the session, in its own pull request.
 - **Open questions:**
   1. Should `x-ahpd/agents/login` keep its name as an alias for a while? - answered: no, it is removed.

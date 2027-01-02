@@ -2012,7 +2012,7 @@ it('lists its operations in the locale the client sent, and in English for one t
 
   // One client id has one locale, so the English client comes after the Spanish one is read.
   const inEs = await operationsOf(await as(host, users, 'cy', 'es'));
-  expect(Object.keys(inEs)).toEqual(['connector/create', 'connector/update', 'connector/check', 'connector/signin', 'connector/enable', 'connector/disable', 'connector/remove']);
+  expect(Object.keys(inEs)).toEqual(['connector/create', 'connector/update', 'connector/check', 'connector/signin', 'connector/logout', 'connector/enable', 'connector/disable', 'connector/remove']);
   expect(inEs['connector/remove']).toMatchObject({
     label: 'Eliminar',
     description: 'Elimina el conector y sus credenciales guardadas.',
